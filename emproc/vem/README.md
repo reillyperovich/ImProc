@@ -60,7 +60,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
 
 ## Run
 
-1. Copy `config/emproc/vem/pipeline.example.yaml` to a location **outside this repository** and fill in your own paths.
+1. Copy `config/emproc/vem/pipeline.example.yaml` to a location **outside this repository** (from a pip installation:
+   `python -m improc templates vemproc --out <file>`) and fill in your own paths.
    Source folders are opened read-only; every output goes under `work_dir`.
 2. List the steps, then run the ones you need (`vemproc` is the same command when the package is installed with
    pip):

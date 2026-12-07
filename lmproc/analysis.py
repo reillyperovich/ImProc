@@ -128,7 +128,10 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
     """analysis settings = DEFAULTS <- config/lmproc/blocks/analysis.yaml <- cfg['analysis'].
     The block file is cfg['analysis_config'] (relative to the repo) or
     config/lmproc/blocks/analysis.yaml. `repo` = the repository root
-    (default: the folder above this package)."""
+    (default: the folder above this package). When the repository has no
+    config/lmproc/blocks/analysis.yaml (an installed package), the default block
+    file is the copy installed with the package (improc.resources); any other
+    block file named in cfg['analysis_config'] is never replaced by it."""
     import yaml
     a = dict(DEFAULTS)
     repo = repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -137,7 +140,13 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
         legacy = LEGACY_BLOCK_FILES.get(str(p).replace("\\", "/"))
         if legacy and not os.path.exists(os.path.join(repo, p)):
             p = legacy
+        rel = p
         p = os.path.join(repo, p)
+        if not os.path.exists(p) and os.path.normcase(os.path.normpath(rel)) == os.path.normcase(BLOCK_FILE):
+            from improc import resources as _rs
+            q = _rs.candidates(BLOCK_FILE.replace(os.sep, "/"))[1]
+            if os.path.exists(q):
+                p = q
     if os.path.exists(p):
         with open(p, encoding="utf8") as fh:
             a = _deep_merge(a, (yaml.safe_load(fh) or {}).get("analysis") or {})

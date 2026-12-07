@@ -89,7 +89,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
 
 ## Run
 
-1. Copy `config/lmproc/pipeline.example.yaml` to a location **outside this repository** and fill in every
+1. Copy `config/lmproc/pipeline.example.yaml` to a location **outside this repository** (from a pip installation:
+   `python -m improc templates lmproc --out <file>`) and fill in every
    `<placeholder>` (`sources`, `output_root`, `work_dir`, `config_dir`, and `timezone`: the IANA time-zone name of
    the site where the instruments run, in which acquisition dates are taken).
 2. Catalogue, then review the proposed folder names:

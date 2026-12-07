@@ -48,8 +48,8 @@ Read this first. Last updated 2026-12-06.
 - Memory: about 14.3 GiB peak on a session whose label images have about 0.66 billion voxels (`session-read`,
   `morpho`, `traced`).
 - `morpho` does not yet take a mesh as a second surface estimate; `mesh` compares enclosed volume and bounding box only.
-- `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`), but the configuration
-  templates are not package data, so a pipeline is run from a clone of the repository (see `../../../emproc/vem/README.md`).
+- `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`) with the configuration
+  templates and the Dragonfly export macro inside it (`improc/_config/`, `improc/_macros/`, since 1.0.1).
 
 ## How to resume
 

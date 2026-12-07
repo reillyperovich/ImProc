@@ -47,7 +47,8 @@ Inputs (configuration)
                                   export_manifest.csv into <work_dir>/session_read/export_<tag>/
     session_read.macro_file       optional; path of the Dragonfly export macro whose TIFF
                                   writer is reused. Default: macros/emproc/
-                                  dragonfly_export_session.py next to this package.
+                                  dragonfly_export_session.py of the repository, else
+                                  the copy installed with the package (improc.resources).
 Outputs (<work_dir>/session_read/)
     session_objects_<tag>.csv     one row per channel, ROI and multi-ROI label: cls, title, guid,
                                   nx, ny, nz, spacing_x/y/z_nm, representable, label, name, runs,
@@ -105,9 +106,12 @@ def eta_squared(image: np.ndarray, labels: np.ndarray) -> float:
 
 
 def load_macro(cfg):
-    """Import the Dragonfly export macro as a module, to reuse its TIFF writer (one file layout)."""
-    macro = cfg.get("session_read", "macro_file") or (
-        Path(__file__).resolve().parents[3] / "macros" / "emproc" / "dragonfly_export_session.py")
+    """Import the Dragonfly export macro as a module, to reuse its TIFF writer (one file layout).
+    Default: macros/emproc/dragonfly_export_session.py of the repository, else the copy installed with the
+    package (improc.resources)."""
+    from improc import resources as _rs
+    rel = "macros/emproc/dragonfly_export_session.py"
+    macro = cfg.get("session_read", "macro_file") or _rs.find(rel) or _rs.candidates(rel)[0]
     if not Path(macro).is_file():
         raise FileNotFoundError(f"export macro not found: {macro} (set session_read.macro_file)")
     spec = importlib.util.spec_from_file_location("dragonfly_export_session", macro)

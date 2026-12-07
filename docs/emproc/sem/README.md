@@ -41,7 +41,8 @@ Always from the repository root.
 python -m emproc.sem --list-steps
 ```
 
-1. Copy `config/emproc/sem/pipeline.example.yaml` to a folder **outside** the repository.
+1. Copy `config/emproc/sem/pipeline.example.yaml` to a folder **outside** the repository (from a pip installation:
+   `python -m improc templates semproc --out <file>`).
 2. Replace `<data-root>` with the folder(s) holding the micrographs and `<work-dir>` with an empty
    output folder outside the repository and outside every source folder.
 3. Run all steps (they always run in the order catalog → convert → render → analyse → report):

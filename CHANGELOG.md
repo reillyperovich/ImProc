@@ -9,6 +9,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Zenodo DOIs: [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) for all versions (the citation in `README.md` "How to cite", the
   first DOI badge, `NOTICE` and the `doi` of `CITATION.cff`) and [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972) for version 1.0.0 (named in
   the same places, listed under `identifiers` in `CITATION.cff`, and shown as a second DOI badge at the top of `README.md`).
+- The configuration templates, the LmProc analysis and FLIM parameter blocks (`config/`) and the Dragonfly export macro
+  with its README (`macros/emproc/`) are installed with the package, as `improc/_config/` and `improc/_macros/`
+  (`pyproject.toml`, `package-dir`). The repository keeps them where they were; they are not duplicated in git.
+  A pip installation can therefore start every pipeline without a clone (`KNOWN_ISSUES.md` 16 of 1.0.0 is closed);
+  LmProc still needs a Java runtime and the Bio-Formats jar, as `docs/INSTALL.md` describes.
+- `improc.resources`: finds a template or the macro, in the repository first (a clone or an editable installation
+  always uses its own, possibly edited, files) and in the installed package otherwise.
+- `python -m improc templates --list` lists the templates and where each is read from; `python -m improc templates
+  <name> --out <file>` copies one to start a configuration. A copy never replaces an existing file and is refused
+  inside the code folder (exit code 2, nothing written).
+- `tools/check_install.py`: checks an installation from outside any clone (the commands of `docs/INSTALL.md`
+  "Check the installation", every template found in the installed package and copied unchanged, an unfilled LmProc
+  template refused for its placeholders, the analysis parameters read from the installed block). The test workflow
+  has a new job that builds the wheel, installs it in a new virtual environment on Windows and runs this check.
+
+### Changed
+- `lmproc` reads its template (the keys a configuration may hold) from `config/lmproc/` of the repository when it
+  exists, else from the installed package. The message for a template missing from both now says that the
+  installation is incomplete; before, a plain pip installation always stopped there (exit code 2).
+- LmProc analysis settings: when the repository has no `config/lmproc/blocks/analysis.yaml`, the default block file is
+  the installed copy (recorded as `_block_file`, as before). The values are those of the repository file, which are
+  equal to the built-in defaults, so results do not change. A block file named in `analysis_config` is never
+  replaced by the installed one.
+- vEmProc `session-read`: the default Dragonfly export macro is the repository file, else the installed copy;
+  `session_read.macro_file` still takes precedence. The `export-compare` hint names the command that copies the macro
+  out of an installation.
+- `docs/INSTALL.md`: route 2 (pip) no longer needs a clone for a pipeline; new instructions to copy a template;
+  "Known limits of a plain pip install" reduced to what still applies; `tools/check_install.py` described.
 
 ## 1.0.0 - 2026-12-07
 

@@ -144,7 +144,14 @@ packages = [
     "emproc.vem.steps",
     "emproc.sem",
     "emproc.sem.steps",
+    "improc._config",       # = the repository folder config/ (package-dir below): the configuration templates
+    "improc._macros",       # = the repository folder macros/: the Dragonfly export macro
 ]
+# The two folders that a pipeline run needs besides the code are shipped INSIDE the improc package, so that a
+# wheel installation can run every arm without a clone. They stay where they are in the repository (config/,
+# macros/), which remains the only copy under version control; improc.resources finds the repository copy first
+# and the installed copy otherwise.
+package-dir = { "improc._config" = "config", "improc._macros" = "macros" }
 # Only the package data listed below goes into the wheel (MANIFEST.in governs the sdist only).
 include-package-data = false
 
@@ -156,3 +163,7 @@ lmproc = ["README.md"]
 "lmproc.qc" = ["references/*"]
 emproc = ["README.md"]
 "emproc.vem" = ["README.md"]
+# Configuration templates and parameter blocks (config/**), and the Dragonfly export macro with its README
+# (macros/emproc/), installed as improc/_config/ and improc/_macros/.
+"improc._config" = ["**/*.yaml"]
+"improc._macros" = ["emproc/*.py", "emproc/*.md"]

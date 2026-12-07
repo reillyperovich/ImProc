@@ -124,7 +124,8 @@ def run(cfg) -> int:
     manifest = exp / MANIFEST_NAME
     if not manifest.is_file():
         print("NOTHING COMPARED, so the reader is NOT VERIFIED. No export manifest found at:", manifest)
-        print("Run macros/emproc/dragonfly_export_session.py inside Dragonfly (see macros/emproc/README.md),\n"
+        print("Run macros/emproc/dragonfly_export_session.py inside Dragonfly (see macros/emproc/README.md;\n"
+              "from an installed package: python -m improc templates dragonfly-macro --out <folder>),\n"
               "then set export_compare.export_dir in the configuration to the folder it wrote.")
         return NOT_VERIFIED
     import tifffile

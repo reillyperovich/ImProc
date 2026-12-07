@@ -48,7 +48,8 @@ Which instruments, software and file formats the readers expect: [docs/INSTRUMEN
 
 ImProc runs from a clone of this repository, in the pinned conda environment of the arm you use; that is the
 supported route and the one the release was tested with. A pip installation from the release tag gives the
-library and the command names, with limits that are listed in the guide. Both routes, and how to check an
+library, the command names and the configuration templates (`python -m improc templates --list`); LmProc then
+still needs a Java runtime and the Bio-Formats jar, which pip cannot install. Both routes, and how to check an
 installation: [docs/INSTALL.md](docs/INSTALL.md). ImProc is not on a package index: `pip install improc`
 installs an unrelated project.
 

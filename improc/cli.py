@@ -9,9 +9,13 @@ Usage (repository root, any ImProc environment)
     python -m improc provenance --explain       print what the record holds and what it never holds
     python -m improc provenance --reset         issue a new random install id (asks for "yes")
     python -m improc provenance --reset --yes   same, without the question (scripts)
+    python -m improc templates --list           list the configuration templates and where each is read from
+    python -m improc templates <name> --out <file or folder>
+                                                copy a template to start a configuration (improc.resources);
+                                                refused if the file exists or lies inside the code folder
     python -m improc --version
 Exit code
-    0  done; 1  reset not confirmed; 2  wrong command line
+    0  done; 1  reset not confirmed; 2  wrong command line, or a template copy refused (nothing written)
 Nothing here opens a network connection. Documentation: docs/PROVENANCE.md
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -25,6 +29,7 @@ from pathlib import Path
 
 from improc import __version__
 from improc import provenance as pv
+from improc import resources as rs
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,7 +43,40 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--reset", action="store_true", help="issue a new random install id")
     g.add_argument("--explain", action="store_true", help="print what is recorded and what is not")
     p.add_argument("--yes", action="store_true", help="with --reset: do not ask for confirmation")
+    t = sub.add_parser("templates", help="list the configuration templates, or copy one to start a configuration")
+    t.add_argument("name", nargs="?", choices=rs.template_names(), help="template to copy")
+    t.add_argument("--out", help="file (or existing folder) to copy the template to; outside the code folder")
+    t.add_argument("--list", action="store_true", help="list the templates and where each is read from")
     return ap
+
+
+def list_templates() -> None:
+    """Print every template name, what it is for, and the file it is read from (repository or installed
+    copy; the path without the account name, see display_path)."""
+    for name, (rel, what) in rs.TEMPLATES.items():
+        src = rs.find(rel)
+        where = "MISSING (incomplete installation)" if src is None else display_path(src)
+        print(f"{name:16s} {what}\n{'':16s} {where}")
+
+
+def templates(args) -> int:
+    """`python -m improc templates`: 0 listed or copied; 2 wrong command line or copy refused."""
+    if args.list and not args.name and not args.out:
+        list_templates()
+        return 0
+    if not args.name or not args.out or args.list:
+        print("python -m improc templates: give --list, or a template name and --out "
+              f"(names: {', '.join(rs.template_names())})", file=sys.stderr)
+        return 2
+    try:
+        dest = rs.copy_template(args.name, args.out)
+    except (ValueError, FileExistsError, FileNotFoundError, OSError) as err:
+        print(f"python -m improc templates: refused: {err}", file=sys.stderr)
+        return 2
+    print(f"copied {args.name} template to {display_path(dest)}")
+    if dest.endswith(".yaml"):
+        print("Fill in every <placeholder> before the first run.")
+    return 0
 
 
 def display_path(path) -> str:
@@ -98,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:
         return int(err.code or 0)
+    if args.command == "templates":
+        return templates(args)
     if args.command != "provenance":
         ap.print_usage(sys.stderr)
         return 2

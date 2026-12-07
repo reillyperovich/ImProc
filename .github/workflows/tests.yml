@@ -8,6 +8,8 @@
 #           python -m unittest discover -s tests/lmproc -v        (lmproc environment)
 #           python -m unittest discover -s tests/emproc -t . -v   (emproc environment)
 #           python -m unittest discover -s tests/improc -t . -v ; python -m unittest discover -s tests/tools -t . -v
+#           The job "wheel" builds the wheel and checks a pip installation of it from outside the clone
+#           (tools/check_install.py; docs/INSTALL.md, "Check the installation").
 # Notes   : Windows runners, because the lock files (environment-<arm>.lock.txt) were taken on win-64.
 #           The private-reference scan needs a term list kept outside this repository and is NOT run here.
 # Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -123,6 +125,49 @@ jobs:
           name: env-${{ matrix.arm }}-ci
           path: env-${{ matrix.arm }}-ci.txt
           retention-days: 30
+
+  # The wheel that a user installs with pip, checked from outside the clone (tools/check_install.py): every
+  # command of docs/INSTALL.md "Check the installation" runs, and the configuration templates and the Dragonfly
+  # macro are found in the installed package, byte-identical to this tree. Plain Python and pip, no conda, so
+  # nothing from the conda environments can stand in for what the wheel lacks.
+  wheel:
+    name: wheel install (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Build the source archive and the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m build --outdir "$env:RUNNER_TEMP\dist" .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem "$env:RUNNER_TEMP\dist"
+
+      - name: Install the wheel into a new virtual environment outside the clone
+        run: |
+          python -m venv "$env:RUNNER_TEMP\venv"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $whl = (Get-ChildItem "$env:RUNNER_TEMP\dist\*.whl").FullName
+          & "$env:RUNNER_TEMP\venv\Scripts\python.exe" -m pip install "${whl}[all]"
+          exit $LASTEXITCODE
+
+      - name: Check the installation (tools/check_install.py; expects the version of pyproject.toml)
+        working-directory: ${{ runner.temp }}
+        run: |
+          & "$env:RUNNER_TEMP\venv\Scripts\python.exe" "$env:GITHUB_WORKSPACE\tools\check_install.py" --repo "$env:GITHUB_WORKSPACE"
+          exit $LASTEXITCODE
 
   # A maintainer-only term scan (.github/scripts/pointer_scan.py, tools/check_private_refs.py) is not part of
   # this workflow: it needs a private list of terms, which cannot be held in a public repository, and pull

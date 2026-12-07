@@ -83,8 +83,9 @@ Validation on real data is done outside this repository; only the generic conclu
 - The reference tables in `lmproc/qc/references/` ship verified, but the cache of source pages they were built from is
   not redistributed; `references --online --refresh-open-sources` re-downloads the open-access part of it (publisher
   PDFs cannot be re-downloaded by the step; see `../../lmproc/qc/references/REFERENCES_NOTES.md`).
-- `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`), but the configuration
-  templates are not package data, so a pipeline is run from a clone of the repository (see `../../lmproc/README.md`).
+- `pip install .` builds the package (`pyproject.toml`, distribution `improc-microscopy`) with the configuration
+  templates and parameter blocks inside it (`improc/_config/`, since 1.0.1); a pip installation still needs a Java
+  runtime and the Bio-Formats jar for `lmproc` (`../INSTALL.md`).
 
 ## How to resume
 
@@ -109,7 +110,6 @@ done outside this repository; only its generic conclusion is recorded here.
 | Next step | Needs |
 |---|---|
 | Port the raw-data integrity manifest tool (`lmproc.tools`) | its tests on a synthetic folder |
-| Configuration templates shipped as package data, so that an installed package can run a pipeline | `pyproject.toml` package data and a test |
 | Continuous integration on Linux as well as Windows | lock files solved for linux-64 |
 | Unit test of `carries_fusion` in `report.build_reports` | none |
 

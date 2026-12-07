@@ -19,9 +19,10 @@ There are two routes:
 
 1. **conda (supported, full functionality).** The pinned environments bring Java, the Bio-Formats jar and the
    bftools command-line tools, which pip cannot install. Use this route for vendor-file conversion with LmProc.
-2. **pip (reduced).** Python packages only. Enough for SEmProc, vEmProc and `lmproc.qc`. The LmProc pipeline
-   additionally needs a Java runtime and the Bio-Formats jar from somewhere else, and a clone of the repository
-   (see [Known limits of a plain pip install](#known-limits-of-a-plain-pip-install)).
+2. **pip (reduced).** Python packages only, with the configuration templates and the Dragonfly export macro
+   inside the package. Enough for SEmProc, vEmProc and `lmproc.qc`. The LmProc pipeline additionally needs a
+   Java runtime and the Bio-Formats jar from somewhere else (see
+   [Java and Bio-Formats for a pip installation](#java-and-bio-formats-for-a-pip-installation)).
 
 ## Which do I need?
 
@@ -68,8 +69,8 @@ python -m pip install --no-deps -e .
 lmproc --help
 ```
 
-`--no-deps` keeps the versions pinned by conda; `-e` (editable) keeps the code in the clone, which LmProc and
-vEmProc need (see below). If the environment variable `PYTHONSAFEPATH` is set, `python -m ...` run from the
+`--no-deps` keeps the versions pinned by conda; `-e` (editable) keeps the code, the templates and the
+parameter blocks in the clone, so that an edit there takes effect without reinstalling. If the environment variable `PYTHONSAFEPATH` is set, `python -m ...` run from the
 repository root does not find the packages; either set `PYTHONPATH` to the repository root or use the editable
 install above.
 
@@ -92,8 +93,19 @@ python -m pip install "improc-microscopy[all] @ https://github.com/reillyperovic
 
 Replace `[all]` with the extras you need, for example `[em]` or `[qc,flim]`, or leave it out for the core only.
 
-For LmProc with pip, install from a clone in editable mode instead, so that the configuration templates and the
-repository-relative checks are found:
+The configuration templates, the LmProc analysis and FLIM parameter blocks and the Dragonfly export macro are
+installed with the package. Copy the template of the arm you use to a folder of your own, outside the
+installation, and fill in every `<placeholder>`:
+
+```bat
+python -m improc templates --list
+python -m improc templates lmproc --out <your folder>\lmproc_run.yaml
+lmproc --config <your folder>\lmproc_run.yaml --steps catalog
+```
+
+The names are `lmproc`, `lmproc-qc`, `vemproc`, `semproc`, `lmproc-analysis`, `lmproc-flim` and `dragonfly-macro`.
+A copy never replaces an existing file and is refused inside the installation folder. To change the code or the
+templates themselves, install from a clone in editable mode instead; the clone's own files are then used:
 
 ```bat
 git clone --branch v1.0.0 --depth 1 https://github.com/reillyperovich/ImProc.git
@@ -140,15 +152,16 @@ These apply to a **non-editable** installation (a wheel, or `pip install` from a
 which the packages live in `site-packages` with no repository next to them. Route 1 and the editable install
 of Route 2 do not have them.
 
-1. **`lmproc --config ...` stops before anything starts** (exit code 2) with
-   `the configuration template config\lmproc\pipeline.example.yaml was not found under ...site-packages`, followed
-   by the command that clones the matching release: LmProc reads its template and the analysis/FLIM parameter
-   blocks from `config/lmproc/` of the repository. `lmproc --help` and `python -m lmproc.qc` are not affected.
-2. **vEmProc `session-read` export** looks for the Dragonfly export macro at `macros/emproc/` of the repository.
-   Set `session_read.macro_file` in the configuration to the path of `dragonfly_export_session.py` (it is in
-   the clone and in the source archive).
-3. **The refusal of output folders "inside the code repository"** then refers to the installation folder
+1. **The refusal of output folders "inside the code repository"** refers to the installation folder
    (`site-packages`), not to any clone you may also have.
+2. **The installed templates and parameter blocks are read-only copies.** LmProc reads its template (the list of
+   keys a configuration may hold) and the analysis parameter block from the installed copy; set your own values
+   in your configuration file (key `analysis`), not by editing files under `site-packages`, which the next
+   installation replaces.
+3. **Tests, documentation and figures are not installed.** They are in the repository and in the source archive.
+
+In ImProc 1.0.0 a plain pip installation could not start a pipeline, because the templates were not in the
+package; the route above needs 1.0.1 or later.
 
 ## Check the installation
 
@@ -167,9 +180,22 @@ python -m emproc.sem --help
 python -m emproc --arms
 python -m lmproc.qc --list-steps
 python -m improc provenance --show
+python -m improc templates --list
 ```
 
 Each command exits with code 0. The version printed is `1.0.0`.
+
+The same checks, and more (every template found in the installed package and copied unchanged, an unfilled
+LmProc template refused for its placeholders, the analysis parameters read from the installed block), are made
+by one script of the repository. Run it with the Python of the environment that holds the installation, from a
+folder outside any clone:
+
+```bat
+python <clone>\tools\check_install.py --repo <clone>
+```
+
+It prints PASS or FAIL per check and exits 0 when every check passed. The continuous integration of the
+repository runs it on a new installation of the wheel for every pull request.
 
 ## Running the tests
 
@@ -185,10 +211,10 @@ python -m unittest discover -s tests/tools -t . -v
 
 The test modules put the repository root first on `sys.path` and start their subprocesses with `PYTHONPATH` set
 to it, so inside a clone they always test the clone's source, even when a copy is installed. To test an
-installed copy instead, copy `tests/`, `config/`, `macros/`, `docs/` and `tools/` (but not `lmproc/` or
-`emproc/`) to an empty folder and run the same commands there. In that layout some tests fail for the reasons
-listed under [Known limits of a plain pip install](#known-limits-of-a-plain-pip-install), and because a few
-tests read the package source files from the repository folder.
+installed copy instead, copy `tests/`, `config/`, `macros/`, `docs/` and `tools/` (but not `improc/`, `lmproc/` or
+`emproc/`) to an empty folder and run the same commands there. In that layout some tests fail, because a few
+tests read the package source files from the repository folder. To check an installation, use
+`tools/check_install.py` (above) instead.
 
 ## Building the wheel and source archive yourself
 
@@ -198,8 +224,9 @@ python -m build
 ```
 
 This writes `dist/improc_microscopy-1.0.0-py3-none-any.whl` and `dist/improc_microscopy-1.0.0.tar.gz`. The wheel
-holds only `improc/`, `lmproc/` and `emproc/` (with the README files and the reference tables of `lmproc.qc`). The source
-archive also holds the licence and citation files, the documentation text, the conda environment files and the
+holds only `improc/`, `lmproc/` and `emproc/` (with the README files and the reference tables of `lmproc.qc`), and
+inside `improc/` a copy of `config/` (as `improc/_config/`) and of the Dragonfly export macro with its README (as
+`improc/_macros/`). The source archive also holds the licence and citation files, the documentation text, the conda environment files and the
 configuration templates; it holds no tests and no figures. If the isolated build environment cannot be created
 (for example, no network access), install `setuptools>=77` and `wheel` and run `python -m build --no-isolation`.
 

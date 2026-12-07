@@ -2,7 +2,8 @@
 
 This file lists what is known not to work as documented, or not to be checked yet, in this release. Each entry
 states what happens, what the user sees, and what to do until it is fixed. Entries leave this file when a
-release fixes them; the fix is then recorded in [CHANGELOG.md](CHANGELOG.md).
+release fixes them; the fix is then recorded in [CHANGELOG.md](CHANGELOG.md). The numbers of the other entries do
+not change, so that a number quoted elsewhere keeps pointing at the same issue.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
 
@@ -130,11 +131,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   records, not inputs. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records
   it as installed by pip (same version); the release was tested in environments newly created from the `.yml`
   files.
-
-### 16. A pipeline cannot be run from a pip installation alone
-
-- The configuration templates (`config/`) are in the repository, not in the installed package. The commands
-  say so and point at the clone. Run from a clone, as [docs/INSTALL.md](docs/INSTALL.md) describes.
 
 ### 17. vEmProc and SEmProc outputs carry no embedded provenance record
 

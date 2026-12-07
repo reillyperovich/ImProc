@@ -24,7 +24,8 @@ OME-TIFF (bytes + plane SHA-256 digest) unless --force.
 Everything printed is also appended to <work_dir>/run.log.
 
 Configuration: copy config/lmproc/pipeline.example.yaml to a folder OUTSIDE this
-repository and fill in every '<placeholder>'. The command line refuses a
+repository (from an installed package: python -m improc templates lmproc --out <file>)
+and fill in every '<placeholder>'. The command line refuses a
 configuration that still holds a placeholder, and refuses a work_dir, output_root,
 config_dir or analysis.output_root inside the repository (no data or result may be
 committed). A relative config_dir is relative to the folder of the configuration file.
@@ -291,6 +292,18 @@ FREE_MAPPINGS = {"exclude_reasons", "code_commits", "naming.organisms", "naming.
 TEMPLATE = os.path.join("config", "lmproc", "pipeline.example.yaml")
 
 
+def template_path(repo: str) -> str | None:
+    """The LmProc template to read the allowed keys from: `<repo>/config/lmproc/pipeline.example.yaml` when it
+    exists (a clone; its own copy always wins), else the copy installed with the package
+    (improc/_config/lmproc/pipeline.example.yaml, see improc.resources), else None."""
+    p = os.path.join(repo, TEMPLATE)
+    if os.path.isfile(p):
+        return p
+    from improc import resources as _rs
+    q = _rs.candidates(TEMPLATE.replace(os.sep, "/"))[1]
+    return q if os.path.isfile(q) else None
+
+
 def allowed_keys(repo: str) -> dict:
     """Tree of the keys a run configuration may hold: every key of the template
     (config/lmproc/pipeline.example.yaml), the analysis block keys of lmproc.analysis.DEFAULTS (under 'analysis'),
@@ -298,21 +311,22 @@ def allowed_keys(repo: str) -> dict:
     import copy
     from . import analysis as an
     from . import flim as fl
-    try:
-        with open(os.path.join(repo, TEMPLATE), encoding="utf8") as fh:
-            tree = yaml.safe_load(fh) or {}
-    except FileNotFoundError:
+    path = template_path(repo)
+    if path is None:
         # The template is the list of keys a run configuration may hold, so a run cannot be checked
-        # without it. It is part of the repository, not of the installed package, so this is what a
-        # plain `pip install` hits. Say so, rather than reporting a missing file in site-packages.
+        # without it. A clone has it under config/, an installed package a copy under improc/_config/
+        # (improc.resources); neither is present only in an incomplete installation.
         raise ConfigError(
-            f"the configuration template {TEMPLATE} was not found under {repo}.\n"
-            "Running a pipeline needs the repository, which carries the configuration templates:\n"
+            f"the configuration template {TEMPLATE} was found neither under {repo} nor in the installed "
+            "package (improc/_config); the installation is incomplete.\n"
+            "Reinstall the package, or run from a clone of the release, which carries the templates:\n"
             f"    git clone --branch v{__version__} --depth 1 https://github.com/reillyperovich/ImProc.git\n"
             "    cd ImProc\n"
             "    python -m lmproc --config <your pipeline.yaml> --steps <names>\n"
-            "An installed package alone provides the library and --help. See docs/INSTALL.md."
-        ) from None
+            "See docs/INSTALL.md."
+        )
+    with open(path, encoding="utf8") as fh:
+        tree = yaml.safe_load(fh) or {}
     tree = copy.deepcopy(tree)
     ana = copy.deepcopy(an.DEFAULTS)
     ana["flim"] = copy.deepcopy(fl.DEFAULTS)
