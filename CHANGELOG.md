@@ -7,8 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - Zenodo DOIs: [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) for all versions (the citation in `README.md` "How to cite", the
-  DOI badge, `NOTICE` and the `doi` of `CITATION.cff`) and [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972) for version 1.0.0 (named in
-  the same places, and listed under `identifiers` in `CITATION.cff`).
+  first DOI badge, `NOTICE` and the `doi` of `CITATION.cff`) and [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972) for version 1.0.0 (named in
+  the same places, listed under `identifiers` in `CITATION.cff`, and shown as a second DOI badge at the top of `README.md`).
 
 ## 1.0.0 - 2026-12-07
 
