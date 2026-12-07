@@ -17,9 +17,8 @@ repository-code: "https://github.com/reillyperovich/ImProc"
 license: Apache-2.0
 version: "1.0.0"
 date-released: 2026-12-07
-# A Zenodo DOI is minted only after the GitHub release is published. Then uncomment the
-# next line, put in the version DOI, and commit the change.
-# doi: 10.5281/zenodo.<record-id>
+# DOI of this version, minted by Zenodo when the GitHub release was published.
+doi: 10.5281/zenodo.24947972
 abstract: >-
   ImProc converts light- and electron-microscopy files from vendor formats to verified,
   lossless open outputs and records every step. It has three arms: lmproc (light microscopy,

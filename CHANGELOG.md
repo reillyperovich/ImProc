@@ -3,6 +3,12 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- The Zenodo DOI of ImProc 1.0.0, [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972): in
+  `CITATION.cff`, in the citation of `README.md` ("How to cite", and a DOI badge) and in `NOTICE`.
+
 ## 1.0.0 - 2026-12-07
 
 First public release, under the Apache License, Version 2.0.
