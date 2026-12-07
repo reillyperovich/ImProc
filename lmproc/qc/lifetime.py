@@ -70,7 +70,7 @@ from scipy import stats
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
-SCRIPT_VERSION = "lmproc.qc.lifetime (ImProc lmproc 1.0.0)"
+SCRIPT_VERSION = "lmproc.qc.lifetime (ImProc lmproc 1.0.1)"
 
 # ----------------------------------------------------------------------------------------------
 # configuration (every analytic constant in one place). The values below are the defaults; configure() sets them

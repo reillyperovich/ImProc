@@ -1,6 +1,6 @@
 # lmproc: light-microscopy arm
 
-Version 1.0.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.0.1. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
 IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
@@ -78,7 +78,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (249: 183 for the core package, 66 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (254: 188 for the core package, 66 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both in the conda
 environment; the environment variables `LMPROC_BF_JAR` and `LMPROC_JVM` point it elsewhere.

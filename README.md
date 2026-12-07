@@ -15,9 +15,9 @@ step is a named command; configuration lives outside the repository; sources are
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 249 unit tests on synthetic data ([handover](docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 254 unit tests on synthetic data ([handover](docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
-| &nbsp;&nbsp;[`emproc/vem/`](emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 136 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](docs/emproc/vem/HANDOVER.md)) |
+| &nbsp;&nbsp;[`emproc/vem/`](emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 139 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 69 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](docs/emproc/sem/HANDOVER.md)) |
 
 Which instruments, software and file formats the readers expect: [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md).
@@ -117,14 +117,15 @@ keeps its own terms.
 ## How to cite
 
 If you use ImProc in published work, please cite the release you used. Machine-readable citation metadata are in
-[CITATION.cff](CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.0.0:
+[CITATION.cff](CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.0.1:
 
 > Perovich, R. J. (2026). *ImProc: checked, repeatable processing of light- and electron-microscopy image data*
-> (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
+> (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
 This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
-on Zenodo; version 1.0.0 is [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972). To record exactly
-which software you used, cite the DOI of that version.
+on Zenodo, listed on the record of the DOI above; version 1.0.0 is
+[10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972). To record exactly which software you used, cite
+the DOI of that version.
 
 A manuscript describing ImProc is in preparation. Once it is published, please cite it as well; its reference will be
 added here and to [CITATION.cff](CITATION.cff).

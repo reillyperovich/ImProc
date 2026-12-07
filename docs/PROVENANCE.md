@@ -90,7 +90,7 @@ Output folders per command line:
 | `python -m lmproc` | one in `work_dir`, one in `output_root`, one in `analysis.output_root` (if set); a file is listed only in the innermost of these folders that contains it |
 | `python -m emproc.vem` (and the alias `python -m emproc`) | one in each step folder `<work_dir>/<step>/` that the run used (the `work_dir` itself holds only step folders) |
 | `python -m emproc.sem` | one in `work_dir` |
-| `python -m lmproc.qc <step>` | not yet written in 1.0.0; see "Status in 1.0.0" |
+| `python -m lmproc.qc <step>` | not yet written in 1.0.1; see "Status in 1.0.1" |
 
 ### 2. Inside image and document files (secondary)
 
@@ -184,7 +184,7 @@ folder while ImProc runs in it. When lmproc runs `catalog` again, it also moves 
 previous manifest among them, to `<work_dir>/_superseded/<UTC time>/`, so a superseded manifest can appear there as
 well as under the name given above.
 
-## Status in 1.0.0
+## Status in 1.0.1
 
 * `python -m emproc.sem` writes a manifest but embeds the record in none of its files (PNG or OME-TIFF).
   SEmProc's determinism test requires two runs into different folders to give byte-identical outputs,
@@ -194,6 +194,6 @@ well as under the name given above.
 
 ## Version history of the format
 
-* `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07).
+* `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07); unchanged in 1.0.1.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

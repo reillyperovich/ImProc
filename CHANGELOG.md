@@ -3,7 +3,10 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.0.1 - 2026-12-08
+
+Citation and installation. Nothing in how a file is read, converted, rendered or measured changes, so results of
+1.0.0 and 1.0.1 are the same; every pipeline can now be started from a pip installation.
 
 ### Added
 - Zenodo DOIs: [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) for all versions (the citation in `README.md` "How to cite", the

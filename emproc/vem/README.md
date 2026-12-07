@@ -1,6 +1,6 @@
 # vEmProc (emproc.vem): volume-electron-microscopy arm of emproc
 
-Version 1.0.0. Readers and checked processing steps for the files that a FIB-SEM slice-and-view run and a Dragonfly
+Version 1.0.1. Readers and checked processing steps for the files that a FIB-SEM slice-and-view run and a Dragonfly
 segmentation session leave behind. Tests run offline on synthetic data that they generate themselves.
 
 `python -m emproc` is a deprecated alias of `python -m emproc.vem` (it prints one line on stderr). The

@@ -6,7 +6,7 @@
 #           `python -m improc provenance ...`), and three console scripts.
 # Build   : python -m pip install build ; python -m build          (writes dist/*.whl and dist/*.tar.gz)
 # Install : see docs/INSTALL.md. Short form:
-#             pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc@v1.0.0"
+#             pip install "improc-microscopy[all] @ git+https://github.com/reillyperovich/ImProc@v1.0.1"
 # Name    : the PyPI name `improc` belongs to an unrelated project; the distribution is therefore
 #           called `improc-microscopy`. The import names (lmproc, emproc) are not changed by this.
 #
@@ -33,7 +33,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "improc-microscopy"
-version = "1.0.0"                                  # keep equal to lmproc.__version__ and emproc.__version__
+version = "1.0.1"                                  # keep equal to lmproc.__version__ and emproc.__version__
 description = "Checked, repeatable processing of light- and electron-microscopy files: lossless vendor-to-OME-TIFF conversion with verification, calibrated renders, intensity/spectral/FLIM analysis and quality control (lmproc), volume EM and 2D SEM processing (emproc)."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
@@ -119,15 +119,15 @@ all = [
 lmproc = "lmproc.cli:main"          # same as: python -m lmproc     (light microscopy pipeline)
 vemproc = "emproc.vem.cli:main"     # same as: python -m emproc.vem (volume EM, vEmProc)
 semproc = "emproc.sem.cli:main"     # same as: python -m emproc.sem (2D SEM, SEmProc)
-# No `improc` console script in 1.0.0: `python -m improc` (improc.cli) manages provenance only and does
+# No `improc` console script: `python -m improc` (improc.cli) manages provenance only and does
 # not dispatch to the arms. Add one here if a top-level dispatcher is created.
 
 [project.urls]
 Homepage = "https://github.com/reillyperovich/ImProc"
 Source = "https://github.com/reillyperovich/ImProc"
 Documentation = "https://github.com/reillyperovich/ImProc#readme"
-Installation = "https://github.com/reillyperovich/ImProc/blob/v1.0.0/docs/INSTALL.md"
-Changelog = "https://github.com/reillyperovich/ImProc/blob/v1.0.0/CHANGELOG.md"
+Installation = "https://github.com/reillyperovich/ImProc/blob/v1.0.1/docs/INSTALL.md"
+Changelog = "https://github.com/reillyperovich/ImProc/blob/v1.0.1/CHANGELOG.md"
 Issues = "https://github.com/reillyperovich/ImProc/issues"
 "Author ORCID" = "https://orcid.org/0009-0002-2767-9060"
 "Author GitHub" = "https://github.com/reillyperovich"

@@ -32,4 +32,4 @@ Requires: Python >= 3.11, numpy, pandas, scipy, tifffile, matplotlib, pillow, py
 per-pixel phasor maps); requests (references --online only).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-__version__ = "1.0.0"
+__version__ = "1.0.1"
