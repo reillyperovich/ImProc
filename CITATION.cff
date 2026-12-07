@@ -17,8 +17,16 @@ repository-code: "https://github.com/reillyperovich/ImProc"
 license: Apache-2.0
 version: "1.0.0"
 date-released: 2026-12-07
-# DOI of this version, minted by Zenodo when the GitHub release was published.
-doi: 10.5281/zenodo.24947972
+# Zenodo DOI for all versions (always resolves to the latest release). Each release also has its
+# own DOI, listed under identifiers.
+doi: 10.5281/zenodo.24947971
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24947971
+    description: "All versions of ImProc (Zenodo concept DOI)"
+  - type: doi
+    value: 10.5281/zenodo.24947972
+    description: "ImProc version 1.0.0"
 abstract: >-
   ImProc converts light- and electron-microscopy files from vendor formats to verified,
   lossless open outputs and records every step. It has three arms: lmproc (light microscopy,

@@ -6,8 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
-- The Zenodo DOI of ImProc 1.0.0, [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972): in
-  `CITATION.cff`, in the citation of `README.md` ("How to cite", and a DOI badge) and in `NOTICE`.
+- Zenodo DOIs: [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) for all versions (the citation in `README.md` "How to cite", the
+  DOI badge, `NOTICE` and the `doi` of `CITATION.cff`) and [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972) for version 1.0.0 (named in
+  the same places, and listed under `identifiers` in `CITATION.cff`).
 
 ## 1.0.0 - 2026-12-07
 

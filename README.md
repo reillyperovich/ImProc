@@ -1,6 +1,6 @@
 # ImProc
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24947972.svg)](https://doi.org/10.5281/zenodo.24947972)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24947971.svg)](https://doi.org/10.5281/zenodo.24947971)
 
 ImProc is a toolkit for checked, repeatable processing of light- and electron-microscopy files. It reads the
 files that microscope vendors' software writes, converts them losslessly to open formats (OME-TIFF), renders
@@ -118,7 +118,11 @@ If you use ImProc in published work, please cite the release you used. Machine-r
 [CITATION.cff](CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.0.0:
 
 > Perovich, R. J. (2026). *ImProc: checked, repeatable processing of light- and electron-microscopy image data*
-> (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947972
+> (Version 1.0.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
+
+This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
+on Zenodo; version 1.0.0 is [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972). To record exactly
+which software you used, cite the DOI of that version.
 
 A manuscript describing ImProc is in preparation. Once it is published, please cite it as well; its reference will be
 added here and to [CITATION.cff](CITATION.cff).
