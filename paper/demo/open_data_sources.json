@@ -1,0 +1,171 @@
+{
+ "about": "Public files used by paper/demo/run_open_data_demo.py. Each is fetched from a public git repository at a fixed commit by paper/demo/fetch_open_data.py and checked against the SHA-256 listed here. No file is redistributed with ImProc. Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060",
+ "sources": [
+  {
+   "key": "phasorpy-data",
+   "git": "https://github.com/phasorpy/phasorpy-data",
+   "commit": "e3e5dcf4c989a60a7c943dbdf5591f5b2b7221be",
+   "licence": "CC-BY-4.0",
+   "licence_evidence": "figshare_22336594/license.txt in the repository at this commit",
+   "cite": "Urbanska M, Garcia-Arcos JM (2023). FLIM testdata. figshare. https://doi.org/10.6084/m9.figshare.22336594.v1",
+   "images_may_be_shown": true,
+   "files": [
+    {
+     "path": "figshare_22336594/FLIM_testdata.lif",
+     "to": "lm/flim_testdata/FLIM_testdata.lif",
+     "sha256": "902d8fa6cd39da7cf062b32d43aab518fa2a851eab72b4bd8b8eca1bad591850",
+     "what": "Leica LAS X project with one fluorescence-lifetime acquisition"
+    },
+    {
+     "path": "figshare_22336594/FLIM_testdata.lif.ptu",
+     "to": "ptu/FLIM_testdata.lif.ptu",
+     "sha256": "c85792b25d0b274f1484e490c99aa19052ab8e48e4e5022aabb1f218cd1123b6",
+     "what": "PicoQuant PTU export of the same acquisition"
+    }
+   ]
+  },
+  {
+   "key": "readlif",
+   "git": "https://github.com/Arcadia-Science/readlif",
+   "commit": "9bfd7e5edf1b7ac67806a0ec11223bb9368c4b20",
+   "licence": "GPL-3.0",
+   "licence_evidence": "LICENSE of the repository; tests/artifacts/README.MD describes the files and states no separate licence",
+   "cite": "readlif test artifacts, https://github.com/Arcadia-Science/readlif (tests/artifacts)",
+   "images_may_be_shown": false,
+   "files": [
+    {
+     "path": "tests/artifacts/xyzt-example/xyzt-example.lif",
+     "to": "lm/lif_examples/xyzt-example.lif",
+     "sha256": "5d0fbf0663109dc958169ba78ffa9c250a53571bf29267cef82a480247aeed6c",
+     "what": "Leica LAS X, one image, 2 channels x 3 slices x 3 time points"
+    },
+    {
+     "path": "tests/artifacts/xz-example/xz-example.lif",
+     "to": "lm/lif_examples/xz-example.lif",
+     "sha256": "1b69f2a44d82992d675cb7b7666c32593ea688166bc887e1f1158583cad2cb1b",
+     "what": "Leica LAS X, three XZ scans"
+    },
+    {
+     "path": "tests/artifacts/misc/LeicaLASX_wavelength-sweep_example.lif",
+     "to": "lm/lif_examples/LeicaLASX_wavelength-sweep_example.lif",
+     "sha256": "53900e932752b2001ebb9492b05af31d580d3a19d9a40742b46b47fdc2c8410c",
+     "what": "Leica LAS X, three lambda scans"
+    },
+    {
+     "path": "tests/artifacts/misc/new_lasx.lif",
+     "to": "lm/lif_examples/new_lasx.lif",
+     "sha256": "addb6c6d82841d9980293be5cb0d4e025f30e4df3395398306b6436853889e78",
+     "what": "Leica LAS X, one image, 2 channels x 39 slices"
+    },
+    {
+     "path": "tests/artifacts/xyzt-example/expected-outputs/c0z0t0.tif",
+     "to": "reference/xyzt-example/c0z0t0.tif",
+     "sha256": "aaddb7a760dc08f61630a10e9710cd89a485c0f0a2915f5466a64e7442cfd3c5",
+     "what": "reference plane kept by the readlif project"
+    },
+    {
+     "path": "tests/artifacts/xyzt-example/expected-outputs/c0z2t0.tif",
+     "to": "reference/xyzt-example/c0z2t0.tif",
+     "sha256": "87951ca2cdb10b4cb333dd7227aa0b2c9d8bebca37c70201bd14bc7e7094c193",
+     "what": "reference plane kept by the readlif project"
+    },
+    {
+     "path": "tests/artifacts/xyzt-example/expected-outputs/c0z2t2.tif",
+     "to": "reference/xyzt-example/c0z2t2.tif",
+     "sha256": "eb4b0d68eb4954d8c311088af8db98fa2c45f32ca6b706e487fea870a57e1b8d",
+     "what": "reference plane kept by the readlif project"
+    },
+    {
+     "path": "tests/artifacts/xyzt-example/expected-outputs/c1z0t0.tif",
+     "to": "reference/xyzt-example/c1z0t0.tif",
+     "sha256": "3b2fd65d68aed4511262c4dfbc011dc1bc42df74fed0c4f1b9c8a8f3b914c81f",
+     "what": "reference plane kept by the readlif project"
+    },
+    {
+     "path": "tests/artifacts/xz-example/expected-outputs/c0t0.tif",
+     "to": "reference/xz-example/c0t0.tif",
+     "sha256": "b72cb12d09199f878bbd5b6f5ca2ef37d27a515ffafeb92ec0e10c559b68282c",
+     "what": "reference plane kept by the readlif project"
+    },
+    {
+     "path": "tests/artifacts/xz-example/expected-outputs/c1t8.tif",
+     "to": "reference/xz-example/c1t8.tif",
+     "sha256": "5ef9988f6eef47c9ab8946b676b38de411fd1abf60328b62a43f65b1ec7fc002",
+     "what": "reference plane kept by the readlif project"
+    }
+   ]
+  },
+  {
+   "key": "rosettasciio",
+   "git": "https://github.com/hyperspy/rosettasciio",
+   "commit": "36833d2ee47bf8932665263fe9ef84fa3b98ec9e",
+   "licence": "GPL-3.0",
+   "licence_evidence": "COPYING.txt of the repository; the test data carry no separate licence",
+   "cite": "RosettaSciIO test data, https://github.com/hyperspy/rosettasciio (rsciio/tests/data/tiff)",
+   "images_may_be_shown": false,
+   "files": [
+    {
+     "path": "rsciio/tests/data/tiff/tiff_Zeiss_SEM.zip",
+     "to": "_archives/tiff_Zeiss_SEM.zip",
+     "unzip_to": "sem/zeiss",
+     "sha256": "a4b4532fef22e9222682429dbe4723fff62e82bcaf17ad5142122c9999217950",
+     "what": "three Zeiss SmartSEM TIFF files, one of them with two pages",
+     "members": {
+      "test_tiff_Zeiss_SEM_1k.tif": "c6c20b1f01fc33f23c3267941fb86748b3bc9414c38325873d450d8a6d23ece7",
+      "test_tiff_Zeiss_SEM_512pix.tif": "3ff2ed5eb9fc1e75cf2188bd4aa11bba1cc82496e1084303bc8685aa1de99431",
+      "ZEISS_SEM_multipage.tif": "c0b4a4b3335f8727612571171da2be55f331d14e853e4cd69b2c929075dd9804"
+     }
+    },
+    {
+     "path": "rsciio/tests/data/tiff/tiff_FEI_Helios.zip",
+     "to": "_archives/tiff_FEI_Helios.zip",
+     "unzip_to": "sem/fei",
+     "sha256": "eb9e82342152ffd55024356cefdfeffc6c37159172e99e320132e9228f8c5e82",
+     "what": "five TIFF files of a vendor that SEmProc does not support (a negative control)",
+     "members": {
+      "FEI-Helios-Ebeam-16bits.tif": "d50b936714a2ef2c2ebf4afa8b33526970e24097c1934e5a51681fe262b88255",
+      "FEI-Helios-Ebeam-8bits.tif": "de85e8d4ebb1cd039259953dae0b4c986d15e49ce521b94d2be98374baf9a9cd",
+      "FEI-Helios-navcam-with-no-IRBeam-bad-floats.tif": "4720e21736fe80832d893918cf3cda028adb752267c4b232b0fced2f6bc570b2",
+      "FEI-Helios-navcam-with-no-IRBeam.tif": "2fe94c6b8cdfe01212e5add8033fcc2c759474071320cdb73ab834681b07e351",
+      "FEI-Helios-navcam.tif": "b7c1a8a12fc540ebe35f6777c44d903c6d791ce252568071210b7f77c8285848"
+     }
+    }
+   ]
+  },
+  {
+   "key": "mrcfile",
+   "git": "https://github.com/ccpem/mrcfile",
+   "commit": "a2a8c6b569a57b7f18b023b5056fa7a14f2f99c2",
+   "licence": "BSD-3-Clause",
+   "licence_evidence": "LICENSE.txt of the repository; the test data carry no separate licence",
+   "cite": "Burnley T, Palmer CM, Winn M (2017). Recent developments in the CCP-EM software suite. Acta Cryst. D73:469-477; test data at https://github.com/ccpem/mrcfile (tests/test_data)",
+   "images_may_be_shown": false,
+   "files": [
+    {
+     "path": "tests/test_data/epu2.9_example.mrc",
+     "to": "vem/mrc/epu2.9_example.mrc",
+     "sha256": "c52b35f70216ba6ffed7523c70810806117676f463ee4f15c1da18697caf8653",
+     "what": "MRC file with an extended header"
+    },
+    {
+     "path": "tests/test_data/fei-extended.mrc",
+     "to": "vem/mrc/fei-extended.mrc",
+     "sha256": "e9f168012031b3a6ea47fbed8eca8b9c8a040b4d1f4fbb2e3326bdb6d9307efe",
+     "what": "MRC file with a vendor extended header"
+    },
+    {
+     "path": "tests/test_data/EMD-3197.map",
+     "to": "vem/mrc/EMD-3197.map",
+     "sha256": "351d5090d4c56eb5fc41796842ad64abecc238b8da6181f8857be5844dbbc262",
+     "what": "MRC-format map with the extension .map"
+    },
+    {
+     "path": "tests/test_data/EMD-3001.map",
+     "to": "vem/mrc/EMD-3001.map",
+     "sha256": "c423c29e4704aaadcb6c10c954295f826de86ca7f6e3fb8a479a73da9949e32a",
+     "what": "MRC-format map with the extension .map"
+    }
+   ]
+  }
+ ]
+}

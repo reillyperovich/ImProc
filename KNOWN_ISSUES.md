@@ -1,4 +1,4 @@
-# Known issues in ImProc 1.0.1
+# Known issues in ImProc 1.1.0
 
 This file lists what is known not to work as documented, or not to be checked yet, in this release. Each entry
 states what happens, what the user sees, and what to do until it is fixed. Entries leave this file when a
@@ -6,6 +6,9 @@ release fixes them; the fix is then recorded in [CHANGELOG.md](CHANGELOG.md). Th
 not change, so that a number quoted elsewhere keeps pointing at the same issue.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
+
+Fixed in 1.1.0 and no longer listed: entry 4 (two metadata checks of `convert` did not decide the result). Entry
+12 is rewritten: a pixel size that disagrees with the stored field width is no longer passed on.
 
 ## LmProc (light microscopy)
 
@@ -38,15 +41,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - What the user sees: unrelated experiments acquired on one day share one output folder name. File names inside
   it stay distinct (output names that would collide get a distinguishing suffix; see the changelog).
 - Until fixed: put each session's files in a subfolder of the source folder, named for the session.
-
-### 4. Two metadata checks of `convert` are recorded but do not decide the result
-
-- What happens: `conversion.json` records whether the channel names and `PhysicalSizeX` are present in the
-  OME-XML written, and the `PhysicalSizeX` that Bio-Formats reads back. These three values are not part of the
-  pass or fail decision. The decision rests on: plane count, shape, pixel type, every plane's SHA-256 by two
-  independent readers, channel names read back by Bio-Formats, and OME schema validity.
-- Until fixed: for a quantitative use of the pixel size, read `checks.physical_size_x_um` in `conversion.json`
-  and compare it with the acquisition software.
 
 ### 5. The scale bar may use the vendor pixel size where the OME-XML holds another value
 
@@ -103,16 +97,19 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 ## SEmProc (2D SEM)
 
-### 12. A pixel size that disagrees with the stored field width is flagged, not failed
+### 12. A pixel size is cross-checked only where a field width is stored
 
-- What happens: when the pixel size and the stored field width of a micrograph differ by more than 0.5 %, the
-  micrograph is flagged `mismatch` in the catalogue and counted in `report/summary.md`. It is still converted,
-  gets a scale bar from that pixel size, and the run exits 0.
+- What happens: the pixel size of a micrograph is compared with its stored field width. Since 1.1.0 a
+  disagreement above 0.5 % is no longer passed on: by default the micrograph is treated as uncalibrated, gets
+  no scale bar, and the run ends with exit code 1 (`catalog.on_calibration_mismatch`, see
+  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)). A micrograph that stores no field width
+  cannot be compared; its row reads `calibration_check = not_checked` and its pixel size is used as stored.
 - Zeiss SmartSEM: when the key `ap_image_pixel_size` is absent, `ap_pixel_size` is used, which SmartSEM defines
-  for a 1024-pixel raster; on wider frames the value is too large by columns/1024, and the cross-check with the
-  field width then reports `mismatch`. The catalogue column `pixel_size_source_key` names the key used.
-- Until fixed: do not measure on micrographs flagged `mismatch`, or on micrographs whose
-  `pixel_size_source_key` is `ap_pixel_size`, without checking the pixel size against the data bar.
+  for a 1024-pixel raster; on other frame widths the value is wrong by columns/1024, and the cross-check then
+  reports `mismatch`. The catalogue column `pixel_size_source_key` names the key used.
+- Until fixed: for micrographs that read `not_checked`, check the pixel size against the data bar before
+  measuring. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
+  one micrograph per session against its data bar before choosing either.
 
 ## All arms
 
@@ -144,6 +141,12 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 ## Limits of the checks done for this release
 
+- What the two read-backs of `convert` compare: every plane (SHA-256), the plane count, shape, pixel type,
+  channel names and pixel sizes. Other content of the OME-TIFF (the rest of the OME-XML text, bytes of the
+  TIFF structure that no reader interprets) is not compared by the read-backs. A change there after the run is
+  found by re-hashing the file against the run manifest (`improc.provenance.verify_manifest`), which covers
+  every byte.
+- A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
   models, software versions and acquisition modes are untested.

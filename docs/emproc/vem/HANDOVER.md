@@ -4,18 +4,20 @@ Read this first. Last updated 2026-12-06.
 
 ## State
 
-1. vEmProc (`emproc.vem`, emproc 1.0.1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
+1. vEmProc (`emproc.vem`, emproc 1.1.0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
-2. Tests: 139 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
+2. Tests: 143 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
    pinned environment: session container and run tables (`test_caifz`, 24), command line and configuration checks
    (`test_cli`, 25), MRC, depth-resampling sidecar, noise and STL readers (`test_readers`, 15), the `session-read` step
    with its hard checks and layout controls (`test_session_read`, 9), the other steps (`test_steps`, 32), the
    export macro outside Dragonfly, against a stand-in object model, with `export-compare` on its output
    (`test_macro`, 12), and the failure paths: a truncated or unreadable volume, a missing or wrong-length sidecar, an
    unrequested session and a zero-filled resampled volume each end a run with exit code 1
-   (`test_failure_paths`, 19), and the export macro found in an installed package (`test_installed_macro`, 3).
-   The private-reference check and the installation check have 13 tests of their own in `tests/tools`.
+   (`test_failure_paths`, 19), the export macro found in an installed package (`test_installed_macro`, 3), and which
+   files the `mrc` step reads: `.map` and `.mrcs` with the MRC2014 stamp, others listed as skipped (`test_mrc_extensions`, 4).
+   The private-reference check and the installation check have 13 tests of their own in `tests/tools`, and the
+   evaluation scripts in `paper/` have 18.
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic

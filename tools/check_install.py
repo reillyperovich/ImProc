@@ -29,7 +29,7 @@ Outputs
     the user's own id is neither read nor created. Nothing is written to the installation.
 How to run (any folder OUTSIDE a clone; the Python of the environment that holds the installation)
     python <clone>/tools/check_install.py --repo <clone>              (expects the clone's version)
-    python <clone>/tools/check_install.py --expect-version 1.0.1
+    python <clone>/tools/check_install.py --expect-version 1.1.0
 Exit code
     0 every check passed; 1 at least one check failed; 2 wrong command line, or the packages are not installed.
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

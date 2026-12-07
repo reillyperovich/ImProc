@@ -60,14 +60,15 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 
 **Normalised core fields** (`micrographs.csv`, then the extra columns `serial_raw, pixel_sha256,
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
-pixel_size_source_key, calibration_check, calibration_rel_diff, status, message`).
+pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
+pixel_size_field_width_nm, calibration_decision, status, message`).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: instrument = text before the LAST `-`, serial = text after it (TODO: unconfirmed convention); no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster and is therefore too large by columns/1024 on wider frames: the calibration cross-check below then reports `mismatch`, and such a micrograph's pixel size and scale bar must not be used (see `KNOWN_ISSUES.md`) | `PixelSize` (nm) |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster and is therefore too large by columns/1024 on wider frames: the calibration cross-check below then reports `mismatch`, and no pixel size is passed on for such a micrograph unless the configuration names the value to use (see below and `KNOWN_ISSUES.md` 12) | `PixelSize` (nm) |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
@@ -91,8 +92,26 @@ the field name. `missing_fields.csv` gives every blank field with its reason (`a
 `unit_unknown:…`, `format_unknown:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
-width (height); `calibration_check = mismatch` above 0.5 %. A mismatch is recorded in
-`reader_notes.csv` and in the micrograph's row; it does not fail the micrograph or change the exit code.
+width (height); `calibration_check = mismatch` above 0.5 %, `ok` at or below it, `not_checked` when no
+field width is stored. Both candidate values are kept in every row: `pixel_size_header_nm` (the header
+key) and `pixel_size_field_width_nm` (field width / columns).
+
+**A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
+values contradict each other and the file cannot say which holds, so the configuration must:
+
+| value | pixel size passed on | scale bar | `calibration_decision` | exit code |
+|---|---|---|---|---|
+| `refuse` (default) | none: the micrograph is treated as uncalibrated | not drawn; reason in `scale_bars.csv` | `refused_mismatch` | 1 |
+| `field_width` | stored field width / columns | drawn | `field_width` | 0 |
+| `pixel_size` | the header key, as before 1.1.0 | drawn | `pixel_size_accepted` | 0 |
+
+Under `refuse` the micrograph is still converted and its pixels verified (the pixels are not in doubt); the
+OME-TIFF carries no `PhysicalSizeX`, `conversion.csv` records `calibration = refused_mismatch`, the reason
+is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fields.csv` with the reason
+`refused:calibration_mismatch`. A micrograph whose two values agree is not affected by the key, and reads
+`calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
+Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
+bar or a calibration specimen; the choice applies to every mismatching micrograph of the run.
 
 ### Data-bar algorithm (`emproc/sem/databar.py`, method `row_stats_v2`)
 
@@ -276,7 +295,7 @@ read from `.git` when available, timestamp).
 |---|---|---|
 | sources read-only | files opened `rb`; census (size, mtime, SHA-256) before/after; run with every source file read-only | yes |
 | lossless conversion | read-back pixel SHA-256 equals the source | yes |
-| calibration traceable | pixel size copied with its unit; field-width cross-check, mismatch > 0.5 % flagged | yes |
+| calibration traceable | pixel size copied with its unit; field-width cross-check; on a mismatch > 0.5 % no pixel size is passed on and the run ends with exit code 1, unless the configuration names the value to use | yes |
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json and improc_manifest.json | yes (two runs, identical bytes) |
 

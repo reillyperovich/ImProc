@@ -262,9 +262,18 @@ def run(cfg) -> int:
             micro.append(row)
             continue
         for k in fields.METADATA_FIELDS + ["serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
+                                           "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",
                                            "metadata_parser", "metadata_encoding"]:
             row[k] = info.get(k)
+        # A pixel size that contradicts the stored field width is not passed on unless the configuration says
+        # which of the two values holds. A refusal is an error row: the micrograph is still converted (its
+        # pixels are not in doubt) but without calibration, and the run ends with exit code 1.
+        refused = fields.apply_calibration_policy(row, cfg.get("catalog", "on_calibration_mismatch"))
+        if refused:
+            errors.add(r["file"], refused, id_=rid)
+            info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:calibration_mismatch"),
+                                                        ("pixel_size_y_nm", "refused:calibration_mismatch")])
         db = info["databar"]
         row.update(databar_present=db["present"], databar_first_row=db["first_row"],
                    databar_rows=db["rows"], valid_rows=db["valid_rows"],
@@ -278,7 +287,8 @@ def run(cfg) -> int:
             note_rows.append({"id": rid, "file": r["file"], "note": n})
         if row["calibration_check"] == "mismatch":
             note_rows.append({"id": rid, "file": r["file"],
-                              "note": f"pixel size and stored field width differ by {row['calibration_rel_diff']:.4%}"})
+                              "note": f"pixel size and stored field width differ by {row['calibration_rel_diff']:.4%}"
+                                      f" (decision: {row['calibration_decision']})"})
         if len(group) > 1:
             for c in group:
                 dup_rows.append({"set_id": f"F{set_no:05d}", "kind": "file", "sha256": sha, "id": rid,

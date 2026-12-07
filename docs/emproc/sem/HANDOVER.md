@@ -1,6 +1,6 @@
 # SEmProc handover — state, gaps, roadmap
 
-Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.sem 1.0.1.
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.sem 1.1.0.
 
 ## State
 

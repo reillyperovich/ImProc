@@ -1,4 +1,4 @@
-# Conda environment for lmproc 1.0.0 (ImProc repository, light-microscopy arm, including lmproc.qc).
+# Conda environment for lmproc 1.1.0 (ImProc repository, light-microscopy arm, including lmproc.qc).
 # Purpose : pins every package that lmproc, lmproc.qc, lmproc.tools and their tests import.
 # Create  : conda env create -f environment-lmproc.yml
 # Use     : conda activate lmproc   then, from the repository root,   python -m unittest discover -s tests/lmproc

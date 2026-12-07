@@ -76,7 +76,12 @@ run), with:
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding), so the
   manifest can be used to check that outputs have not changed since: `improc.provenance.verify_manifest(path)`
-  returns the list of missing or changed files.
+  returns the list of missing or changed files. A manifest that a later run moved to `_superseded/` is checked
+  against the folder it was written for, in both layouts named below (since 1.1.0; before, every file of such a
+  manifest was reported as missing). A file that the later run replaced is then reported as changed, which is
+  correct: the superseded manifest describes the earlier run. Where lmproc archived the earlier tables beside the
+  manifest (`_superseded/<UTC time>/`), those archived copies are the ones checked.
+  `verify_manifest(path, base=<folder>)` names the folder explicitly, for a manifest that was copied elsewhere.
 * `embedded` says whether the record was also embedded in the file, or why not (`null`: not an embeddable
   format, or written by another process).
 * Files unchanged by the run (for example series skipped because already converted), previous versions
@@ -90,7 +95,7 @@ Output folders per command line:
 | `python -m lmproc` | one in `work_dir`, one in `output_root`, one in `analysis.output_root` (if set); a file is listed only in the innermost of these folders that contains it |
 | `python -m emproc.vem` (and the alias `python -m emproc`) | one in each step folder `<work_dir>/<step>/` that the run used (the `work_dir` itself holds only step folders) |
 | `python -m emproc.sem` | one in `work_dir` |
-| `python -m lmproc.qc <step>` | not yet written in 1.0.1; see "Status in 1.0.1" |
+| `python -m lmproc.qc <step>` | not yet written in 1.1.0; see "Status in 1.1.0" |
 
 ### 2. Inside image and document files (secondary)
 
@@ -184,7 +189,7 @@ folder while ImProc runs in it. When lmproc runs `catalog` again, it also moves 
 previous manifest among them, to `<work_dir>/_superseded/<UTC time>/`, so a superseded manifest can appear there as
 well as under the name given above.
 
-## Status in 1.0.1
+## Status in 1.1.0
 
 * `python -m emproc.sem` writes a manifest but embeds the record in none of its files (PNG or OME-TIFF).
   SEmProc's determinism test requires two runs into different folders to give byte-identical outputs,
@@ -194,6 +199,6 @@ well as under the name given above.
 
 ## Version history of the format
 
-* `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07); unchanged in 1.0.1.
+* `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07); unchanged in 1.0.1 and 1.1.0.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

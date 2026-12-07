@@ -23,6 +23,11 @@ exclude_globs: []
 catalog:
   hash: sha256                                  # only sha256 is implemented
   sidecar_encodings: [utf-16, utf-8, cp1252]    # encodings accepted for Hitachi [SemImageFile] sidecars
+  # A micrograph whose pixel size and stored field width disagree by more than 0.5 %:
+  #   refuse       treated as uncalibrated: no physical pixel size, no scale bar, exit code 1 (default)
+  #   field_width  the pixel size implied by the stored field width is used (you state that the width holds)
+  #   pixel_size   the pixel size of the header key is used, as before 1.1.0 (you state that the key holds)
+  on_calibration_mismatch: refuse
 
 databar:
   method: auto                                  # auto = detect burned-in bars (WORKFLOW.md); none = do not detect

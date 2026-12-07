@@ -8,12 +8,16 @@ Purpose
     promises. Files that are still being transferred (or were truncated) show
     complete == False and must not be analysed; such a file, or one whose header cannot be read,
     makes the step return 1 (FAILED) after the table is written. Format notes: see emproc.vem.mrc.
+    Since 1.1.0, files named .map or .mrcs are read as well when their header carries the "MAP "
+    stamp of MRC2014 (before 1.1.0 only .mrc was read). A .map or .mrcs file without the stamp is another
+    format: it is listed in mrc_skipped_not_mrc.csv and is not a failure.
 
 Inputs (configuration section `mrc`; the section may be empty: `mrc: {}`)
     inventory_csv   optional; inventory table to read. Default: <work_dir>/inventory/inventory.csv
                     as written by the step `inventory`, which must have been run first.
 Outputs (<work_dir>/mrc/)
-    mrc_headers.csv   one row per .mrc file: path, GiB, modified, nx, ny, nz, mode,
+    mrc_skipped_not_mrc.csv   path of every .map or .mrcs file without the MRC stamp (may be empty)
+    mrc_headers.csv   one row per MRC file: path, GiB, modified, nx, ny, nz, mode,
                       voxel_x_nm, voxel_y_nm, voxel_z_nm, ext_header_bytes, has_map_stamp,
                       expected_bytes, actual_bytes, complete (and `error` when a header could
                       not be read)
@@ -28,6 +32,7 @@ import pandas as pd
 
 from emproc.vem.mrc import read_mrc_header
 
+MRC_EXTENSIONS = (".mrc", ".mrcs", ".map")      # .mrc always; .mrcs and .map only with the "MAP " stamp
 HEADER_COLUMNS = ["path", "GiB", "modified", "nx", "ny", "nz", "mode", "voxel_x_nm", "voxel_y_nm", "voxel_z_nm",
                   "ext_header_bytes", "has_map_stamp", "expected_bytes", "actual_bytes", "complete"]
 
@@ -48,13 +53,20 @@ def run(cfg) -> int:
     out = cfg.out_dir("mrc")
     inv = inventory_table(cfg, "mrc")
     rows = []
-    for _, r in inv[inv.ext == ".mrc"].iterrows():
+    not_mrc = []
+    for _, r in inv[inv.ext.isin(MRC_EXTENSIONS)].iterrows():
         path = os.path.join(r.root, r.reldir, r["name"])
         try:
             hd = read_mrc_header(path)
         except Exception as e:  # keep going; record the failure
             hd = dict(error=str(e))
+        # The extension .map is also used by formats that are not MRC. Such a file is told apart by the
+        # "MAP " stamp of the MRC2014 header: without it, a .map file is listed as skipped and is not a failure.
+        if r.ext != ".mrc" and not hd.get("has_map_stamp"):
+            not_mrc.append(path)
+            continue
         rows.append(dict(path=path, GiB=round(r.bytes / 2**30, 2), modified=r.modified, **hd))
+    pd.DataFrame({"path": not_mrc}).to_csv(out / "mrc_skipped_not_mrc.csv", index=False)
     df = pd.DataFrame(rows) if rows else pd.DataFrame(columns=HEADER_COLUMNS)
     df.to_csv(out / "mrc_headers.csv", index=False)
     if len(df) and "complete" in df:
@@ -63,7 +75,9 @@ def run(cfg) -> int:
         incomplete = int((df.complete != True).sum())  # noqa: E712  (NaN marks an unreadable header)
     else:
         incomplete = len(df)
-    print(f"\n{len(df)} MRC files; incomplete or unreadable: {incomplete}")
+    print(f"\n{len(df)} MRC files; incomplete or unreadable: {incomplete}"
+          + (f"; {len(not_mrc)} file(s) named .map or .mrcs without the MRC stamp skipped (mrc_skipped_not_mrc.csv)"
+             if not_mrc else ""))
     print(f"wrote {out / 'mrc_headers.csv'}")
     if incomplete:
         print(f"FAILED: {incomplete} MRC file(s) incomplete or with an unreadable header "

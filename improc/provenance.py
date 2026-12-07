@@ -723,13 +723,39 @@ def write_manifest(output_dir, files, rec: dict) -> Path:
     return target
 
 
-def verify_manifest(path) -> list[str]:
-    """Problems found when re-hashing the files listed in a manifest ([] = every file matches)."""
+def manifest_base(path) -> Path:
+    """The folder that the paths of a manifest are relative to.
+
+    A manifest lists paths relative to the output folder it was written in. When a later run replaces it, the
+    earlier manifest is moved into a `_superseded` folder of that output folder (as
+    `_superseded/<UTC>_<random>__improc_manifest.json`, or by a pipeline's own housekeeping as
+    `_superseded/<UTC>/improc_manifest.json`). For such a file the base is the folder that holds `_superseded`,
+    not the folder the file now lies in."""
     path = Path(path)
+    for parent in (path.parent, path.parent.parent):
+        if parent.name == "_superseded":
+            return parent.parent
+    return path.parent
+
+
+def verify_manifest(path, base=None) -> list[str]:
+    """Problems found when re-hashing the files listed in a manifest ([] = every file matches).
+
+    base: the folder the listed paths are relative to; None = manifest_base(path), which also resolves a
+    manifest that has been moved to `_superseded` (before 1.1.0 every file of such a manifest was reported as missing).
+    A file that a later run has replaced is reported as changed: it is no longer the file that this run wrote.
+    Exception: a manifest archived as `_superseded/<UTC>/improc_manifest.json` lies beside copies of the tables
+    of its run (lmproc copies them there before rewriting them); a listed file that has such a copy is checked
+    against the copy, which is the file the earlier run wrote."""
+    path = Path(path)
+    root = Path(base) if base is not None else manifest_base(path)
+    archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
     doc = json.loads(path.read_text(encoding="utf-8"))
     problems = []
     for e in doc["files"]:
-        p = path.parent / e["path"]
+        p = root / e["path"]
+        if archived is not None and (archived / e["path"]).is_file():
+            p = archived / e["path"]
         if not p.is_file():
             problems.append(f"{e['path']}: missing")
         elif p.stat().st_size != e["size"] or file_sha256(p) != e["sha256"]:

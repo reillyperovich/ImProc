@@ -17,7 +17,8 @@ Structure (template with comments: config/emproc/sem/pipeline.example.yaml)
     sources        list of folders scanned recursively, opened read-only        (required)
     work_dir       folder receiving every output, one sub-folder per step       (required)
     exclude_globs  glob patterns matched against the source-relative path (/)   (optional, [])
-    catalog        hash: sha256 ; sidecar_encodings: subset of [utf-16, utf-8, cp1252]
+    catalog        hash: sha256 ; sidecar_encodings: subset of [utf-16, utf-8, cp1252] ;
+                   on_calibration_mismatch: refuse | field_width | pixel_size
     databar        method: auto | none
     convert        compression: zlib | none ; write_original_metadata: true | false
     render         max_px: int >= 64 ; scale_bar_fraction: [min, max] with 0 < min < max < 1 ;
@@ -49,7 +50,8 @@ class ConfigError(ValueError):
 
 
 DEFAULTS: dict[str, dict] = {
-    "catalog": {"hash": "sha256", "sidecar_encodings": ["utf-16", "utf-8", "cp1252"]},
+    "catalog": {"hash": "sha256", "sidecar_encodings": ["utf-16", "utf-8", "cp1252"],
+                "on_calibration_mismatch": "refuse"},
     "databar": {"method": "auto"},
     "convert": {"compression": "zlib", "write_original_metadata": True},
     "render": {"max_px": 2048, "scale_bar_fraction": [0.10, 0.25], "series": [1, 2, 5]},
@@ -76,6 +78,7 @@ CHECKS = {
         "sidecar_encodings": (lambda v: isinstance(v, list) and len(v) > 0
                               and all(x in ("utf-16", "utf-8", "cp1252") for x in v),
                               "a non-empty list drawn from [utf-16, utf-8, cp1252]"),
+        "on_calibration_mismatch": _choice("refuse", "field_width", "pixel_size"),
     },
     "databar": {"method": _choice("auto", "none")},
     "convert": {"compression": _choice("zlib", "none"),

@@ -18,7 +18,7 @@ python -m emproc.sem --list-steps
 python -m unittest discover -s tests/emproc -t .
 ```
 
-`emproc/__init__.py` defines only `__version__` (1.0.1, shared by the sub-arms) and imports neither sub-arm.
+`emproc/__init__.py` defines only `__version__` (1.1.0, shared by the sub-arms) and imports neither sub-arm.
 `python -m emproc` without `--arms` is a deprecated alias of `python -m emproc.vem`, with the same options, output and
 exit code; it prints one deprecation line on stderr first.
 

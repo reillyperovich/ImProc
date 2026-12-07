@@ -22,4 +22,4 @@ read from the configuration of each arm.
 Requires: Python >= 3.11; the dependencies of each arm are listed in its package docstring.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-__version__ = "1.0.1"
+__version__ = "1.1.0"

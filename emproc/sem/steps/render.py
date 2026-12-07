@@ -59,6 +59,9 @@ def run(cfg) -> int:
             lo, hi = (float(v) for v in np.percentile(region, PERCENTILES))
             px_nm = num(m["pixel_size_x_nm"])
             img, facts = png.render_valid(region, lo, hi, px_nm, cfg.get("render", "max_px"), fr, series)
+            if m.get("calibration_decision") == "refused_mismatch":
+                facts["reason"] = ("pixel size and stored field width disagree: no scale bar drawn "
+                                   "(see catalog.on_calibration_mismatch)")
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
             png.write_png(pv, img)
             note = ""

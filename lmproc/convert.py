@@ -233,8 +233,55 @@ class Projector:
 # ---------------------------------------------------------------------------
 # verification with tifffile (independent of Bio-Formats)
 # ---------------------------------------------------------------------------
+_UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
+                "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
+
+
+def _same_size(a, b) -> bool:
+    """Two physical sizes in micrometres are the same value (the XML holds the full decimal form of a double)."""
+    return a is not None and b is not None and math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=0.0)
+
+
+def expected_physical_um(info: dict, enrich: dict | None = None) -> dict:
+    """The pixel sizes that the written OME-XML must hold: the value of the source as Bio-Formats gives it and,
+    only where Bio-Formats gives none, the vendor value that enrich_metadata() fills in."""
+    enrich = enrich or {}
+    return {ax: info.get(f"physical_size_{ax}_um") if info.get(f"physical_size_{ax}_um") is not None
+            else (float(enrich[f"physical_size_{ax}_um"]) if enrich.get(f"physical_size_{ax}_um") else None)
+            for ax in ("x", "y", "z")}
+
+
+def ome_xml_facts(xml: str) -> dict:
+    """Channel names and physical pixel sizes (in micrometres) of the first image of an OME-XML block.
+
+    Parsed as XML, so names with characters that XML escapes compare as the names they are. A size whose unit
+    is not in _UM_PER_UNIT is returned as None with its unit named in "units_not_compared"."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml)
+    pixels = next((e for e in root.iter() if e.tag.rsplit("}", 1)[-1] == "Pixels"), None)
+    if pixels is None:
+        raise ValueError("the OME-XML has no Pixels element")
+    names = [e.get("Name") for e in pixels if e.tag.rsplit("}", 1)[-1] == "Channel"]
+    sizes, skipped = {}, []
+    for ax in ("X", "Y", "Z"):
+        raw, unit = pixels.get(f"PhysicalSize{ax}"), pixels.get(f"PhysicalSize{ax}Unit", "µm")
+        if raw is None:
+            sizes[ax.lower()] = None
+        elif unit in _UM_PER_UNIT:
+            sizes[ax.lower()] = float(raw) * _UM_PER_UNIT[unit]
+        else:
+            sizes[ax.lower()] = None
+            skipped.append(f"{ax}:{unit}")
+    return {"channel_names": names, "physical_um": sizes, "units_not_compared": skipped}
+
+
 def verify_with_tifffile(path: str, info: dict, plane_hashes: list, band_rows: int,
-                         chans: list) -> dict:
+                         chans: list, physical_um: dict | None = None) -> dict:
+    """Read the written file back with tifffile and compare it with the source.
+
+    chans: the channel names that the file must hold ([] = none to compare). physical_um: the pixel sizes that
+    it must hold, {"x": .., "y": .., "z": ..} in micrometres; None = those of `info`. Since 1.1.0 the channel
+    names and the VALUES of the pixel sizes decide the result; before 1.1.0 it was only recorded whether they were present."""
     import tifffile
     out = {"reader": f"tifffile {tifffile.__version__}", "checks": {}}
     ok = True
@@ -270,10 +317,36 @@ def verify_with_tifffile(path: str, info: dict, plane_hashes: list, band_rows: i
         ome = tf.ome_metadata or ""
         out["checks"]["ome_xml_bytes"] = len(ome)
         out["checks"]["original_metadata_annotations"] = ome.count("OriginalMetadata")
-        names = [n for n in chans if n and n != "None"]
-        out["checks"]["channel_names_in_ome"] = all(f'Name="{_xml_escape(n)}"' in ome for n in names)
         out["checks"]["physical_size_x_in_ome"] = 'PhysicalSizeX="' in ome
         ok &= len(ome) > 0
+        want_px = physical_um if physical_um is not None else expected_physical_um(info)
+        try:
+            facts = ome_xml_facts(ome)
+        except Exception as err:                      # an OME-XML block that cannot be parsed verifies nothing
+            out["checks"]["ome_xml_parsed"] = f"{type(err).__name__}: {err}"[:200]
+            out["checks"]["channel_names_in_ome"] = False
+            ok = False
+        else:
+            out["checks"]["ome_xml_parsed"] = True
+            got = [_no_name(n) for n in facts["channel_names"]]
+            want = [_no_name(n) for n in chans]
+            # the names are compared one by one when the counts agree; otherwise every real name must be there
+            names_ok = (got == want) if len(got) == len(want) else all(n in got for n in want if n is not None)
+            out["checks"]["channel_names_in_ome"] = bool(names_ok)
+            out["checks"]["channel_names"] = facts["channel_names"]
+            ok &= names_ok
+            px = {}
+            for ax in ("x", "y", "z"):
+                w, g = want_px.get(ax), facts["physical_um"].get(ax)
+                not_compared = any(u.startswith(ax.upper() + ":") for u in facts["units_not_compared"])
+                # a size that the source has must be in the file with the same value; a unit outside the table
+                # is left to the Bio-Formats read-back, which converts every unit
+                same = True if (w is None or not_compared) else _same_size(w, g)
+                px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
+                ok &= same
+            out["checks"]["physical_size_um"] = px
+            if facts["units_not_compared"]:
+                out["checks"]["physical_size_units_not_compared"] = facts["units_not_compared"]
     out["passed"] = bool(ok)
     return out
 
@@ -312,8 +385,12 @@ def ome_xml_with_tiffdata(service, meta, zct, filename):
     return xml.encode("utf-8"), valid
 
 
-def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows: int, names: list) -> dict:
-    """Re-open the OME-TIFF with Bio-Formats (the reader used by Fiji/QuPath)."""
+def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows: int, names: list,
+                           physical_um: dict | None = None) -> dict:
+    """Re-open the OME-TIFF with Bio-Formats (the reader used by Fiji/QuPath).
+
+    physical_um: the pixel sizes that the file must hold, in micrometres; None = those of `info`. Since 1.1.0 a
+    pixel size that the source has must read back with the same value; before 1.1.0 the value was only recorded."""
     out = {"reader": "Bio-Formats OMETiffReader", "checks": {}}
     ok = True
     with Source(path) as o:
@@ -329,6 +406,14 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
         # or the text "None"; all of these mean "no name" on BOTH sides. A real name is compared exactly.
         ok &= [_no_name(n) for n in oi["ome_channel_names"]] == [_no_name(n) for n in names]
         out["checks"]["physical_size_x_um"] = oi["physical_size_x_um"]
+        want_px = physical_um if physical_um is not None else expected_physical_um(info)
+        px = {}
+        for ax in ("x", "y", "z"):
+            w, g = want_px.get(ax), oi.get(f"physical_size_{ax}_um")
+            same = True if w is None else _same_size(w, g)
+            px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
+            ok &= same
+        out["checks"]["physical_size_um"] = px
         bad = []
         for i in range(len(plane_hashes)):
             h = hashlib.sha256()
@@ -458,8 +543,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 tw.write(a, rowsperstrip=max(1, min(H, 256)), **kw)
             plane_hashes.append(h.hexdigest())
     t_write = time.time() - t_start
-    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta))
-    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta))
+    want_px = expected_physical_um(info, enrich)
+    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px)
+    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px)
     ver["bioformats_readback"] = ver_bf
     ver["ome_xml_schema_valid"] = xml_valid
     ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid)

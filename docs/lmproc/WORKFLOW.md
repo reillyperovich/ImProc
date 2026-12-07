@@ -24,7 +24,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Guarantee | How it is enforced |
 |---|---|
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository |
-| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype and channel names must match |
+| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
 | Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
@@ -187,9 +187,13 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    cast: dtype, bit depth and every value are preserved.
 3. **Verification.** The file is written to `tif/_staging/` under its final name (Bio-Formats treats a file as
    OME-TIFF only when the UUID FileName in its XML matches). Then (a) tifffile reads every IFD: count, dtype, Y/X size and
-   SHA-256 per plane must match (whether the OME-XML carries the channel names and a pixel size is recorded in the
-   sidecar, and does not decide the result); (b) Bio-Formats reads the file as OME-TIFF: series count,
-   dimensions, channel names, SHA-256 per plane; (c) the OME-XML schema check of step 1 must have passed. Pass moves the
+   SHA-256 per plane must match, and the OME-XML of the file is parsed: its channel names must be the names
+   written and each pixel size (X, Y, Z) that the source has must be there with the same value (relative tolerance
+   1e-9, after conversion to micrometres; XML that cannot be parsed fails); (b) Bio-Formats reads the file as OME-TIFF:
+   series count, dimensions, channel names, pixel sizes with the same rule, SHA-256 per plane; (c) the OME-XML schema
+   check of step 1 must have passed. Before 1.1.0 the pixel size was recorded but did not decide the result, and tifffile's
+   read-back did not compare channel names. A pixel size in a unit that has no fixed length (`pixel`, `reference frame`)
+   is recorded under `physical_size_units_not_compared` and not compared. Pass moves the
    file into `tif/`; any failure renames it `<base>.FAILED.ome.tif`.
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
    point and, for time series, over Z and T. Planes whose longer side exceeds `render.max_png_px` are block-averaged by

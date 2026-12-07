@@ -83,6 +83,8 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
             f" between {dates[0]} and {dates[-1]}" if dates else "")
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
+    n_fw, n_acc, n_ref = (sum(1 for r in rows if r.get("calibration_decision") == d)
+                          for d in ("field_width", "pixel_size_accepted", "refused_mismatch"))
     decel = [r for r in rows if r["landing_energy_kv"]]
     p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
@@ -102,7 +104,15 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
          + f"; magnification {num_range(rows, 'magnification', 'x')}.",
          f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with a pixel size of "
          f"{num_range(rows, 'pixel_size_x_nm', 'nm')}, taken from the vendor metadata (SEmProc reports the "
-         "instrument calibration and does not verify it against a calibration specimen).",
+         "instrument calibration and does not verify it against a calibration specimen)."
+         + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with the stored field "
+            "width by more than 0.5 %, and the pixel size was taken from the field width as stated in the "
+            "configuration." if n_fw else "")
+         + (f" For {n_acc} micrograph{'s' if n_acc != 1 else ''} the header pixel size disagreed with the stored "
+            "field width by more than 0.5 % and was used as stated in the configuration." if n_acc else "")
+         + (f" {n_ref} micrograph{'s' if n_ref != 1 else ''} had a header pixel size that disagreed with the stored "
+            "field width by more than 0.5 %; no pixel size was used for them and they carry no scale bar."
+            if n_ref else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}; its rows "
           "were excluded from display scaling and image-quality measures but kept in the converted files. "
           if n_bar else "")
@@ -171,6 +181,9 @@ def run(cfg) -> int:
          f"| data bars detected | {count(micro, lambda r: r['databar_present'] == 'true')} |",
          f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'])} |",
          f"| pixel size and field width disagree (> 0.5 %) | {count(micro, lambda r: r['calibration_check'] == 'mismatch')} |",
+         f"| of these, treated as uncalibrated (no scale bar) | {count(micro, lambda r: r.get('calibration_decision') == 'refused_mismatch')} |",
+         f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
+         f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
     for step, rows, what in (("convert", conv, "converted and verified"), ("render", disp, "rendered"),
                              ("analyse", qual, "analysed")):

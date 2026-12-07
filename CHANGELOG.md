@@ -3,15 +3,60 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.1.0 - 2026-12-07
 
-### Added
-- Zenodo DOI of version 1.0.1, [10.5281/zenodo.24954176](https://doi.org/10.5281/zenodo.24954176), listed under
-  `identifiers` in `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+Four checks that earlier versions recorded now decide the result. They were found by running 1.0.0 on public
+vendor files and on output files damaged on purpose (1.0.1 processes files exactly as 1.0.0 does). A run that
+passed before gives the same outputs, except where noted under "Changed".
+
+### Changed
+- **SEmProc: a pixel size that contradicts the stored field width is no longer passed on** (known issue 12).
+  New key `catalog.on_calibration_mismatch` with the values `refuse` (default), `field_width` and `pixel_size`.
+  With `refuse`, a micrograph whose header pixel size and stored field width differ by more than 0.5 % is treated
+  as uncalibrated: it is converted and its pixels verified, the OME-TIFF carries no physical pixel size, no scale
+  bar is drawn (reason in `scale_bars.csv`), the reason is listed in `catalog/errors.csv`, and **the run ends
+  with exit code 1** (before: flagged, scale bar from the header value, exit code 0). `field_width` and
+  `pixel_size` name the value to use and end with exit code 0; `pixel_size` reproduces the earlier behaviour.
+  `micrographs.csv` gains the columns `pixel_size_header_nm`, `pixel_size_field_width_nm` and
+  `calibration_decision`; the column `calibration` of `conversion.csv` can also read `field_width`,
+  `pixel_size_accepted` or `refused_mismatch`; the report counts each decision and names it in the methods
+  paragraph. Micrographs whose two values agree are unaffected. Existing configuration files need no change.
+- **LmProc `convert`: both read-backs now compare the pixel sizes, and the tifffile read-back compares the channel
+  names** (known issue 4, now closed). A pixel size (X, Y, Z) that the source has must read back with the same
+  value (relative tolerance 1e-9, in micrometres) through tifffile's copy of the OME-XML and through Bio-Formats;
+  a missing or different value fails the conversion. The tifffile read-back parses the OME-XML (it searched the
+  text before) and fails when a channel name differs or the XML cannot be parsed. `conversion.json` gains
+  `checks.physical_size_um` (expected value, value read back and verdict per axis) in both read-backs,
+  `checks.ome_xml_parsed`, and `checks.physical_size_units_not_compared` for sizes in a unit without a fixed
+  length. A conversion that was accepted before with a wrong or missing pixel size in the file now fails; no
+  other result changes.
+- vEmProc `mrc`: files named `.map` or `.mrcs` are read when their header carries the `MAP ` stamp of MRC2014
+  (before, only `.mrc` was read, so deposited maps were left out without a message). A `.map` or `.mrcs` file
+  without the stamp is another format: it is listed in the new table `mrc/mrc_skipped_not_mrc.csv` and is not a
+  failure. A truncated `.map` with the stamp makes the step fail, as a truncated `.mrc` does.
 
 ### Fixed
 - Release date of 1.0.1 corrected to 2026-12-07, the day it was published, in `CITATION.cff` (`date-released`) and in
   this file. The files in the tag `v1.0.1`, and the Zenodo archive made from it, still say 2026-12-08.
+- `improc.provenance.verify_manifest` on a manifest that a later run moved to `_superseded/` reported every
+  listed file as missing, because paths were resolved against the folder the manifest had been moved to. The
+  paths are now resolved against the folder the manifest was written for (new function `manifest_base`; both
+  `_superseded/<UTC>_<random>__improc_manifest.json` and `_superseded/<UTC>/improc_manifest.json`), and tables
+  that lmproc archived beside such a manifest are checked as archived. New optional argument `base`.
+- SEmProc `render`: the reason given for a missing scale bar on a micrograph with a refused calibration names
+  the disagreement instead of "no pixel size in the vendor metadata".
+
+### Added
+- Zenodo DOI of version 1.0.1, [10.5281/zenodo.24954176](https://doi.org/10.5281/zenodo.24954176), listed under
+  `identifiers` in `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- Tests: `tests/emproc/sem/test_sem_calibration_policy.py` (10), `tests/emproc/vem/test_mrc_extensions.py` (4),
+  `tests/lmproc/test_readback_metadata.py` (13), and 5 tests of superseded manifests in
+  `tests/improc/test_provenance.py`. Totals: `tests/lmproc` 267, `tests/emproc` 232 (vEmProc 143, SEmProc 79),
+  `tests/improc` 49, `tests/tools` 31 (13 before, and the 18 tests of the evaluation scripts).
+- `paper/`: the scripts behind the evaluation of ImProc on public vendor files and on output files damaged on
+  purpose (demonstration, fault injection, run time, manifest re-check, figures), the table of public sources with
+  the commit and SHA-256 of each file, and the results of both rounds (1.0.0 and 1.1.0) in `paper/README.md`.
+  Nothing in `paper/` is imported by the packages, and no data file is kept in the repository.
 
 ## 1.0.1 - 2026-12-07
 

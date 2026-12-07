@@ -591,3 +591,73 @@ class TestVemCliEndToEnd(IsolatedConfig):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSupersededManifest(IsolatedConfig):
+    """1.1.0: a manifest that a later run moved to _superseded/ is checked against the folder it was written for."""
+
+    def write_twice(self):
+        out = self.dir / "out"
+        out.mkdir()
+        roots = [out]
+        before = pv.snapshot_roots(roots)
+        pv.start_run(b"config: first\n")
+        (out / "a.csv").write_text("x\n1\n", encoding="utf-8")
+        (out / "b.csv").write_text("y\n2\n", encoding="utf-8")
+        first = pv.write_run_manifests(roots, before, "lmproc", "convert")[0]
+        self.assertEqual(pv.verify_manifest(first), [])
+        before = pv.snapshot_roots(roots)
+        pv.start_run(b"config: second\n")
+        (out / "c.csv").write_text("z\n3\n", encoding="utf-8")
+        second = pv.write_run_manifests(roots, before, "lmproc", "render")[0]
+        moved = sorted((out / "_superseded").glob("*__" + pv.MANIFEST_NAME))
+        self.assertEqual(len(moved), 1)
+        return out, moved[0], second
+
+    def test_base_of_a_current_and_of_a_superseded_manifest(self):
+        out, moved, second = self.write_twice()
+        self.assertEqual(pv.manifest_base(second), out)
+        self.assertEqual(pv.manifest_base(moved), out)
+        # the layout that a pipeline's own housekeeping uses: _superseded/<UTC>/improc_manifest.json
+        self.assertEqual(pv.manifest_base(out / "_superseded" / "20300101T000000Z" / pv.MANIFEST_NAME), out)
+
+    def test_superseded_manifest_verifies_from_where_it_lies(self):
+        out, moved, second = self.write_twice()
+        self.assertEqual(sorted(e["path"] for e in json.loads(moved.read_text(encoding="utf-8"))["files"]), ["a.csv", "b.csv"])
+        self.assertEqual(pv.verify_manifest(moved), [])                       # before 1.1.0: both reported as missing
+        self.assertEqual(pv.verify_manifest(second), [])
+
+    def test_a_file_replaced_by_a_later_run_is_reported_as_changed(self):
+        out, moved, _second = self.write_twice()
+        (out / "a.csv").write_text("x\n999\n", encoding="utf-8")
+        self.assertEqual(pv.verify_manifest(moved), ["a.csv: changed"])
+        (out / "b.csv").unlink()
+        self.assertEqual(pv.verify_manifest(moved), ["a.csv: changed", "b.csv: missing"])
+
+    def test_an_explicit_base_wins(self):
+        out, moved, _second = self.write_twice()
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        self.assertEqual(pv.verify_manifest(moved, base=elsewhere), ["a.csv: missing", "b.csv: missing"])
+
+    def test_tables_archived_beside_a_superseded_manifest_are_the_ones_checked(self):
+        # lmproc copies the earlier tables and their manifest to _superseded/<UTC>/ before it rewrites them
+        out = self.dir / "out2"
+        (out / "reports").mkdir(parents=True)
+        roots = [out]
+        before = pv.snapshot_roots(roots)
+        pv.start_run(b"config: first\n")
+        (out / "series.csv").write_text("a\n1\n", encoding="utf-8")
+        (out / "reports" / "r.md").write_text("first", encoding="utf-8")
+        (out / "kept.bin").write_bytes(b"not archived, not rewritten")
+        first = pv.write_run_manifests(roots, before, "lmproc", "catalog")[0]
+        arch = out / "_superseded" / "20300101T000000Z"
+        (arch / "reports").mkdir(parents=True)
+        for rel in ("series.csv", "reports/r.md", pv.MANIFEST_NAME):
+            (arch / rel).write_bytes((out / rel).read_bytes())
+        (out / "series.csv").write_text("a\n2\n", encoding="utf-8")          # the later run rewrites the tables
+        (out / "reports" / "r.md").write_text("second", encoding="utf-8")
+        self.assertEqual(pv.verify_manifest(first), ["reports/r.md: changed", "series.csv: changed"])
+        self.assertEqual(pv.verify_manifest(arch / pv.MANIFEST_NAME), [])      # archived copies + the file left in place
+        (arch / "series.csv").write_text("a\n3\n", encoding="utf-8")
+        self.assertEqual(pv.verify_manifest(arch / pv.MANIFEST_NAME), ["series.csv: changed"])

@@ -1,6 +1,6 @@
 # lmproc: light-microscopy arm
 
-Version 1.0.1. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.1.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
 IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
@@ -60,7 +60,7 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Guarantee | How |
 |---|---|
 | Sources are read-only | source folders are only read; `output_root` is excluded from the scan; outputs go under `output_root`, `work_dir` and `config_dir` only |
-| Lossless conversion, proven | the SHA-256 of every plane, taken as Bio-Formats decodes it, must equal the SHA-256 of the same plane read back from the OME-TIFF by tifffile and by Bio-Formats; dtype and values are never changed |
+| Lossless conversion, proven | the SHA-256 of every plane, taken as Bio-Formats decodes it, must equal the SHA-256 of the same plane read back from the OME-TIFF by tifffile and by Bio-Formats; dtype and values are never changed. Both read-backs also compare the channel names and the pixel sizes with what was written (since 1.1.0) |
 | All vendor metadata kept | every vendor key/value Bio-Formats parses is stored as OME `OriginalMetadata` and in `<base>.original_metadata.json` |
 | Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten; the one correction, the cellSens emission-wavelength offset of Bio-Formats 8.0.0 (wavelengths shifted by one channel when a transmitted-light channel comes first), is applied only when the channel counts match; every change is listed in `metadata_corrections.csv` |
 | Valid OME | the OME-XML is validated against the OME schema before a file is accepted |
@@ -78,7 +78,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (254: 188 for the core package, 66 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (267: 201 for the core package, 66 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both in the conda
 environment; the environment variables `LMPROC_BF_JAR` and `LMPROC_JVM` point it elsewhere.

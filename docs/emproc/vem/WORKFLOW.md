@@ -52,7 +52,9 @@ are printed (measured values).
   recorded, never silently skipped, and a root, folder or file that cannot be read makes the step fail (exit code 1):
   the inventory is then incomplete.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
-  the file is complete. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
+  the file is complete. Files named `.mrc` are always read. Files named `.map` or `.mrcs` are read when their header
+  carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
+  that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
 - **`truez`**: a stack resampled onto a regular depth grid is not the raw data: each resampled slice is a weighted blend
   of two physical slices, and the weights are stored in a sidecar file. The step reports physical and resampled slice
@@ -106,7 +108,7 @@ written next to the sources and nothing is written into the repository. `<tag>` 
 | Step | Folder under `work_dir` | Files |
 |---|---|---|
 | `inventory` | `inventory/` | `inventory.csv`, `inventory_errors.csv`, `inventory_summary.csv` |
-| `mrc` | `mrc/` | `mrc_headers.csv` |
+| `mrc` | `mrc/` | `mrc_headers.csv`, `mrc_skipped_not_mrc.csv` |
 | `truez` | `truez/` | `z_interpolation_summary.csv`, `noise_vs_blend.csv`, `noise_regimes.csv` |
 | `session-index` | `session_index/` | `session_index_classes.csv`, `session_index_objects.csv` |
 | `session-read` | `session_read/` | `session_objects_<tag>.csv`, `reader_validation_<tag>.csv`, optional `export_<tag>/` (TIFF files and `export_manifest.csv`) |

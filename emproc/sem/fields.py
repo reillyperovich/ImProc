@@ -31,7 +31,10 @@ Purpose
       * Hitachi Date is MM/DD/YYYY (TODO: confirm against Hitachi documentation); a first field
         above 12 is a format_unknown.
     Calibration cross-check: pixel size x columns (rows) against the stored field width (height);
-    calibration_check = mismatch if they differ by more than 0.5 %.
+    calibration_check = mismatch if they differ by more than 0.5 %. What happens to a mismatch is decided
+    by apply_calibration_policy() from the configuration key catalog.on_calibration_mismatch: by default
+    the micrograph is treated as uncalibrated (no pixel size is passed on), because the two values in the
+    file contradict each other and the software cannot know which one holds.
 Inputs
     vendor ("zeiss" | "hitachi"), the reader's entries, image rows and columns
 Outputs
@@ -64,6 +67,7 @@ CORE_FIELDS = [
 EXTRA_FIELDS = [
     "serial_raw", "pixel_sha256", "source_index", "relpath", "folder", "n_vendor_keys", "metadata_parser",
     "metadata_encoding", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
+    "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
     "status", "message",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
@@ -336,8 +340,52 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int) 
     else:
         out["calibration_rel_diff"] = None
         out["calibration_check"] = "not_checked"
+    # Both candidate values are kept, whatever is decided: the value of the header key, and the value that the
+    # stored field width (or, without it, the field height) implies for the stored raster.
+    out["pixel_size_header_nm"] = px
+    if out.get("field_width_um") and cols:
+        out["pixel_size_field_width_nm"] = out["field_width_um"] * 1000.0 / cols
+    elif out.get("field_height_um") and rows:
+        out["pixel_size_field_width_nm"] = out["field_height_um"] * 1000.0 / rows
+    else:
+        out["pixel_size_field_width_nm"] = None
+    out["calibration_decision"] = "vendor" if px is not None else "missing"
     missing = sorted((f, r) for f, r in codes.items())
     return out, missing
+
+
+CALIBRATION_POLICIES = ("refuse", "field_width", "pixel_size")
+
+
+def apply_calibration_policy(values: dict, policy: str) -> str | None:
+    """Decide which pixel size a micrograph with calibration_check == mismatch passes on. Changes `values`.
+
+    refuse       (default) none: pixel_size_x_nm and pixel_size_y_nm become None, so the micrograph is converted
+                 without a physical pixel size and rendered without a scale bar. Returns the message for the
+                 step's error table, which makes the run end with exit code 1.
+    field_width  the value implied by the stored field width; the user has stated in the configuration that
+                 the field width holds.
+    pixel_size   the value of the header key, as before 1.1.0; the user has stated that the key holds.
+    A micrograph whose check is ok or not_checked is left as it is. Returns None when nothing was refused.
+    """
+    if policy not in CALIBRATION_POLICIES:
+        raise ValueError(f"unknown calibration policy {policy!r}")
+    if values.get("calibration_check") != "mismatch":
+        return None
+    header, width = values.get("pixel_size_header_nm"), values.get("pixel_size_field_width_nm")
+    if policy == "pixel_size":
+        values["calibration_decision"] = "pixel_size_accepted"
+        return None
+    if policy == "field_width" and width:
+        values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = width
+        values["calibration_decision"] = "field_width"
+        return None
+    values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = None
+    values["calibration_decision"] = "refused_mismatch"
+    return (f"pixel size of the header ({header:g} nm) and pixel size implied by the stored field width "
+            f"({width:g} nm) differ by {values['calibration_rel_diff']:.2%}: treated as uncalibrated (no physical "
+            "pixel size, no scale bar). State which value holds with catalog.on_calibration_mismatch: "
+            "field_width or pixel_size")
 
 
 def missing_column(missing: list[tuple[str, str]]) -> str:

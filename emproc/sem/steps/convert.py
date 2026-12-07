@@ -12,7 +12,10 @@ Purpose
     the data bar as an OME ROI), read it back and compare the pixel SHA-256 and the physical size, and
     check the OME-XML structure offline (emproc.sem.ometiff.check_structure).
     A micrograph without a vendor pixel size is converted without PhysicalSize (calibration =
-    missing); that is reported, not guessed.
+    missing); that is reported, not guessed. The same holds for a micrograph whose pixel size the
+    catalog step refused because it contradicts the stored field width (calibration =
+    refused_mismatch). The column `calibration` otherwise names where the value came from:
+    vendor, field_width or pixel_size_accepted (see catalog.on_calibration_mismatch).
 Inputs
     catalog/micrographs.csv, catalog/metadata_long.csv, the source files
 Outputs (<work_dir>/convert/)
@@ -79,7 +82,8 @@ def run(cfg) -> int:
                        pixel_match=v["pixel_match"], physical_size_x_um=px_um,
                        readback_physical_size_x_um=v["physical_size_x_um"],
                        readback_physical_size_y_um=v["physical_size_y_um"], physical_match=v["physical_match"],
-                       calibration="vendor" if px_um else "missing", n_vendor_keys=len(by_id.get(rid, [])),
+                       calibration=m.get("calibration_decision") or ("vendor" if px_um else "missing"),
+                       n_vendor_keys=len(by_id.get(rid, [])),
                        n_map_entries=v["n_map_entries"], databar_roi=bar is not None,
                        xml_replaced_chars=w["xml_replaced_chars"],
                        ome_structure="ok" if not v["structure_problems"] else "; ".join(v["structure_problems"]),
