@@ -3,7 +3,13 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.0.1 - 2026-12-08
+## Unreleased
+
+### Fixed
+- Release date of 1.0.1 corrected to 2026-12-07, the day it was published, in `CITATION.cff` (`date-released`) and in
+  this file. The files in the tag `v1.0.1`, and the Zenodo archive made from it, still say 2026-12-08.
+
+## 1.0.1 - 2026-12-07
 
 Citation and installation. Nothing in how a file is read, converted, rendered or measured changes, so results of
 1.0.0 and 1.0.1 are the same; every pipeline can now be started from a pip installation.
