@@ -8,7 +8,8 @@ The author requests that published work which uses ImProc cite it as:
   Perovich, R. J. (2026). ImProc: checked, repeatable processing of light- and electron-microscopy image data
   (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
-That DOI covers all versions. The DOI of version 1.0.0 is https://doi.org/10.5281/zenodo.24947972.
+That DOI covers all versions. The DOI of version 1.0.1 is https://doi.org/10.5281/zenodo.24954176;
+that of version 1.0.0 is https://doi.org/10.5281/zenodo.24947972.
 
 A manuscript describing ImProc is in preparation. Once it is published, please cite it as well
 (see "How to cite" in README.md, and CITATION.cff).

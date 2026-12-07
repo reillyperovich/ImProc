@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+- Zenodo DOI of version 1.0.1, [10.5281/zenodo.24954176](https://doi.org/10.5281/zenodo.24954176), listed under
+  `identifiers` in `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+
 ### Fixed
 - Release date of 1.0.1 corrected to 2026-12-07, the day it was published, in `CITATION.cff` (`date-released`) and in
   this file. The files in the tag `v1.0.1`, and the Zenodo archive made from it, still say 2026-12-08.

@@ -123,7 +123,8 @@ If you use ImProc in published work, please cite the release you used. Machine-r
 > (Version 1.0.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
 This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
-on Zenodo, listed on the record of the DOI above; version 1.0.0 is
+on Zenodo, listed on the record of the DOI above: version 1.0.1 is
+[10.5281/zenodo.24954176](https://doi.org/10.5281/zenodo.24954176) and version 1.0.0 is
 [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972). To record exactly which software you used, cite
 the DOI of that version.
 
