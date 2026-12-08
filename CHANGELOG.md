@@ -8,6 +8,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Zenodo DOI of version 1.1.0, [10.5281/zenodo.24957132](https://doi.org/10.5281/zenodo.24957132), listed under
   `identifiers` in `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- Publishing workflow `.github/workflows/publish.yml`: builds the source archive and the wheel of a release tag,
+  checks them (`twine check --strict`, the installation check of `tools/check_install.py`, every test suite with
+  the dependencies that pip resolves) and uploads them to PyPI, or of any ref to TestPyPI, with Trusted
+  Publishing (no stored token; signed attestations; an upload to PyPI waits for a maintainer's approval).
+  [docs/PUBLISHING.md](docs/PUBLISHING.md) describes the one-time set-up and the release steps for PyPI and
+  conda-forge. Nothing in the packages changes.
 
 ## 1.1.0 - 2026-12-07
 

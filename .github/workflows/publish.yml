@@ -1,0 +1,200 @@
+# ImProc publishing workflow: build the source archive and the wheel of a release and upload them to the
+# Python Package Index (PyPI) or to its test instance (TestPyPI) with Trusted Publishing.
+#
+# Purpose : one documented, repeatable route from a release tag to the files on PyPI, with no API token stored
+#           anywhere. PyPI trusts this repository, this file name and the GitHub environment named below; the
+#           upload job receives a short-lived OpenID Connect token from GitHub and exchanges it for a one-time
+#           upload token. Signed attestations (PEP 740) of each file are generated and uploaded with it.
+# Triggers: (1) a GitHub release is published (not a pre-release): build from the release tag, publish to PyPI;
+#           (2) by hand (Actions tab -> "publish" -> "Run workflow"): build any tag, branch or commit and publish
+#           it to TestPyPI, or build a release tag and publish it to PyPI.
+# Inputs  : the repository tree at the chosen ref. No secrets. Network: pip downloads the build tools and the
+#           dependencies of the installation check from PyPI.
+# Checks before any upload (job "build"; nothing is uploaded unless every check passes):
+#           * for PyPI, the ref is a tag v<version> and <version> equals the version in pyproject.toml;
+#           * python -m build writes exactly one .tar.gz and one .whl; the wheel is built FROM the source archive;
+#           * twine check --strict (metadata and the PyPI rendering of README.md);
+#           * the wheel installs with [all] into a new virtual environment and tools/check_install.py passes
+#             (every command of docs/INSTALL.md "Check the installation", from outside the clone);
+#           * every test suite passes with the dependencies that pip resolved from the wheel's metadata
+#             (Linux; the pinned conda environments are tested by tests.yml on Windows).
+# Outputs : the files are kept as the artifact "dist" (90 days) and their SHA-256 sums are written to the run
+#           summary, so the files on PyPI can be compared with this run.
+# Approval: the upload jobs run in the GitHub environments "testpypi" and "pypi". Give the environment "pypi" a
+#           required reviewer (Settings -> Environments -> pypi -> Required reviewers) so that no upload to PyPI
+#           starts without that person's approval. PyPI never accepts a second upload of a version's files.
+# Set-up  : docs/PUBLISHING.md (trusted publishers on PyPI and TestPyPI, the two environments, the release steps).
+# Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+name: publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build: a release tag (vX.Y.Z) for PyPI; any tag, branch or commit for TestPyPI"
+        required: true
+        default: main
+      index:
+        description: "Package index to upload to"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+
+# Nothing in this workflow writes to the repository.
+permissions:
+  contents: read
+
+# Two runs for the same ref never upload at the same time.
+concurrency:
+  group: publish-${{ github.event.release.tag_name || inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build and check
+    # A fork has no trusted publisher; its runs stop here.
+    if: github.repository == 'reillyperovich/ImProc' && (github.event_name != 'release' || !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+      # Inputs are passed to the scripts through the environment, never written into a script.
+      REF: ${{ github.event.release.tag_name || inputs.ref }}
+      INDEX: ${{ github.event_name == 'release' && 'pypi' || inputs.index }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"          # the version the test suites and lock files were run with
+
+      - name: Check the ref against the version in pyproject.toml
+        shell: bash
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "ref ${REF}, index ${INDEX}, pyproject.toml version ${version}, commit $(git rev-parse HEAD)"
+          if [ "${INDEX}" = "pypi" ]; then
+            # Only a tag v<version> goes to PyPI, and it must point at the commit that was checked out.
+            if [ "${REF}" != "v${version}" ]; then
+              echo "::error::PyPI uploads are built from the tag v${version} only; ref '${REF}' was given"; exit 1
+            fi
+            # A branch of the same name is not enough: the tag must exist on GitHub and name this commit.
+            # (ls-remote lists "<tag>^{}" = the commit only for an annotated tag; a lightweight tag is the commit.)
+            listed=$(git ls-remote --tags origin "refs/tags/${REF}" "refs/tags/${REF}^{}")
+            tag_commit=$(echo "${listed}" | awk '$2 ~ /\^\{\}$/ {print $1}')
+            [ -z "${tag_commit}" ] && tag_commit=$(echo "${listed}" | awk '{print $1}' | head -n 1)
+            if [ -z "${tag_commit}" ] || [ "${tag_commit}" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::tag ${REF} does not exist on GitHub or does not name the commit checked out"; exit 1
+            fi
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Build the source archive, then the wheel from it
+        shell: bash
+        run: |
+          # Fixed tool versions, so that a later run of the same ref uses the same build front-end.
+          python -m pip install --upgrade pip
+          python -m pip install "build==1.6.1" "twine==7.0.0"
+          # Time stamps inside the wheel are taken from the commit, so the wheel is byte-identical when
+          # rebuilt from the same commit with the same setuptools.
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python -m build --outdir dist .
+          ls -l dist
+          n_sdist=$(ls dist/*.tar.gz | wc -l); n_wheel=$(ls dist/*.whl | wc -l)
+          if [ "${n_sdist}" -ne 1 ] || [ "${n_wheel}" -ne 1 ]; then echo "::error::expected 1 sdist and 1 wheel"; exit 1; fi
+          case "$(basename dist/*.whl)" in
+            "improc_microscopy-${VERSION}-py3-none-any.whl") ;;
+            *) echo "::error::unexpected wheel name $(basename dist/*.whl)"; exit 1 ;;
+          esac
+
+      - name: twine check --strict
+        run: python -m twine check --strict dist/*
+
+      - name: Install the wheel into a new virtual environment and check the installation from outside the clone
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install "$(ls dist/*.whl)[all]"
+          "$RUNNER_TEMP/venv/bin/python" -m pip check
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/tools/check_install.py" --repo "$GITHUB_WORKSPACE"
+
+      - name: Test suites with the dependencies resolved from the wheel's metadata
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pip list
+          status=0
+          for arm in lmproc emproc improc tools; do
+            # tests/<x> that is a package (has __init__.py) is discovered from the repository root (-t .)
+            if [ -f "tests/${arm}/__init__.py" ]; then TOP="-t ."; else TOP=""; fi
+            "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s "tests/${arm}" ${TOP} > "ut_${arm}.txt" 2>&1 || status=1
+            tail -n 3 "ut_${arm}.txt"
+            n=$(grep -Eo '^Ran [0-9]+ tests?' "ut_${arm}.txt" | grep -Eo '[0-9]+' | tail -1)
+            echo "::notice title=tests/${arm}::Ran ${n:-0} tests"
+            if [ "${n:-0}" -eq 0 ]; then echo "::error::tests/${arm}: no tests discovered"; status=1; fi
+          done
+          if [ "${status}" -ne 0 ]; then cat ut_*.txt; fi
+          exit ${status}
+
+      - name: Record the SHA-256 of each file
+        shell: bash
+        run: |
+          {
+            echo "### improc-microscopy ${VERSION} from ${REF} ($(git rev-parse HEAD)), for ${INDEX}"
+            echo '```'
+            (cd dist && sha256sum *)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 90
+
+  testpypi:
+    name: upload to TestPyPI
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.index == 'testpypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/improc-microscopy/
+    permissions:
+      id-token: write                     # Trusted Publishing; only this job may request the token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          print-hash: true
+
+  pypi:
+    name: upload to PyPI
+    needs: build
+    if: github.event_name == 'release' || inputs.index == 'pypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi                          # give this environment a required reviewer (see the header)
+      url: https://pypi.org/project/improc-microscopy/
+    permissions:
+      id-token: write                     # Trusted Publishing; only this job may request the token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          print-hash: true
