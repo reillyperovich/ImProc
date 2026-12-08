@@ -1,4 +1,4 @@
-# Known issues in ImProc 1.1.0
+# Known issues in ImProc 1.1.1
 
 This file lists what is known not to work as documented, or not to be checked yet, in this release. Each entry
 states what happens, what the user sees, and what to do until it is fixed. Entries leave this file when a
