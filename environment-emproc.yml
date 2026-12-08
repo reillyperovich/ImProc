@@ -1,4 +1,4 @@
-# Conda environment for emproc 1.1.0 (ImProc repository).
+# Conda environment for emproc 1.1.1 (ImProc repository).
 # Purpose : pins every package that emproc, its tests and its figure script import.
 # Create  : conda env create -f environment-emproc.yml
 # Use     : conda activate emproc   then, from the repository root,   python -m unittest discover -s tests/emproc -t .

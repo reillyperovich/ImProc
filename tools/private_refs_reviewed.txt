@@ -3,8 +3,7 @@
 # e-mail addresses) are recorded here. Hits of a private deny-list are recorded with that list, outside this
 # repository, and passed to the tool with --reviewed.
 # pip requirement syntax ("name @ git+https://..."), which the e-mail pattern matches
-docs/INSTALL.md	e-mail address	52393f297e631189dc473acbdfa26f6110b700cc5c78d2b290b18024ee7b773d
-pyproject.toml	e-mail address	f6a8f2aaf7ded7161448a8c82794b86309912051cf4f03e07596a6aa871926d9
+docs/INSTALL.md	e-mail address	0ca2e6b8354919d60b232ab957d68abcc9c62ff5601aeac1ad4f9d65b51a38cc
 # a regular expression for a time stamp ("T\d\d:" reads as a drive letter followed by a separator)
 tests/improc/test_provenance.py	absolute path	3b7e67a0b7ec459baae39eab6f416e58a5b7a2a8e63f218333c859d882ae4a79
 # the example of a short folder on a Windows drive

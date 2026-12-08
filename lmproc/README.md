@@ -1,6 +1,6 @@
 # lmproc: light-microscopy arm
 
-Version 1.1.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.1.1. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
 IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
