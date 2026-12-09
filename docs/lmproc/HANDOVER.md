@@ -4,13 +4,13 @@ Read this first. Last updated 2026-12-06.
 
 ## State
 
-1. `lmproc` 1.1.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
+1. `lmproc` 1.1.1: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
    `python -m lmproc.tools.crosscheck_lif`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
    `convert`, `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
-3. `lmproc.qc` 1.1.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
+3. `lmproc.qc` 1.1.1: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
    `qc/INPUT_SCHEMA.md`; methods: `qc/METHODS.md`; configuration template: `config/lmproc/qc/qc.example.yaml`.
@@ -43,10 +43,10 @@ Read this first. Last updated 2026-12-06.
    | `qc/test_pipeline` | 8 | the QC steps in order on a synthetic QC folder |
    | `qc/test_qc_failure_reporting` | 24 | QC failures that must not pass silently: rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
 
-   The private-reference check and the installation check have 13 tests of their own in `tests/tools`, and the
-   evaluation scripts in `paper/` have 18.
-6. Whole repository at 1.1.0, each arm in its own pinned environment: `tests/lmproc` 267, `tests/emproc` 232
-   (1 optional Bio-Formats test skipped), `tests/improc` 49 (1 skipped), `tests/tools` 31; and the wheel installed
+   The private-reference check, the installation check and the release metadata have 16 tests of their own in
+   `tests/tools`, and the evaluation scripts in `paper/` have 18.
+6. Whole repository at 1.1.1, each arm in its own pinned environment: `tests/lmproc` 267, `tests/emproc` 232
+   (1 optional Bio-Formats test skipped), `tests/improc` 49 (1 skipped), `tests/tools` 34; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

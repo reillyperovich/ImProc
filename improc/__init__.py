@@ -15,4 +15,4 @@ improc uses the Python standard library only; tifffile and pypdf are imported wh
 handled. Nothing in improc opens a network connection.
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
-__version__ = "1.1.0"
+__version__ = "1.1.1"

@@ -3,7 +3,11 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.1.1 - 2026-12-08
+
+Packaging and documentation only: ImProc is installable from PyPI. No processing change: a run gives the same
+outputs as with 1.1.0, apart from the version that it records. Version 1.1.0, published on PyPI from its tag,
+remains the code evaluated in `paper/`.
 
 ### Added
 - Linux: the unit-test workflow also runs both arms on Linux (x86-64), with the same environment files.
@@ -27,6 +31,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Publishing (no stored token; signed attestations; an upload to PyPI waits for a maintainer's approval).
   [docs/PUBLISHING.md](docs/PUBLISHING.md) describes the one-time set-up and the release steps for PyPI and
   conda-forge. Nothing in the packages changes.
+- `tests/tools/test_release_metadata.py` (3 tests): `README.md` has no relative link or image; every link of
+  `README.md` and `pyproject.toml` into the repository at a fixed ref names the tag of the version in
+  `pyproject.toml`; that version equals the version of `lmproc`, `lmproc.qc`, `emproc`, `improc` and
+  `CITATION.cff`.
+
+### Changed
+- `README.md` "Installing" and `docs/INSTALL.md` "Route 2": install from PyPI
+  (`python -m pip install "improc-microscopy[all]"`); the `git+` and archive forms of the tag remain. The
+  sentence that ImProc is not on a package index is removed.
+- `README.md` links into the repository, and its overview figure, with absolute addresses pinned to the tag of
+  the release, because `README.md` is the project description on PyPI, where relative links do not work.
+- `pyproject.toml`: the project link "Changelog" named the tag `v1.0.1`; it now names the release, like
+  "Installation".
+- Version 1.1.1 in `pyproject.toml`, `lmproc`, `lmproc.qc`, `emproc`, `improc` and `CITATION.cff`
+  (`date-released: 2026-12-08`); README, NOTICE, KNOWN_ISSUES, the handovers, PROVENANCE and the environment file
+  headers name 1.1.1. The pinned environments are unchanged.
 
 ## 1.1.0 - 2026-12-07
 
