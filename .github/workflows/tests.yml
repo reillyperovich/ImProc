@@ -10,7 +10,9 @@
 #           python -m unittest discover -s tests/improc -t . -v ; python -m unittest discover -s tests/tools -t . -v
 #           The job "wheel" builds the wheel and checks a pip installation of it from outside the clone
 #           (tools/check_install.py; docs/INSTALL.md, "Check the installation").
-# Notes   : Windows runners, because the lock files (environment-<arm>.lock.txt) were taken on win-64.
+# Notes   : The unit tests run on Windows (where the lock files, environment-<arm>.lock.txt, were taken on win-64)
+#           and on Linux (x86-64), which checks that the same environment files solve and pass there; the wheel
+#           job runs on Windows only.
 #           The private-reference scan needs a term list kept outside this repository and is NOT run here.
 # Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 name: tests
@@ -26,13 +28,14 @@ permissions:
 
 jobs:
   unit-tests:
-    name: ${{ matrix.arm }} (windows)
-    runs-on: windows-latest
+    name: ${{ matrix.arm }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         arm: [emproc, lmproc]
+        os: [windows-latest, ubuntu-latest]
     env:
       PYTHONUTF8: "1"
       MPLBACKEND: Agg
@@ -64,8 +67,8 @@ jobs:
         if: steps.present.outputs.yes == 'true'
         run: |
           python --version
-          micromamba list > "env-${{ matrix.arm }}-ci.txt"
-          wc -l "env-${{ matrix.arm }}-ci.txt"
+          micromamba list > "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
+          wc -l "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
 
       - name: Unit tests of the arm
         if: steps.present.outputs.yes == 'true'
@@ -122,8 +125,8 @@ jobs:
         if: always() && steps.present.outputs.yes == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: env-${{ matrix.arm }}-ci
-          path: env-${{ matrix.arm }}-ci.txt
+          name: env-${{ matrix.arm }}-${{ matrix.os }}-ci
+          path: env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt
           retention-days: 30
 
   # The wheel that a user installs with pip, checked from outside the clone (tools/check_install.py): every
