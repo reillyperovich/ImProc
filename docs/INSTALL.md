@@ -226,22 +226,31 @@ folders on storage that compute nodes can write:
 #SBATCH --mem=32G
 #SBATCH --time=04:00:00
 #SBATCH --output=improc-%j.out
+ENV=<env-root>/envs/lmproc          # micromamba: ~/micromamba/envs/lmproc unless you chose another root
+export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/improc-pycache"   # see the notes below
 cd <code-dir>/ImProc
 echo "commit: $(git rev-parse HEAD)  host: $(hostname)  start: $(date -Is)"
-micromamba run -n lmproc lmproc --config <your-folder>/lmproc_run.yaml --steps catalog
+CONDA_PREFIX="$ENV" PATH="$ENV/bin:$PATH" "$ENV/bin/lmproc" --config <your-folder>/lmproc_run.yaml --steps catalog
 ```
 
 Notes:
 
 - Some clusters refuse jobs submitted from home directories. Submit from a scratch or project folder
   (`sbatch --chdir=<scratch-folder> job.sh`).
+- Some clusters mount home directories read-only on compute nodes. Keep `work_dir` and every output folder on
+  writable storage, and keep the clone's bytecode cache off it with `PYTHONPYCACHEPREFIX` (one test,
+  `test_every_module_compiles`, writes bytecode and fails without it).
+- In batch jobs, call the environment's own programs (`<env>/bin/python`, `<env>/bin/lmproc`) rather than
+  `micromamba run` or `conda run`: these lock a file in the home cache folder, which fails where home is read-only.
+  Setting `CONDA_PREFIX` to the environment, as above, is how LmProc finds the JVM and the Bio-Formats jar.
 - Size memory from the data: a vEmProc `session-read` of a session with about 0.66 billion label voxels needed
   about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc 1.1 uses no GPU.
 - Python environments that keep pip packages outside `site-packages` (on a separate path added only to the
   interpreter that the tool itself starts) hide them from the subprocesses that some tests start with
   `PYTHONPATH` set to the repository root; build the environment with conda, mamba or micromamba as above.
 - The test suites run unchanged on Linux (continuous integration runs them on Linux and Windows); run them once in
-  a batch job on a compute node before the first real run.
+  a batch job on a compute node before the first real run, the same way:
+  `CONDA_PREFIX="$ENV" PATH="$ENV/bin:$PATH" "$ENV/bin/python" -m unittest discover -s tests/lmproc`.
 
 ## Running the tests
 

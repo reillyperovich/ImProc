@@ -12,6 +12,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keep pip packages outside `site-packages`. Checked by hand on a Rocky Linux 9 cluster (login and compute nodes):
   `tests/emproc` 232, `tests/improc` 49, `tests/tools` 31 and `tests/lmproc` 267 tests (Java 17, Bio-Formats 8.0.0)
   with the pins of the environment files. Nothing in the packages changes.
+- "Linux and Slurm clusters" also covers clusters whose compute nodes mount home read-only: outputs and the
+  bytecode cache (`PYTHONPYCACHEPREFIX`) elsewhere, and the environment's own programs instead of `micromamba run`.
+  With that, all four suites passed in batch jobs on such a cluster with version 1.1.0 (lmproc 267, emproc 232,
+  improc 49, tools 31).
 - Test workflow: each test step now ends with a status test instead of the `exit` builtin. On Linux runners a
   login shell (`bash -el`) that runs `exit` reads `~/.bash_logout`, whose `clear_console` fails without a console
   and, under `set -e`, failed steps whose tests had passed.
