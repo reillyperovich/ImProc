@@ -85,7 +85,9 @@ jobs:
           echo "::notice title=tests/${{ matrix.arm }}::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
           # Python 3.11 exits 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/${{ matrix.arm }}::no tests discovered"; exit 1; fi
-          exit $status
+          # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
+          # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
+          [ "$status" -eq 0 ]
 
       - name: Unit tests of the provenance package
         if: steps.present.outputs.yes == 'true' && hashFiles('tests/improc/*.py') != ''
@@ -102,7 +104,9 @@ jobs:
           echo "::notice title=tests/improc::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
           # Python 3.11 exits 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/improc::no tests discovered"; exit 1; fi
-          exit $status
+          # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
+          # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
+          [ "$status" -eq 0 ]
 
       - name: Unit tests of the repository tools
         if: steps.present.outputs.yes == 'true' && hashFiles('tests/tools/*.py') != ''
@@ -119,7 +123,9 @@ jobs:
           echo "::notice title=tests/tools::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
           # Python 3.11 exits 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/tools::no tests discovered"; exit 1; fi
-          exit $status
+          # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
+          # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
+          [ "$status" -eq 0 ]
 
       - name: Keep the environment listing
         if: always() && steps.present.outputs.yes == 'true'

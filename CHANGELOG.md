@@ -12,6 +12,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keep pip packages outside `site-packages`. Checked by hand on a Rocky Linux 9 cluster (login and compute nodes):
   `tests/emproc` 232, `tests/improc` 49, `tests/tools` 31 and `tests/lmproc` 267 tests (Java 17, Bio-Formats 8.0.0)
   with the pins of the environment files. Nothing in the packages changes.
+- Test workflow: each test step now ends with a status test instead of the `exit` builtin. On Linux runners a
+  login shell (`bash -el`) that runs `exit` reads `~/.bash_logout`, whose `clear_console` fails without a console
+  and, under `set -e`, failed steps whose tests had passed.
 - Zenodo DOI of version 1.1.0, [10.5281/zenodo.24957132](https://doi.org/10.5281/zenodo.24957132), listed under
   `identifiers` in `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - Publishing workflow `.github/workflows/publish.yml`: builds the source archive and the wheel of a release tag,
