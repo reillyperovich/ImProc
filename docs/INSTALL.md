@@ -37,7 +37,8 @@ There are two routes:
 
 ## Route 1: conda (full functionality)
 
-Requires git and conda (Miniforge, Mambaforge or Anaconda). The environments were solved and tested on 64-bit Windows.
+Requires git and conda (Miniforge, Mambaforge or Anaconda). The environments were solved and tested on 64-bit Windows,
+and the same files are tested on 64-bit Linux (see [Linux and Slurm clusters](#linux-and-slurm-clusters)).
 On Windows with long paths disabled (the default), keep both the conda installation and the clone on a short
 path such as `C:\ImProc`: package extraction under deep folders exceeds the 260-character path limit and
 `conda env create` fails.
@@ -196,6 +197,60 @@ python <clone>\tools\check_install.py --repo <clone>
 
 It prints PASS or FAIL per check and exits 0 when every check passed. The continuous integration of the
 repository runs it on a new installation of the wheel for every pull request.
+
+## Linux and Slurm clusters
+
+The conda route works on 64-bit Linux with the same environment files; only the lock files are Windows-specific
+(they are records, not inputs). On a cluster, build the environments where there is internet access (usually a
+login node) and run the arms in batch jobs on compute nodes, which often have none: ImProc downloads nothing at
+run time, and the Bio-Formats jar and the JVM come with `environment-lmproc.yml`.
+
+```bash
+# once, on a node with internet access (micromamba shown; conda or mamba take the same arguments)
+git clone --branch v1.1.0 --depth 1 https://github.com/reillyperovich/ImProc.git <code-dir>/ImProc
+cd <code-dir>/ImProc
+micromamba create -y -n lmproc -f environment-lmproc.yml
+micromamba create -y -n emproc -f environment-emproc.yml
+micromamba run -n lmproc python -m pip install --no-deps -e .
+micromamba run -n emproc python -m pip install --no-deps -e .
+```
+
+A batch job then runs one arm with a configuration file kept outside the clone, with `work_dir` and the output
+folders on storage that compute nodes can write:
+
+```bash
+#!/bin/bash
+#SBATCH --account=<your-allocation>
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
+#SBATCH --time=04:00:00
+#SBATCH --output=improc-%j.out
+ENV=<env-root>/envs/lmproc          # micromamba: ~/micromamba/envs/lmproc unless you chose another root
+export PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/improc-pycache"   # see the notes below
+cd <code-dir>/ImProc
+echo "commit: $(git rev-parse HEAD)  host: $(hostname)  start: $(date -Is)"
+CONDA_PREFIX="$ENV" PATH="$ENV/bin:$PATH" "$ENV/bin/lmproc" --config <your-folder>/lmproc_run.yaml --steps catalog
+```
+
+Notes:
+
+- Some clusters refuse jobs submitted from home directories. Submit from a scratch or project folder
+  (`sbatch --chdir=<scratch-folder> job.sh`).
+- Some clusters mount home directories read-only on compute nodes. Keep `work_dir` and every output folder on
+  writable storage, and keep the clone's bytecode cache off it with `PYTHONPYCACHEPREFIX` (one test,
+  `test_every_module_compiles`, writes bytecode and fails without it).
+- In batch jobs, call the environment's own programs (`<env>/bin/python`, `<env>/bin/lmproc`) rather than
+  `micromamba run` or `conda run`: these lock a file in the home cache folder, which fails where home is read-only.
+  Setting `CONDA_PREFIX` to the environment, as above, is how LmProc finds the JVM and the Bio-Formats jar.
+- Size memory from the data: a vEmProc `session-read` of a session with about 0.66 billion label voxels needed
+  about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc 1.1 uses no GPU.
+- Python environments that keep pip packages outside `site-packages` (on a separate path added only to the
+  interpreter that the tool itself starts) hide them from the subprocesses that some tests start with
+  `PYTHONPATH` set to the repository root; build the environment with conda, mamba or micromamba as above.
+- The test suites run unchanged on Linux (continuous integration runs them on Linux and Windows); run them once in
+  a batch job on a compute node before the first real run, the same way:
+  `CONDA_PREFIX="$ENV" PATH="$ENV/bin:$PATH" "$ENV/bin/python" -m unittest discover -s tests/lmproc`.
 
 ## Running the tests
 
