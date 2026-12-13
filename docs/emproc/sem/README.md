@@ -53,8 +53,8 @@ python -m emproc.sem --config <...> --steps catalog,convert
 ```
 
 Exit codes: `0` every requested step succeeded; `1` at least one item failed (see the
-`errors.csv` of each step and `report/summary.md`); `2` command line or configuration refused
-(nothing was run).
+`errors.csv` of each step and `report/summary.md`), or the run manifest could not be written (since 1.2.0);
+`2` command line or configuration refused (nothing was run).
 
 Sources are only read. Every output is under `work_dir`:
 
@@ -70,7 +70,7 @@ Sources are only read. Every output is under `work_dir`:
 
 ## Tests
 
-Offline, on synthetic files only (generated in temporary folders by `tests/emproc/sem/synth.py`):
+Offline, on synthetic files only (generated in temporary folders by `emproc/sem/synthetic.py`, in the package since 1.2.0 so that the quick start needs no clone):
 
 ```
 python -m unittest discover -s tests/emproc/sem -t . -v

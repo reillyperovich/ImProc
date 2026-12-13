@@ -29,7 +29,11 @@ channel plotted at its detection-band centre.
                          Spectro only in the master setting; for a sequence
                          s > 0 of a multi-sequence acquisition the master band
                          is used and flagged band_confidence =
-                         'master_setting_only'.
+                         'master_setting_only'. A channel whose sequence
+                         index has no definition at all takes detector,
+                         band and lasers from the master setting, is
+                         flagged the same way and gets a missing row
+                         (field 'sequence_setting').
         excitation       AotfList/Aotf/LaserLineSetting with IntensityDev >
                          spectral.laser_min_intensity_percent (%), per sequence;
                          multiphoton lines (> axis maximum) are listed in the
@@ -71,6 +75,7 @@ import re
 import numpy as np
 
 from . import analysis as an
+from . import naming as nm
 
 
 # ---------------------------------------------------------------------------
@@ -118,11 +123,15 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
     from .catalog import channel_props_of
     thr = float(acfg["spectral"].get("laser_min_intensity_percent", 0.0))
     with liffile.LifFile(lif_path) as lf:
-        same = [im for im in lf.images if im.path == name]
-        if not same:
-            return dict(channels=[], lasers=[], meta={}, missing=[dict(channel="", field="all",
-                        reason=f"no LIF image with path '{name}' in {os.path.basename(lif_path)}")])
-        im = same[min(occurrence, len(same) - 1)]
+        images = list(lf.images)
+        paths = [im.path for im in images]
+        hit = nm.resolve_image(paths, name, occurrence)          # one name resolver (lmproc.naming)
+        if hit is None:                                           # never another image of the same name
+            n_same = sum(1 for p in paths if nm.name_key(p) == nm.name_key(name))
+            reason = nm.not_found_reason(name, occurrence, n_same, os.path.basename(lif_path))
+            return dict(channels=[], lasers=[], meta={}, not_found=reason,
+                        missing=[dict(channel="", field="all", reason=reason)])
+        im = images[hit[0]]
         xe = im.xml_element
         props = channel_props_of(xe)
         main, seqs = _hw(xe)
@@ -146,7 +155,14 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         for k, ch in enumerate(chans):
             p = props[k] if k < len(props) else {}
             s = int(p.get("SequentialSettingIndex") or 0)
+            # a sequence index with no definition of its own falls back to the master setting: recorded,
+            # and the band is flagged as master_setting_only (never presented as read 'exact')
+            no_seq_def = multi and s >= len(seqs)
             defn = seqs[s] if (multi and s < len(seqs)) else main
+            if no_seq_def:
+                missing.append(dict(channel=k, field="sequence_setting",
+                                    reason=(f"SequentialSettingIndex {s} but only {len(seqs)} sequence definitions: "
+                                            "detector, band and excitation taken from the master setting")))
             det = None
             for d_ in (defn, main):
                 if d_ is None:
@@ -158,7 +174,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 if det is not None:
                     break
             band, bsrc = _band_of(defn, None if det is None else det.get("Channel"))
-            conf = "exact"
+            conf = "master_setting_only" if no_seq_def else "exact"
+            if band is not None and no_seq_def:
+                bsrc = "master " + bsrc + f" (no definition for sequence {s})"
             if band is None and defn is not main:
                 band, bsrc = _band_of(main, None if det is None else det.get("Channel"))
                 if band is not None:
@@ -516,12 +534,13 @@ def analyse_spectral(row, st, chans, per_ch, stats_rows, out_dir, base, cfg, acf
     idx, skipped = [], []
     win = detection_windows(row, st, chans, acfg, lif_occurrence)
     missing = [dict(series=base, source=row.get("path"), **m) for m in win["missing"]]
+    none = win.get("not_found") or "no channel records"      # an occurrence not found names itself
     if win["channels"]:
         idx.append(windows_figure(base, win, out_dir, acfg, versions, common_side))
     else:
-        skipped.append(dict(series=base, kind="spectral_windows", channel="", reason="no channel records"))
+        skipped.append(dict(series=base, kind="spectral_windows", channel="", reason=none))
     res, why = emission_profile(base, st, win, per_ch, stats_rows, out_dir, acfg, versions, common_side) \
-        if win["channels"] else (None, "no channel records")
+        if win["channels"] else (None, none)
     if res:
         idx.append(res)
     else:

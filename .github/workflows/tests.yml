@@ -1,6 +1,7 @@
 # ImProc test workflow.
 # Purpose : run each arm's offline unit tests, on synthetic data only, in the arm's own pinned
-#           conda environment (environment-<arm>.yml), on every pull request and every push to main.
+#           conda environment (environment-<arm>.yml), on every pull request and every push to main or to
+#           staging (the branch on which the next release is assembled before it goes to main).
 #           An arm whose environment file is absent on a branch is skipped.
 # Inputs  : the repository tree only. No microscope data, no secrets, no network use by the tests.
 # Run by hand: Actions tab -> "tests" -> "Run workflow" (optionally on any branch).
@@ -8,11 +9,17 @@
 #           python -m unittest discover -s tests/lmproc -v        (lmproc environment)
 #           python -m unittest discover -s tests/emproc -t . -v   (emproc environment)
 #           python -m unittest discover -s tests/improc -t . -v ; python -m unittest discover -s tests/tools -t . -v
+#           Coverage (settings in .coveragerc): python -m pip install --no-deps coverage==7.18.0 ;
+#           set COVERAGE_FILE to a path outside the clone ; run each suite as python -m coverage run -m unittest ... ;
+#           then python -m coverage combine ; python -m coverage report
 #           The job "wheel" builds the wheel and checks a pip installation of it from outside the clone
 #           (tools/check_install.py; docs/INSTALL.md, "Check the installation").
 # Notes   : The unit tests run on Windows (where the lock files, environment-<arm>.lock.txt, were taken on win-64)
 #           and on Linux (x86-64), which checks that the same environment files solve and pass there; the wheel
 #           job runs on Windows only.
+#           The coverage tool is test-only. This workflow installs it in each job after the environment is created;
+#           no environment or lock file names it. Its report goes to the job log and the job summary only: no
+#           threshold and no upload.
 #           The private-reference scan needs a term list kept outside this repository and is NOT run here.
 # Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 name: tests
@@ -20,7 +27,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
   workflow_dispatch:
 
 permissions:
@@ -63,6 +70,18 @@ jobs:
           cache-environment: true
           init-shell: bash
 
+      - name: Install the coverage tool (test only)
+        if: steps.present.outputs.yes == 'true'
+        run: |
+          # coverage.py 7.18.0 (Apache-2.0; no run-time dependency on Python 3.11), installed into the arm's
+          # environment for this job only, before the environment is recorded, so the listing shows it
+          python -m pip install --no-deps coverage==7.18.0
+          python -m coverage --version
+          # the data files stay outside the clone; the runner context is not available in job-level env, so the
+          # path is set for the later steps through GITHUB_ENV
+          python -c "import os, pathlib; pathlib.Path(os.environ['RUNNER_TEMP'], 'coverage').mkdir(exist_ok=True)"
+          echo "COVERAGE_FILE=${RUNNER_TEMP}/coverage/.coverage" >> "$GITHUB_ENV"
+
       - name: Record the environment
         if: steps.present.outputs.yes == 'true'
         run: |
@@ -76,7 +95,7 @@ jobs:
           # tests/<x> that is a package (has __init__.py) is discovered from the repository root (-t .)
           if [ -f "tests/${{ matrix.arm }}/__init__.py" ]; then TOP="-t ."; else TOP=""; fi
           set +e
-          python -m unittest discover -s tests/${{ matrix.arm }} $TOP -v > "ut.txt" 2>&1
+          python -m coverage run -m unittest discover -s tests/${{ matrix.arm }} $TOP -v > "ut.txt" 2>&1
           status=$?
           set -e
           cat ut.txt
@@ -95,7 +114,7 @@ jobs:
           # tests/<x> that is a package (has __init__.py) is discovered from the repository root (-t .)
           if [ -f "tests/improc/__init__.py" ]; then TOP="-t ."; else TOP=""; fi
           set +e
-          python -m unittest discover -s tests/improc $TOP -v > "ut.txt" 2>&1
+          python -m coverage run -m unittest discover -s tests/improc $TOP -v > "ut.txt" 2>&1
           status=$?
           set -e
           cat ut.txt
@@ -114,7 +133,7 @@ jobs:
           # tests/<x> that is a package (has __init__.py) is discovered from the repository root (-t .)
           if [ -f "tests/tools/__init__.py" ]; then TOP="-t ."; else TOP=""; fi
           set +e
-          python -m unittest discover -s tests/tools $TOP -v > "ut.txt" 2>&1
+          python -m coverage run -m unittest discover -s tests/tools $TOP -v > "ut.txt" 2>&1
           status=$?
           set -e
           cat ut.txt
@@ -126,6 +145,22 @@ jobs:
           # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
           # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
           [ "$status" -eq 0 ]
+
+      - name: Coverage report (lines and branches of lmproc, emproc and improc; no threshold, no upload)
+        if: always() && steps.present.outputs.yes == 'true'
+        run: |
+          # `coverage run` above ends with the exit status of the tests, so the checks of each test step are
+          # unchanged; this step only joins the data files (one per process, subprocesses included) and reports
+          python -m coverage combine
+          python -m coverage report
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          for p in lmproc emproc improc; do
+            # a package that no test of this job imports has no data and gets no notice
+            if total=$(python -m coverage report --include="$p/*" --format=total 2>/dev/null); then
+              # no comma in the title: the runner reads a comma there as the end of the title
+              echo "::notice title=coverage ${p} (job ${{ matrix.arm }} on ${{ matrix.os }})::${total} % of lines and branches together"
+            fi
+          done
 
       - name: Keep the environment listing
         if: always() && steps.present.outputs.yes == 'true'

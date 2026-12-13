@@ -66,6 +66,26 @@ tiff:
   tile_above: 2048
   bigtiff_above_gb: 3.5 # BigTIFF when the uncompressed series exceeds this
 
+# Second decode of the source during convert: for a Leica .lif, liffile (no code in common with Bio-Formats)
+# decodes every plane again and each must give the SHA-256 that Bio-Formats gave; a difference fails the
+# conversion. Other formats are recorded as "not compared". false switches it off; every conversion record then
+# says so.
+second_decoder:
+  enabled: true
+
+# Check of the pixel size against the vendor metadata during convert: the Bio-Formats value of X and Y is compared
+# with the value the catalogue read from the vendor metadata (.lif: LAS X dimension description, length / (N - 1);
+# .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
+# (lmproc.verify.pixel_size_tolerance).
+# On a mismatch:
+#   refuse  the series is converted and its pixels verified, but the result is not verified: the file is named
+#           <base>.FAILED.ome.tif and the run ends with exit code 1 (default)
+#   ome     the Bio-Formats value stays in the OME-XML and the scale bar (you state that it holds)
+#   vendor  the vendor value is written into the OME-XML and used for the scale bar (you state that it holds)
+# Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
+convert:
+  on_pixel_size_mismatch: refuse
+
 render:
   # Linear display range per channel from percentiles of the 2-D image that is rendered
   # (Z max-projection). Recorded per PNG in display_ranges.csv and in the PNG text chunks.
@@ -87,6 +107,23 @@ render:
     green_magenta_red: {colours: [green, magenta, red]}
     red_magenta:      {colours: [red, magenta]}
   single_channels: true   # one PNG per FL channel (pseudocolour + greyscale) and TL (grey)
+  # Display groups: series rendered on ONE display range per channel, for example a labelled sample and its
+  # unlabelled control, so that a control without signal is not stretched to full brightness. Members are named
+  # '<out_folder>/<out_base>' (columns of catalog_series.csv). Per channel the range is the reference member's own
+  # percentiles (fl_/tl_percentiles above), or fixed grey values. A member that lacks a channel of the group, has
+  # a channel the group does not set or has another pixel type is not rendered: png_skipped.csv gives the reason
+  # and the run ends with exit code 1. How every range was set is in display_ranges.csv and the PNG text.
+  # Series in no group are rendered as before.
+  # EXAMPLE with invented names:
+  #   display_groups:
+  #     sample_and_control:
+  #       members: ['2030_01_01_Ab_leaf/sample_01', '2030_01_01_Ab_leaf/control_01']
+  #       reference: '2030_01_01_Ab_leaf/sample_01'
+  #       fixed: {DIC: [0, 4095]}     # optional: [lo, hi] grey values for a channel, by name
+  display_groups: {}
+  # Burn a short label into the display copy that says how its range was set (own range, range of the
+  # reference, fixed). Off by default; the label text is recorded in the PNG text when on.
+  label_display_range: false
   # Scale bar on EVERY PNG (lmproc/scalebar.py). Length = the 'nice' value m x 10^n um
   # (m in allowed_mantissas) closest to target_fraction x image width, from the OME PhysicalSizeX
   # x the PNG block-averaging factor. No calibrated pixel size -> NO bar, PNG listed in

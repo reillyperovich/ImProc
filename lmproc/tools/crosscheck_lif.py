@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-lmproc.tools.crosscheck_lif -- independent-decoder check for Leica .lif: Bio-Formats vs liffile.
+lmproc.tools.crosscheck_lif -- second-decoder check for Leica .lif: Bio-Formats vs liffile.
 
 Purpose
     For every image in every .lif to convert in catalog_series.csv, decode every plane with
-    Bio-Formats (the reader the pipeline uses) and with liffile (C. Gohlke, an independent
-    implementation) and compare SHA-256 per plane. A mismatch would mean the pipeline's source
+    Bio-Formats (the reader the pipeline uses) and with liffile (C. Gohlke; no code in common
+    with Bio-Formats, see docs/lmproc/WORKFLOW.md, section 3.2, "What the three readers share")
+    and compare SHA-256 per plane. A mismatch would mean the pipeline's source
     decode is itself questionable.
 
 How to run (repository root, conda env lmproc; needs Java and the Bio-Formats jar, see lmproc/bf.py)
@@ -15,11 +16,19 @@ How to run (repository root, conda env lmproc; needs Java and the Bio-Formats ja
 Inputs   the catalogue (columns path, ext, action, series, lif_uuid optional) and the .lif files it
          names (opened read-only).
 Output   --out CSV: file, path, series, name, match ('uuid' | 'name+occurrence' | 'none'), liffile_path,
-         liffile_dims, planes, mismatched, status ('identical' | 'MISMATCH' | 'no liffile match' | 'ERROR'),
-         error (the exception text of an ERROR row: a .lif that could not be opened gives one ERROR row per
-         series; the other files are still checked).
+         liffile_dims, planes, mismatched, status ('identical' | 'MISMATCH' | 'no liffile match' | 'not compared'
+         | 'ERROR'), error (the exception text of an ERROR row: a .lif that could not be opened gives one ERROR
+         row per series; the other files are still checked; the reason of a 'not compared' row: a FLIM image,
+         or a dimension such as M, the tiles of a tile scan, that one Bio-Formats series does not have; of a
+         MISMATCH row: what differs).
+Method   the comparison is lmproc.verify.second_decode_lif, which `convert` also runs on every .lif series
+         (since after 1.1.0): one plane in memory at a time; the image is found by the UniqueID of the catalogue,
+         else by the LAS X path and its occurrence among all series of the file, as the catalogue pairs them
+         (before, by the image name among the catalogue's series to convert).
 Exit code 0 = every series identical; 1 = any other status, or no .lif series to check (prints NOT VERIFIED);
-         2 = wrong command line, or --out inside the code repository.
+         2 = wrong command line, --out inside the code repository, or a value of IMPROC_IDENTICAL_BYTES other
+         than 1, 0 or empty. --identical-bytes is accepted, as on every command line of the toolkit, and
+         changes nothing here (no record is embedded in the CSV).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
@@ -30,7 +39,9 @@ import sys
 import numpy as np
 import pandas as pd
 
+from lmproc import verify as V
 from lmproc.bf import Source, start_jvm
+from improc import provenance as _prov
 
 
 COLUMNS = ["file", "path", "series", "name", "match", "liffile_path", "liffile_dims", "planes", "mismatched",
@@ -39,62 +50,59 @@ COLUMNS = ["file", "path", "series", "name", "match", "liffile_path", "liffile_d
 
 def check_file(path, g, liffile, rows: list, checked: set) -> None:
     """Compare every catalogue series of one .lif (rows of `g`); one row per series is appended to `rows` and its
-    series number to `checked`. A series whose decoding raises gets status 'ERROR' and the others go on."""
+    series number to `checked`. The comparison is lmproc.verify.second_decode_lif, the function that `convert`
+    runs on every .lif series: the liffile image is found by the LAS X UniqueID of the catalogue, else by the
+    LAS X path and occurrence among all series of the file (as the catalogue pairs them). A series whose
+    decoding raises gets status 'ERROR' and the others go on."""
     with liffile.LifFile(path) as lf, Source(path) as src:
-        images = list(lf.images)
-        seen = {}
         for r in g.itertuples():
             checked.add(r.series)
+            s = int(r.series)
             try:
-                info = src.series_info(int(r.series))
-                k = seen.get(info["name"], 0)
-                seen[info["name"]] = k + 1
-                # exact match by the LAS X UniqueID recorded in the catalogue
-                # (liffile LifImage.uuid); name + occurrence only as fallback
-                uid = getattr(r, "lif_uuid", None)
-                by_uid = [im for im in images if isinstance(uid, str) and getattr(im, "uuid", None) == uid]
-                if len(by_uid) == 1:
-                    im, how = by_uid[0], "uuid"
-                else:
-                    cands = [im for im in images if im.name == info["name"]
-                             and type(im).__name__ != "LifFlimImage"]
-                    if k >= len(cands):
-                        rows.append(dict(file=os.path.basename(path), series=r.series, name=info["name"],
-                                         match="none", status="no liffile match"))
-                        continue
-                    im, how = cands[k], "name+occurrence"
-                arr = im.asarray()                       # dims e.g. ('Z','C','Y','X') or ('C','Y','X')
-                dims = list(im.dims)
-                n_bad = n = 0
+                info = src.series_info(s)
+                occurrence = sum(1 for j in range(s) if src.series_info(j)["name"] == info["name"])
+                zct, bf = [], []
                 for i in range(info["image_count"]):
-                    z, c, t = src.zct(int(r.series), i)
-                    sel = []
-                    for d in dims:
-                        sel.append({"Z": z, "C": c, "T": t}.get(d, slice(None)))
-                    lp = np.ascontiguousarray(arr[tuple(sel)])
-                    bp = np.ascontiguousarray(src.read_plane(int(r.series), i))
-                    n += 1
-                    if hashlib.sha256(lp.astype(lp.dtype.newbyteorder("=")).tobytes()).digest() != \
-                            hashlib.sha256(bp.tobytes()).digest():
-                        n_bad += 1
-                rows.append(dict(file=os.path.basename(path), path=path, series=r.series, name=info["name"],
-                                 match=how, liffile_path=im.path,
-                                 liffile_dims="".join(dims), planes=n, mismatched=n_bad,
-                                 status="identical" if n_bad == 0 else "MISMATCH"))
-                del arr
+                    zct.append(tuple(int(v) for v in src.zct(s, i)))
+                    bf.append(hashlib.sha256(np.ascontiguousarray(src.read_plane(s, i)).tobytes()).hexdigest())
+                uid = getattr(r, "lif_uuid", None)
+                rec = V.second_decode_lif(path, info, zct, bf, uid if isinstance(uid, str) else None,
+                                          occurrence, lif=lf)
             except Exception as e:                       # this series is not verified; the next one is checked
                 rows.append(dict(file=os.path.basename(path), path=path, series=r.series,
                                  status="ERROR", error=f"{type(e).__name__}: {e}"[:300]))
+                continue
+            if rec["status"] == "identical":
+                status, error = "identical", ""
+            elif rec["status"] == "MISMATCH":
+                status, error = "MISMATCH", rec.get("reason", "")
+            elif rec.get("match") == "none":
+                status, error = "no liffile match", rec.get("reason", "")
+            elif rec.get("exception"):
+                status, error = "ERROR", rec["exception"]
+            else:                                        # FLIM image, tiles or other dimensions: not compared
+                status, error = "not compared", rec.get("reason", "")
+            rows.append(dict(file=os.path.basename(path), path=path, series=r.series, name=info["name"],
+                             match=rec.get("match", "none"), liffile_path=rec.get("liffile_path"),
+                             liffile_dims=rec.get("liffile_dims"), planes=rec.get("planes", 0),
+                             mismatched=rec.get("n_mismatched", 0), status=status, error=error))
 
 
 def main(argv=None):
     """Exit code: 0 = every series 'identical'; 1 = at least one series MISMATCH, 'no liffile match' or ERROR, or
-    no .lif series to check (NOT VERIFIED); 2 = wrong command line (argparse)."""
+    no .lif series to check (NOT VERIFIED); 2 = wrong command line (argparse), --out inside the code repository,
+    or a value of IMPROC_IDENTICAL_BYTES that is not understood."""
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.crosscheck_lif",
                                  description="Bio-Formats vs liffile plane digests for every .lif series to convert.")
     ap.add_argument("--catalog", required=True, help="<work_dir>/catalog_series.csv")
     ap.add_argument("--out", required=True, help="output CSV")
+    _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
+    try:                                                 # the switch of every command line (docs/PROVENANCE.md)
+        _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"crosscheck_lif: {e}", file=sys.stderr)
+        return 2
     from lmproc.cli import _inside                       # the test the main command applies to its output folders
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     if _inside(a.out, repo):

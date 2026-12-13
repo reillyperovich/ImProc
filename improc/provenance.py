@@ -4,21 +4,35 @@
 improc.provenance -- the disclosed provenance record of ImProc outputs.
 
 What this module does
-    Every ImProc run writes a provenance RECORD (one JSON object, schema "improc-provenance/1") that
-    names the tool, its version, the arm and step, a random per-run id, a random per-install id,
-    the run start time, the SHA-256 of the configuration file, the author, the citation, the
-    repository and the licence. The record is written in two places:
+    Every ImProc run writes two things, both documented in docs/PROVENANCE.md:
 
     1. improc_manifest.json (PRIMARY): written once per command-line run in each output folder. It
-       lists every file the run created or changed there (relative path, size, SHA-256) together
-       with the record. It covers every format, CSV and JSON included.
-    2. Inside image and document files (SECONDARY, "embedding"), in METADATA only:
+       lists every file the run created or changed there (relative path, size, SHA-256, class) together
+       with the provenance RECORD and the RUN block. It covers every format, CSV and JSON included.
+         record  (schema "improc-provenance/2") tool, version, arm, step, author, ORCID, citation,
+                 repository, licence, then conversion_id (conversions) and, by default, the four run
+                 keys below: the record embedded in the files of this run.
+         run     run_id (random per run), install_id (random per installation), created_utc (start
+                 time of the run), config_sha256 (SHA-256 of the configuration file): what differs
+                 between runs; and identical_bytes (whether the run was made with --identical-bytes).
+         class   "data" (must match the manifest; the same bytes in two runs of one version on the
+                 same source with the same settings when both runs ask for identical bytes) or
+                 "run-record" (expected to differ between runs; see RUN_RECORD_PATTERNS).
+    2. The record inside image and document files (SECONDARY, "embedding"), in METADATA only:
            PNG      one iTXt chunk, keyword "improc-provenance", inserted before IEND; every other
                     chunk (IHDR, IDAT, ...) is copied byte for byte, nothing is re-encoded;
-           OME-TIFF one OME MapAnnotation (Namespace "improc-provenance/1") added to the OME-XML in
+           OME-TIFF one OME MapAnnotation (Namespace "improc-provenance/2") added to the OME-XML in
                     ImageDescription, linked from the Image by an AnnotationRef;
            PDF      document information key /ImProcProvenance and an XMP packet, appended as a PDF
                     incremental update (the original bytes stay unchanged at the start of the file).
+       By default the embedded record carries the run keys (run_id, install_id, created_utc,
+       config_sha256), as in 1.1.0, so every file names the run that wrote it. With the switch
+       IDENTICAL BYTES (option --identical-bytes, which every command line of the toolkit takes, or
+       IMPROC_IDENTICAL_BYTES=1) the run keys are left out of the embedded record and kept in the
+       manifest only, and two runs of one version on the same source with the same settings write the
+       same bytes (docs/PROVENANCE.md, "Two runs, the same bytes"). A conversion adds `conversion_id`,
+       derived from the SHA-256 of the source, the series and the version, in both modes. The manifest
+       links a file to its run through the file's SHA-256 in both modes.
 
 Guarantees (tested in tests/improc/)
     * Pixel data and table values are never altered: not one byte of an image array, not one number
@@ -30,14 +44,27 @@ Guarantees (tested in tests/improc/)
     * No network access of any kind. This module imports nothing that opens a connection.
     * The manifest holds paths RELATIVE to its own folder only; no absolute path (which could carry
       a user name) is written.
+    * A manifest that cannot be written is reported to the caller (write_run_manifests(...).failed);
+      the command lines end such a run with exit code 1 (since 1.2.0).
+
+Checking a delivered folder
+    `python -m improc verify <manifest or folder>` (improc.cli) re-hashes every listed file:
+    exit code 0 every data file matches, 1 a file differs or is missing, 2 wrong command line or no
+    readable manifest. check_manifest() and verify_manifest() are the functions behind it.
 
 Switches (environment variables)
+    IMPROC_IDENTICAL_BYTES
+                        "1": identical bytes (the embedded record holds no run keys); "0" or unset: the
+                        record carries the run keys (default). Any other value is refused (ValueError; the
+                        command lines end with exit code 2). The option --identical-bytes sets it to "1"
+                        for the run, so worker processes started during the run inherit it.
     IMPROC_CONFIG_DIR   folder holding the install_id file (overrides the per-user default; tests).
     IMPROC_EMBED        "0", "false", "no" or "off" disables embedding (default on). The manifest
                         is not affected by this switch. Also: set_embedding(False) or `with embedding_disabled():`.
     IMPROC_RUN_ID, IMPROC_RUN_CREATED_UTC, IMPROC_RUN_CONFIG_SHA256
                         set by start_run() so that worker processes started during a run carry the
                         same run_id; a new command-line run always issues a new run_id.
+    SOURCE_DATE_EPOCH   honoured by the PDF writers (pdf_metadata()); unset, no creation date is written.
 
 Documentation: docs/PROVENANCE.md
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
@@ -46,6 +73,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as _dt
+import fnmatch
 import hashlib
 import json
 import logging
@@ -66,8 +94,9 @@ log = logging.getLogger("improc.provenance")
 # ---------------------------------------------------------------------------------------------
 # constants of the published format (keep stable)
 # ---------------------------------------------------------------------------------------------
-SCHEMA = "improc-provenance/1"
-MANIFEST_SCHEMA = "improc-manifest/1"
+SCHEMA = "improc-provenance/2"
+SCHEMAS_READ = ("improc-provenance/1", SCHEMA)   # read_*() also find the record of files written before 1.2.0
+MANIFEST_SCHEMA = "improc-manifest/2"
 MANIFEST_NAME = "improc_manifest.json"
 TOOL = "ImProc"
 AUTHOR = "Reilly J. Perovich"
@@ -76,8 +105,35 @@ REPOSITORY = "https://github.com/reillyperovich/ImProc"
 LICENSE = "Apache-2.0"
 CITATION = (f"Perovich, R. J. (2026). ImProc: checked, repeatable processing of light- and "
             f"electron-microscopy image data (Version {__version__}) [Computer software]. {REPOSITORY}")
-RECORD_KEYS = ("tool", "version", "arm", "step", "run_id", "install_id", "created_utc", "config_sha256",
-               "author", "orcid", "citation", "repository", "license", "schema")
+# The embedded record (schema improc-provenance/2, the schema of 1.2.0): RECORD_KEYS, the same in every run of
+# one version; then conversion_id for a conversion; then, unless the run asked for identical bytes, RUN_KEYS, which
+# differ between runs (always in the manifest's run block). Readers read improc-provenance/1 (1.0 and 1.1, run
+# keys in another order) and /2 with or without the run keys.
+RECORD_KEYS = ("tool", "version", "arm", "step", "author", "orcid", "citation", "repository", "license", "schema")
+OPTIONAL_RECORD_KEYS = ("conversion_id",)        # added after RECORD_KEYS when given (conversions)
+RUN_KEYS = ("run_id", "install_id", "created_utc", "config_sha256")
+# namespace of the name-based (version 5) UUIDs of conversions: fixed, derived from the repository address
+CONVERSION_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, REPOSITORY + "/conversion")
+
+# Output classes (docs/PROVENANCE.md, "Two classes of output"). A file is "data" unless its path relative to
+# the manifest's folder matches one of these patterns (fnmatch, "/" separators, matched against the whole
+# relative path and against the file name). Each pattern says why the file differs between runs.
+DATA, RUN_RECORD = "data", "run-record"
+RUN_RECORD_PATTERNS = {
+    "run.log": "the run log: clock times; appended by every later command in the same folder",
+    "*.log": "a log: clock times and durations",
+    "*_log.csv": "a log table: run times per item, and paths of the run (lmproc conversion_log.csv; "
+                 "lmproc.qc render_log.csv, avg_build_log.csv, _log.csv, intensity_metrics_log.csv)",
+    "*_log_*.csv": "a log table: run times per item (lmproc.qc render_log_round2.csv)",
+    "*.conversion.json": "lmproc convert: conversion time, run times and the paths of source and output",
+    "*.verify.json": "lmproc verify: the start time of the step, run times and the paths of the files checked",
+    "run_config.used.yaml": "lmproc: the configuration and the command line of the run; differs when a setting "
+                            "differs (for example the thread count)",
+    "source_hashes.csv": "lmproc: one row is appended per source file and run",
+    "run_info.json": "SEmProc report: the time the report was written and the command line",
+    "_cache/*.json": "lmproc.qc intensity-metrics: the resumable per-item cache; holds the run time of the item",
+    "*/_cache/*.json": "lmproc.qc intensity-metrics (cache below the QC folder): as _cache/*.json",
+}
 
 PNG_KEYWORD = "improc-provenance"          # PNG iTXt keyword (1-79 Latin-1 characters)
 PDF_INFO_KEY = "/ImProcProvenance"         # PDF document information key
@@ -87,6 +143,13 @@ XMP_NS = "https://github.com/reillyperovich/ImProc/ns/provenance/1/"
 INSTALL_FILE = "install_id"
 ENV_CONFIG_DIR = "IMPROC_CONFIG_DIR"
 ENV_EMBED = "IMPROC_EMBED"
+ENV_IDENTICAL_BYTES = "IMPROC_IDENTICAL_BYTES"   # "1": identical bytes; "0" / unset: run keys in the record
+IDENTICAL_BYTES_OPTION = "--identical-bytes"
+IDENTICAL_BYTES_HELP = ("leave the run id, install id, start time and configuration hash out of the record embedded "
+                        "in PNG, OME-TIFF and PDF outputs (they stay in improc_manifest.json), so that two runs on the "
+                        "same source with the same settings write the same bytes; same as IMPROC_IDENTICAL_BYTES=1")
+IDENTICAL_BYTES_NO_EFFECT_HELP = ("accepted as on every ImProc command line (same as IMPROC_IDENTICAL_BYTES=1); this "
+                                  "command embeds no record in any file, so the switch changes nothing here")
 ENV_RUN_ID, ENV_RUN_CREATED, ENV_RUN_CONFIG = "IMPROC_RUN_ID", "IMPROC_RUN_CREATED_UTC", "IMPROC_RUN_CONFIG_SHA256"
 SKIP_DIRS = ("_superseded", "_staging")    # previous versions moved aside, staging areas: not outputs
 
@@ -281,16 +344,120 @@ def current_run() -> dict:
         return dict(_run)
 
 
-def record(arm: str, step: str, config=None) -> dict:
-    """The provenance record (keys in RECORD_KEYS order). config: path, bytes or mapping whose
-    SHA-256 is recorded; default: the configuration of the current run (or null)."""
+def identical_bytes() -> bool:
+    """True when the run asked for identical bytes (IMPROC_IDENTICAL_BYTES=1, set by --identical-bytes).
+
+    "0" or unset (also empty): False, the default. Any other value raises ValueError: a misspelt value must not
+    silently give the other mode. Read at every call, so worker processes follow the variable they inherit."""
+    v = os.environ.get(ENV_IDENTICAL_BYTES, "").strip()
+    if v in ("", "0"):
+        return False
+    if v == "1":
+        return True
+    raise ValueError(f"{ENV_IDENTICAL_BYTES}={v!r} is not understood: use 1 (identical bytes: no run keys in the "
+                     "embedded record) or 0 / unset (the record carries the run keys, the default)")
+
+
+def set_identical_bytes(on: bool) -> None:
+    """Set IMPROC_IDENTICAL_BYTES ("1" or "0") for this process and the worker processes it starts."""
+    os.environ[ENV_IDENTICAL_BYTES] = "1" if on else "0"
+
+
+def identical_bytes_switch(option_given: bool) -> bool:
+    """For the command lines: the option --identical-bytes given -> IMPROC_IDENTICAL_BYTES=1 for this run (worker
+    processes inherit it); then the mode of the run. Raises ValueError for an unknown value of the variable (the
+    command lines refuse the run with exit code 2 before anything starts)."""
+    if option_given:
+        set_identical_bytes(True)
+    return identical_bytes()
+
+
+def add_identical_bytes_argument(parser, help: str = IDENTICAL_BYTES_HELP) -> None:
+    """Add --identical-bytes to an argparse parser (dest identical_bytes, default False). Every command line of the
+    toolkit takes it, so that one script can pass it to all of them; a command that embeds no record passes
+    help=IDENTICAL_BYTES_NO_EFFECT_HELP. The caller applies it with identical_bytes_switch(args.identical_bytes)."""
+    parser.add_argument(IDENTICAL_BYTES_OPTION, action="store_true", dest="identical_bytes", help=help)
+
+
+def record(arm: str, step: str, conversion_id: str | None = None) -> dict:
+    """The provenance record embedded in outputs: keys in RECORD_KEYS order, then conversion_id if given, then,
+    unless the run asked for identical bytes (identical_bytes()), the run keys of run_record() (RUN_KEYS order).
+
+    By default (as in 1.1.0) every file therefore names its run: run id, install id, start time and configuration
+    hash. With identical bytes every value is the same in two runs of one version, so a file that carries the
+    record keeps identical bytes between runs; the run keys are then in the manifest only. conversion_id: see
+    conversion_id(). Raises ValueError for an unknown value of IMPROC_IDENTICAL_BYTES."""
+    rec = {"tool": TOOL, "version": __version__, "arm": str(arm), "step": str(step), "author": AUTHOR,
+           "orcid": ORCID, "citation": CITATION, "repository": REPOSITORY, "license": LICENSE, "schema": SCHEMA}
+    out = {k: rec[k] for k in RECORD_KEYS}
+    if conversion_id is not None:
+        out["conversion_id"] = str(conversion_id)
+    if not identical_bytes():
+        out.update(run_record())
+    return out
+
+
+def run_record(config=None) -> dict:
+    """What differs between runs (keys in RUN_KEYS order): run_id, install_id, created_utc and
+    config_sha256 of the current run (config given: its SHA-256 instead). Written to the manifest's run block,
+    and added to the embedded record unless the run asked for identical bytes."""
     run = current_run()
     cfg_hash = config_sha256(config) if config is not None else run["config_sha256"]
-    rec = {"tool": TOOL, "version": __version__, "arm": str(arm), "step": str(step),
-           "run_id": run["run_id"], "install_id": install_id(), "created_utc": run["created_utc"],
-           "config_sha256": cfg_hash, "author": AUTHOR, "orcid": ORCID, "citation": CITATION,
-           "repository": REPOSITORY, "license": LICENSE, "schema": SCHEMA}
-    return {k: rec[k] for k in RECORD_KEYS}
+    rec = {"run_id": run["run_id"], "install_id": install_id(), "created_utc": run["created_utc"],
+           "config_sha256": cfg_hash}
+    return {k: rec[k] for k in RUN_KEYS}
+
+
+def conversion_id(source_sha256, series, version: str = __version__) -> str:
+    """Identifier of one conversion: SHA-256 (hex) of the canonical JSON of the source's SHA-256, the series
+    and the tool version. source_sha256: one hex digest, or a mapping file name -> digest for a source made of
+    several files (keys sorted; only the digests and the file names enter, never a folder). The same source,
+    series and version always give the same identifier, on any machine and in any folder."""
+    if isinstance(source_sha256, dict):
+        src = sorted((os.path.basename(str(k)), str(v)) for k, v in source_sha256.items())
+    else:
+        src = str(source_sha256)
+    text = json.dumps({"source_sha256": src, "series": int(series), "version": str(version)},
+                      sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def conversion_uuid(conv_id: str) -> str:
+    """The name-based (version 5) UUID of a conversion identifier, as "urn:uuid:..." (the OME UUID of the file)."""
+    return "urn:uuid:" + str(uuid.uuid5(CONVERSION_NAMESPACE, str(conv_id)))
+
+
+def pdf_metadata(md: dict | None = None) -> dict:
+    """Metadata for a matplotlib PDF (savefig / PdfPages) that keeps the bytes identical between runs.
+
+    matplotlib writes the current time as CreationDate unless SOURCE_DATE_EPOCH is set. Unset, the date is
+    left out (CreationDate None); set, it is honoured (matplotlib writes that time). md is not changed."""
+    out = dict(md or {})
+    if not os.environ.get("SOURCE_DATE_EPOCH"):
+        out.setdefault("CreationDate", None)
+    return out
+
+
+def savez(path, compressed: bool = True, **arrays) -> None:
+    """numpy.savez(_compressed) with the same bytes on every platform.
+
+    numpy stores each array as a member of a ZIP archive. With Python 3.11 the member date is already fixed
+    (1980-01-01), but the header records the operating system that wrote it (0 on Windows, 3 elsewhere), so the
+    same arrays give different files on Windows and Linux. Here every member gets the fixed date, the creator
+    code 3 and mode 0644, in the order given. numpy.load reads the file as any other .npz. Whether the
+    compressed bytes are the same also depends on the zlib library of the environment."""
+    import zipfile
+
+    import numpy as np
+    method = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
+    with zipfile.ZipFile(path, "w", compression=method, allowZip64=True) as zf:
+        for name, val in arrays.items():
+            zi = zipfile.ZipInfo(name + ".npy", date_time=(1980, 1, 1, 0, 0, 0))
+            zi.compress_type = method
+            zi.create_system = 3
+            zi.external_attr = 0o644 << 16
+            with zf.open(zi, "w", force_zip64=True) as fh:
+                np.lib.format.write_array(fh, np.asanyarray(val), allow_pickle=False)
 
 
 def record_json(rec: dict) -> str:
@@ -416,10 +583,16 @@ def _xml_text(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _keys(rec: dict) -> list:
+    """The keys of a record in their published order: RECORD_KEYS, then the optional keys it holds, then the run
+    keys it holds (absent with identical bytes)."""
+    return [k for k in RECORD_KEYS + OPTIONAL_RECORD_KEYS + RUN_KEYS if k in rec]
+
+
 def ome_annotation_xml(rec: dict) -> str:
     """The MapAnnotation element (unprefixed: it takes the OME default namespace). null values are
     written as empty strings."""
-    pairs = "".join(f"<M K={_xml_attr(k)}>{_xml_text('' if rec[k] is None else rec[k])}</M>" for k in RECORD_KEYS)
+    pairs = "".join(f"<M K={_xml_attr(k)}>{_xml_text('' if rec[k] is None else rec[k])}</M>" for k in _keys(rec))
     return (f'<MapAnnotation ID="{OME_ANNOTATION_ID}" Namespace="{SCHEMA}">'
             f"<Description>ImProc provenance record; see docs/PROVENANCE.md</Description>"
             f"<Value>{pairs}</Value></MapAnnotation>")
@@ -477,12 +650,13 @@ def embed_ome_xml(xml, rec: dict, validate=None):
 
 
 def read_ome_xml(xml) -> dict | None:
-    """The record held in an OME-XML text (MapAnnotation of Namespace improc-provenance/1), or None.
-    Empty values of install_id and config_sha256 are returned as None."""
+    """The record held in an OME-XML text (MapAnnotation of a Namespace in SCHEMAS_READ: improc-provenance/2,
+    or /1 for files written before 1.2.0), or None. Empty values of install_id and config_sha256 (schema 1)
+    are returned as None."""
     import xml.etree.ElementTree as ET
     root = ET.fromstring(xml if isinstance(xml, (bytes, bytearray)) else str(xml).encode("utf-8"))
     for el in root.iter():
-        if el.tag.endswith("}MapAnnotation") and el.get("Namespace") == SCHEMA:
+        if el.tag.endswith("}MapAnnotation") and el.get("Namespace") in SCHEMAS_READ:
             out = {m.get("K"): (m.text or "") for m in el.iter() if m.tag.endswith("}M")}
             return {k: (None if v == "" and k in ("config_sha256", "install_id") else v) for k, v in out.items()}
     return None
@@ -543,7 +717,7 @@ def read_tiff(path) -> dict | None:
 # ---------------------------------------------------------------------------------------------
 def xmp_packet(rec: dict) -> bytes:
     """An XMP packet with dc:creator, xmp:CreatorTool and every record field in the ImProc namespace."""
-    props = "".join(f"<improc:{k}>{_xml_text('' if rec[k] is None else rec[k])}</improc:{k}>" for k in RECORD_KEYS)
+    props = "".join(f"<improc:{k}>{_xml_text('' if rec[k] is None else rec[k])}</improc:{k}>" for k in _keys(rec))
     body = ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>'
             '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
             '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" '
@@ -684,10 +858,25 @@ def _embed_status_by_path() -> dict:
     return out
 
 
-def write_manifest(output_dir, files, rec: dict) -> Path:
-    """Write <output_dir>/improc_manifest.json: the record and, for every file, its path relative to
-    output_dir (posix separators), size in bytes and SHA-256 of the bytes on disk now, plus the
-    embedding outcome when the file was written in this process.
+def output_class(rel_path) -> str:
+    """"data" or "run-record" for a path relative to an output folder (see RUN_RECORD_PATTERNS)."""
+    rel = Path(str(rel_path)).as_posix()
+    name = rel.rsplit("/", 1)[-1]
+    return RUN_RECORD if any(fnmatch.fnmatchcase(name, pat) or fnmatch.fnmatchcase(rel, pat)
+                             for pat in RUN_RECORD_PATTERNS) else DATA
+
+
+CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of this version on the same source with "
+                    "the same settings only when both runs were made with --identical-bytes",
+              RUN_RECORD: "describes the run (log, clock time, duration, folders or command line); expected to "
+                          "differ between runs, and may be rewritten by a later command in the same folder"}
+
+
+def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Path:
+    """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
+    whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
+    output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
+    the embedding outcome when the file was written in this process.
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -706,13 +895,22 @@ def write_manifest(output_dir, files, rec: dict) -> Path:
             continue
         seen.add(rel)
         entries.append({"path": rel, "size": os.path.getsize(p), "sha256": file_sha256(p),
-                        "embedded": status.get(os.path.normcase(p))})
+                        "class": output_class(rel), "embedded": status.get(os.path.normcase(p))})
     entries.sort(key=lambda e: e["path"])
-    doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in RECORD_KEYS},
-           "hash_algorithm": "sha256", "n_files": len(entries), "files": entries,
+    run = dict(run) if run is not None else run_record()
+    same = run["identical_bytes"] if "identical_bytes" in run else identical_bytes()
+    statement = ("Provenance is written to metadata and to this manifest only. Pixel data and table values are "
+                 "never modified. Nothing is sent over a network. " +
+                 ("This run asked for identical bytes: the record embedded in files holds no run id, time or install "
+                  "id; those are in 'run' here, and a file is tied to this run by its SHA-256." if same else
+                  "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
+                  "run by its SHA-256."))
+    doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)},
+           "hash_algorithm": "sha256", "n_files": len(entries),
+           "classes": dict(CLASS_TEXT), "files": entries,
            "embedding_enabled": embedding_enabled(),
-           "statement": ("Provenance is written to metadata and to this manifest only. Pixel data and "
-                         "table values are never modified. Nothing is sent over a network.")}
+           "statement": statement}
     target = out / MANIFEST_NAME
     if target.exists():
         sup = out / "_superseded"
@@ -738,29 +936,50 @@ def manifest_base(path) -> Path:
     return path.parent
 
 
-def verify_manifest(path, base=None) -> list[str]:
-    """Problems found when re-hashing the files listed in a manifest ([] = every file matches).
+def check_manifest(path, base=None) -> list[dict]:
+    """Every file listed in a manifest, re-hashed: [{"path", "class", "status"}], status "same", "changed" or
+    "missing". class is the one recorded in the manifest; a manifest written before 1.2.0 has none, and
+    output_class() of the path is used.
 
     base: the folder the listed paths are relative to; None = manifest_base(path), which also resolves a
     manifest that has been moved to `_superseded` (before 1.1.0 every file of such a manifest was reported as missing).
     A file that a later run has replaced is reported as changed: it is no longer the file that this run wrote.
     Exception: a manifest archived as `_superseded/<UTC>/improc_manifest.json` lies beside copies of the tables
     of its run (lmproc copies them there before rewriting them); a listed file that has such a copy is checked
-    against the copy, which is the file the earlier run wrote."""
+    against the copy, which is the file the earlier run wrote.
+    Raises OSError or ValueError (json.JSONDecodeError, KeyError as ValueError) for an unreadable manifest."""
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
     archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
     doc = json.loads(path.read_text(encoding="utf-8"))
-    problems = []
-    for e in doc["files"]:
+    try:
+        files = list(doc["files"])
+    except (KeyError, TypeError) as err:
+        raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)") from err
+    out = []
+    for e in files:
         p = root / e["path"]
         if archived is not None and (archived / e["path"]).is_file():
             p = archived / e["path"]
         if not p.is_file():
-            problems.append(f"{e['path']}: missing")
+            st = "missing"
         elif p.stat().st_size != e["size"] or file_sha256(p) != e["sha256"]:
-            problems.append(f"{e['path']}: changed")
-    return problems
+            st = "changed"
+        else:
+            st = "same"
+        out.append({"path": e["path"], "class": e.get("class") or output_class(e["path"]), "status": st})
+    return out
+
+
+def verify_manifest(path, base=None) -> list[str]:
+    """Problems found when re-hashing the files listed in a manifest ([] = every file matches), as
+    "<path>: missing" or "<path>: changed" (see check_manifest).
+
+    A changed file of class "run-record" (a log, a file with a clock time; see RUN_RECORD_PATTERNS) is not a
+    problem: such files are expected to differ, and some are rewritten by a later command in the same folder
+    (run.log). check_manifest() lists them. A missing file is a problem whatever its class."""
+    return [f"{e['path']}: {e['status']}" for e in check_manifest(path, base)
+            if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
 
 
 def snapshot_roots(roots) -> dict:
@@ -768,17 +987,28 @@ def snapshot_roots(roots) -> dict:
     return {os.path.normcase(os.path.abspath(str(r))): snapshot(r) for r in roots if r}
 
 
-def write_run_manifests(roots, before: dict, arm: str, step: str) -> list[Path]:
+class ManifestRun(list):
+    """The manifests written by write_run_manifests() (a list of paths), with `failed`: a list of
+    (output root, reason) for every root whose manifest could not be written. Empty = no failure."""
+
+    def __init__(self, written=(), failed=()):
+        super().__init__(written)
+        self.failed = list(failed)
+
+
+def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun:
     """Write one manifest per output root, listing the files the run created or changed there.
 
     roots: folders; before: snapshot_roots(roots) taken when the run started. A root that does not
     exist or holds no new or changed file gets no manifest. Nested roots: a file is listed only in
-    the innermost root that contains it. Problems are reported on stderr and logged, never raised
-    (the run's own exit code stands)."""
+    the innermost root that contains it. A manifest that cannot be written is reported on stderr, logged
+    and returned in `.failed`; the caller decides the exit code (the command lines of ImProc end such a run
+    with exit code 1 since 1.2.0)."""
     rec = record(arm, step)
+    run = run_record()
     norm = {os.path.normcase(os.path.abspath(str(r))): Path(r) for r in roots if r}
     keys = sorted(norm, key=len, reverse=True)
-    written = []
+    written, failed = [], []
     for k in keys:
         root = norm[k]
         try:
@@ -786,11 +1016,13 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> list[Path]:
             files = [f for f in changed_files(root, before.get(k, {}))
                      if not any(os.path.normcase(os.path.abspath(f)).startswith(o + os.sep) for o in inner)]
             if files:
-                written.append(write_manifest(root, files, rec))
+                written.append(write_manifest(root, files, rec, run))
         except Exception as err:
-            log.warning("manifest for %s not written: %s: %s", root, type(err).__name__, err)
-            print(f"improc: manifest for {root} not written: {type(err).__name__}: {err}", file=sys.stderr)
-    return written
+            why = f"{type(err).__name__}: {err}"
+            failed.append((root, why))
+            log.warning("manifest for %s not written: %s", root, why)
+            print(f"improc: manifest for {root} not written: {why}", file=sys.stderr)
+    return ManifestRun(written, failed)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -798,28 +1030,37 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> list[Path]:
 # ---------------------------------------------------------------------------------------------
 EXPLAIN = f"""ImProc provenance record (schema {SCHEMA})
 
-Recorded, in every record:
+Recorded in the record, which is embedded in PNG, OME-TIFF and PDF outputs and written to every manifest.
+These values are the same in two runs of one version:
   tool           "{TOOL}"
   version        ImProc version ({__version__})
   arm            lmproc, vem or sem
   step           the pipeline step that wrote the file (manifest: the requested steps)
-  run_id         random UUID4, new for every command-line run
-  install_id     random UUID4 created on first use, stored in the file "{INSTALL_FILE}" in the
-                 per-user configuration folder; reset with: python -m improc provenance --reset
-  created_utc    start time of the run, ISO 8601, UTC
-  config_sha256  SHA-256 of the configuration file bytes (null if none)
   author         "{AUTHOR}"
   orcid          "{ORCID}"
   citation       how to cite ImProc
   repository     "{REPOSITORY}"
   license        "{LICENSE}"
   schema         "{SCHEMA}"
+  conversion_id  (conversions only) SHA-256 of the source's SHA-256, the series and the version
+
+Recorded in the run block of every manifest and, by default, also at the end of the embedded record:
+  run_id         random UUID4, new for every command-line run
+  install_id     random UUID4 created on first use, stored in the file "{INSTALL_FILE}" in the
+                 per-user configuration folder; reset with: python -m improc provenance --reset
+  created_utc    start time of the run, ISO 8601, UTC
+  config_sha256  SHA-256 of the configuration file bytes (null if none)
+With --identical-bytes (or {ENV_IDENTICAL_BYTES}=1) these four are left out of the embedded record (kept in the
+manifest), so that two runs on the same source with the same settings write the same bytes. The manifest's run
+block also says whether the run asked for identical bytes (identical_bytes).
 
 Where it is written:
-  {MANIFEST_NAME} in each output folder of a run: the record plus path (relative), size and
-  SHA-256 of every file the run created or changed there (all formats, CSV and JSON included).
+  {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),
+  size, SHA-256 and class ("data" or "run-record") of every file the run created or changed there
+  (all formats, CSV and JSON included). A file is tied to its run by its SHA-256.
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
+  Check a delivered folder: python -m improc verify <manifest or folder>
 
 NOT recorded, ever:
   host name, user name, MAC address, machine id, hardware identifiers, IP address, absolute file
@@ -829,5 +1070,5 @@ Never done:
   pixel data and table values are not modified; the record is never sent over a network (no telemetry,
   no check-in, no update check). Embedding can be switched off with IMPROC_EMBED=0; the manifest
   is written regardless. If a manifest cannot be written (for example a read-only folder), the reason
-  is printed and the run's own exit code is unchanged. Details: docs/PROVENANCE.md
+  is printed and the run ends with exit code 1. Details: docs/PROVENANCE.md
 """

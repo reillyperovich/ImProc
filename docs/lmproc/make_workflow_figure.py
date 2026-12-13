@@ -54,7 +54,7 @@ ROWS = [
     (QC, "Cached source texts", "references", "published lifetimes and spectra", "reference tables"),
 ]
 GREY = "#e6e6e6"
-COLOURS = {PIPE: "#0072B2", TOOLS: "#D55E00", QC: "#009E73"}   # Okabe-Ito blue, vermillion, bluish green
+COLOURS = {PIPE: "#0072B2", TOOLS: "#D55E00", QC: "#009E73"}   # Okabe-Ito blue, orange, bluish green
 BASE, SMALL = 8, 7
 COMMANDS = ("python -m lmproc --config <pipeline.yaml> --steps <names> | "
             "python -m lmproc.qc <step> --qc <qc folder>")   # single spaces: SVG collapses runs of spaces

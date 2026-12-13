@@ -1,0 +1,417 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Tests of the step `verify` (lmproc/verify_cli.py): an existing OME-TIFF, written by any converter, checked
+against its source.
+
+Purpose
+    `python -m lmproc verify --source S --series N --ome-tiff F --out O` runs the comparison that `convert` runs
+    on its own output. These tests build source/file pairs from synthetic stacks and check the exit codes
+    (0 verified, 1 not verified, 2 wrong input or refused layout), the records, that a difference which does not
+    change the image is reported by class and passes, that each layout `convert` never writes is handled or
+    refused by name, and that the checked file's bytes are unchanged.
+Inputs
+    synthetic OME-TIFF files written here with tifffile: the "source" (read by Bio-Formats, as a vendor file is)
+    and the files to check, written as another converter would (no microscope data)
+How to run
+    python -m unittest discover -s tests/lmproc -p test_verify.py -v      (repository root, environment lmproc;
+    every test needs Java and Bio-Formats and skips itself without them)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import csv
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+from test_failed_conversions import RENDER_CFG, java_missing, series_row  # noqa: E402
+
+NAMES = ["DIC", "GFP"]
+META = {"PhysicalSizeX": 0.25, "PhysicalSizeY": 0.25, "PhysicalSizeZ": 1.5, "TimeIncrement": 2.0,
+        "TimeIncrementUnit": "s", "SignificantBits": 12}
+
+
+def stack():
+    """Z C Y X = 3 x 2 x 24 x 32, uint16, 12 significant bits."""
+    return np.random.default_rng(11).integers(0, 4095, size=(3, 2, 24, 32), dtype=np.uint16)
+
+
+def write_copy(path, data, axes="ZCYX", names=NAMES, **kw):
+    """An OME-TIFF as another converter (tifffile) writes it."""
+    import tifffile
+    md = dict(META, axes=axes)
+    if names is not None:
+        md["Channel"] = {"Name": list(names)}
+    tifffile.imwrite(path, data, metadata=md, photometric=kw.pop("photometric", "minisblack"), **kw)
+    return path
+
+
+def rewrite_description(path, change):
+    """The same planes with a changed OME-XML, written to a new file of the same name in a new folder."""
+    import tifffile
+    with tifffile.TiffFile(path) as tf:
+        planes, xml = [p.asarray() for p in tf.pages], tf.ome_metadata
+    new = change(xml)
+    assert new != xml, "the change did not alter the XML"
+    out = os.path.join(tempfile.mkdtemp(prefix="lmproc_test_"), os.path.basename(path))
+    with tifffile.TiffWriter(out, ome=False) as tw:
+        for k, a in enumerate(planes):
+            tw.write(a, description=new.encode("utf-8") if k == 0 else None, metadata=None, contiguous=False,
+                     photometric="minisblack")
+    return out
+
+
+def sha(path):
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+class VerifyStep(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        why = java_missing()
+        if why:
+            raise unittest.SkipTest(why)
+        cls.tmp = tempfile.mkdtemp(prefix="lmproc_test_")                    # rule: nothing is deleted
+        os.makedirs(os.path.join(cls.tmp, "src"))
+        cls.data = stack()
+        cls.source = write_copy(os.path.join(cls.tmp, "src", "source.ome.tif"), cls.data)
+        cls.n = 0
+
+    def run_verify(self, checked, source=None, series=0, out=None, via_cli=False):
+        """Run the step; returns (exit code, record or None, rows)."""
+        from lmproc import cli, verify_cli
+        type(self).n += 1
+        out = out or os.path.join(self.tmp, "out", f"run{self.n:02d}")
+        argv = ["--source", source or self.source, "--series", str(series), "--ome-tiff", checked, "--out", out]
+        code = cli.main(["verify"] + argv) if via_cli else verify_cli.main(argv)
+        stem = verify_cli._stem(checked)
+        jp, cp = os.path.join(out, stem + ".verify.json"), os.path.join(out, stem + ".verify.csv")
+        if not os.path.exists(jp):
+            return code, None, []
+        with open(jp, encoding="utf8") as fh:
+            rec = json.load(fh)
+        with open(cp, encoding="utf8", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        return code, rec, rows
+
+    def copy_path(self, name):
+        d = os.path.join(self.tmp, "files", name)
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, name + ".ome.tif")
+
+    def failed(self, rows):
+        return [r for r in rows if r["outcome"].startswith("FAIL")]
+
+    # ---- pairs that verify ----------------------------------------------------------------------------------
+    def test_identical_pair_written_by_another_converter_exits_0(self):
+        f = write_copy(self.copy_path("same"), self.data)
+        before = sha(f)
+        code, rec, rows = self.run_verify(f, via_cli=True)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertEqual(rec["status"], "verified")
+        self.assertEqual(rec["verification"]["tifffile"]["checks"]["planes_identical"], [6, 6])
+        self.assertEqual(rec["verification"]["bioformats"]["checks"]["planes_identical"], [6, 6])
+        self.assertTrue(rec["checked_file_unchanged"])
+        self.assertEqual(sha(f), before)                                    # bytes unchanged
+        self.assertEqual(rec["checked_file_sha256_before"], before)
+        self.assertEqual(set(rows[0]), {"reader", "fact", "source_value", "file_value", "outcome"})
+
+    def test_file_written_by_convert_exits_0(self):
+        from lmproc import channels as ch
+        from lmproc.bf import Source
+        from lmproc.convert import convert_series
+        with Source(self.source) as src:
+            info = src.series_info(0)
+            row = series_row(os.path.join(self.tmp, "conv"), base="conv")
+            row.update(channels=json.dumps(ch.classify_generic(info)), enrich=json.dumps({}), path=self.source)
+            rep = convert_series(src, row, {"tiff": {"zlib_level": 6, "threads": 1, "tile": 512, "tile_above": 2048,
+                                                     "bigtiff_above_gb": 3.5}, "render": RENDER_CFG},
+                                 {}, {"lmproc": "test"})
+        self.assertEqual(rep["status"], "ok")
+        code, rec, rows = self.run_verify(rep["output"])
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+
+    def test_another_compression_and_tiling_exit_0_and_are_listed_by_class(self):
+        f = write_copy(self.copy_path("lzw_tiled"), self.data, compression="lzw", tile=(16, 16))
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        harmless = {r["fact"]: r for r in rows if r["outcome"].startswith("harmless")}
+        self.assertIn("compression", harmless)
+        self.assertIn("LZW", harmless["compression"]["file_value"])
+        self.assertIn("tiling", harmless)
+        self.assertIn("16x16", harmless["tiling"]["file_value"])
+        self.assertIn("creator", harmless)
+
+    def test_another_strip_layout_exits_0(self):
+        f = write_copy(self.copy_path("strips"), self.data, rowsperstrip=5)
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertIn("strip_layout", {r["fact"] for r in rows if r["outcome"].startswith("harmless")})
+
+    def test_another_plane_order_on_disk_exits_0_and_is_listed(self):
+        """C Z instead of Z C on disk (DimensionOrder XYZCT): every plane is found by its Z, C and T."""
+        f = write_copy(self.copy_path("czyx"), np.ascontiguousarray(self.data.transpose(1, 0, 2, 3)), axes="CZYX")
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        order = [r for r in rows if r["fact"] == "dimension_order"]
+        self.assertTrue(order and all(r["outcome"] == "harmless: plane_order_on_disk" for r in order), order)
+        self.assertNotEqual(rec["verification"]["tifffile"]["checks"]["plane_ifd"], list(range(6)))
+
+    # ---- pairs that do not verify ---------------------------------------------------------------------------
+    def test_one_pixel_changed_exits_1_and_names_the_plane(self):
+        d = self.data.copy()
+        d[1, 0, 5, 7] ^= 1                                                  # z 1, c 0
+        f = write_copy(self.copy_path("one_pixel"), d)
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 1)
+        self.assertEqual(rec["status"], "not verified")
+        self.assertEqual(rec["verification"]["tifffile"]["checks"]["mismatched_planes_zct"], [[1, 0, 0]])
+        self.assertEqual(rec["verification"]["bioformats"]["checks"]["mismatched_planes_zct"], [[1, 0, 0]])
+        self.assertTrue(any("[[1, 0, 0]]" in r["outcome"] for r in self.failed(rows)))
+
+    def test_wrong_pixel_size_exits_1(self):
+        f = rewrite_description(write_copy(self.copy_path("px"), self.data),
+                                lambda x: re.sub(r'PhysicalSizeX="[^"]*"', 'PhysicalSizeX="0.5"', x, count=1))
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(r["fact"] == "pixel size X (um)" for r in self.failed(rows)))
+
+    def test_missing_channel_name_exits_1(self):
+        f = rewrite_description(write_copy(self.copy_path("noname"), self.data),
+                                lambda x: x.replace(' Name="GFP"', "", 1))
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(r["fact"] == "channel names" for r in self.failed(rows)))
+
+    def test_planes_in_another_logical_order_exit_1(self):
+        d = self.data.copy()
+        d[[0, 1], 0] = d[[1, 0], 0]                                          # z 0 and z 1 of channel 0 swapped
+        f = write_copy(self.copy_path("swapped"), d)
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(rec["verification"]["tifffile"]["checks"]["mismatched_planes_zct"]),
+                         [[0, 0, 0], [1, 0, 0]])
+
+    # ---- wrong input ----------------------------------------------------------------------------------------
+    def test_unreadable_file_exits_2(self):
+        f = self.copy_path("garbage")
+        with open(f, "wb") as fh:
+            fh.write(np.random.default_rng(1).integers(0, 255, 4096, dtype=np.uint8).tobytes())
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 2)
+        self.assertEqual(rec["status"], "refused")
+        self.assertIn("unreadable", rec["reason"])
+
+    def test_series_out_of_range_exits_2(self):
+        code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
+        self.assertEqual(code, 2)
+        self.assertIn("--series 3", rec["reason"])
+
+    def test_output_folder_inside_the_repository_or_the_source_folder_exits_2(self):
+        f = write_copy(self.copy_path("outs"), self.data)
+        for out in (os.path.join(REPO, "_verify_out_never_created"), os.path.join(self.tmp, "src", "o")):
+            with self.subTest(out=out):
+                code, rec, _ = self.run_verify(f, out=out)
+                self.assertEqual(code, 2)
+                self.assertIsNone(rec)
+                self.assertFalse(os.path.exists(out))
+
+    def test_wrong_command_line_exits_2(self):
+        from lmproc import verify_cli
+        import contextlib
+        import io
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(verify_cli.main(["--source", self.source]), 2)
+
+    # ---- layouts that convert never writes (step 7) ---------------------------------------------------------
+    def test_bigtiff_is_handled(self):
+        f = write_copy(self.copy_path("big"), self.data, bigtiff=True)
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertTrue(rec["layout"]["bigtiff"])
+        self.assertIn("bigtiff", {r["fact"] for r in rows if r["outcome"].startswith("harmless")})
+
+    def test_sub_resolution_pyramid_is_handled_and_only_full_resolution_compared(self):
+        import tifffile
+        f = self.copy_path("pyramid")
+        with tifffile.TiffWriter(f, ome=True) as tw:
+            tw.write(self.data, subifds=1, metadata=dict(META, axes="ZCYX", Channel={"Name": NAMES}),
+                     photometric="minisblack", tile=(16, 16))
+            tw.write(self.data[..., ::2, ::2], subfiletype=1, photometric="minisblack", tile=(16, 16))
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertEqual(rec["layout"]["sub_resolutions"], 1)
+        self.assertIn("full resolution only", rec["resolution_compared"])
+        self.assertTrue(any(r["fact"] == "sub_resolutions" and "only the full resolution" in r["outcome"]
+                            for r in rows))
+
+    def test_several_series_in_one_file_are_refused(self):
+        import tifffile
+        f = self.copy_path("two_series")
+        with tifffile.TiffWriter(f, ome=True) as tw:
+            for _ in range(2):
+                tw.write(self.data, metadata=dict(META, axes="ZCYX", Channel={"Name": NAMES}),
+                         photometric="minisblack")
+        code, rec, _ = self.run_verify(f)
+        self.assertEqual(code, 2)
+        self.assertIn("several series in one file", rec["reason"])
+
+    def test_a_data_set_spread_over_several_files_is_refused(self):
+        def other_file(xml):
+            m = re.search(r"<TiffData[^>]*?(/>|>)", xml)
+            uid = 'urn:uuid:00000000-0000-4000-8000-000000000001'
+            td = m.group(0)
+            if td.endswith("/>"):
+                td2 = td[:-2] + f'><UUID FileName="part2.ome.tif">{uid}</UUID></TiffData>'
+            else:
+                td2 = td + f'<UUID FileName="part2.ome.tif">{uid}</UUID>'
+            return xml[:m.start()] + td2 + xml[m.end():]
+        f = rewrite_description(write_copy(self.copy_path("multi"), self.data), other_file)
+        code, rec, _ = self.run_verify(f)
+        self.assertEqual(code, 2)
+        self.assertIn("several OME-TIFF files", rec["reason"])
+        self.assertIn("part2.ome.tif", rec["reason"])
+
+    def test_rgb_planar_and_interleaved_are_handled_single_sample_planes_refused(self):
+        rgb = np.random.default_rng(12).integers(0, 255, size=(20, 24, 3), dtype=np.uint8)
+        src = os.path.join(self.tmp, "src", "rgb_source.ome.tif")
+        import tifffile
+        tifffile.imwrite(src, rgb, photometric="rgb", metadata={"axes": "YXS", "PhysicalSizeX": 0.5,
+                                                                "PhysicalSizeY": 0.5})
+        inter = self.copy_path("rgb_interleaved")
+        tifffile.imwrite(inter, rgb, photometric="rgb", compression="zlib",
+                         metadata={"axes": "YXS", "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+        planar = self.copy_path("rgb_planar")
+        tifffile.imwrite(planar, np.ascontiguousarray(rgb.transpose(2, 0, 1)), photometric="rgb",
+                         planarconfig="separate", metadata={"axes": "SYX", "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+        single = self.copy_path("rgb_single_sample")
+        tifffile.imwrite(single, np.ascontiguousarray(rgb.transpose(2, 0, 1)), photometric="minisblack",
+                         metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5})
+        code, rec, rows = self.run_verify(inter, source=src)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        code, rec, rows = self.run_verify(planar, source=src)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertIn("planar", rec["verification"]["tifffile"]["checks"]["rgb_sample_layout"])
+        code, rec, _ = self.run_verify(single, source=src)
+        self.assertEqual(code, 2)
+        self.assertIn("single-sample planes", rec["reason"])
+
+    def test_significant_bits_left_out_passes_only_when_the_source_uses_every_bit(self):
+        drop = lambda xml: re.sub(r' SignificantBits="\d+"', "", xml)           # noqa: E731
+        # the source holds 12 significant bits of 16: a file that leaves the attribute out loses that fact
+        f = rewrite_description(write_copy(self.copy_path("bits12"), self.data), drop)
+        code, rec, rows = self.run_verify(f)
+        self.assertEqual(code, 1)
+        self.assertIn("significant_bits", [r["fact"] for r in self.failed(rows)])
+        # a source that uses all 16 bits: the same omission is reported as a harmless class and passes
+        full = os.path.join(self.tmp, "src", "full_width.ome.tif")
+        import tifffile
+        tifffile.imwrite(full, self.data, photometric="minisblack",
+                         metadata=dict({k: v for k, v in META.items() if k != "SignificantBits"},
+                                       axes="ZCYX", Channel={"Name": NAMES}))
+        f = write_copy(self.copy_path("bits16"), self.data)
+        f = rewrite_description(f, drop)
+        code, rec, rows = self.run_verify(f, source=full)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        self.assertIn("harmless: significant_bits_unstated",
+                      [r["outcome"] for r in rows if r["fact"] == "significant_bits"])
+
+    def test_a_value_the_source_does_not_state_is_listed_as_not_compared(self):
+        import tifffile
+        # source: no name for the second channel, no pixel size in Z; the file states both
+        src = os.path.join(self.tmp, "src", "gaps.ome.tif")
+        md = {k: v for k, v in META.items() if k != "PhysicalSizeZ"}
+        tifffile.imwrite(src, self.data, photometric="minisblack",
+                         metadata=dict(md, axes="ZCYX", Channel={"Name": ["DIC", None]}))
+        with tifffile.TiffFile(src) as tf:
+            self.assertNotIn("PhysicalSizeZ", tf.ome_metadata)
+        f = write_copy(self.copy_path("gaps"), self.data)                     # names DIC, GFP; Z 1.5 um
+        code, rec, rows = self.run_verify(f, source=src)
+        self.assertEqual(code, 0, json.dumps(self.failed(rows), indent=1))
+        out = {(r["reader"], r["fact"]): r["outcome"] for r in rows}
+        for reader in ("tifffile", "Bio-Formats"):
+            self.assertIn("channels [1] not compared", out[(reader, "channel names")])
+            self.assertTrue(out[(reader, "pixel size Z (um)")].startswith("not compared"))
+            self.assertTrue(out[(reader, "unit Z")].startswith("not compared"))
+        # a name that the source has must still be the same: the first channel renamed fails
+        f = rewrite_description(f, lambda xml: xml.replace('Name="DIC"', 'Name="BF"'))
+        code, rec, rows = self.run_verify(f, source=src)
+        self.assertEqual(code, 1)
+        self.assertIn("channel names", [r["fact"] for r in self.failed(rows)])
+
+    def test_an_earlier_record_is_moved_aside_not_overwritten(self):
+        f = write_copy(self.copy_path("twice"), self.data)
+        out = os.path.join(self.tmp, "out", "twice")
+        self.run_verify(f, out=out)
+        self.run_verify(f, out=out)
+        kept = sorted(k.split("__", 1)[1] for k in os.listdir(os.path.join(out, "_superseded")))
+        # the earlier record, table and provenance manifest are kept; the new ones are in the folder
+        self.assertEqual(kept, ["improc_manifest.json", "twice.verify.csv", "twice.verify.json"])
+        self.assertTrue(os.path.isfile(os.path.join(out, "twice.verify.json")))
+
+
+class PlaneLayout(unittest.TestCase):
+    """lmproc.verify.ome_plane_layout: the TiffData rules (no Java)."""
+
+    def xml(self, tiffdata, order="XYCZT", z=2, c=2, t=1, images=1, root_uuid=""):
+        pix = (f'<Pixels ID="Pixels:0" DimensionOrder="{order}" Type="uint8" SizeX="4" SizeY="4" SizeZ="{z}" '
+               f'SizeC="{c}" SizeT="{t}">' + "".join(f'<Channel ID="Channel:0:{k}" SamplesPerPixel="1"/>'
+                                                     for k in range(c)) + tiffdata + "</Pixels>")
+        img = "".join(f'<Image ID="Image:{k}">{pix}</Image>' for k in range(images))
+        u = f' UUID="{root_uuid}"' if root_uuid else ""
+        return f'<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"{u}>{img}</OME>'
+
+    def test_without_tiffdata_ifd_i_is_plane_i_in_dimension_order(self):
+        from lmproc.verify import ome_plane_layout
+        lay = ome_plane_layout(self.xml(""))
+        self.assertEqual(lay["plane_ifd"], {(0, 0, 0): 0, (1, 0, 0): 2, (0, 1, 0): 1, (1, 1, 0): 3})
+        lay = ome_plane_layout(self.xml("", order="XYZCT"))
+        self.assertEqual(lay["plane_ifd"], {(0, 0, 0): 0, (1, 0, 0): 1, (0, 1, 0): 2, (1, 1, 0): 3})
+
+    def test_tiffdata_with_ifd_and_first_indices(self):
+        from lmproc.verify import ome_plane_layout
+        td = ('<TiffData IFD="3" FirstZ="0" FirstC="0" FirstT="0" PlaneCount="1"/>'
+              '<TiffData IFD="0" FirstZ="1" FirstC="1" PlaneCount="1"/>'
+              '<TiffData IFD="1" FirstZ="0" FirstC="1"/><TiffData IFD="2" FirstZ="1" FirstC="0"/>')
+        lay = ome_plane_layout(self.xml(td))
+        self.assertEqual(lay["plane_ifd"], {(0, 0, 0): 3, (1, 1, 0): 0, (0, 1, 0): 1, (1, 0, 0): 2})
+
+    def test_one_tiffdata_without_attributes_covers_every_plane(self):
+        from lmproc.verify import ome_plane_layout
+        self.assertEqual(len(ome_plane_layout(self.xml("<TiffData/>"))["plane_ifd"]), 4)
+
+    def test_other_files_images_and_companion(self):
+        from lmproc.verify import ome_plane_layout
+        td = '<TiffData IFD="0" PlaneCount="4"><UUID FileName="b.ome.tif">urn:uuid:x</UUID></TiffData>'
+        self.assertEqual(ome_plane_layout(self.xml(td), "a.ome.tif")["other_files"], ["b.ome.tif"])
+        self.assertEqual(ome_plane_layout(self.xml(td), "b.ome.tif")["other_files"], [])
+        self.assertEqual(ome_plane_layout(self.xml("", images=2))["images"], 2)
+        x = self.xml("").replace("<Image", '<BinaryOnly MetadataFile="m.companion.ome" UUID="urn:uuid:y"/><Image', 1)
+        self.assertTrue(ome_plane_layout(x)["binary_only"])
+
+
+
+
+class HarmlessClassesDocumented(unittest.TestCase):
+    """Every class of lmproc.verify.HARMLESS_CLASSES is named in docs/lmproc/WORKFLOW.md, section 3.8 (no Java)."""
+
+    def test_every_class_is_named_in_the_workflow_document(self):
+        from lmproc.verify import HARMLESS_CLASSES
+        with open(os.path.join(REPO, "docs", "lmproc", "WORKFLOW.md"), encoding="utf8") as fh:
+            text = fh.read()
+        section = text.split("### 3.8 `verify`", 1)[1].split("\n## ", 1)[0]
+        for cls in HARMLESS_CLASSES:
+            self.assertIn(f"| `{cls}` |", section, cls)
+
+
+if __name__ == "__main__":
+    unittest.main()

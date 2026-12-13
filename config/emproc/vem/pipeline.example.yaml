@@ -46,9 +46,15 @@ inventory:
     - "<data folder 2>"
 
 # Step `mrc`: header and completeness of every .mrc file listed by `inventory`.
+# A volume whose voxel mode is not read (modes read: 0, 1, 2, 6) makes the step fail (exit code 1).
 mrc: {}
-  # Optional key (replace `{}` by a mapping to use it):
+  # Optional keys (replace `{}` by a mapping to use them):
   # inventory_csv: "<inventory table to read instead of <work_dir>/inventory/inventory.csv>"
+  # Read every complete volume again with the independent library mrcfile and compare the header
+  # fields and a SHA-256 of the voxels with this reader (mrc/mrc_crosscheck.csv; a difference makes
+  # the step fail). Optional, default false. Without mrcfile installed the cross-check is recorded
+  # as "not run" and does not change the exit code.
+  # crosscheck: true
 
 # Step `truez`: true-Z resampling summary and per-slice noise against the blend weight.
 truez:
@@ -72,6 +78,10 @@ session_index: {}
 session_read:
   # Number of largest ROIs used for the grey-level layout control (optional, default 3).
   label_controls: 3
+  # What a failed layout control does (optional, default enforce): enforce = the step ends with
+  # exit code 1; report = the control is written to reader_validation_<tag>.csv and counted, and
+  # the exit code is not changed (the behaviour of 1.1.0).
+  controls: enforce
   # Optional export of chosen objects (exact titles) as TIFF + manifest, in the file layout of
   # the Dragonfly export macro, into <work_dir>/session_read/export_<tag>/.
   # export_titles:

@@ -5,7 +5,17 @@ be traced to the tool, version, run and configuration that produced it, and to h
 This page lists every field, where it is written for each format, what is never recorded, and how to
 inspect, reset or switch off the parts that can be switched off.
 
-Code: `improc/provenance.py`. Command line: `python -m improc provenance`. Tests: `tests/improc/`.
+Code: `improc/provenance.py`. Command lines: `python -m improc provenance`, `python -m improc verify`.
+Tests: `tests/improc/`, and the two-run tests of each arm (`tests/lmproc/test_identical_bytes.py`,
+`tests/lmproc/qc/test_run_manifest.py`, `tests/emproc/test_run_record.py`, `tests/emproc/sem/test_sem_steps.py`).
+
+Since 1.2.0 the values of a run are kept apart from the rest: the **record** proper (tool, version, step, citation
+and so on) is the same in every run of one version, and the **run block** (run identifier, install id, start time,
+configuration hash) names the run. By default, as in 1.1.0, both are embedded in output files: the embedded record
+ends with the four keys of the run block, so a file found on its own names the run that wrote it. With the switch
+`--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`) a run embeds the record alone, and two runs of one version on
+the same source with the same settings give the same bytes in every data output; see "Two runs, the same bytes".
+The run block is always written into the manifest and the run log.
 
 ## Guarantees
 
@@ -15,40 +25,69 @@ Code: `improc/provenance.py`. Command line: `python -m improc provenance`. Tests
   verified plane by plane with SHA-256, is therefore unaffected; `tests/improc/` checks that the pixel
   arrays read back with the record and without it are identical.
 * **Nothing leaves the machine unless you ask for it.** ImProc has no telemetry, no usage reporting and no
-  update check. The record is written to local files only: the provenance code (`improc/`) has no network code,
-  and the tests check that it imports no network library and works with network sockets disabled. One command
-  of the toolkit uses the network, and only on request: `python -m lmproc.qc references --online` sends DOIs to
-  Crossref (and, with `--refresh-open-sources`, article identifiers to Europe PMC). It sends no provenance
-  record, no install id and nothing about your data.
+  automatic update check. The record is written to local files only: the provenance code
+  (`improc/provenance.py`) has no network code, and the tests check that it imports no network library and works
+  with network sockets disabled. Two commands of the toolkit use the network, and only when you run them:
+  `python -m lmproc.qc references --online` sends DOIs to Crossref (and, with `--refresh-open-sources`, article
+  identifiers to Europe PMC), and `python -m improc check-update` asks the public release list of the project
+  (one HTTPS GET request to `https://api.github.com/repos/reillyperovich/ImProc/releases/latest`, with a fixed
+  User-Agent `improc-check-update`) for the latest version and prints it beside the installed version, with the
+  address of the changelog (exit code `0` up to date, `1` a newer release exists, `2` the check could not be
+  made, with the reason). Neither sends a provenance record, an install id or anything about your data; the
+  update check does not send the installed version either. As with any web request, the server that answers
+  sees the network address the request comes from. No run, step or import of the toolkit calls the
+  update check: its module, `improc/check_update.py`, is the only module of `improc/` that opens a connection,
+  and only that command loads it (`tests/improc/test_check_update.py`).
 * **The record and the manifest identify neither the machine nor the person running ImProc.** Host name,
   user name, MAC address, machine id, hardware identifiers, IP address and absolute file paths are never
   recorded in them. The install id is a random number (see below), not derived from anything on the computer.
   Some other files a run writes do hold paths; see "Sharing outputs" below.
 * **Nothing is hidden.** Every field is listed here and printed by `python -m improc provenance --explain`.
 
-## The record (schema `improc-provenance/1`)
+## The record (schema `improc-provenance/2`)
 
-One JSON object. The key names are a published format and stay stable within schema version 1.
+One JSON object, written into the manifest and embedded in output files. The key names are a published format
+and stay stable within schema version 2. The keys below are the same in two runs of one version; the last column
+says why. They come in this order; then, by default, the four keys of the run block (`run_id`, `install_id`,
+`created_utc`, `config_sha256`; see "The run block"), which a run with `--identical-bytes` leaves out.
+
+| key | value | why it is the same in two runs |
+| --- | --- | --- |
+| `tool` | `"ImProc"` | constant |
+| `version` | ImProc version, e.g. `"1.2.0"` | the same code |
+| `arm` | `"lmproc"`, `"vem"` or `"sem"` | the same command |
+| `step` | the step that wrote the file, e.g. `"render"`, `"analyse.flim"`, `"qc.avg-build"`; in a manifest, the steps requested in the run, comma-separated | the same command line |
+| `author` | `"Reilly J. Perovich"` | constant |
+| `orcid` | `"0009-0002-2767-9060"` | constant |
+| `citation` | how to cite ImProc (text) | depends on the version only |
+| `repository` | `"https://github.com/reillyperovich/ImProc"` | constant |
+| `license` | `"Apache-2.0"` (licence of the code) | constant |
+| `schema` | `"improc-provenance/2"` | constant |
+| `conversion_id` | conversions only (LmProc `convert`, SEmProc `convert`): SHA-256 of the canonical JSON of the SHA-256 of each source file (by file name), the series and the version | derived from the bytes of the source, the series and the version only |
+
+Deliberately absent: anything that identifies the machine or the person (see Guarantees), file contents,
+data values, the configuration itself, file paths, and (since 1.2.0) anything that differs between two runs other
+than the four keys of the run block.
+Files written by ImProc 1.0.0 to 1.1.0 carry schema `improc-provenance/1`, which also held the four values of the
+run block; the readers below read both schemas.
+
+The OME identifier of a converted OME-TIFF (`UUID="urn:uuid:..."` in the OME-XML) is, since 1.2.0, a name-based
+UUID (version 5) of the `conversion_id` in a fixed namespace, so it too is the same in two conversions of one
+source. Before 1.2.0 it was random.
+
+## The run block
 
 | key | value |
 | --- | --- |
-| `tool` | `"ImProc"` |
-| `version` | ImProc version, e.g. `"1.0.0"` |
-| `arm` | `"lmproc"`, `"vem"` or `"sem"` |
-| `step` | the step that wrote the file, e.g. `"render"`, `"analyse.flim"`, `"qc.avg-build"`; in a manifest, the steps requested in the run, comma-separated |
 | `run_id` | random UUID version 4, new for every command-line run; worker processes of the same run share it |
 | `install_id` | random UUID version 4, created on first use and kept in the per-user configuration folder (see below); `null` if that folder cannot be written |
 | `created_utc` | start time of the run, ISO 8601 in UTC, e.g. `"2026-12-07T09:30:00+00:00"` |
-| `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none |
-| `author` | `"Reilly J. Perovich"` |
-| `orcid` | `"0009-0002-2767-9060"` |
-| `citation` | how to cite ImProc (text) |
-| `repository` | `"https://github.com/reillyperovich/ImProc"` |
-| `license` | `"Apache-2.0"` (licence of the code) |
-| `schema` | `"improc-provenance/1"` |
+| `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
 
-Deliberately absent: anything that identifies the machine or the person (see Guarantees), file contents,
-data values, the configuration itself (only its hash) and file paths.
+These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also
+holds `identical_bytes`: whether the run asked for identical bytes) and into the run log, and, unless the run asked
+for identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical
+bytes a file is linked to its run through its SHA-256, which the manifest lists.
 
 ## Where it is written
 
@@ -60,13 +99,17 @@ run), with:
 
 ```json
 {
- "manifest_schema": "improc-manifest/1",
+ "manifest_schema": "improc-manifest/2",
  "record": { "...": "the record above" },
+ "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false},
  "hash_algorithm": "sha256",
- "n_files": 2,
+ "n_files": 3,
+ "classes": {"data": "must match this manifest; the same bytes in two runs ... only ... with --identical-bytes",
+             "run-record": "describes the run ..."},
  "files": [
-  {"path": "reports/series_status.csv", "size": 1834, "sha256": "...", "embedded": null},
-  {"path": "png/a__merge_all.png", "size": 90311, "sha256": "...", "embedded": "png: embedded (iTXt)"}
+  {"path": "reports/series_status.csv", "size": 1834, "sha256": "...", "class": "data", "embedded": null},
+  {"path": "png/a__merge_all.png", "size": 90311, "sha256": "...", "class": "data", "embedded": "png: embedded (iTXt)"},
+  {"path": "run.log", "size": 5120, "sha256": "...", "class": "run-record", "embedded": null}
  ],
  "embedding_enabled": true,
  "statement": "Provenance is written to metadata and to this manifest only. ..."
@@ -74,9 +117,11 @@ run), with:
 ```
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
+* `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding), so the
-  manifest can be used to check that outputs have not changed since: `improc.provenance.verify_manifest(path)`
-  returns the list of missing or changed files. A manifest that a later run moved to `_superseded/` is checked
+  manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see
+  "Checking a folder") or, in Python, `improc.provenance.verify_manifest(path)`, which returns the list of missing
+  files and of changed files of class `data`. A manifest that a later run moved to `_superseded/` is checked
   against the folder it was written for, in both layouts named below (since 1.1.0; before, every file of such a
   manifest was reported as missing). A file that the later run replaced is then reported as changed, which is
   correct: the superseded manifest describes the earlier run. Where lmproc archived the earlier tables beside the
@@ -95,24 +140,32 @@ Output folders per command line:
 | `python -m lmproc` | one in `work_dir`, one in `output_root`, one in `analysis.output_root` (if set); a file is listed only in the innermost of these folders that contains it |
 | `python -m emproc.vem` (and the alias `python -m emproc`) | one in each step folder `<work_dir>/<step>/` that the run used (the `work_dir` itself holds only step folders) |
 | `python -m emproc.sem` | one in `work_dir` |
-| `python -m lmproc.qc <step>` | not yet written in 1.1.0; see "Status in 1.1.0" |
+| `python -m lmproc.qc <step>` (since 1.2.0) | one in each folder given with `--qc` (`--qc-dir`), `--out`, `--out-dir` or `--work` that holds a file the step created or changed; `avg-build` also writes one in each `<root>/<session>/analysis_AVG/` folder it writes into, never at `--root` itself, where the manifest of the LmProc run lies |
+
+A manifest that cannot be written (for example a read-only output folder) is reported on the error stream with
+the reason, and the run ends with **exit code 1** in every arm, also when every step succeeded (since 1.2.0;
+before, the exit code was that of the steps). An LmProc run or a QC step that stops with an exception still writes
+the manifest of what it wrote before stopping.
 
 ### 2. Inside image and document files (secondary)
 
 | format | where | how |
 | --- | --- | --- |
 | PNG | one `iTXt` chunk, keyword `improc-provenance`, value = the record as JSON, uncompressed | the chunk is inserted before `IEND`; every other chunk (IHDR, PLTE, IDAT, existing text) is copied byte for byte, so the image is not re-encoded |
-| OME-TIFF (`lmproc` convert) | OME-XML in `ImageDescription`: one `MapAnnotation` with `ID="Annotation:ImProcProvenance"` and `Namespace="improc-provenance/1"`, one `<M K="key">value</M>` per field (null as empty), referenced by an `AnnotationRef` in the `Image` | added to the OME-XML **before** the planes are written, then the XML is validated by Bio-Formats; if it does not validate, the XML is written without the record and the skip is logged. The existing read-back checks (tifffile and Bio-Formats, every plane's SHA-256) run on the final file as before |
+| OME-TIFF (`lmproc` convert, SEmProc `convert`) | OME-XML in `ImageDescription`: one `MapAnnotation` with `ID="Annotation:ImProcProvenance"` and `Namespace="improc-provenance/2"` (`/1` before 1.2.0), one `<M K="key">value</M>` per field (null as empty), referenced by an `AnnotationRef` in the `Image` | added to the OME-XML **before** the planes are written, then the XML is validated by Bio-Formats; if it does not validate, the XML is written without the record and the skip is logged. The existing read-back checks (tifffile and Bio-Formats, every plane's SHA-256) run on the final file as before. SEmProc checks the XML with its own structure check instead of Bio-Formats, and counts only its own `MapAnnotation` when it verifies the metadata of the file. Because the record is written with the file, the manifest's `embedded` field is empty for these files |
 | OME-TIFF written by other tools | same annotation | `improc.provenance.embed_tiff(path)` rewrites only the `ImageDescription` tag value (tifffile `tiffcomment`); image strips and tiles are not read or rewritten |
 | plain TIFF (no OME-XML) | not embedded | skipped and logged: changing another tool's description could change how that tool reads the file |
-| PDF | document information key `/ImProcProvenance` (the record as JSON) and an XMP packet (`dc:creator`, `xmp:CreatorTool`, each field in the namespace `https://github.com/reillyperovich/ImProc/ns/provenance/1/`) | written as a PDF **incremental update**: the original file bytes are kept unchanged at the start of the file and only new objects are appended; page content is not touched; existing document information is kept; existing XMP is never replaced. Needs pypdf (present in the `lmproc` environment) |
+| PDF | document information key `/ImProcProvenance` (the record as JSON) and an XMP packet, which holds text only, so a null value is written as empty (since 1.2.0 the PDF writers of ImProc also leave out the creation date that the plotting library would add, unless `SOURCE_DATE_EPOCH` is set; see "Two runs, the same bytes") (`dc:creator`, `xmp:CreatorTool`, each field in the namespace `https://github.com/reillyperovich/ImProc/ns/provenance/1/`) | written as a PDF **incremental update**: the original file bytes are kept unchanged at the start of the file and only new objects are appended; page content is not touched; existing document information is kept; existing XMP is never replaced. Needs pypdf (present in the `lmproc` environment) |
 | CSV, JSON, Markdown, NPZ and other formats | not embedded | covered by the manifest only; table values are never touched |
 
 Writers that embed the record: `lmproc.render` (PNG), `lmproc.analysis` (figure PDF and PNG),
 `lmproc.flim` (figure PNG and PDF), `lmproc.combine` (combined PDF), `lmproc.convert` (OME-TIFF),
 `lmproc.qc.averages_build` (PDF, page PNGs), `lmproc.qc.averages_summary` (PDF, PNG),
-`lmproc.qc.lifetime` (fit QC PDF), `lmproc.qc.review_sheets` (sheet PNGs). vEmProc and SEmProc embed the record in
-none of their files; their outputs are covered by the manifest.
+`lmproc.qc.lifetime` (fit QC PDF), `lmproc.qc.review_sheets` (sheet PNGs), and since 1.2.0 SEmProc `convert`
+(OME-TIFF) and `render` (PNG previews and frames). vEmProc writes no PNG, PDF or OME-TIFF: the TIFF exports of
+`session-read` keep the description written by the export macro (JSON, not OME-XML), so the record is not embedded
+there; the manifest shows `tiff: skipped (ImageDescription is not OME-XML)` for each of them. Every other vEmProc
+output is a table or a JSON or mesh file, covered by the manifest.
 
 A file that cannot carry the record safely is left as written; the skip is logged (Python logger
 `improc.provenance`, level WARNING) and shown in the manifest's `embedded` field. Embedding never stops a run.
@@ -124,16 +177,127 @@ from improc import provenance as pv
 pv.read_png("a.png")             # dict or None
 pv.read_tiff("a.ome.tif")        # dict or None (OME MapAnnotation)
 pv.read_pdf("a.pdf")             # dict or None (document information); pv.read_pdf_xmp for XMP
-pv.verify_manifest("out/improc_manifest.json")   # [] if every listed file is unchanged
+pv.verify_manifest("out/improc_manifest.json")   # [] if no listed file is missing and no data file changed
+pv.check_manifest("out/improc_manifest.json")    # every listed file with its class and status (same, changed, missing)
 ```
 
 Without ImProc: the PNG text is visible in any PNG metadata viewer (`PIL.Image.open(p).text`), the
 OME annotation in OMERO, Fiji (Bio-Formats metadata) or any XML viewer, the PDF fields in a PDF
 reader's document properties, and the manifest is plain JSON.
 
+## Checking a folder
+
+```
+python -m improc verify <folder or manifest> [--include-superseded]
+```
+
+Re-hashes every file listed in the manifest(s) and compares it with the listed SHA-256. Given a folder, it checks
+every current `improc_manifest.json` below it; manifests moved to `_superseded/` are checked only with
+`--include-superseded` (their files were often rewritten on purpose by a later run), and the summary says how many
+were left out. It prints, per manifest, the number of files of each class, then one line per file that is not as
+listed, with its class:
+
+```
+manifest improc_manifest.json: 14 files (13 data, 1 run-record)
+  CHANGED  data       2030_01_01_Ab_test/tif/a.ome.tif
+  changed  run-record run.log  (run record: expected to differ; not counted)
+verify: 1 manifest(s), 14 files; 1 data file(s) changed, 0 missing; 1 run-record file(s) changed (not counted): DIFFERENCES FOUND
+```
+
+Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or
+a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a
+manifest, or a manifest that cannot be read. A changed file of class `run-record` is shown, marked as expected, and
+does not change the exit code: some of these files are rewritten by a later command in the same folder (`run.log`).
+
+## Two classes of output
+
+Every file listed in a manifest has a class:
+
+* `data`: must match the manifest. Two runs of this version on the same source with the same settings give the
+  same bytes only when both were made with `--identical-bytes`; without it, a file that carries the embedded record
+  (PNG, OME-TIFF, PDF) differs in the run keys of that record.
+* `run-record`: describes the run (a log, a clock time, a duration, the folders or the command line); expected to
+  differ between runs, and may be rewritten by a later command in the same folder.
+
+A file is of class `run-record` when its path relative to the manifest's folder (or its file name) matches one of
+these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `data`:
+
+| pattern | files | why it differs |
+| --- | --- | --- |
+| `run.log`, `*.log` | the LmProc run log and other logs | clock times and durations; `run.log` is appended to by every later run in the same `work_dir` |
+| `*_log.csv`, `*_log_*.csv` | LmProc `conversion_log.csv`; `lmproc.qc` `render_log.csv`, `render_log_round2.csv`, `avg_build_log.csv`, `_log.csv` (thumbnails), `intensity_metrics_log.csv` | run times per item and paths of the run |
+| `*.conversion.json` | LmProc `convert`: one per converted series | conversion time (`converted_utc`), run times, paths of source and output |
+| `*.verify.json` | LmProc `verify`: one per checked file | start time of the step (`started_utc`), run times, paths of the files checked |
+| `run_config.used.yaml` | LmProc `work_dir` | the configuration and the command line of the run; differs when a setting differs (for example the thread count) |
+| `source_hashes.csv` | LmProc `work_dir` | one row is appended per source file and run |
+| `run_info.json` | SEmProc `report/` | the time the report was written and the command line |
+| `_cache/*.json` | `lmproc.qc intensity-metrics` | the resumable per-item cache holds the run time of each item |
+
+Manifests written before 1.2.0 have no `class` field; `verify` then classes each file by the same patterns.
+
+## Two runs, the same bytes
+
+Since 1.2.0, two runs of one version on the same source, with the same settings and with the switch on in both,
+write the same bytes into every file of class `data`. Without the switch (the default), the files that carry the
+embedded record (PNG, OME-TIFF, PDF) differ in the four run keys of that record, and SEmProc's
+`convert/conversion.csv` in its column `out_sha256` (the SHA-256 of each OME-TIFF); pixel values, table values and
+every other data file are the same.
+
+| form of the switch | how |
+| --- | --- |
+| option | `--identical-bytes` on the command line of `python -m lmproc` (its step `verify` included), `python -m lmproc.qc <step>`, `python -m emproc.vem`, `python -m emproc.sem` and `python -m improc quickstart`. `python -m improc provenance`, `templates` and `verify` and the `lmproc.tools` command lines take it too, so that one script can pass it everywhere; they embed no record, so it changes nothing there (`provenance --show` then shows the example record of a run with the switch) |
+| environment | `IMPROC_IDENTICAL_BYTES=1`: bash `export IMPROC_IDENTICAL_BYTES=1`, PowerShell `$env:IMPROC_IDENTICAL_BYTES = "1"`, cmd `set IMPROC_IDENTICAL_BYTES=1`. The option sets this variable, so worker processes inherit it. `0` or empty: off. Any other value is refused with exit code 2 before anything runs |
+
+The manifest's run block says whether the switch was on (`identical_bytes`), the LmProc run log has a line
+`identical bytes: on` or `off`, and `python -m improc provenance --show` prints its state.
+
+A different thread count (LmProc `tiff.threads`, `lmproc.qc intensity-metrics --workers`) does not change the
+bytes. The tests run each arm twice on synthetic input with the switch, the second time with another thread or
+worker count, and compare every file: `tests/lmproc/test_identical_bytes.py` (`convert`, `render`, `analyse`,
+`combine`, `verify`), `tests/lmproc/qc/test_run_manifest.py` (the QC chain from `intensity-metrics` to
+`avg-summary`), `tests/emproc/test_run_record.py` (every vEmProc step) and the two-folder determinism test of
+`tests/emproc/sem/test_sem_steps.py` (SEmProc). Without the switch, the same files check, for the kinds of file
+each arm writes (LmProc: PNG, OME-TIFF, PDF; `lmproc.qc`: PNG, PDF; SEmProc: PNG, OME-TIFF; vEmProc embeds no
+record), that the files carry the `run_id` and `created_utc` of their run, that two runs give equal pixels and
+equal table values, and that their records differ only in the run keys. `tests/lmproc/test_identical_bytes.py` and
+`tests/improc/test_run_record.py` check that a worker process (a process pool, as in the FLIM fits, and a
+subprocess, as in `lmproc.qc flim-flags`) carries the `run_id` of its run; the EM arms start no worker process.
+
+What was removed from data outputs in 1.2.0, in both modes unless the table says otherwise:
+
+| where | what | now |
+| --- | --- | --- |
+| every embedded record (PNG, OME-TIFF, PDF), with the switch only | `run_id`, `install_id`, `created_utc`, `config_sha256` | in the manifest's run block (without the switch they stay at the end of the record as well, as in 1.1.0) |
+| LmProc OME-TIFF | random OME `UUID`; `converted_utc` in the `lmproc/provenance` comment annotation | name-based UUID of the `conversion_id`; the time is in `<name>.conversion.json` |
+| LmProc `proj.npz` and the `lmproc.qc` caches and thumbnails (`.npz`) | the operating system code in each ZIP member header (0 on Windows, 3 elsewhere) | fixed (`improc.provenance.savez`) |
+| every PDF written by ImProc | creation date added by the plotting library | left out; with `SOURCE_DATE_EPOCH` set, that time is written |
+| LmProc analysis and FLIM figure side files (JSON) | `created_utc` | removed |
+| LmProc `combine` cover page | the time of combining (`Combined (UTC)`, `combined_utc`) | removed |
+| `lmproc.qc intensity-metrics` | column `seconds` of `per_image_mask.csv`; `created_utc` and `seconds` of `verification_summary.json` | run times in `intensity_metrics_log.csv` (class `run-record`) |
+| `lmproc.qc intensity-flags` | `created_utc` of `flag_counts.json` | removed |
+| `lmproc.qc intensity-report` | the time in the "Generated by" line and the run time in `INTENSITY_METHODS.md` | removed (run times per item in `intensity_metrics_log.csv`) |
+| `lmproc.qc flim-flags` (`lmproc/qc/lifetime.py`) | the time in the header of its CSV tables | removed |
+
+What still makes two runs differ, by design or not yet changed:
+
+* **Paths.** Some data outputs hold the paths of the run: the LmProc OME-TIFF (source path in the `lmproc/provenance`
+  comment annotation), the text chunks of LmProc render PNGs (`Source`, `OME-TIFF`), and the `lif_path` of FLIM
+  summaries. Two runs give the same bytes only when they read the same source path and write to the same output
+  path. The tests make both runs write to the same folder (the first run's folder is moved aside).
+* **Source file times.** The vEmProc `inventory` and `versions` tables list the modification time of each source
+  file in local time; they are the same as long as the source files and the time zone are.
+* **Code and libraries.** The LmProc OME-TIFF records the git commit of the code when it runs from a clone, and
+  the Bio-Formats version. Compressed outputs (PNG, compressed TIFF, `.npz`) depend on the zlib library of the
+  environment. Use the pinned environment files for byte-for-byte comparisons between machines.
+* **`python -m lmproc.qc references`** writes the time of the run into `references.bib` (online runs),
+  each `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`. These are
+  data outputs not made identical in 1.2.0, so two runs of this step differ in these five kinds of file. TODO:
+  move the time into a run-record file.
+* With `SOURCE_DATE_EPOCH` set, PDFs carry that time (two runs with the same value give the same bytes).
+
 ## The install id
 
-A random UUID version 4 created the first time ImProc writes a record, stored as one line in the file
+A random UUID version 4 created the first time ImProc writes a manifest, stored as one line in the file
 `install_id` in the per-user configuration folder:
 
 | system | folder |
@@ -145,8 +309,9 @@ A random UUID version 4 created the first time ImProc writes a record, stored as
 It is drawn from the operating system's random source (`uuid.uuid4`) and is never derived from the host
 name, user name, MAC address, machine id, file paths or any hardware identifier; a test fails if it ever
 is. Creation is atomic: when several processes start at once they all end with the same id.
-Its only purpose is to tell apart outputs from different installations; it carries no information about
-the installation.
+Its only purpose is to tell apart runs on different installations; it carries no information about
+the installation. It is written into the run block of the manifest and, unless the run asked for identical bytes,
+into the record embedded in output files.
 
 | Command | What it does |
 |---|---|
@@ -173,7 +338,8 @@ Values `0`, `false`, `no` and `off` switch it off. In Python: `improc.provenance
 `with improc.provenance.embedding_disabled(): ...`. With embedding off, the files are byte-identical to
 files written without ImProc's provenance code. The manifest is written regardless of this switch; it is the primary
 record and covers every format. If a manifest cannot be written (for example a read-only folder), the reason is
-printed on the error stream and the run's own exit code is unchanged.
+printed on the error stream and the run ends with exit code 1 (since 1.2.0; before, the run's own exit code was
+unchanged).
 
 ## Sharing outputs
 
@@ -189,16 +355,30 @@ folder while ImProc runs in it. When lmproc runs `catalog` again, it also moves 
 previous manifest among them, to `<work_dir>/_superseded/<UTC time>/`, so a superseded manifest can appear there as
 well as under the name given above.
 
-## Status in 1.1.0
+## Status
 
-* `python -m emproc.sem` writes a manifest but embeds the record in none of its files (PNG or OME-TIFF).
-  SEmProc's determinism test requires two runs into different folders to give byte-identical outputs,
-  which a per-run `run_id` and `created_utc` inside each file would break; the manifest is left out of that
-  comparison. SEmProc's own `report/run_info.json` records the configuration hash and versions as before.
-* `python -m lmproc.qc <step>` embeds the record in its PDFs and PNGs but does not yet write a manifest.
+* Until 1.1.0, SEmProc embedded the record in none of its files, because a per-run `run_id` and `created_utc` inside
+  each file would have broken its two-folder determinism test, and `python -m lmproc.qc` wrote no manifest. Since
+  1.2.0 both are done: SEmProc embeds the record, its determinism test passes with `--identical-bytes`, and every
+  QC step writes a manifest.
+* Not checked: the tables that LmProc `catalog` and `report` write into `work_dir` (catalogue tables,
+  `content_hashes.csv`, `reports/`) were not compared between two runs, because `catalog` reads vendor formats
+  only and the tests generate no vendor file; a reading of the code found no clock value in them (TODO: a two-run
+  test on a synthetic vendor file). The FLIM part of `analyse` and the `lmproc.qc` steps
+  `flim-flags`, `dup-hash`, `dup-apply` and `references` were not run twice by a test either.
+* Not checked: the two-run tests ran on Linux; whether a run on Windows and a run on Linux give the same bytes
+  was not compared (the ZIP headers of `.npz` files are made the same; other differences between platforms were
+  not searched for). Readers outside this repository that look for `run_id` inside a file find it by default, as
+  in 1.1.0, but not in files written with `--identical-bytes`; such readers were not searched for.
 
 ## Version history of the format
 
 * `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07); unchanged in 1.0.1 and 1.1.0.
+* `improc-provenance/2`, `improc-manifest/2`: ImProc 1.2.0 (unreleased). The record has a fixed key order: the keys
+  that are the same in every run, `conversion_id` for conversions, then `run_id`, `install_id`, `created_utc` and
+  `config_sha256`, which a run with `--identical-bytes` leaves out. The four run keys are also in the manifest's new
+  `run` block, with `identical_bytes`. Each file entry of the manifest gains `class`, and the manifest gains
+  `classes`. The readers (`read_png`, `read_tiff`, `read_pdf`, `verify`) read schemas 1 and 2, with or without
+  the run keys.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

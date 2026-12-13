@@ -1,0 +1,479 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+lmproc.verify_cli - the step `verify`: check an existing OME-TIFF, written by any converter, against its vendor
+source.
+
+    python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
+    lmproc verify ...                                   (the same, through the installed console script)
+
+PURPOSE
+    Runs on a file that ImProc did not necessarily write the same pixel and metadata comparison that `convert` runs
+    on its own output (lmproc/verify.py): the source series is decoded with Bio-Formats and every plane hashed
+    (SHA-256, C order); the file is read back with tifffile and with Bio-Formats; each plane, the plane count, the
+    data type and sizes, the channel names, the pixel sizes, the dimension order, significant bits, time increment
+    and units are compared; the OME-XML of the file is validated against the OME schema. The file that is checked
+    is opened read-only: it is never written to, renamed or moved, and its SHA-256 before and after the run is
+    recorded.
+
+INPUTS
+    --source    the vendor file (any format Bio-Formats reads; for a .vsi the .ets files must be beside it)
+    --series    the series of the source that the file holds (0-based, as Bio-Formats counts them)
+    --ome-tiff  the OME-TIFF to check
+    --out       an output folder outside this repository and outside the folder of the source
+    --jvm-heap  maximum Java heap (default 1g)
+    --identical-bytes  the switch of every ImProc command line (also IMPROC_IDENTICAL_BYTES=1): the provenance
+                record in <name>.verify.json then holds no run id or time (docs/PROVENANCE.md). This step embeds
+                nothing into image files, so it changes only that record and the run block of the manifest.
+
+OUTPUTS (in --out; an earlier output of the same name is moved to _superseded/, never overwritten)
+    <name>.verify.json   the verification record: inputs and their SHA-256, versions, expected values, both
+                         read-back records, the storage layout of the file by class, the outcome and the exit code
+    <name>.verify.csv    one row per check: reader, fact, source_value, file_value, outcome
+                         (outcome: pass, FAIL, not compared, harmless)
+    improc_manifest.json the provenance manifest of the files this run wrote (docs/PROVENANCE.md)
+    <name> is the file name of the checked OME-TIFF without .ome.tif / .tif.
+
+REFERENCE
+    The expected values are those that Bio-Formats decodes from the source. A value that the source does not
+    state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
+    compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
+    vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
+
+DIFFERENCES THAT DO NOT CHANGE THE IMAGE
+    Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
+    order on disk when every plane is found by its Z, C and T index, creator string, RGB sample layout, BigTIFF,
+    a SignificantBits attribute left out while the source uses every bit of the pixel type, sub-resolutions).
+    Anything else that differs fails.
+
+LAYOUTS THAT `convert` NEVER WRITES
+    handled:  sub-resolution pyramids in SubIFDs (only the full resolution is compared, and the record says so);
+              BigTIFF; RGB samples stored planar or interleaved.
+    refused (exit code 2, the layout named): a data set spread over several OME-TIFF files (TiffData that names
+              another file, or the OME-XML in a companion file); several series (Image elements) in one file;
+              reduced-resolution copies in the main chain of image file directories; an RGB source stored as
+              single-sample planes.
+
+EXIT CODE
+    0 verified; 1 not verified (at least one check failed, or the checked file changed during the run), or the run
+    manifest could not be written;
+    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a
+    refused layout, or an output folder that is refused; nothing is verified.
+
+The comparison is the one `convert` runs on its own output (docs/lmproc/WORKFLOW.md, sections 3.2 and 3.3).
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import os
+import sys
+import time
+
+import numpy as np
+
+from . import __version__
+from . import verify as V
+
+EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
+CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
+
+
+class Refused(Exception):
+    """Wrong input, unreadable input or a layout that is refused: exit code 2, nothing verified."""
+
+
+def _sha256_file(path: str, chunk: int = 16 << 20) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(chunk), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _inside(path: str, folder: str) -> bool:
+    p, r = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(folder))
+    return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
+
+
+def _stem(path: str) -> str:
+    name = os.path.basename(path)
+    for ext in (".ome.tiff", ".ome.tif", ".tiff", ".tif"):
+        if name.lower().endswith(ext):
+            return name[: -len(ext)]
+    return name
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# storage layout of the checked file (tifffile)
+# ---------------------------------------------------------------------------------------------------------------
+def inspect_layout(path: str) -> dict:
+    """Storage properties of the file by class (HARMLESS_CLASSES), and the facts that decide a refusal."""
+    import tifffile
+    with tifffile.TiffFile(path) as tf:
+        pages = list(tf.pages)
+        p0 = pages[0]
+        xml = tf.ome_metadata or ""
+        lay = V.ome_plane_layout(xml, os.path.basename(path)) if xml else None
+        if lay is not None:                                 # JSON-safe: (z, c, t) keys become [[z, c, t], ifd] pairs
+            lay = dict(lay, plane_ifd=[[list(k), v] for k, v in sorted(lay["plane_ifd"].items())])
+        creator = None
+        if xml:
+            import xml.etree.ElementTree as ET
+            try:
+                creator = ET.fromstring(xml).get("Creator")
+            except Exception:
+                creator = None
+        return {
+            "compression": sorted({str(getattr(p.compression, "name", p.compression)) for p in pages}),
+            "tiling": sorted({f"{p.tilelength}x{p.tilewidth}" for p in pages if p.is_tiled}),
+            "strip_layout": sorted({int(p.rowsperstrip) for p in pages if not p.is_tiled and p.rowsperstrip}),
+            "creator": {"ome_creator": creator, "tiff_software": p0.software or None},
+            "rgb_sample_layout": sorted({("planar" if int(p.planarconfig) == 2 else "interleaved")
+                                         for p in pages if p.samplesperpixel > 1}),
+            "bigtiff": bool(tf.is_bigtiff),
+            "sub_resolutions": len(p0.subifds or ()),
+            "reduced_in_main_chain": sum(bool(p.is_reduced) for p in pages),
+            "samples_per_pixel": sorted({int(p.samplesperpixel) for p in pages}),
+            "ifd_count": len(pages),
+            "has_ome_xml": bool(xml),
+            "ome": lay,
+        }
+
+
+def refusal(layout: dict, info: dict) -> str:
+    """'' when the layout can be compared, else the name of the refused layout and why."""
+    lay = layout.get("ome") or {}
+    if lay.get("binary_only"):
+        return "a data set spread over several files: the OME-XML is in a companion file (BinaryOnly)"
+    if lay.get("other_files"):
+        return ("a data set spread over several OME-TIFF files: TiffData refers to " +
+                ", ".join(lay["other_files"][:5]))
+    if lay.get("images", 0) > 1:
+        return f"several series in one file ({lay['images']} Image elements); this step compares one series"
+    if layout.get("reduced_in_main_chain"):
+        return (f"{layout['reduced_in_main_chain']} reduced-resolution image file directories in the main chain "
+                "(not SubIFDs): the planes cannot be told from their copies")
+    if int(info.get("rgb_channel_count", 1)) > 1 and layout.get("samples_per_pixel") == [1]:
+        return ("RGB source stored as single-sample planes: the samples of one source plane are spread over "
+                "several image file directories")
+    return ""
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# the source side
+# ---------------------------------------------------------------------------------------------------------------
+def decode_source(src, s: int, max_band_bytes: int = 64 << 20) -> tuple:
+    """(plane_hashes, plane_zct, band_rows): SHA-256 of every plane of series s as Bio-Formats decodes it (C order,
+    interleaved samples; the digest equals that of the whole plane for any band height) and its (z, c, t)."""
+    info = src.series_info(s)
+    H, W = info["size_y"], info["size_x"]
+    itemsize = np.dtype({"uint8": np.uint8, "int8": np.int8, "uint16": np.uint16, "int16": np.int16,
+                         "uint32": np.uint32, "int32": np.int32, "float": np.float32,
+                         "double": np.float64}[info["pixel_type"]]).itemsize
+    row_bytes = W * max(1, info["rgb_channel_count"]) * itemsize
+    band = max(1, min(H, max_band_bytes // max(1, row_bytes)))
+    hashes, zct = [], []
+    for i in range(info["image_count"]):
+        h = hashlib.sha256()
+        for y0 in range(0, H, band):
+            h.update(np.ascontiguousarray(src.read_plane(s, i, 0, y0, W, min(band, H - y0))).tobytes())
+        hashes.append(h.hexdigest())
+        zct.append(tuple(int(v) for v in src.zct(s, i)))
+    return hashes, zct, band
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# table rows
+# ---------------------------------------------------------------------------------------------------------------
+def _fmt(v):
+    if v is None:
+        return ""
+    return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+
+
+def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict) -> list:
+    """One row per check of a read-back record."""
+    c, rows = rec.get("checks", {}), []
+
+    def row(fact, src_v, file_v, outcome):
+        rows.append(dict(reader=reader, fact=fact, source_value=_fmt(src_v), file_value=_fmt(file_v),
+                         outcome=outcome))
+
+    def pf(ok):
+        return "pass" if ok else "FAIL"
+    if isinstance(c.get("ifd_count"), list):
+        row("image file directories", c["ifd_count"][1], c["ifd_count"][0], pf(c["ifd_count"][0] == c["ifd_count"][1]))
+    elif isinstance(c.get("ifd_count"), dict):
+        row("image file directories", None, None, "not compared: " + c["ifd_count"].get("not_compared", ""))
+    if "planes_identical" in c:
+        n_ok, n = c["planes_identical"]
+        bad = c.get("mismatched_planes_zct") or c.get("mismatched_planes") or []
+        row("planes identical (SHA-256)", n, n_ok, pf(n_ok == n and not bad) +
+            ("" if not bad else f": planes {bad} (z, c, t) differ"))
+    if "dtype" in c:
+        want = {"float": "float32", "double": "float64"}.get(info["pixel_type"], info["pixel_type"])
+        row("data type", c["dtype"][1], c["dtype"][0], pf(np.dtype(c["dtype"][0]).newbyteorder("=") == np.dtype(want)))
+    if "yx" in c:
+        row("size Y, X", c["yx"][1], c["yx"][0], pf(c["yx"][0] == c["yx"][1]))
+    for k in ("series_count", "size_x", "size_y", "size_z", "size_c", "size_t", "image_count", "pixel_type",
+              "rgb_channel_count"):
+        if k in c:
+            if k == "series_count":
+                row("series in the file", 1, c[k], pf(c[k] == 1))
+            else:
+                row(k, c[k][1], c[k][0], pf(c[k][0] == c[k][1]))
+    if "ome_xml_parsed" in c:
+        row("OME-XML present and parsed", True, c["ome_xml_parsed"], pf(c["ome_xml_parsed"] is True))
+    if "channel_names" in c:
+        gaps = c.get("channel_names_not_compared") or []
+        row("channel names", names, c["channel_names"], pf(c.get("channel_names_same")) +
+            ("" if not gaps else f"; channels {gaps} not compared: the source has no name for them"))
+    for ax, x in (c.get("physical_size_um") or {}).items():
+        row(f"pixel size {ax.upper()} (um)", x.get("expected_um"), x.get("read_back_um"),
+            pf(x.get("same")) if x.get("expected_um") is not None else
+            "not compared: the source states no value; the value in the file cannot be checked")
+    facts = c.get("pixel_facts")
+    if isinstance(facts, dict) and "not_compared" in facts:
+        row("pixel facts", None, None, "not compared: " + facts["not_compared"])
+    elif isinstance(facts, dict):
+        for k, x in facts.items():
+            if k == "units":
+                for ax, u in x.items():
+                    row(f"unit {ax.upper()}", u.get("expected"), u.get("read_back"),
+                        "not compared: " + u["not_compared"] if "not_compared" in u else pf(u.get("same")))
+            elif "not_compared" in x:
+                row(k, x.get("expected"), x.get("read_back"), "not compared: " + x["not_compared"])
+            elif not x.get("same") and x.get("harmless"):
+                row(k, x.get("expected"), x.get("read_back"), "harmless: " + x["harmless"])
+            else:
+                row(k, x.get("expected"), x.get("read_back"), pf(x.get("same")))
+    if c.get("rgb_sample_layout"):
+        row("RGB sample layout", "interleaved", c["rgb_sample_layout"], "harmless: rgb_sample_layout")
+    return rows
+
+
+def layout_rows(layout: dict) -> list:
+    """The storage layout by class: reported, never compared."""
+    rows = []
+    for cls in ("compression", "tiling", "strip_layout", "creator", "rgb_sample_layout", "bigtiff",
+                "sub_resolutions"):
+        v = layout.get(cls)
+        if v in (None, [], 0, False):
+            continue
+        note = "harmless: " + cls
+        if cls == "sub_resolutions":
+            note += f" ({v} reduced copies; only the full resolution was compared)"
+        rows.append(dict(reader="tifffile (layout)", fact=cls, source_value="", file_value=_fmt(v), outcome=note))
+    return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# the step
+# ---------------------------------------------------------------------------------------------------------------
+def check_out_folder(out: str, source: str, repo: str) -> None:
+    """Refuse an output folder inside the repository or inside the folder of the source (as the other steps do)."""
+    if _inside(out, repo):
+        raise Refused(f"--out ({out}) is inside the code repository; choose a folder outside it")
+    if _inside(out, os.path.dirname(os.path.abspath(source))):
+        raise Refused(f"--out ({out}) is inside the folder of the source ({os.path.dirname(source)}); "
+                      "choose a folder outside every source folder")
+
+
+def verify_file(source: str, series: int, ome_tiff: str) -> dict:
+    """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
+    Raises Refused for unreadable input or a refused layout."""
+    from .bf import Source
+    t0 = time.time()
+    for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
+        if not os.path.isfile(p):
+            raise Refused(f"{what} {p}: no such file")
+    before = _sha256_file(ome_tiff)
+    try:
+        import tifffile
+        with tifffile.TiffFile(ome_tiff) as tf:
+            _ = len(tf.pages)
+    except Exception as err:
+        raise Refused(f"--ome-tiff {ome_tiff}: unreadable as TIFF: {type(err).__name__}: {err}"[:400]) from None
+    try:
+        src = Source(source)
+    except Exception as err:
+        raise Refused(f"--source {source}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) from None
+    with src:
+        if not 0 <= series < src.series_count:
+            raise Refused(f"--series {series}: the source has {src.series_count} series (0 to "
+                          f"{src.series_count - 1})")
+        info = src.series_info(series)
+        layout = inspect_layout(ome_tiff)
+        why = refusal(layout, info)
+        if why:
+            raise Refused(f"layout refused: {why}")
+        used = {}
+        try:
+            for f in src.used_files():
+                used[f] = _sha256_file(f)
+        except OSError:
+            used = {source: _sha256_file(source)}
+        hashes, zct, band = decode_source(src, series)
+        written = V.pixel_sizes_written(info)                  # no vendor enrichment: the Bio-Formats values
+        want_px = {ax: v["um"] for ax, v in written.items()}
+        want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+    names = list(info["ome_channel_names"])
+    t_src = time.time() - t0
+    ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
+                                 plane_zct=zct, source_gaps_not_compared=True)
+    try:
+        ver_bf = V.verify_with_bioformats(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
+                                          plane_zct=zct, source_gaps_not_compared=True)
+    except Exception as err:
+        raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
+            from None
+    schema = _schema_valid(ome_tiff)
+    after = _sha256_file(ome_tiff)
+    unchanged = before == after
+    passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
+    rows = (_rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
+            + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
+                    file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
+                    "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
+            + [dict(reader="sha256", fact="checked file unchanged by the run", source_value=before,
+                    file_value=after, outcome="pass" if unchanged else "FAIL")]
+            + layout_rows(layout))
+    # the table and the outcome must agree: a failed check without a FAIL row gets one, and any FAIL row means
+    # not verified (a guard against a check that the table does not show)
+    if not passed and not any(r["outcome"].startswith("FAIL") for r in rows):
+        rows.append(dict(reader="record", fact="a check of a read-back record failed", source_value="",
+                         file_value="", outcome="FAIL: see verification in the JSON record"))
+    passed = passed and not any(r["outcome"].startswith("FAIL") for r in rows)
+    sub = layout.get("sub_resolutions") or 0
+    return {
+        "step": "lmproc verify",
+        "status": "verified" if passed else "not verified",
+        "exit_code": EXIT_VERIFIED if passed else EXIT_NOT_VERIFIED,
+        "source": source, "source_series": series, "source_used_files_sha256": used,
+        "checked_file": ome_tiff, "checked_file_sha256_before": before, "checked_file_sha256_after": after,
+        "checked_file_unchanged": unchanged,
+        "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
+        "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
+                                  "does not state is not compared",
+                     "channel_names": names, "physical_size": written, "pixel_facts": want_facts},
+        "layout": layout,
+        "resolution_compared": "full resolution only" + (f" ({sub} reduced copies in SubIFDs not compared)"
+                                                         if sub else ""),
+        "harmless_classes": V.HARMLESS_CLASSES,
+        "verification": {"tifffile": ver, "bioformats": ver_bf, "ome_xml_schema_valid": schema,
+                         "ome_xml_write_check": "not applicable: the text given to the writer of this file is not "
+                                                "known; the read-backs compare the file with the source"},
+        "rows": rows,
+        "seconds": {"source_decode_hash": round(t_src, 2), "total": round(time.time() - t0, 2)},
+    }
+
+
+def _schema_valid(path: str) -> dict:
+    """{"valid": bool or None, "error": text}: the file's OME-XML validated by the Bio-Formats OMEXMLService."""
+    try:
+        import tifffile
+        with tifffile.TiffFile(path) as tf:
+            xml = tf.ome_metadata
+        if not xml:
+            return {"valid": False, "error": "the file carries no OME-XML"}
+        from loci.common.services import ServiceFactory
+        from loci.formats.services import OMEXMLService
+        service = ServiceFactory().getInstance(OMEXMLService)
+        return {"valid": bool(service.validateOMEXML(xml)), "error": ""}
+    except Exception as err:
+        return {"valid": None, "error": f"{type(err).__name__}: {err}"[:200]}
+
+
+def write_outputs(rec: dict, out: str) -> list:
+    """Write <name>.verify.json and <name>.verify.csv into `out`; an earlier file of the same name is moved to
+    _superseded/ (lmproc.convert.move_aside), never overwritten."""
+    from .convert import move_aside
+    os.makedirs(out, exist_ok=True)
+    stem = _stem(rec.get("checked_file") or "unnamed")
+    jp, cp = os.path.join(out, stem + ".verify.json"), os.path.join(out, stem + ".verify.csv")
+    for p in (jp, cp):
+        move_aside(p)
+    rows = rec.pop("rows", [])
+    with open(jp, "w", encoding="utf8") as fh:
+        json.dump(rec, fh, indent=1, default=str, ensure_ascii=False)
+    with open(cp, "w", encoding="utf8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=CSV_COLUMNS)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k, "") for k in CSV_COLUMNS})
+    rec["rows"] = rows
+    return [jp, cp]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="lmproc verify", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--source", required=True, help="the vendor file")
+    ap.add_argument("--series", required=True, type=int, help="series of the source (0-based)")
+    ap.add_argument("--ome-tiff", required=True, help="the OME-TIFF to check (opened read-only)")
+    ap.add_argument("--out", required=True, help="output folder outside the repository and the source folder")
+    ap.add_argument("--jvm-heap", default="1g")
+    from improc import provenance as _prov
+    _prov.add_identical_bytes_argument(ap)
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:                                # argparse: 0 for --help, 2 for a wrong command line
+        return int(e.code or 0)
+    try:
+        _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"lmproc verify: refused: {e}", file=sys.stderr)
+        return EXIT_REFUSED
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = os.path.abspath(a.out)
+    try:
+        check_out_folder(out, a.source, repo)
+        if a.series < 0:
+            raise Refused(f"--series {a.series}: must be 0 or more")
+    except Refused as e:
+        print(f"lmproc verify: refused: {e}", file=sys.stderr)
+        return EXIT_REFUSED
+    _prov.start_run(None)
+    before = _prov.snapshot_roots([out])
+    started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    try:
+        from .bf import bf_version, start_jvm
+        start_jvm(a.jvm_heap)
+        versions = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
+        import tifffile
+        versions["tifffile"] = tifffile.__version__
+    except Exception as e:
+        print(f"lmproc verify: could not start, nothing was verified: {type(e).__name__}: {e}"[:500], file=sys.stderr)
+        return EXIT_REFUSED
+    try:
+        rec = verify_file(os.path.abspath(a.source), a.series, os.path.abspath(a.ome_tiff))
+    except Refused as e:
+        rec = {"step": "lmproc verify", "status": "refused", "exit_code": EXIT_REFUSED, "reason": str(e),
+               "source": os.path.abspath(a.source), "source_series": a.series,
+               "checked_file": os.path.abspath(a.ome_tiff), "rows": []}
+        print(f"lmproc verify: refused, nothing verified: {e}", file=sys.stderr)
+    rec.update(started_utc=started, versions=versions, provenance=_prov.record("lmproc", "verify"))
+    paths = write_outputs(rec, out)
+    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify")
+    if rec["status"] != "refused":
+        failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
+        print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
+              f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
+              f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
+        for r in failed[:20]:
+            print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+    if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
+        # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
+        print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",
+              file=sys.stderr)
+        return EXIT_NOT_VERIFIED
+    return int(rec["exit_code"])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

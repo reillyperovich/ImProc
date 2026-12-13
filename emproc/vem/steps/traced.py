@@ -143,7 +143,10 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
 
 
 def run(cfg) -> int:
-    """Write the three traced-slice tables. Returns 0."""
+    """Write the three traced-slice tables. Returns 1 when an entry of traced.object_roi_prefixes
+    matches no named ROI of the session (a mistyped prefix would otherwise give an empty result
+    and exit code 0), else 0. Single-slice multi-ROIs that cannot be placed on the full grid are
+    counted, named on the console and in the validation table (they do not change the exit code)."""
     session = cfg.session_path
     out_dir = cfg.out_dir("traced")
     session_name = Path(session).name
@@ -163,6 +166,7 @@ def run(cfg) -> int:
             undo_of[t[cut:cut + 32]] = o
     print(f"session {session_name}: {len(named)} named ROIs, {len(rois) - len(named)} undo buffers "
           f"({len(undo_of)} point to a named ROI of this session)")
+    unmatched = [p for p in prefixes if not any((o["title"] or "").startswith(p) for o in named.values())]
 
     rows, summary, conf = [], [], {}
     same_outline = n_outline = 0
@@ -244,14 +248,27 @@ def run(cfg) -> int:
     # from the image channel with the most slices.
     full = max((o for o in objs if o["cls"] == caifz.CLASS_CHANNEL), key=lambda c: c["geom"]["n"][2], default=None)
     n_frames = 0
-    if full is not None and full["geom"]["origin_nm"] is not None:
+    not_placed = []                                           # (title, reason): never skipped without a word
+    frames = [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and o["geom"]["n"][2] == 1
+              and not caifz.is_undo_buffer(o)]
+    if frames and (full is None or full["geom"]["origin_nm"] is None):
+        not_placed = [(o["title"], "no image channel with a z origin gives the full grid") for o in frames]
+        frames = []
+    if frames:
         z_ref, dz = full["geom"]["origin_nm"][2], full["geom"]["spacing_nm"][2]
-        for o in [o for o in objs if o["cls"] == caifz.CLASS_MULTIROI and o["geom"]["n"][2] == 1
-                  and not caifz.is_undo_buffer(o)]:
+        for o in frames:
             b, e, _lab = caifz.read_caifz_multiroi_runs(session, records, o)
+            if b.size == 0:
+                not_placed.append((o["title"], "empty (no labelled voxel)"))
+                continue
+            if o["geom"]["origin_nm"] is None:
+                not_placed.append((o["title"], "no z origin"))
+                continue
             pos = (o["geom"]["origin_nm"][2] - z_ref) / dz
-            if b.size == 0 or abs(pos - round(pos)) > 0.01 or not 0 <= round(pos) < full["geom"]["n"][2]:
-                continue                                      # empty frame, or not on the full grid
+            if abs(pos - round(pos)) > 0.01 or not 0 <= round(pos) < full["geom"]["n"][2]:
+                not_placed.append((o["title"], f"z origin at slice position {pos:.3f}: not on the full grid "
+                                               f"(0 to {full['geom']['n'][2] - 1})"))
+                continue
             z = int(round(pos))
             n_frames += 1
             rows.append(dict(object=o["title"], guid=o["guid"], slice=z, slice_dragonfly=z + 1,
@@ -260,7 +277,9 @@ def run(cfg) -> int:
                              source_session=session_name, detector_call="", rim_index="", odd_pixels=""))
             summary.append(dict(object=o["title"], guid=o["guid"], evidence="direct (single-slice multi-ROI)", z_first=z, z_last=z,
                                 labelled_slices=1, traced_yes=1, uncertain=0, median_spacing=np.nan, fraction_traced=1.0))
-    print(f"single-slice multi-ROIs placed on the full grid: {n_frames}")
+    print(f"single-slice multi-ROIs placed on the full grid: {n_frames}; not placed: {len(not_placed)}")
+    for title, why in not_placed:
+        print(f"  not placed: {title!r}: {why}")
 
     tr = pd.DataFrame(rows, columns=ROW_COLUMNS)
     sm = pd.DataFrame(summary, columns=SUMMARY_COLUMNS)
@@ -287,6 +306,10 @@ def run(cfg) -> int:
         dict(measure=f"interior slices: fraction on a 1-based multiple of {multiple} (base rate)", value=rate(inner)),
         dict(measure=f"interior slices with rim >= RIM_YES: fraction on a multiple of {multiple}", value=rate(inner[inner.detector_call == "yes"])),
         dict(measure="RIM_YES", value=rim_yes), dict(measure="RIM_UNCERTAIN", value=rim_uncertain),
+        dict(measure="single-slice multi-ROIs not placed on the full grid (no rows)", value=len(not_placed)),
+        dict(measure="single-slice multi-ROIs not placed: titles and reasons",
+             value="; ".join(f"{t}: {w}" for t, w in not_placed)),
+        dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
     ])
     val.to_csv(out_dir / "traced_slices_detector_validation.csv", index=False)
 
@@ -297,4 +320,9 @@ def run(cfg) -> int:
               f"median of per-object median spacing {g.median_spacing.median()}")
     print(val.to_string(index=False))
     print(f"wrote traced_slices.csv ({len(tr)} rows), traced_slices_summary.csv, traced_slices_detector_validation.csv in {out_dir}")
+    if unmatched:
+        print(f"FAILED: {len(unmatched)} entr{'y' if len(unmatched) == 1 else 'ies'} of traced.object_roi_prefixes "
+              f"match no named ROI of {session_name}: {', '.join(repr(p) for p in unmatched)} (no per-object rows "
+              "for them; check the prefix against the ROI titles in session_read)")
+        return 1
     return 0

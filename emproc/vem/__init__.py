@@ -5,7 +5,7 @@ emproc.vem -- vEmProc, the volume electron microscopy arm of emproc.
 
 Purpose
     Open-source Python readers for the files a FIB-SEM "slice and view" project leaves on disk
-    (8-bit MRC volumes, true-Z interpolation sidecars, Dragonfly session containers, binary STL
+    (MRC volumes, true-Z interpolation sidecars, Dragonfly session containers, binary STL
     meshes) and a small set of processing steps built on them. The steps are run from one
     command line and take every data-specific name from one YAML configuration file:
 

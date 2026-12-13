@@ -144,6 +144,7 @@ packages = [
     "emproc.vem.steps",
     "emproc.sem",
     "emproc.sem.steps",
+    "emproc.sem.tools",
     "improc._config",       # = the repository folder config/ (package-dir below): the configuration templates
     "improc._macros",       # = the repository folder macros/: the Dragonfly export macro
 ]

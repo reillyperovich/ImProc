@@ -20,6 +20,8 @@ reported as success (exit code 0 or status 'ok'). Each test fails on the code be
   G4   cli       a configuration that is not valid YAML: exit 2 with one line naming the file
   G5   convert   module header names the writer and what gates 'passed'
   C5   cli       the missing-template hint clones the release of the installed code
+  M1   cli       a run manifest (improc_manifest.json) that cannot be written: exit code 1, also when every
+                 step succeeded (since 1.2.0; until 1.1.0 the run ended with exit code 0)
 
 Synthetic data only, generated here; no network. One test (B11, Bio-Formats units) needs Java and skips cleanly
 without it; every other test runs without Java (Bio-Formats objects are replaced by small stand-ins).
@@ -303,9 +305,13 @@ class FakeLifImage:
     def __init__(self, name, planes):
         self.name, self.path, self.dims, self.uuid = name, name, ("Z", "Y", "X"), None
         self._planes = planes
+        self.shape, self.dtype = planes.shape, planes.dtype
 
     def asarray(self):
         return self._planes
+
+    def frame(self, Z=0):                    # liffile.LifImage.frame: one plane (lmproc.verify.second_decode_lif)
+        return self._planes[Z]
 
 
 class FakeLifFile:
@@ -338,7 +344,8 @@ class FakeSource:
 
     def series_info(self, s):
         name = "absent" if os.path.basename(self.path).startswith("nomatch") else "img"
-        return {"name": name, "image_count": 2}
+        return {"name": name, "image_count": 2, "size_z": 2, "size_c": 1, "size_t": 1, "size_y": 4, "size_x": 5,
+                "rgb_channel_count": 1, "pixel_type": "uint16"}
 
     def zct(self, s, i):
         return (i, 0, 0)
@@ -816,6 +823,51 @@ class TestStartAndConfig(unittest.TestCase):
         self.assertIn("written by tifffile (TiffWriter)", doc)
         self.assertIn("Recorded only, not part of 'passed'", doc)
         self.assertIn("PhysicalSizeX is read back and recorded, not compared", doc)
+
+
+class TestManifestFailure(unittest.TestCase):
+    """M1: a run whose manifest cannot be written is not reported as success."""
+
+    def run_with_manifest(self, refuse: bool):
+        from improc import provenance as pv
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = template_cfg(tmp)
+            out = cfg["output_root"]
+
+            def steps(*a, **k):                    # one step that writes one output and succeeds
+                os.makedirs(out, exist_ok=True)
+                with open(os.path.join(out, "table.csv"), "w", encoding="utf8") as fh:
+                    fh.write("a,b\n1,2\n")
+                return {}
+            real = pv.write_manifest
+
+            def write(folder, *a, **k):
+                if refuse and os.path.normcase(os.path.abspath(str(folder))) == os.path.normcase(os.path.abspath(out)):
+                    raise PermissionError(13, "Permission denied", os.path.join(out, pv.MANIFEST_NAME))
+                return real(folder, *a, **k)
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {pv.ENV_CONFIG_DIR: os.path.join(tmp, "improc_config")}), \
+                    mock.patch("lmproc.bf.start_jvm"), \
+                    mock.patch.object(cli, "collect_versions", return_value={"lmproc": "test"}), \
+                    mock.patch.object(cli, "run_steps", side_effect=steps), \
+                    mock.patch.object(pv, "write_manifest", side_effect=write), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                pv._install_cache.clear()
+                code = cli.main(["--config", write_cfg(tmp, cfg), "--steps", "catalog"])
+            pv._install_cache.clear()
+            written = os.path.exists(os.path.join(out, pv.MANIFEST_NAME))
+        return code, err.getvalue(), written
+
+    def test_manifest_written_exit_code_0(self):
+        code, err, written = self.run_with_manifest(refuse=False)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(written)
+
+    def test_unwritable_manifest_is_exit_code_1(self):
+        code, err, written = self.run_with_manifest(refuse=True)
+        self.assertEqual(code, 1, err)
+        self.assertFalse(written)
+        self.assertIn("run manifest(s) not written", err)
 
 
 if __name__ == "__main__":

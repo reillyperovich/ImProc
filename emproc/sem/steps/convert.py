@@ -20,13 +20,19 @@ Inputs
     catalog/micrographs.csv, catalog/metadata_long.csv, the source files
 Outputs (<work_dir>/convert/)
     tif/<id>.ome.tif, conversion.csv (one row per micrograph, status ok | failed), errors.csv
+    Each OME-TIFF carries the ImProc provenance record (since 1.2.0) with the conversion identifier of its source
+    file; by default the record also carries the run id and start time, and with --identical-bytes it holds
+    none, so two runs give identical bytes.
 Parameters
     convert.compression (zlib | none), convert.write_original_metadata (true | false)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import os
+
 from emproc.sem import ometiff
+from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
 from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to
 from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
 
@@ -74,9 +80,14 @@ def run(cfg) -> int:
             bar = (first, frame.shape[0] - first) if first is not None else None
             pairs = map_pairs(by_id.get(rid, [])) if write_meta else None
             out = tif_dir / f"{rid}.ome.tif"
+            # provenance record (run keys unless --identical-bytes) with the conversion identifier
+            # of this source file (improc.provenance.conversion_id: its SHA-256, series 0, the version)
+            rec = _prov.record("sem", "convert",
+                               conversion_id=_prov.conversion_id({os.path.basename(m["file"]): m["sha256"]}, 0))
             w = ometiff.write(out, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
                               pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
-                              description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}")
+                              description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}",
+                              record=rec)
             v = ometiff.verify(out, m["pixel_sha256"], px_um)
             row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],
                        pixel_match=v["pixel_match"], physical_size_x_um=px_um,

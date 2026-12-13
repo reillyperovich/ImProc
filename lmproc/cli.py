@@ -16,6 +16,13 @@ lmproc.cli - run the pipeline.
                                                 # spectral.py, flim.py; config/lmproc/blocks/analysis.yaml)
                                                 # + one combined PDF per micrograph (lmproc/combine.py)
     python -m lmproc ... --steps analyse --combine   # only (re)build <base>__analysis_ALL.pdf
+    python -m lmproc ... --identical-bytes      # no run id or time in the record embedded in PNG, OME-TIFF
+                                                # and PDF outputs, so two runs write the same bytes
+                                                # (also IMPROC_IDENTICAL_BYTES=1; docs/PROVENANCE.md)
+    python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>
+                                                # check an OME-TIFF written by any converter against its
+                                                # vendor source (lmproc/verify_cli.py; exit code 0 verified,
+                                                # 1 not verified, 2 wrong input or refused layout)
 
 Re-running is safe and resumes: a series whose verified OME-TIFF exists (same
 size as recorded in its conversion.json) is skipped unless --force; 'analyse'
@@ -28,14 +35,18 @@ repository (from an installed package: python -m improc templates lmproc --out <
 and fill in every '<placeholder>'. The command line refuses a
 configuration that still holds a placeholder, and refuses a work_dir, output_root,
 config_dir or analysis.output_root inside the repository (no data or result may be
-committed). A relative config_dir is relative to the folder of the configuration file.
+committed) or inside one of the source folders (no output is written into the data), and an
+analysis.combined_dir that is not a plain folder name. A relative config_dir is relative to the
+folder of the configuration file.
 A key that the template (and the analysis/FLIM blocks) does not know, or an unknown --steps name, is refused
 too: a misspelling would otherwise leave the default in force without notice.
 Exit code: 0 = every requested step ran and no item failed; 1 = at least one item failed (a series in convert,
-render, analyse or combine; an unreadable vendor file or source folder in catalog; a failed series counted by
-report), nothing was selected or there is no series to convert, or the run stopped with an exception (counts per
-step in run.log and the step tables); 2 = wrong command line (including an invalid --match / --match-base regular
-expression or a negative --limit) or configuration, or the run could not start (work_dir not writable, JVM not
+render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
+1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
+report), nothing was selected or there is no series to convert, the run stopped with an exception (counts per
+step in run.log and the step tables), or a run manifest (improc_manifest.json) could not be written (since 1.2.0);
+2 = wrong command line (including an invalid --match / --match-base regular
+expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -128,6 +139,10 @@ def archive_previous_tables(wd: str) -> None:
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "verify":              # the step `verify` takes files, not a run configuration
+        from .verify_cli import main as verify_main
+        return verify_main(argv[1:])
     ap = argparse.ArgumentParser(prog="lmproc", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True,
@@ -143,9 +158,15 @@ def main(argv=None):
     ap.add_argument("--combine", action="store_true",
                     help="with --steps analyse: only (re)build the combined per-micrograph PDFs "
                          "<base>__analysis_ALL.pdf (no re-analysis); they are also built after every analyse run")
+    _prov.add_identical_bytes_argument(ap)
     a = ap.parse_args(argv)
 
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:                                          # --identical-bytes / IMPROC_IDENTICAL_BYTES (exit code 2 if unknown)
+        same_bytes = _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"lmproc: {e}", file=sys.stderr)
+        return 2
     try:                                          # wrong command line or configuration: exit code 2, nothing started
         steps = parse_steps(a.steps)
         check_selection(a)
@@ -190,6 +211,9 @@ def main(argv=None):
         logf.close()
         return 2
     log("lmproc", versions.get("lmproc"), "git", versions.get("git_commit"), "Bio-Formats", versions.get("bioformats"))
+    log("identical bytes: " + ("on (--identical-bytes or IMPROC_IDENTICAL_BYTES=1): the record embedded in outputs "
+                               "holds no run id or time"
+                               if same_bytes else "off: the record embedded in outputs carries the run id and time"))
     try:
         failed = run_steps(a, cfg, wd, steps, versions, log) or {}
     except Exception:
@@ -203,8 +227,13 @@ def main(argv=None):
         log(f"exit code 1: failed or not verified: {', '.join(f'{k} {v}' for k, v in failed.items() if v)}; "
             "see run.log and the step tables in <work_dir>/reports")
     logf.close()
-    for m in _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps)):
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
+    for m in manifests:
         print(f"provenance manifest: {m}", flush=True)
+    if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
+        print(f"lmproc: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",
+              file=sys.stderr, flush=True)
+        return 1
     return 1 if n_failed else 0
 
 
@@ -212,6 +241,9 @@ class ConfigError(ValueError):
     """The run configuration holds a template placeholder or an unknown key, or points into the repository."""
 
 
+# values of convert.on_pixel_size_mismatch (lmproc.verify.PIXEL_SIZE_POLICIES; repeated here so that the check of
+# a configuration needs no Java and no import of the conversion code; a test keeps the two equal)
+PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")
 STEPS = ("catalog", "convert", "render", "analyse", "report")     # 'analyze' is accepted as 'analyse'
 
 
@@ -262,8 +294,19 @@ def _inside(path: str, repo: str) -> bool:
     return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
 
 
+def plain_folder_name(name) -> bool:
+    """True for a non-empty folder name without a path separator ('/' or '\\'), drive or root, other than
+    '.' and '..' (the rule for analysis.combined_dir)."""
+    if not isinstance(name, str):
+        return False
+    n = name.strip()
+    return bool(n) and n == name and n not in (".", "..") and not any(c in n for c in "/\\:") \
+        and not os.path.isabs(n)
+
+
 def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
-    """Refuse unfilled placeholders, unknown (misspelt) keys and output folders inside the repository.
+    """Refuse unfilled placeholders, unknown (misspelt) keys, output folders inside the repository or inside a
+    source folder, and an analysis.combined_dir that is not a plain folder name.
     Returns cfg unchanged; raises ConfigError with every problem listed."""
     if not isinstance(cfg, dict):
         raise ConfigError(f"{where}: not a YAML mapping")
@@ -273,12 +316,35 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     for key in ("work_dir", "output_root", "config_dir"):
         if not isinstance(cfg.get(key), str) or not cfg[key].strip():
             problems.append(f"'{key}' is missing")
+    policy = (cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse") \
+        if isinstance(cfg.get("convert") or {}, dict) else None
+    if policy not in PIXEL_SIZE_POLICIES:
+        problems.append(f"'convert.on_pixel_size_mismatch' is {policy!r}; valid values: "
+                        + ", ".join(PIXEL_SIZE_POLICIES))
     outs = [("work_dir", cfg.get("work_dir")), ("output_root", cfg.get("output_root")),
             ("config_dir", cfg.get("config_dir")),
             ("analysis.output_root", (cfg.get("analysis") or {}).get("output_root"))]
     for key, val in outs:
         if isinstance(val, str) and val.strip() and not _PLACEHOLDER.match(val.strip()) and _inside(val, repo):
             problems.append(f"'{key}' ({val}) is inside the code repository; choose a folder outside it")
+    # an output folder inside (or equal to) a source folder: outputs would be written into the data
+    srcs = [x for x in (cfg.get("sources") or []) if isinstance(x, str) and x.strip()
+            and not _PLACEHOLDER.match(x.strip())] if isinstance(cfg.get("sources"), list) else []
+    for key, val in outs:
+        if not (isinstance(val, str) and val.strip() and not _PLACEHOLDER.match(val.strip())):
+            continue
+        for src in srcs:
+            if _inside(val, src):
+                problems.append(f"'{key}' ({val}) is inside the source folder {src}; outputs must not be written "
+                                "into a source folder")
+                break
+    if isinstance(cfg.get("render"), dict):
+        from .render import check_display_groups
+        problems += check_display_groups(cfg["render"].get("display_groups"))
+    cdir = (cfg.get("analysis") or {}).get("combined_dir") if isinstance(cfg.get("analysis"), dict) else None
+    if cdir is not None and not plain_folder_name(cdir):
+        problems.append(f"'analysis.combined_dir' ({cdir!r}) must be a plain folder name (no path separator, "
+                        "not absolute, not '.' or '..')")
     if problems:
         raise ConfigError(f"{where}: " + "; ".join(problems))
     return cfg
@@ -288,7 +354,8 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
 # Unknown configuration keys (a misspelt key must not pass silently: it would leave the default in force)
 # ---------------------------------------------------------------------------------------------------------------
 # Children of these keys are data (paths, commit ids, organism codes), not settings; they are not checked.
-FREE_MAPPINGS = {"exclude_reasons", "code_commits", "naming.organisms", "naming.organism_names"}
+FREE_MAPPINGS = {"exclude_reasons", "code_commits", "naming.organisms", "naming.organism_names",
+                 "render.display_groups"}      # group names; each group is checked by render.check_display_groups
 TEMPLATE = os.path.join("config", "lmproc", "pipeline.example.yaml")
 
 
@@ -471,16 +538,27 @@ def run_steps(a, cfg, wd, steps, versions, log):
         failed["convert"] = n_fail
 
     if "render" in steps:
-        from .render import NOT_VERIFIED_VARIANT, render_series
+        from .render import GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, member_id, plan_display_groups, render_series
         allp, alls, bars, nobars = [], [], [], []
-        n_rfail = n_rskip = n_rmiss = 0
+        n_rfail = n_rskip = n_rmiss = n_gskip = 0
+        # display groups (render.display_groups): ranges of each group's reference, from every series to convert
+        # (a reference need not be selected by --match to lend its range)
+        groups = (cfg.get("render") or {}).get("display_groups") or {}
+        conv_rows = {member_id(x): x for x in series[series.action == "convert"].to_dict("records")} if groups else {}
+        plans = plan_display_groups(groups, conv_rows, cfg["render"]) if groups else {}
+        for m in sorted(m for m in plans if m not in conv_rows):     # a member the catalogue does not have
+            alls.append(dict(base=m, variant=GROUP_SKIP_VARIANT, reason=plans[m]["skip"]))
+            n_gskip += 1
         for r in todo.to_dict("records"):
             try:
-                # render_series makes no PNG for a conversion that failed verification (one row, variant "all")
-                p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars)
+                # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
+                # nor for a member of a display group that cannot be rendered on its group's range
+                p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
+                                      display=plans.get(member_id(r)))
                 allp += p
                 alls += s_
                 n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
+                n_gskip += sum(1 for x in s_ if x.get("variant") == GROUP_SKIP_VARIANT)
             except FileNotFoundError as e:
                 from .render import conversion_status
                 cst = conversion_status(r)
@@ -506,13 +584,16 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     old = old[~old.base.isin(done)]
                 new = pd.concat([old, new], ignore_index=True)
             new.to_csv(fp, index=False)
-        log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss} variants not applicable; "
+        log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         if n_rskip:
             log(f"render: {n_rskip} series NOT rendered because their conversion is not verified (png_skipped.csv)")
+        if n_gskip:
+            log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
+                f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
         if n_rfail:
             log(f"render: {n_rfail} series FAILED (run.log; a missing file is also listed in png_skipped.csv)")
-        failed["render"] = n_rfail
+        failed["render"] = n_rfail + n_gskip
 
     if "analyse" in steps or "analyze" in steps:
         if not getattr(a, "combine", False):
@@ -582,8 +663,11 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             continue
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
-            same = series[(series.path == r["path"]) & (series.name.astype(str) == str(r["name"]))]
-            occ = int((same.series < r["series"]).sum())
+            if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
+                occ = int(float(r["lif_entry"]))              # matched by catalog (tiles counted; lmproc.naming)
+            else:                                             # catalogue without lif_entry: k-th series of the name
+                same = series[(series.path == r["path"]) & (series.name.astype(str) == str(r["name"]))]
+                occ = int((same.series < r["series"]).sum())
         try:
             res = an.analyse_series(r, cfg, versions, acfg, lif_occurrence=occ, log=log)
             idx += res["index"]

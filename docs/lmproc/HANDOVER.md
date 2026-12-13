@@ -37,6 +37,7 @@ Read this first. Last updated 2026-12-06.
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 13 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
    | `test_readback_metadata` | 13 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
+   | `test_everyday_fixes` | 16 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |
    | `qc/test_schema_cli` | 11 | input-table validator, configuration, command line |
    | `qc/test_lifetime_references` | 9 | lifetime rules (single-pulse fit, phasor, prediction region, permutation test) and reference tables (columns, DOIs, offline use) |
@@ -84,6 +85,10 @@ Validation on real data is done outside this repository; only the generic conclu
   `duplicates.hash_seed_manifest` reads) has not been ported.
 - The lifetime step of `lmproc.qc` (`flim-flags`) and its instrument constants are written for the Leica Stellaris 8
   DIVE only.
+- FLIM fits of `analyse` are screening estimates: the IRF is modelled, not measured, and the unit tests simulate decays
+  with the same IRF families the fit assumes (`FLIM_METHODS.md`, "What the results are"). Since 1.2.0 (unreleased) the
+  fit captions, the fits table notes and `<base>__flim_summary.json` (key `interpretation`) say so. TODO: that text has
+  not been checked on an output written from a real `.lif` (no FLIM test runs `analyse_lif_flim` end to end).
 - The reference tables in `lmproc/qc/references/` ship verified, but the cache of source pages they were built from is
   not redistributed; `references --online --refresh-open-sources` re-downloads the open-access part of it (publisher
   PDFs cannot be re-downloaded by the step; see `../../lmproc/qc/references/REFERENCES_NOTES.md`).
@@ -116,5 +121,12 @@ done outside this repository; only its generic conclusion is recorded here.
 | Port the raw-data integrity manifest tool (`lmproc.tools`) | its tests on a synthetic folder |
 | Continuous integration on Linux as well as Windows | lock files solved for linux-64 |
 | Unit test of `carries_fusion` in `report.build_reports` | none |
+| FLIM: tests with decays simulated under an IRF from another family than the fitted one, with the distance of the recovered lifetimes stated (1.2.0 plan, brief 11, step 1) | none (offline) |
+| FLIM: tests of `select_model`, `quality_flag` and the PicoQuant histogram reader on synthetic files (brief 11, step 2) | none (offline) |
+| FLIM: the per-plane decays that are computed and never fitted: fit them or stop computing them, outputs and documents in agreement (brief 11, step 3) | the maintainer's choice |
+| FLIM: an option for a measured instrument response (brief 11, item 5) | the maintainer's yes |
+| FLIM: comparison with an independent open implementation (candidates FLIMLib, fit2x, FLIMKit) on public reference-dye data (brief 11, item 6) | the maintainer's yes; a test-only dependency and a download; licences not established |
+| FLIM: use of the PicoQuant export among the fetched public files (brief 11, item 7) | the maintainer's yes |
+| A second decoder in `convert` for formats other than `.lif` (since after 1.1.0 only `.lif` has one, liffile; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile shares: WORKFLOW.md, section 3.2); candidates by their package descriptions, none tried: `oiffile` (`.oif`, `.oib`), `czifile` or `pylibCZIrw` (`.czi`), `nd2` (`.nd2`); no open decoder other than Bio-Formats is known for cellSens `.vsi`/`.ets`. Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

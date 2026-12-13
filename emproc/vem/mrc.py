@@ -1,70 +1,282 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-emproc.vem.mrc -- MRC header parser and 8-bit volume reader.
+emproc.vem.mrc -- MRC header parser, volume reader and cross-check with a second reader.
 
 Purpose
-    * read_mrc_header()   parse the fixed 1024-byte MRC header and test whether the file on
-                          disk has the size the header promises
-    * open_mrc_uint8()    memory-map an 8-bit MRC volume as (z, y, x) without loading it
+    * read_mrc_header()   parse the fixed 1024-byte MRC header in the byte order of the file and
+                          test whether the file on disk has the size the header promises
+    * open_mrc()          memory-map a volume of a supported voxel mode as (z, y, x) without
+                          loading it; any other mode is refused with a message naming it
+    * open_mrc_uint8()    the same, for 8-bit volumes only (used by the true-Z steps)
+    * voxel_sha256()      SHA-256 of the voxel values, the same for either byte order
+    * crosscheck_mrc()    compare this module's reading of one file with the reading of the
+                          independent library `mrcfile`, when that library is installed
 
-Format notes (MRC as written by the Fibics Atlas acquisition software)
-    * Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition software writes
-      UNSIGNED 8-bit data under mode 0. The volume is therefore read as uint8.
+Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
+    * Byte order: bytes 212-215 hold the machine stamp. A first byte 0x44 means little-endian,
+      0x11 means big-endian (MRC2014). Every header field and every voxel is read in that order.
+      When the stamp is blank or not recognised, the header is tried in both orders: the order in
+      which the grid, mode and extended-header length are plausible is used; when both are, the
+      order whose promised size is nearer the file size (on a logarithmic scale) is used, and
+      little-endian on a tie. When neither is plausible the file is refused with a ValueError that
+      names the stamp and the reason. How the order was found is returned as byte_order_source.
+    * Voxel modes read (VOXEL_MODES): 0 = 8-bit, 1 = signed 16-bit, 2 = 32-bit float,
+      6 = unsigned 16-bit. Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition
+      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8.
+      Modes 3, 4, 12 and 101 of the standard are recognised (their size is known, so the
+      completeness test still works) but their voxels are not read; any other mode is unknown.
+      Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
     * The MAP stamp at bytes 208-211 may be blank; it is reported, not required.
     * The voxel size is stored as cell size in Angstrom divided by the grid sampling.
     * dmin / dmax / dmean in such files can be placeholders, so they are not returned;
       compute statistics from the voxels instead.
 
 Not a command-line script; import it:  from emproc.vem.mrc import read_mrc_header
-Requires: numpy.
+Requires: numpy. Optional: mrcfile (only for crosscheck_mrc; the rest never imports it).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import hashlib
+import math
 import os
 import struct
+import sys
+import warnings
 
 import numpy as np
 
-# Bytes per voxel for the MRC modes that may be met (0: 8-bit, 1: 16-bit signed,
-# 2: 32-bit float, 6: 16-bit unsigned).
-_MRC_BYTES_PER_VOXEL = {0: 1, 1: 2, 2: 4, 6: 2}
+# Voxel modes that are read: mode -> (numpy type code without byte order, description).
+VOXEL_MODES = {0: ("u1", "8-bit, read as unsigned"),
+               1: ("i2", "signed 16-bit"),
+               2: ("f4", "32-bit float"),
+               6: ("u2", "unsigned 16-bit")}
+# Modes of the MRC2014 standard that are recognised but not read: mode -> (bytes per voxel, description).
+# Mode 101 packs two 4-bit voxels per byte; its size is computed separately (_data_bytes).
+OTHER_MRC2014_MODES = {3: (4, "complex signed 16-bit"), 4: (8, "complex 32-bit float"),
+                       12: (2, "16-bit float"), 101: (None, "4-bit, two voxels per byte")}
+MODES_READ_TEXT = ", ".join(f"{m} ({d})" for m, (_c, d) in VOXEL_MODES.items())
+
+_ORDER_NAME = {"<": "little", ">": "big"}
+
+
+def mode_description(mode: int) -> str:
+    """Words for an MRC voxel mode, for tables and messages."""
+    if mode in VOXEL_MODES:
+        return VOXEL_MODES[mode][1]
+    if mode in OTHER_MRC2014_MODES:
+        return OTHER_MRC2014_MODES[mode][1] + " (not read)"
+    return "unknown mode (not read)"
+
+
+def _data_bytes(mode: int, nx: int, ny: int, nz: int) -> int | None:
+    """Bytes of voxel data the header promises, or None for a mode whose size is unknown."""
+    if mode in VOXEL_MODES:
+        return nx * ny * nz * np.dtype(VOXEL_MODES[mode][0]).itemsize
+    if mode == 101:
+        return (nx + 1) // 2 * ny * nz
+    if mode in OTHER_MRC2014_MODES:
+        return nx * ny * nz * OTHER_MRC2014_MODES[mode][0]
+    return None
+
+
+def _fields(h: bytes, order: str) -> dict:
+    """The header fields this module uses, unpacked in byte order `order` ('<' or '>')."""
+    nx, ny, nz, mode = struct.unpack(order + "4i", h[0:16])
+    mx, my, mz = struct.unpack(order + "3i", h[28:40])          # grid sampling
+    cx, cy, cz = struct.unpack(order + "3f", h[40:52])          # cell size in Angstrom
+    nsymbt = struct.unpack(order + "i", h[92:96])[0]            # extended-header bytes
+    return dict(nx=nx, ny=ny, nz=nz, mode=mode, m=(mx, my, mz), cell=(cx, cy, cz), nsymbt=nsymbt)
+
+
+def _implausible(f: dict, file_bytes: int) -> str:
+    """'' when the header values are plausible in this byte order, else the reason."""
+    if min(f["nx"], f["ny"], f["nz"]) < 1:
+        return f"grid {f['nx']} x {f['ny']} x {f['nz']} is not positive"
+    if not 0 <= f["mode"] <= 0xFFFF:
+        return f"mode {f['mode']} is out of range"
+    if not 0 <= f["nsymbt"] <= max(file_bytes - 1024, 0):
+        return f"extended header of {f['nsymbt']} bytes does not fit in the file"
+    return ""
+
+
+def _size_distance(f: dict, file_bytes: int) -> float:
+    """|log(promised size / file size)|; infinite when the promised size is unknown."""
+    data = _data_bytes(f["mode"], f["nx"], f["ny"], f["nz"])
+    if data is None or file_bytes <= 0:
+        return math.inf
+    return abs(math.log((1024 + f["nsymbt"] + data) / file_bytes))
+
+
+def byte_order_of(h: bytes, file_bytes: int) -> tuple[str, str]:
+    """Byte order ('<' or '>') of a 1024-byte MRC header and how it was found.
+
+    Raises ValueError, naming the machine stamp and the reason, when the order cannot be found."""
+    stamp = h[212:216]
+    if stamp[0] == 0x44:
+        return "<", "machine stamp"
+    if stamp[0] == 0x11:
+        return ">", "machine stamp"
+    what = "blank" if stamp == b"\x00\x00\x00\x00" else f"not recognised ({stamp.hex(' ')})"
+    fields = {o: _fields(h, o) for o in "<>"}
+    reasons = {o: _implausible(f, file_bytes) for o, f in fields.items()}
+    plausible = [o for o in "<>" if not reasons[o]]
+    if not plausible:
+        raise ValueError(f"byte order unknown: the machine stamp is {what} and the header is plausible in neither "
+                         f"byte order (little-endian: {reasons['<']}; big-endian: {reasons['>']})")
+    if len(plausible) == 1:
+        o = plausible[0]
+        return o, f"machine stamp {what}; header plausible only as {_ORDER_NAME[o]}-endian"
+    d = {o: _size_distance(fields[o], file_bytes) for o in "<>"}
+    o = ">" if d[">"] < d["<"] else "<"
+    return o, (f"machine stamp {what}; header plausible in both orders, promised size nearer the file size as "
+               f"{_ORDER_NAME[o]}-endian" if d["<"] != d[">"] else
+               f"machine stamp {what}; header plausible in both orders and equally near the file size: "
+               f"read as little-endian")
+
+
+def has_map_stamp(path: str | os.PathLike) -> bool:
+    """True when bytes 208-211 of the file are the MRC2014 stamp "MAP " (also for a header that cannot be read)."""
+    with open(path, "rb") as fh:
+        fh.seek(208)
+        return fh.read(4) == b"MAP "
 
 
 def read_mrc_header(path: str | os.PathLike) -> dict:
-    """Parse the fixed 1024-byte MRC header.
+    """Parse the fixed 1024-byte MRC header in the byte order of the file.
 
-    Returns nx, ny, nz, mode, voxel size in nm (the header stores Angstrom),
-    the size the file should have, and whether the file on disk is complete.
-    `complete == False` identifies truncated / still-transferring copies.
+    Returns nx, ny, nz, mode, voxel size in nm (the header stores Angstrom), the size the file
+    should have, whether the file on disk is complete, the byte order and how it was found, the
+    machine stamp (hex) and whether the voxel mode is read (mode_supported).
+    `complete == False` identifies truncated / still-transferring copies; for a mode whose size
+    is unknown, expected_bytes and complete are None.
+    Raises ValueError for a file shorter than the header or one whose byte order cannot be found.
     """
     with open(path, "rb") as fh:
         h = fh.read(1024)
     if len(h) < 1024:
         raise ValueError(f"file is shorter than the 1024-byte MRC header: {len(h)} bytes")
-    nx, ny, nz, mode = struct.unpack("<4i", h[0:16])
-    mx, my, mz = struct.unpack("<3i", h[28:40])          # grid sampling
-    cx, cy, cz = struct.unpack("<3f", h[40:52])          # cell size in Angstrom
-    nsymbt = struct.unpack("<i", h[92:96])[0]            # extended-header bytes
-    bpv = _MRC_BYTES_PER_VOXEL.get(mode)
-    expected = 1024 + nsymbt + (nx * ny * nz * bpv if bpv else 0)
-    vox_nm = tuple(round(c / m / 10.0, 5) if m else float("nan")
-                   for c, m in zip((cx, cy, cz), (mx, my, mz)))
     actual = os.path.getsize(path)
-    return dict(nx=nx, ny=ny, nz=nz, mode=mode,
+    order, source = byte_order_of(h, actual)
+    f = _fields(h, order)
+    data = _data_bytes(f["mode"], f["nx"], f["ny"], f["nz"])
+    expected = 1024 + f["nsymbt"] + data if data is not None else None
+    vox_nm = tuple(round(c / m / 10.0, 5) if m else float("nan") for c, m in zip(f["cell"], f["m"]))
+    return dict(nx=f["nx"], ny=f["ny"], nz=f["nz"], mode=f["mode"],
                 voxel_x_nm=vox_nm[0], voxel_y_nm=vox_nm[1], voxel_z_nm=vox_nm[2],
-                ext_header_bytes=nsymbt, has_map_stamp=(h[208:212] == b"MAP "),
+                ext_header_bytes=f["nsymbt"], has_map_stamp=(h[208:212] == b"MAP "),
                 expected_bytes=expected, actual_bytes=actual,
-                complete=(actual == expected))
+                complete=(actual == expected) if expected is not None else None,
+                byte_order=_ORDER_NAME[order], byte_order_source=source, machine_stamp=h[212:216].hex(" "),
+                mode_supported=f["mode"] in VOXEL_MODES, voxel_mode=mode_description(f["mode"]))
+
+
+def voxel_dtype(hd: dict) -> np.dtype:
+    """numpy dtype of the voxels described by a header from read_mrc_header (refuses modes not read)."""
+    if hd["mode"] not in VOXEL_MODES:
+        raise ValueError(f"MRC voxel mode {hd['mode']} ({mode_description(hd['mode'])}) is not read; "
+                         f"modes read: {MODES_READ_TEXT}")
+    return np.dtype(("<" if hd["byte_order"] == "little" else ">") + VOXEL_MODES[hd["mode"]][0])
+
+
+def open_mrc(path: str | os.PathLike) -> np.memmap:
+    """Memory-map an MRC volume of a supported mode as a read-only (z, y, x) array in the file's byte order."""
+    hd = read_mrc_header(path)
+    dtype = voxel_dtype(hd)
+    if not hd["complete"]:
+        raise ValueError(f"MRC is truncated: {hd['actual_bytes']} of {hd['expected_bytes']} bytes")
+    return np.memmap(path, dtype=dtype, mode="r", offset=1024 + hd["ext_header_bytes"],
+                     shape=(hd["nz"], hd["ny"], hd["nx"]))
 
 
 def open_mrc_uint8(path: str | os.PathLike) -> np.memmap:
     """Memory-map an 8-bit MRC as a read-only (z, y, x) uint8 array."""
     hd = read_mrc_header(path)
     if hd["mode"] != 0:
-        raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']}")
-    if not hd["complete"]:
-        raise ValueError(f"MRC is truncated: {hd['actual_bytes']} of {hd['expected_bytes']} bytes")
-    return np.memmap(path, dtype=np.uint8, mode="r", offset=1024 + hd["ext_header_bytes"],
-                     shape=(hd["nz"], hd["ny"], hd["nx"]))
+        raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']} ({mode_description(hd['mode'])})")
+    return open_mrc(path)
+
+
+def array_sha256(data) -> str:
+    """SHA-256 of an array's values written as little-endian bytes in C order, one slice at a time.
+
+    8-bit values are hashed as their bytes, so signed and unsigned 8-bit readings of one file agree."""
+    a = np.asarray(data)
+    if a.dtype.itemsize == 1:
+        a = a.view(np.uint8)
+    le = a.dtype.newbyteorder("<")
+    h = hashlib.sha256()
+    for part in (a if a.ndim > 2 else [a]):
+        h.update(np.ascontiguousarray(part, dtype=le).tobytes())
+    return h.hexdigest()
+
+
+def voxel_sha256(path: str | os.PathLike) -> str:
+    """SHA-256 of the voxel values of an MRC volume (see array_sha256); the same for either byte order."""
+    return array_sha256(open_mrc(path))
+
+
+# ------------------------------------------------------------------ cross-check with a second reader
+CROSSCHECK_COLUMNS = ["path", "field", "improc", "second_reader", "result", "note"]
+SECOND_READER = "mrcfile"
+
+
+def second_reader():
+    """The library mrcfile, or None when it is not installed (it is optional)."""
+    try:
+        import mrcfile  # noqa: PLC0415  (optional dependency, imported only when asked for)
+    except ImportError:
+        return None
+    return mrcfile
+
+
+def _order_of_dtype(dt: np.dtype) -> str:
+    """'little' or 'big' for a numpy byte-order character ('=' is the order of this computer)."""
+    o = dt.byteorder
+    if o in "=|":
+        return sys.byteorder
+    return "little" if o == "<" else "big"
+
+
+def crosscheck_mrc(path: str | os.PathLike, reader) -> list[dict]:
+    """Compare this module's reading of one complete MRC file of a supported mode with `reader` (mrcfile).
+
+    Compared: nx, ny, nz, mode, extended-header bytes, byte order, voxel size x / y / z (nm,
+    relative tolerance 1e-6, absolute 1e-5 nm, the rounding of read_mrc_header) and the SHA-256 of
+    the voxel values (array_sha256). The second reader is opened read-only and permissive, so that a
+    blank MAP stamp is not refused; its warnings are kept in the note of the first row.
+    Returns one row per field (CROSSCHECK_COLUMNS) with result "agree" or "DIFFER"; a file the
+    second reader cannot open gives one row with result "ERROR".
+    """
+    path = str(path)
+    hd = read_mrc_header(path)
+    ours = dict(nx=hd["nx"], ny=hd["ny"], nz=hd["nz"], mode=hd["mode"], ext_header_bytes=hd["ext_header_bytes"],
+                byte_order=hd["byte_order"], voxel_x_nm=hd["voxel_x_nm"], voxel_y_nm=hd["voxel_y_nm"],
+                voxel_z_nm=hd["voxel_z_nm"], voxel_sha256=voxel_sha256(path))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            with reader.mmap(path, mode="r", permissive=True) as m:
+                head = m.header
+                vs = m.voxel_size
+                theirs = dict(nx=int(head.nx), ny=int(head.ny), nz=int(head.nz), mode=int(head.mode),
+                              ext_header_bytes=int(head.nsymbt), byte_order=_order_of_dtype(head.dtype["nx"]),
+                              voxel_x_nm=float(vs.x) / 10.0, voxel_y_nm=float(vs.y) / 10.0,
+                              voxel_z_nm=float(vs.z) / 10.0,
+                              voxel_sha256=array_sha256(m.data) if m.data is not None else "no voxel data")
+        except Exception as err:  # the second reader refused the file: recorded, not raised
+            return [dict(path=path, field="(file)", improc="read", second_reader=f"{type(err).__name__}: {err}"[:300],
+                         result="ERROR", note="; ".join(str(w.message) for w in caught)[:300])]
+    note = "; ".join(str(w.message) for w in caught)[:300]
+    rows = []
+    for field, mine in ours.items():
+        other = theirs[field]
+        if field.startswith("voxel_") and field.endswith("_nm"):
+            both_missing = not math.isfinite(mine) and (not math.isfinite(other) or other == 0)
+            same = both_missing or (math.isfinite(other) and math.isclose(mine, other, rel_tol=1e-6, abs_tol=1e-5))
+        else:
+            same = mine == other
+        rows.append(dict(path=path, field=field, improc=mine, second_reader=other,
+                         result="agree" if same else "DIFFER", note=note if not rows else ""))
+    return rows

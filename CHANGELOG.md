@@ -5,7 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
+the exit code or an output name of a run that worked with 1.1.0, with what you see and what to do. Open and
+closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
 ### Added
+- Line and branch coverage of the unit tests in continuous integration: `.coveragerc` (new) and four changes to
+  the job `unit-tests` of `.github/workflows/tests.yml`. The job installs coverage.py 7.18.0 (Apache-2.0, test
+  only) into the arm's environment before the environment is recorded, runs the three test steps under
+  `coverage run` (the checks of test count and exit status are unchanged), and a further step joins the data
+  (subprocesses included) and reports per package in the job log, the job summary and a notice. No threshold, no
+  upload; the data stay under the runner's temporary folder. No environment or lock file changes. Reason: the
+  tests start the command lines of the arms as subprocesses, and a report per arm shows which code the tests
+  reach.
+- `docs/UPGRADING.md`: the changes after 1.1.0 that alter the result, the exit code or an output name of a run,
+  each with what the user sees and what to do. `KNOWN_ISSUES.md` is in two parts, "Open in this release" and
+  "Closed in this release" (each closed entry in one or two lines with a link to this file); the numbers stay.
+- Explicit lock files for 64-bit Linux, `environment-lmproc.linux-64.lock.txt` and
+  `environment-emproc.linux-64.lock.txt`: every conda package with its build, address and MD5, exported from the
+  environments built from the `.yml` files in which the test suites passed (2026-12-12); the packages that pip
+  installed are listed by name and version. The Windows lock files are unchanged.
+- `python -m improc quickstart <new folder> [--arm auto|sem|lm]`: a first run on synthetic data, offline, from a
+  clone or from an installed package. In the named folder (new or empty, outside the code folder) it builds the
+  synthetic inputs of the unit tests, converts them and checks the outputs with `verify`: SEmProc (`--steps all`
+  on the synthetic SEM tree of `emproc.sem.synthetic.build_tree`) wherever `emproc.sem` can be imported, and LmProc
+  (conversion with both read-backs, and rendering, of a synthetic OME-TIFF) where the Bio-Formats jar and a Java
+  runtime are found, as in the lmproc environment. Exit code 0 converted and verified, 1 a conversion or the
+  verification failed, 2 a folder that is not new or empty or lies inside the code folder, or no arm that can run.
+  The builders of the synthetic inputs are part of the package: the SEM generator moved from
+  `tests/emproc/sem/synth.py` and `_helpers.py` to the new module `emproc/sem/synthetic.py`, which the tests import
+  (both test files keep their names and hand out the package's code), and `tests/lmproc/test_identical_bytes.py`
+  takes its source from `improc.quickstart.synthetic_lm_source`. `tools/check_install.py` runs the quick start for
+  every arm the installation can run (check 8; an arm it cannot run is printed as `SKIP`). Described in
+  `README.md`, `RUNNING.md` ("Quick start") and `docs/INSTALL.md`; tests in `tests/improc/test_quickstart.py`,
+  `tests/lmproc/test_quickstart.py` and `tests/tools/test_check_install.py`.
+- `python -m improc check-update [--timeout S]`: asks the public release list of the project whether a newer
+  release exists, only when this command is run. One HTTPS GET request to
+  `https://api.github.com/repos/reillyperovich/ImProc/releases/latest` with a fixed User-Agent; nothing else is
+  sent (no installed version, install id or provenance record). It prints the installed version, the latest
+  version and the address of the changelog at that release. Exit code 0 up to date (or newer), 1 a newer release
+  exists, 2 the check could not be made, with the reason printed (default timeout 10 s). Standard library only, in
+  its own module `improc/check_update.py`, which no run, step or other command imports; ImProc still has no
+  automatic update check. Described in `README.md`, `RUNNING.md` and `docs/PROVENANCE.md`; offline tests with a
+  stand-in for the request, and a test that no command line of the toolkit loads the module, in
+  `tests/improc/test_check_update.py`.
+- `KNOWN_ISSUES.md` issue 15 and `docs/INSTALL.md` now say that the lock files `environment-<arm>.lock.txt` are
+  for 64-bit Windows.
+- `python -m improc verify <folder or manifest>`: re-hashes every file listed in the run manifest(s) and prints one
+  line per file that differs, with its class, and a summary. Exit code 0 when every data file matches, 1 when a
+  data file differs or any listed file is missing, 2 for a wrong command line, a path without a manifest or an
+  unreadable manifest. Manifests moved to `_superseded/` are checked with `--include-superseded`.
+- `python -m lmproc.qc <step>` writes a run manifest into each folder it writes into (known issue 14), and
+  `avg-build` one into each `<root>/<session>/analysis_AVG/`; a step that stops with an exception still lists what
+  it wrote.
+- Tests: two runs of each arm on synthetic input with `--identical-bytes`, the second with another thread or worker
+  count, compared file by file (`tests/lmproc/test_identical_bytes.py`, `tests/lmproc/qc/test_run_manifest.py`,
+  `tests/emproc/test_run_record.py`, `tests/emproc/sem/test_sem_steps.py`); two runs of each arm without the
+  switch: a PNG, an OME-TIFF and a PDF carry `run_id` and `created_utc` of their run, the pixels and table values
+  are equal, the records differ only in the run keys, and a worker process carries the `run_id` of its run; an
+  unknown value of the switch is exit code 2 on every command line; the `verify` command, the output classes,
+  name-based identifiers and platform-independent `.npz` files (`tests/improc/test_run_record.py`); an unwritable
+  manifest in each arm. `tests/improc/test_provenance.py` checks the record in both modes.
 - Linux: the unit-test workflow also runs both arms on Linux (x86-64), with the same environment files.
   [docs/INSTALL.md](docs/INSTALL.md) gains "Linux and Slurm clusters": building the environments where there is
   internet access, a batch-job example with placeholders, and notes on submit folders, memory and environments that
@@ -27,6 +87,316 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Publishing (no stored token; signed attestations; an upload to PyPI waits for a maintainer's approval).
   [docs/PUBLISHING.md](docs/PUBLISHING.md) describes the one-time set-up and the release steps for PyPI and
   conda-forge. Nothing in the packages changes.
+- **vEmProc `mrc`: optional cross-check with a second reader**, setting `mrc.crosscheck` (default `false`). With
+  `true`, every complete volume of a mode that is read is opened again with the independent library `mrcfile`, and
+  nx, ny, nz, mode, extended-header length, byte order, voxel size and a SHA-256 of the voxel values are compared
+  (`mrc/mrc_crosscheck.csv`); a difference, or a file `mrcfile` cannot open, ends the step with exit code 1.
+  `mrcfile` is not a dependency of the environment files: where it is not installed the cross-check is recorded as
+  `not run` and does not change the exit code. Tested offline with a stand-in reader; the test with the library
+  itself is skipped where it is absent. TODO: run that test with `mrcfile` installed.
+- **SEmProc: setting `catalog.calibration_tolerance`** (a fraction, 0 < value < 1; default 0.005 = 0.5 %, the
+  fixed value of 1.1.0): the relative difference between pixel size × columns and the stored field width above
+  which the calibration check reads `mismatch`. The value used is written to the new column
+  `calibration_tolerance` of `micrographs.csv` and to `report/run_info.json` (with `on_calibration_mismatch`);
+  the report names it. A value outside 0 to 1 is refused with exit code 2. TODO: the reason for 0.5 % is not
+  recorded.
+- **SEmProc: measurement tool of the calibration cross-check**, `python -m emproc.sem.tools.calibration_agreement
+  --catalog <work_dir>/catalog/micrographs.csv --out <folder>` (new package `emproc.sem.tools`; standard library
+  only; no image is read). Per micrograph, `calibration_agreement.csv`: the header pixel size, the key it came
+  from, whether it was scaled (and the value as stored), the columns, the pixel size from the field width (and
+  height), their relative difference (with and without the scaling) and the outcome at `--tolerance` (default
+  0.5 %). A summary by instrument family (`vendor`), key, scaling and column count holds counts and the largest
+  relative difference only, with no file name and no value, so that a run on private data can be reported by its
+  printed lines. Exit code 0 all compared within the tolerance, 1 a mismatch or nothing measured, 2 wrong input.
+  The scaling of `ap_pixel_size` rests on one public micrograph today (`paper/README.md`); the tolerance stays
+  0.5 % and its reason TODO until the tool has been run on instrument data. Method:
+  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md), section 1; tests in
+  `tests/emproc/sem/test_sem_calibration_agreement.py` (12).
+- **LmProc: new step `verify`**, `python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file>
+  --out <folder>` (module `lmproc/verify_cli.py`). It runs the comparison that `convert` runs on its own output
+  on an OME-TIFF that already exists, written by any converter, against one series of its vendor source: every
+  plane by SHA-256 (each plane found by its Z, C and T index), plane count, data type and sizes, channel names,
+  pixel sizes, dimension order, significant bits, time increment and units, read back with tifffile and with
+  Bio-Formats, and the OME-XML against the OME schema. The checked file is opened read-only; its SHA-256 before
+  and after the run is recorded. New records in the output folder: `<name>.verify.json` and `<name>.verify.csv`
+  (one row per check: reader, fact, source value, file value, outcome), and `improc_manifest.json`. Differences
+  that do not change the image are reported by class and pass (`lmproc.verify.HARMLESS_CLASSES`: compression,
+  tiling, strip layout, plane order on disk, creator, RGB sample layout, BigTIFF, an unstated `SignificantBits`
+  when the source uses every bit, sub-resolutions); a value that the source does not state is listed as not
+  compared; any other difference fails. Layouts that `convert` never writes are handled (SubIFD pyramids, of
+  which only the full resolution is compared; BigTIFF; interleaved and planar RGB) or refused with exit code 2
+  and the layout named (several OME-TIFF files, several series in one file, reduced copies in the main chain,
+  RGB stored as single-sample planes). Exit code 0 verified, 1 not verified, 2 wrong input, refused layout or
+  refused output folder (inside the repository or the source's folder). In `lmproc/verify.py`, new
+  `ome_plane_layout` and new optional keywords of `verify_with_tifffile`, `verify_with_bioformats` and
+  `compare_pixel_facts` (`plane_zct`, `source_gaps_not_compared`, `harmless`); `convert` does not pass them, so
+  what it compares and records is unchanged. Method: [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md),
+  section 3.8.
+- **LmProc `convert`: a second decode of Leica `.lif` sources.** For every `.lif` series, liffile (no code in common
+  with Bio-Formats; what the readers share: docs/lmproc/WORKFLOW.md, section 3.2) decodes each plane again, one
+  plane at a time, and each must give the
+  SHA-256 that Bio-Formats gave, with the same data type and sizes. A difference fails the conversion
+  (`<base>.FAILED.ome.tif`, exit code 1); `conversion.json` gains `verification.second_decoder` with the status
+  (`identical`, `MISMATCH` or `not compared`), the pairing (`uuid` or `name+occurrence`), the planes and, for each
+  differing plane, its index, Z, C, T and both digests. Every other format, an image that liffile does not give as
+  the same planes (a FLIM histogram; a dimension such as M, the tiles of a tile scan), an image found only by its
+  path whose sizes differ, and a file liffile cannot decode are recorded as `not compared` with the reason; that
+  neither passes nor fails. New configuration key `second_decoder.enabled` (default `true`; `false` switches the
+  second decode off and each record says so). New functions `lmproc.verify.second_decode_lif`,
+  `second_decoder_check` and `lif_image_for_series`. No new dependency (liffile was already pinned). A `.lif`
+  conversion that passed before passes unless the two decoders disagree; other formats convert as before. Later
+  work for other formats: `docs/lmproc/HANDOVER.md`, Roadmap.
+- **LmProc `convert`: a check of the pixel size against the vendor metadata** (known issue 5). For every series,
+  the X and Y pixel
+  size that Bio-Formats gives is compared with the value that the catalogue reads from the vendor metadata without
+  Bio-Formats' pixel-size code: for a Leica `.lif`, the image's own LAS X dimension description, read with liffile
+  (length / (N − 1), the convention of Bio-Formats and of liffile: LAS X stores the length from the first to the
+  last element; the image Y is the first of the Y, Z and T dimensions in the listed order, as Bio-Formats assigns
+  it, so an XZ scan is compared on its Z); for a cellSens `.vsi`, the `Calibration` entry (units `10^-6m`), now kept
+  whenever it is present. Relative tolerance per format (`lmproc.verify.pixel_size_tolerance`; the value and its
+  reason are recorded with every check): `.lif` 1e-9, from a measurement on the 9 series to convert of the 5 public
+  `.lif` files of `paper/demo/open_data_sources.json`, where the two values differ by at most 2.0e-16 (rounding),
+  and on 126 series to convert of the maintainer's own `.lif` files (all within 1e-12); `.vsi` 1e-9, from a
+  measurement on the maintainer's own cellSens files (48 series compared, all within 1e-12), because no public
+  `.vsi` was available (TODO: repeat on a public `.vsi`). Only pass or fail per tolerance and the data type were
+  reported from the runs on private files. New configuration key
+  `convert.on_pixel_size_mismatch`: `refuse` (default; the series is converted and its pixels verified, but the
+  result is not verified: `<base>.FAILED.ome.tif`, exit code 1), `ome` (the Bio-Formats value stays in the OME-XML
+  and the scale bar) or `vendor` (the vendor value is written into the OME-XML over the Bio-Formats value and is
+  used for the scale bar; source `vendor_on_mismatch` in `physical_size_written`, `scale_bars.csv` and the PNG
+  text; the change is listed with the enriched fields). Any other value is refused before the run starts.
+  `conversion.json` gains `verification.pixel_size_check` (outcome `ok`, `mismatch` or `not_checked`, the policy,
+  whether the result was refused, the tolerance and its reason, the vendor source and convention, and per axis
+  both values, their relative difference, the outcome and the reason); `conversion_log.csv` gains the columns
+  `pixel_size_check`, `pixel_size_policy` and, for X and Y, `pixel_size_<axis>_bioformats_um`, `_vendor_um` and
+  `_relative_difference` (`not recorded` for a record written before). Not checked, with the reason: Z (Bio-Formats
+  8.0.0 takes the Z step of a `.lif` from the separate entry `dblStepSize`; the `.vsi` entry holds X and Y only),
+  an axis for which either reader gives no value, the Y of an XT scan (time), and every other format (FluoView `.oif` and
+  `.oib`: TODO, the keys were not confirmed). New functions `lmproc.verify.check_pixel_size` and
+  `lmproc.catalog.lif_vendor_pixel_size`, `lmproc.verify.pixel_size_tolerance`, and the measurement tool
+  `python -m lmproc.tools.pixel_size_agreement --catalog <work_dir>/catalog_series.csv --out <folder>` (no Java, no
+  conversion: per series both values and their relative difference; a summary per format without file names or
+  values, so that a run on private data can be reported by its printed lines). On the public FLIM file, three
+  FLIM-analysis images of class `lasx_derived` (phasor plot, pattern-matching scatter plot, phasor mask; not
+  converted by default) differ by a factor of 10 to 1,000: their LAS X descriptions give 1 m per pixel and
+  Bio-Formats gives 1 mm to 10 cm (where Bio-Formats takes that value was not traced: TODO); the same holds for
+  most FLIM-analysis images of the private `.lif` files (exactly 10, 100 or 1,000 times, by image width); with
+  `lasx_derived.convert: true` and the default `refuse` they are not verified. A catalogue written before this change carries no vendor value, so its
+  series are `not_checked` until `catalog` runs again. A run that passed before passes unless the two values
+  differ by more than the tolerance. What the check shows: for a `.lif` both readers apply the same rule to the
+  same stored length, so the check finds a fault in the decoding or parsing of the length and the option
+  `leicalif.old_physical_size` (length / N), not a calibration error of the instrument; for a `.vsi` the vendor
+  value is the raw entry as Bio-Formats lists it in the original metadata, not the value of Bio-Formats'
+  pixel-size code.
+- **LmProc `render`: display groups**, new setting `render.display_groups` (default none). A group renders a set of
+  series, for example a labelled sample and its unlabelled control, on one display range per channel, so that a
+  control without signal is no longer stretched to full brightness. Members are named `<out_folder>/<out_base>`
+  (columns of `catalog_series.csv`); per channel the range is the own percentiles of a `reference` member, applied
+  unchanged to every member, or `fixed` grey values `[lo, hi]` by channel name. Channels are matched by name and
+  role. A member that lacks a channel of the group, has a channel without a stated range, has another pixel type,
+  is a colour-camera image, has a maximum-over-time projection that the reference lacks, or is not a series to
+  convert in the catalogue is not rendered: one row in `png_skipped.csv` (variant `all (display group)`) gives the
+  reason, and the step ends with exit code 1. A malformed group is refused with exit code 2. A series in no group is
+  rendered as before (its PNG files are the same bytes). `display_ranges.csv` gains the columns `range_source`
+  (`own percentiles`, `reference`, `fixed`), `range_reference`, `display_group`, `own_lo`, `own_hi` and
+  `own_percentiles` (the image's own range, so that a reader sees what a member would look like on its own); the
+  PNG of a group member gains the text chunk `DisplayRange` and a `Note` that says it is not auto-scaled. New
+  setting `render.label_display_range` (default `false`): burns a short label (`own display range`, `display range
+  of <reference>`, `fixed display range (<group>)`) into the top left of every display copy and records it in the
+  text chunk `DisplayRange_label`. Method: [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section
+  3.3; tests in `tests/lmproc/test_display_groups.py`.
+
+### Changed
+- **Documentation: what the three readers of LmProc `convert` share** (package 24 of the 1.2.0 plan). Bio-Formats,
+  tifffile and liffile were described as "independent" or "unrelated".
+  [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2, "What the three readers share", and the docstring
+  of `lmproc/verify.py` now state what a check of the installed packages found: liffile shares no code or codec with
+  Bio-Formats, but it has the author of tifffile and carries adapted copies of tifffile helpers, two of which run on
+  every frame; a misreading of the format that liffile and Bio-Formats both make is not found; the tifffile
+  read-back uses the library and Deflate codec that wrote the file; for a `.vsi`, the vendor value of the pixel-size
+  check is the `Calibration` entry that Bio-Formats itself reads. The "independent check of the pixel size" is now
+  called the check of the pixel size against the vendor metadata. Wording only: no behaviour, output or record
+  changes.
+- **Two runs give the same bytes on request.** By default the record embedded in PNG, OME-TIFF and PDF outputs
+  (schema `improc-provenance/2`) names its run, as in 1.1.0: it ends with `run_id`, `install_id`, `created_utc` and
+  `config_sha256`. With the switch, a run leaves these four keys out of the embedded record, so two runs of one
+  version on the same source with the same settings write the same bytes into every data file, whatever the thread
+  count ([docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes"). The switch has two forms with one
+  meaning: the option `--identical-bytes`, which every command line of the toolkit takes, and the environment
+  variable `IMPROC_IDENTICAL_BYTES=1`, which worker processes inherit; a value other than `1`, `0` or empty is
+  refused with exit code 2. The four run keys are always in the new `run` block of `improc_manifest.json` (schema
+  `improc-manifest/2`), which also says whether the switch was on (`identical_bytes`), and in the run log. The
+  record otherwise keeps the tool, version, arm, step, author, ORCID, citation, repository and licence, and for a
+  conversion gains `conversion_id` (SHA-256 of the source files' SHA-256, the series and the version). Readers of
+  the record read files written before. In both modes: the OME `UUID` of an LmProc OME-TIFF is name-based (UUID
+  version 5 of the `conversion_id`) instead of random; the `lmproc/provenance` annotation of the OME-TIFF no
+  longer holds `converted_utc`, which stays in `<name>.conversion.json` (which also gains `conversion_id`); PDFs
+  carry no creation date unless `SOURCE_DATE_EPOCH` is set; `.npz` files (LmProc `proj.npz`, the `lmproc.qc` caches
+  and thumbnails) have the same ZIP headers on every platform; the analysis and FLIM figure side files lose
+  `created_utc`; the `combine` cover page loses the time of combining; `lmproc.qc`: `per_image_mask.csv` loses its
+  column `seconds` (run times per item now in `intensity_metrics_log.csv`), `verification_summary.json` loses
+  `created_utc` and `seconds`, `flag_counts.json` loses `created_utc`, `INTENSITY_METHODS.md` loses the time and the
+  run time, and the CSV tables of `flim-flags` (`lmproc.qc.lifetime`) lose the time in their header.
+  `python -m lmproc.qc references` still writes the time into five of its outputs (known issue 19).
+- **A run manifest that cannot be written ends the run with exit code 1** in every arm (LmProc, its step
+  `verify` included, `lmproc.qc`, vEmProc, SEmProc), also when every step succeeded (known issue 13; before, the exit code was that of the steps
+  and the reason was only printed). `improc.provenance.write_run_manifests` returns the failures in `.failed`.
+- Every file entry of `improc_manifest.json` gains `class`: `data` (must match the manifest; the same bytes in two
+  runs only when both were made with `--identical-bytes`) or `run-record` (a log, a file with a clock time or the
+  command line; expected to differ), and the manifest explains both under
+  `classes` (the record `<name>.verify.json` of the LmProc step `verify`, which holds the start time of the step,
+  is a run record). `improc.provenance.verify_manifest` no longer reports a changed `run-record` file (such as `run.log`,
+  which every later run in the same folder appends to) as a problem; a missing file of any class still is. This
+  changes the counts of `paper/demo/recheck_manifests.py` for folders with changed run records.
+- SEmProc embeds the provenance record in its OME-TIFF (second `MapAnnotation`, namespace `improc-provenance/2`)
+  and PNG outputs (known issue 17); its two-folder determinism test passes with `--identical-bytes`. The entry count checked on
+  read-back is that of the vendor `MapAnnotation`.
+- LmProc `lmproc.tools.crosscheck_lif` now calls the comparison that `convert` runs (`second_decode_lif`). It
+  reads one plane at a time instead of the whole image. Without a UniqueID, an image is now paired by its LAS X
+  path and occurrence among all series of the file, as the catalogue pairs them (before: by image name among the
+  series to convert). New status `not compared` (with the reason in `error`) for a FLIM image or an image with a
+  dimension such as M, which before could end as `MISMATCH` or `no liffile match`; the exit code is 1 for it, as for every
+  status other than `identical`.
+- LmProc: the functions that compare a written OME-TIFF with its source (`expected_physical_um`,
+  `ome_xml_facts`, `verify_with_tifffile`, `verify_with_bioformats` and their helpers) moved unchanged from
+  `lmproc/convert.py` to the new module `lmproc/verify.py`, so that later changes to the comparison are made in one
+  place and the comparison can be run on files that `convert` did not write. `lmproc.convert` still provides every
+  moved name, so existing imports keep working. What `convert` compares, writes and records is unchanged.
+- **LmProc: the scale bar and the OME-XML take their pixel size from one function** (known issue 5).
+  `lmproc.verify.pixel_sizes_written` returns, per axis, the value written into the OME-XML (the Bio-Formats value
+  of the source; only where Bio-Formats gives none, the vendor value that fills the empty field) and its source
+  (`bioformats`, `vendor` or `none`). `convert` uses it for the comparison of both read-backs and for the value
+  saved in `meta/<base>.proj.npz` for the scale bar; the second expression, which saved the vendor value first,
+  is gone. Where the vendor value was written is taken from what `enrich_metadata` actually filled.
+  New records: `conversion.json` key `physical_size_written` (per axis `um` and `source`); `proj.npz` keys
+  `physical_size_x_source` and `physical_size_y_source`; column `physical_size_x_source` in `scale_bars.csv` and
+  `scale_bar_missing.csv`; PNG text `PixelSize_source`, and the source named in `ScaleBar_calibration`. A
+  projection written by 1.1.0 or earlier carries no source; its PNGs say `not recorded`.
+  What changes for a run: (1) when Bio-Formats gives a Y and no X pixel size and the vendor metadata give both,
+  the bar's Y value (used only for the anisotropy note) is now the Bio-Formats Y that the OME-XML holds, not the
+  vendor Y; (2) when Bio-Formats gives a pixel size in a unit without a length (for example `pixel`) and the vendor
+  metadata give one, the vendor value is not written (as before), so it is no longer expected by the read-backs
+  (the conversion failed before, on a value that was never written) and no scale bar is drawn from it (one was
+  drawn before). Every other run gives the same values; only the new keys, column and text are added.
+- **LmProc `convert`: the read-back covers the whole OME-XML.** (1) New check of the write,
+  `verification.ome_xml_write_check` in `conversion.json`: after writing, the OME-XML block (ImageDescription of
+  the first image file directory) is read back from disk as raw bytes and compared byte for byte with the text the
+  writer was given; the SHA-256 of both is recorded. The one normalisation is the removal of the trailing NUL
+  byte that ends a TIFF ASCII field (`normalisation`, `normalisation_applied`). It checks the write, not the
+  agreement with the source. A difference fails the conversion (`<base>.FAILED.ome.tif`, exit code 1).
+  (2) Both read-backs compare with the source, as `checks.pixel_facts`: the dimension order, the significant
+  bits, the time increment (in seconds) and the unit of each physical size and of the time increment. The Z step
+  (`PhysicalSizeZ`) has been compared since 1.1.0. A fact a reader does not expose is recorded as not compared,
+  never as passed. New method `lmproc.bf.Source.pixel_facts`. (3) The Bio-Formats read-back counts the image file
+  directories with the Bio-Formats TIFF parser (`checks.ifd_count`) and fails when the count differs from the
+  number of planes; before, a file without its last directory passed this read-back when the missing plane was
+  blank (the tifffile read-back already counted them). (4) The tifffile read-back fails when the number of channel
+  names differs from the expected number (`checks.channel_count`); before, it passed when every expected name was
+  among the names found. A run that passed before passes now unless the written file differs from its source in
+  one of these facts; the synthetic conversions of the test suite are unaffected.
+- **LmProc `catalog`: a file directly in a source folder is named as its own session** (known issue 3). Its
+  session name for the output folder is the file's stem (`name_session_rule` reads `own-file`), not `root`.
+  Unrelated files that lay directly in a source folder no longer share one output folder. **Output folder names
+  of existing runs change** for such files, and `sessions.csv` gains one row per file in place of the row with an
+  empty session. Files in session folders are unaffected.
+- **LmProc and vEmProc refuse an output folder inside a source folder** (known issues 6 and 11), as SEmProc
+  already did. LmProc refuses `work_dir`, `output_root`, `config_dir` or `analysis.output_root` inside (or equal
+  to) a folder of `sources`; vEmProc refuses a `work_dir` inside (or equal to) a folder of `inventory.roots` or
+  `versions.roots`. Both end with exit code 2 before anything is written. A layout that worked before because
+  `catalog` skipped the output folder now has to move the output folder out of the source folder.
+- **LmProc: `analysis.combined_dir` must be a plain folder name** (known issue 6): no path separator, no drive,
+  not absolute, not `.` or `..`. Any other value is refused with exit code 2 before anything runs.
+- **LmProc `analyse`: an image name or occurrence that does not exist in the `.lif` is reported, never replaced by
+  another image** (known issue 2). The spectral detection windows and the lifetime track used to fall back to the
+  last image of the same name when the k-th one did not exist. Now the series gets a row in
+  `analysis_skipped.csv` (kinds `spectral_windows`, `emission_profile` and `flim`) whose reason names the image,
+  the occurrence and how many images of that name the file holds. This row does not change the exit code: the
+  series is analysed without that track, as before when no FLIM data were found.
+- **LmProc `intensity-report` checks the four tables it read without checking** (known issue 9):
+  `thresholds_ratio.csv`, `per_image_channel_ratios.csv`, `sensitivity.csv` and `reference_leave_one_out.csv`
+  must be readable, hold their required columns, have row keys that match the tables they come from
+  (`thresholds.csv`, `per_image_channel_metrics.csv`, `intensity_flags.csv`, the catalogue) and not be empty
+  where those tables say they hold rows. A problem is a failed hard check (`input_table_problems` in
+  `qa_checks.json`; exit code 1; the later steps refuse the tables), with one line per table on the error stream.
+- **vEmProc `session-read`: a failed layout control now ends the step with exit code 1** (known issue 10). New
+  setting `session_read.controls`: `enforce` (the default) makes a failed check of kind `control` end the step with
+  exit code 1 after the tables are written; `report` keeps the behaviour of 1.1.0 (the control is written and
+  counted, the exit code is not changed). Any other value is refused with exit code 2 before the step runs.
+  **Runs whose layout controls failed, and which ended with exit code 0 in 1.1.0, now end with exit code 1.**
+- **vEmProc `mrc`: the byte order of an MRC file is read from its machine stamp** (bytes 212 to 215: `0x44` little-,
+  `0x11` big-endian) and big-endian files are read as big-endian; 1.1.0 read every header as little-endian. Where
+  the stamp is blank or not recognised, the header is tried in both orders (see `emproc/vem/mrc.py`), and a header
+  that is plausible in neither order is an unreadable header (exit code 1) whose message names the stamp. New
+  columns of `mrc_headers.csv`: `byte_order`, `byte_order_source`, `machine_stamp`, `mode_supported`, `voxel_mode`.
+- **vEmProc `mrc`: voxel modes.** Volumes of modes 0 (8-bit, read as unsigned), 1 (signed 16-bit), 2 (32-bit float)
+  and 6 (unsigned 16-bit) are read, in either byte order (`emproc.vem.mrc.open_mrc`). A volume of any other mode
+  makes `mrc` end with exit code 1 and a line naming the file and its mode (in 1.1.0 such a file was reported as
+  incomplete). The size test also covers modes 3, 4, 12 and 101 of MRC2014. `truez` still reads 8-bit volumes only.
+- **LmProc FLIM: the documents and the report text say what the lifetimes are.** `docs/lmproc/FLIM_METHODS.md`
+  (new section "What the results are"), `lmproc/README.md` and `README.md` state that the instrument response is
+  modelled (Gaussian or EMG fitted to the sample decay), not measured, that no reference dye is used, and that the
+  fitted lifetimes are screening estimates that carry a quality flag. The same statement (`lmproc.flim.INTERPRETATION`)
+  is written into every fit caption (JSON sidecar and analysis index), into the notes of the fits table and into
+  `<base>__flim_summary.json` (new key `interpretation`). No number changes. The later FLIM items of the 1.2.0 plan
+  are listed as roadmap in `docs/lmproc/HANDOVER.md`.
+
+- **Failure paths: what 1.1.0 skipped, defaulted or ended with exit code 0 is now reported** (review of the
+  modules not yet read line by line: [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); unfixed findings are known
+  issues 21 to 23). Changes of exit code: vEmProc `traced` ends with exit code 1, after writing its tables, when an
+  entry of `traced.object_roi_prefixes` matches no named ROI (the validation table lists it); `lmproc.qc
+  avg-summary` ends with exit code 1, after writing its report, when `avg_build_log.csv` holds a group with status
+  `ERROR`, and page 1 and the index page now name every group not built (also the skipped ones); vEmProc reading
+  of `.caifz` label names raises, and the step ends with exit code 1, for a label-name frame whose decoded length
+  differs from the declared one, a frame shorter than its label number, or a label number that occurs twice.
+  Changes of output: SEmProc `catalog` lists a `.txt` file it cannot read as kind `text_unreadable` with a warning
+  in `errors.csv` (1.1.0 took it for "not a sidecar", so the image it described became `tiff_other` without a
+  reason); bytes of a CZ_SEM tag that are not text are counted in an anomaly of `reader_notes.csv`; vEmProc
+  `traced` prints and tabulates the single-slice multi-ROIs it could not place on the full grid, with the reason;
+  LmProc `catalog` writes into column `reason` of `catalog_files.csv` that the duplicate check of a container was
+  not done when one of its pixel files could not be hashed, and prints their number; the spectral windows of a
+  sequential LAS X acquisition whose `SequentialSettingIndex` has no sequence definition give a missing-metadata
+  row (field `sequence_setting`) and `band_confidence` `master_setting_only` (1.1.0: the master setting, as
+  `exact`); `lmproc.qc flim-flags evidence` gives the reason in new column `ph_px_note` and in `value_caveat` where
+  no per-pixel spread is computed, and `shift` and `reference` write a row for an expected channel that no FLIM
+  detector recorded.
+- **SEmProc `catalog`: a source file that cannot be read is skipped with a warning** (the maintainer's decision on
+  known issue 20, which is no longer listed). A SmartSEM TIFF whose CZ_SEM tag cannot be read (tifffile drops
+  the tag and only logs it, for example when its value lies beyond the end of a truncated file) is now listed as
+  kind `zeiss_tag_unreadable`, vendor `zeiss`, with the message of tifffile in `note`, and gets a warning in
+  `errors.csv`; 1.1.0 listed it as `tiff_other` without a word. As for `tiff_unreadable` and `text_unreadable`,
+  the micrograph is not processed and the warning does not change the exit code.
+- `.github/workflows/tests.yml` also runs on every push to the branch `staging`, on which the next release is
+  assembled before it goes to `main`; pull requests into `staging` were already tested.
+
+### Fixed
+- **SEmProc: `ap_pixel_size` is scaled to the stored raster** (known issue 12). SmartSEM defines "Pixel Size"
+  (`ap_pixel_size`) for a 1024-pixel raster; when "Image Pixel Size" (`ap_image_pixel_size`) is absent, the
+  pixel size of a micrograph is now that value × 1024 / columns, and the new column `pixel_size_scaling` of
+  `micrographs.csv` says so (`ap_pixel_size x 1024 / <columns>`). 1.1.0 used the value as stored, so such a
+  micrograph on a frame not 1024 pixels wide failed the calibration check and, by default, lost its pixel size and
+  scale bar. The public case recorded in `paper/README.md` (512 columns, 5.825 nm in the header, field width
+  5.965 µm) now gives 11.65 nm and passes the check. `ap_image_pixel_size` and the Hitachi `PixelSize` are
+  unchanged.
+- **LmProc `catalog`: Leica LAS X tile scans** (known issue 1). Bio-Formats lists a tile scan as one series per
+  tile, all with the image's name, while the `.lif` holds one image with a tile dimension. The k-th series of a
+  name is now matched to the image it belongs to, counting the tiles of each image; tiles 2 to N inherit the
+  channel descriptions of tile 1 of the same scan when the channel counts are equal, and their channel rule says
+  so (`lif-tile(t of N; channel descriptions of tile 1)`). Where the counts differ, tiles 2 to N keep the 1.1.0
+  rule (`lif-xml-mismatch(0 descriptions vs C channels)`). New columns of `catalog_series.csv`: `lif_entry` (the
+  k-th image of that name) and `lif_tile` (0 for tile 1); `analyse` uses `lif_entry` when the catalogue has it.
+  The LIF identifiers and the LIF duplicate detection stay with tile 1. Checked on synthetic tile scans only;
+  TODO: a real LAS X tile scan.
+- **LmProc: one resolver for LAS X image names** (known issue 2). `catalog`, the spectral detection windows and
+  the lifetime track used three separate exact comparisons; they now use `lmproc.naming.resolve_image`, which
+  ignores leading and trailing spaces of each component of the image path (LAS X keeps a trailing space in a
+  name such as `R1 `; Bio-Formats reports `R1`). The LIF duplicate detection hashes the image found by the same
+  rule.
+- **`lmproc.qc flim-flags` no longer stops with `KeyError` or `IndexError` on runs with few or no comparisons.**
+  `baseline`, `shift` and `reference` stopped when no row held a value of a lifetime column (no `__flim_fits.csv`
+  in the run), when no value had a matching baseline (a run without reference acquisitions), when no reference
+  subgroup was large enough for the leave-one-out check (`KeyError 'layer'`), or when an expected channel had no
+  FLIM detector (`IndexError`). The columns are now written as NA, every row of `flim_shift_vs_baseline.csv` says
+  why in `status`, the leave-one-out table is written with its columns and no rows, and the log says why.
 
 ## 1.1.0 - 2026-12-07
 

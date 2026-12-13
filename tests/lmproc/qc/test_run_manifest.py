@@ -1,0 +1,273 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/lmproc/qc/test_run_manifest.py -- run manifests and identical bytes of the lmproc.qc steps (ImProc 1.2.0).
+
+What is tested (offline, the synthetic archive of qc_synth.py; docs/PROVENANCE.md)
+    * every QC step of the chain below leaves improc_manifest.json in the folders it wrote into (the QC folder,
+      the review work folder, <root>/<session>/analysis_AVG for avg-build), and `python -m improc verify` on each
+      of these folders exits 0;
+    * the chain run twice with --identical-bytes, the same configuration and the same paths (the first run's
+      folders moved aside, the inputs restored), the second time with another worker count, gives identical bytes
+      for every file of class "data"; every file that differs is of class "run-record" (named in the manifest);
+      the option is taken by `python -m lmproc.qc`, not passed to the steps, and the manifests say
+      identical_bytes true;
+    * without the switch (the default), avg-build run again on a copy: every PDF and PNG it writes carries the run
+      keys of its manifest's run block (identical_bytes false); with the switch, none;
+    * the lmproc manifest of the output root is never replaced by a QC manifest (avg-build writes its manifest
+      into each analysis_AVG folder);
+    * a manifest that cannot be written turns a successful step into exit code 1;
+    * a step that stops with an error still lists what it wrote before stopping.
+Chain: intensity-metrics, intensity-flags, intensity-report, consolidate, review-select (round 1), review-sheets,
+avg-thumbnails, avg-build, avg-summary. Not covered here: the steps flim-flags, dup-hash, dup-apply and references
+(TODO: synthetic inputs for a two-run comparison of those steps).
+How to run (repository root, environment-lmproc.yml)
+    python -m unittest discover -s tests/lmproc -v
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+for _p in (str(ROOT), str(HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import qc_synth  # noqa: E402
+from improc import provenance as pv  # noqa: E402
+from lmproc.qc import cli  # noqa: E402
+
+
+def run(*argv):
+    """Run one step in this process; returns (exit code, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = cli.main(list(argv))
+    return rc, out.getvalue(), err.getvalue()
+
+
+def census(folder: Path) -> dict:
+    """relative posix path -> SHA-256 of every file below folder, without manifests and _superseded/ copies."""
+    out = {}
+    for p in sorted(Path(folder).rglob("*")):
+        rel = p.relative_to(folder)
+        if p.is_file() and p.name != pv.MANIFEST_NAME and "_superseded" not in rel.parts:
+            out[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def all_manifests(folder: Path) -> list:
+    """Every manifest below folder, current and superseded, as (path, document)."""
+    return [(m, json.loads(m.read_text(encoding="utf-8"))) for m in sorted(Path(folder).rglob("*" + pv.MANIFEST_NAME))]
+
+
+def fake_step_that_stops(argv):
+    """Stand-in step: writes one table into --qc, then stops with an error (as a step calling sys.exit does)."""
+    qc = argv[argv.index("--qc") + 1]
+    Path(qc, "partial_table.csv").write_text("item_id,value\nIT-01,1\n", encoding="utf-8")
+    raise SystemExit("stand-in step stopped after writing one table")
+
+
+class TestQcRunManifests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = Path(tempfile.mkdtemp(prefix="lmproc_qc_manifest_"))
+        cls._env = mock.patch.dict(os.environ, {pv.ENV_CONFIG_DIR: str(cls.base / "improc_config")})
+        cls._env.start()
+        os.environ.pop(pv.ENV_IDENTICAL_BYTES, None)
+        pv._install_cache.clear()
+        root, qc = qc_synth.make_archive(str(cls.base))
+        cls.root, cls.qc, cls.work = Path(root), Path(qc), cls.base / "work"
+        cls.cfg = qc_synth.write_config(str(cls.base))
+        # the lmproc run that made the archive leaves a manifest at the output root; stand in for it here
+        pv.write_manifest(cls.root, sorted(p for p in cls.root.rglob("*") if p.is_file()), pv.record("lmproc", "convert"),
+                          pv.run_record())
+        cls.lmproc_manifest = (cls.root / pv.MANIFEST_NAME).read_bytes()
+        pristine = cls.base / "_pristine"
+        shutil.copytree(cls.root, pristine / "archive")
+        shutil.copytree(cls.qc, pristine / "qc")
+        cls.codes1 = cls.chain(workers="1")
+        for name in ("archive", "qc", "work"):
+            os.replace(cls.base / name, cls.base / f"{name}_first")
+        shutil.copytree(pristine / "archive", cls.root)
+        shutil.copytree(pristine / "qc", cls.qc)
+        cls.codes2 = cls.chain(workers="3")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._env.stop()
+        pv._install_cache.clear()
+        shutil.rmtree(cls.base, ignore_errors=True)
+
+    @classmethod
+    def chain(cls, workers):
+        """The chain with --identical-bytes (taken by `python -m lmproc.qc`, anywhere after the step name)."""
+        qc, root, work, cfg = str(cls.qc), str(cls.root), str(cls.work), cls.cfg
+        steps = [("intensity-metrics", "--qc", qc, "--workers", workers),
+                 ("intensity-flags", "--qc", qc, "--config", cfg),
+                 ("intensity-report", "--qc", qc, "--config", cfg),
+                 ("consolidate", "--qc", qc),
+                 ("review-select", "--qc", qc, "--round", "1", "--out", str(Path(work, "review")), "--config", cfg),
+                 ("review-sheets", "--round", "1", "--work", work, "--qc", qc),
+                 ("avg-thumbnails", "--qc", qc),
+                 ("avg-build", "--qc", qc, "--root", root, "--config", cfg),
+                 ("avg-summary", "--qc", qc, "--root", root, "--config", cfg)]
+        codes = {}
+        for argv in steps:
+            argv = argv[:1] + ("--identical-bytes",) + argv[1:] if len(codes) % 2 else argv + ("--identical-bytes",)
+            rc, out, err = run(*argv)
+            codes[argv[0]] = rc
+            assert rc == 0, f"{argv[0]}: exit code {rc}\n{out}\n{err}"
+        return codes
+
+    def test_every_step_succeeds_both_times(self):
+        self.assertEqual(set(self.codes1.values()), {0})
+        self.assertEqual(self.codes1, self.codes2)
+
+    def test_each_step_leaves_a_manifest(self):
+        steps = set()
+        for folder in ("qc_first", "work_first", "archive_first"):
+            for m, doc in all_manifests(self.base / folder):
+                steps.add(doc["record"]["step"])
+                self.assertEqual(doc["record"]["arm"], "lmproc")
+                self.assertEqual(doc["manifest_schema"], pv.MANIFEST_SCHEMA)
+                self.assertIn("run_id", doc["run"])
+        self.assertTrue({f"qc.{s}" for s in self.codes1} <= steps, sorted(steps))
+        avg = sorted((self.base / "archive_first").glob(f"*/analysis_AVG/{pv.MANIFEST_NAME}"))
+        self.assertEqual(len(avg), 1)
+        self.assertEqual(json.loads(avg[0].read_text(encoding="utf-8"))["record"]["step"], "qc.avg-build")
+
+    def test_lmproc_manifest_of_the_output_root_is_kept(self):
+        self.assertEqual((self.base / "archive_first" / pv.MANIFEST_NAME).read_bytes(), self.lmproc_manifest)
+        self.assertFalse((self.base / "archive_first" / "_superseded").exists())
+
+    def test_verify_exits_0_on_every_folder(self):
+        env = dict(os.environ, PYTHONPATH=str(ROOT))
+        for folder in ("qc_first", "work_first", "archive_first"):
+            r = subprocess.run([sys.executable, "-m", "improc", "verify", str(self.base / folder)],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, folder + "\n" + r.stdout + r.stderr)
+            self.assertIn(": OK", r.stdout)
+
+    def test_manifests_say_identical_bytes(self):
+        docs = [doc for folder in ("qc_first", "work_first") for _m, doc in all_manifests(self.base / folder)]
+        self.assertTrue(docs)
+        self.assertEqual({d["run"]["identical_bytes"] for d in docs}, {True})
+        self.assertEqual({tuple(d["record"]) for d in docs}, {pv.RECORD_KEYS})
+
+    def avg_build_on_a_copy(self, name, *extra):
+        """avg-build run again on copies of the first run's QC folder and archive; returns the analysis_AVG manifest
+        document and its folder."""
+        qc, root = self.base / f"{name}_qc", self.base / f"{name}_archive"
+        shutil.copytree(self.base / "qc_first", qc)
+        shutil.copytree(self.base / "archive_first", root)
+        with mock.patch.dict(os.environ):
+            os.environ.pop(pv.ENV_IDENTICAL_BYTES, None)
+            rc, out, err = run("avg-build", "--qc", str(qc), "--root", str(root), "--config", self.cfg, *extra)
+        self.assertEqual(rc, 0, out + err)
+        m = sorted(root.glob(f"*/analysis_AVG/{pv.MANIFEST_NAME}"))
+        self.assertEqual(len(m), 1)
+        return json.loads(m[0].read_text(encoding="utf-8")), m[0].parent
+
+    def test_without_the_switch_pdf_and_png_carry_the_run_keys(self):
+        doc, folder = self.avg_build_on_a_copy("default")
+        self.assertIs(doc["run"]["identical_bytes"], False)
+        listed = [e["path"] for e in doc["files"] if e["path"].endswith((".pdf", ".png"))]
+        self.assertTrue(any(p.endswith(".pdf") for p in listed), listed)
+        for p in listed:
+            rec = (pv.read_pdf if p.endswith(".pdf") else pv.read_png)(folder / p)
+            self.assertIsNotNone(rec, p)
+            self.assertEqual({k: rec[k] for k in pv.RUN_KEYS}, {k: doc["run"][k] for k in pv.RUN_KEYS}, p)
+        doc, folder = self.avg_build_on_a_copy("switch", "--identical-bytes")
+        self.assertIs(doc["run"]["identical_bytes"], True)
+        for p in [e["path"] for e in doc["files"] if e["path"].endswith((".pdf", ".png"))]:
+            rec = (pv.read_pdf if p.endswith(".pdf") else pv.read_png)(folder / p)
+            self.assertEqual(tuple(rec), pv.RECORD_KEYS, p)
+
+    def test_two_default_runs_differ_only_in_the_run_keys(self):
+        # avg-build twice without the switch, at the same paths (the first run's folders are moved aside first):
+        # tables are equal, and the only data files that differ are the PDFs and PNGs that carry the record, whose
+        # records differ in the run keys only and whose pixels are equal
+        doc1, _ = self.avg_build_on_a_copy("twice")
+        first = {part: self.base / f"twice_{part}_first" for part in ("qc", "archive")}
+        for part, dst in first.items():
+            (self.base / f"twice_{part}").rename(dst)
+        doc2, _ = self.avg_build_on_a_copy("twice")
+        self.assertNotEqual(doc1["run"]["run_id"], doc2["run"]["run_id"])
+        from PIL import Image
+        import numpy as np
+        carriers = 0
+        for part in ("qc", "archive"):
+            a, b = census(first[part]), census(self.base / f"twice_{part}")
+            self.assertEqual(sorted(a), sorted(b), part)
+            for rel in (r for r in a if a[r] != b[r] and pv.output_class(r) != pv.RUN_RECORD):
+                self.assertTrue(rel.endswith((".pdf", ".png")), f"{part}/{rel} differs and carries no record")
+                one, two = first[part] / rel, self.base / f"twice_{part}" / rel
+                read = pv.read_pdf if rel.endswith(".pdf") else pv.read_png
+                r1, r2 = read(one), read(two)
+                self.assertEqual({k: v for k, v in r1.items() if k not in pv.RUN_KEYS},
+                                 {k: v for k, v in r2.items() if k not in pv.RUN_KEYS}, rel)
+                self.assertNotEqual(r1["run_id"], r2["run_id"], rel)
+                if rel.endswith(".png"):
+                    self.assertTrue(np.array_equal(np.asarray(Image.open(one)), np.asarray(Image.open(two))), rel)
+                carriers += 1
+        self.assertGreater(carriers, 0)
+
+    def test_two_runs_identical_data_outputs(self):
+        differ, classes = [], {}
+        for folder in ("qc", "work", "archive"):
+            a, b = census(self.base / f"{folder}_first"), census(self.base / folder)
+            self.assertEqual(sorted(a), sorted(b), folder)
+            for rel in a:
+                if a[rel] != b[rel]:
+                    differ.append(f"{folder}/{rel}")
+                    classes[f"{folder}/{rel}"] = pv.output_class(rel)
+        data_differ = [p for p in differ if classes[p] != pv.RUN_RECORD]
+        self.assertEqual(data_differ, [], "QC data outputs differ between two runs (other worker count)")
+
+    def test_run_record_class_is_in_the_manifest(self):
+        entries = {e["path"]: e["class"] for m, doc in all_manifests(self.base / "qc_first") for e in doc["files"]}
+        self.assertEqual(entries.get("intensity/intensity_metrics_log.csv"), pv.RUN_RECORD)
+        self.assertEqual(entries.get("intensity/per_image_mask.csv"), pv.DATA)
+        self.assertEqual(entries.get("intensity/intensity_flags.csv"), pv.DATA)
+
+    def test_unwritable_manifest_is_exit_code_1(self):
+        qc = self.base / "qc_unwritable"
+        shutil.copytree(self.base / "qc_first", qc)
+        real = pv.write_manifest
+
+        def refuse(out, *a, **k):
+            if Path(out) == qc:
+                raise PermissionError(13, "Permission denied", str(qc / pv.MANIFEST_NAME))
+            return real(out, *a, **k)
+        rc, out, _ = run("consolidate", "--qc", str(qc))
+        self.assertEqual(rc, 0, out)
+        with mock.patch.object(pv, "write_manifest", side_effect=refuse):
+            rc, out, err = run("consolidate", "--qc", str(qc))
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn("run manifest(s) not written", err)
+
+    def test_step_that_stops_still_lists_what_it_wrote(self):
+        qc = self.base / "qc_stops"
+        qc.mkdir()
+        with mock.patch.dict(cli.STEPS, {"validate": (__name__, "fake_step_that_stops", "stand-in")}):
+            with self.assertRaises(SystemExit):
+                run("validate", "--qc", str(qc))
+        doc = json.loads((qc / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual([e["path"] for e in doc["files"]], ["partial_table.csv"])
+        self.assertEqual(doc["record"]["step"], "qc.validate")
+
+
+if __name__ == "__main__":
+    unittest.main()

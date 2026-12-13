@@ -258,7 +258,7 @@ def build(session, family, label, is_ref=False):
     rpop = rpop_.mode().iloc[0] if len(rpop_) else "mip"
     rsig = {i: exp_signal(i, units_cps, em, ename, rpop) for i in refs}
     page = 0
-    with PdfPages(base + ".pdf") as pdf:
+    with PdfPages(base + ".pdf", metadata=_prov.pdf_metadata()) as pdf:   # no creation date (same bytes with --identical-bytes)
         # ---------------- page 1: cover ----------------
         page += 1; fig = newpage(title, page)
         y = 0.95; fig.text(0.07, y, "Averaged analysis" + (" (reference images)" if is_ref else " (positive control)" if positive else ""), fontsize=13, weight="bold"); y -= 0.035

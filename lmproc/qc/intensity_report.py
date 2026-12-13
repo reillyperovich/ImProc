@@ -10,6 +10,10 @@ Purpose
        empty) and every item processed by intensity-metrics compared (verification_n_items_compared equal to
        verification_n_items_done). consolidate, review-select, avg-thumbnails and avg-build refuse to run on tables
        whose qa_checks.json lists a failed hard check.
+       The four tables that the report reads without using their values (thresholds_ratio.csv,
+       per_image_channel_ratios.csv, sensitivity.csv, reference_leave_one_out.csv) are checked too (hard check
+       input_table_problems, check_input_tables): the file can be read, its required columns are present, its row
+       keys match the tables it is derived from, and it is not empty where those tables say it holds rows.
     2. Write INTENSITY_METHODS.md: definitions, formulas, limits, and a results section whose every
        number is read back from the output files at run time (no number is typed by hand).
     3. Copy the three modules next to the outputs so the folder is self-contained.
@@ -31,7 +35,6 @@ import json
 import os
 import shutil
 import sys
-import time
 
 import pandas as pd
 
@@ -58,6 +61,147 @@ def crosstab(df, row, col=("flag", FLAGS)):
     return t.reset_index()
 
 
+# Required columns of the four tables that intensity-report reads without using their values (check_input_tables).
+INPUT_TABLE_COLUMNS = {
+    "thresholds_ratio.csv": ["group_id", "expected_channel_name", "other_channel_name", "n_control", "comparison_level",
+                             "ratio_units", "ctrl_ratio_min", "ctrl_ratio_max", "reference_items"],
+    "per_image_channel_ratios.csv": ["item_id", "population", "num_channel", "den_channel", "ratio_of_means",
+                                     "median_pixel_ratio"],
+    "sensitivity.csv": ["item_id", "alternative", "applicable", "flag_primary", "flag_alternative", "changed"],
+    "reference_leave_one_out.csv": ["group_id", "reference_item", "n_other_references", "loo_flag"],
+}
+
+
+def _read_table(path: str):
+    """(DataFrame, problem): the table with every column as text (item ids such as '001' stay text), or an empty
+    DataFrame and the reason it could not be read."""
+    if not os.path.exists(path):
+        return pd.DataFrame(), "file missing"
+    try:
+        return pd.read_csv(path, dtype=str), ""
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame(), "empty file (no header and no rows)"
+    except (pd.errors.ParserError, UnicodeDecodeError, ValueError) as e:
+        return pd.DataFrame(), f"not readable as a table: {type(e).__name__}: {e}"[:300]
+
+
+def _keys(df: pd.DataFrame, cols) -> set:
+    return set(map(tuple, df[list(cols)].astype(str).itertuples(index=False, name=None))) if len(df) else set()
+
+
+def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.DataFrame, met: pd.DataFrame) -> tuple:
+    """Check thresholds_ratio.csv, per_image_channel_ratios.csv, sensitivity.csv and reference_leave_one_out.csv in
+    `out` against the tables they are derived from. Returns ({table name: DataFrame}, {table name: [problem, ...]});
+    a table without problems is absent from the second mapping. Problems are worded for the user:
+      * the file is missing, empty or not readable; a required column (INPUT_TABLE_COLUMNS) is missing;
+      * empty table although the tables it is derived from say it holds rows;
+      * row keys that do not match: group_id not in thresholds.csv, a group whose number of rows differs from
+        c3_n_other_channels (thresholds_ratio) or whose reference images differ from reference_items
+        (reference_leave_one_out), an (item_id, population, channel) absent from per_image_channel_metrics.csv,
+        an item_id absent from intensity_flags.csv or the catalogue, items with different sets of alternatives."""
+    tabs, probs = {}, {}
+    thr_txt, _ = _read_table(os.path.join(out, "thresholds.csv"))      # group ids and reference items as text
+    if len(thr_txt) == len(thr):
+        thr = thr_txt
+    for name, cols in INPUT_TABLE_COLUMNS.items():
+        df, why = _read_table(os.path.join(out, name))
+        tabs[name] = df
+        p = [why] if why else []
+        miss = [c for c in cols if c not in df.columns]
+        if miss and not why:
+            p.append(f"missing column(s) {', '.join(miss)}")
+        probs[name] = p
+    ok = {n: not probs[n] for n in probs}
+    gids = set(thr["group_id"].astype(str)) if "group_id" in thr else set()
+
+    # thresholds_ratio.csv: one row per group x expected channel x other channel used by criterion c3
+    tr = tabs["thresholds_ratio.csv"]
+    if ok["thresholds_ratio.csv"]:
+        want = (dict(zip(thr["group_id"].astype(str), pd.to_numeric(thr["c3_n_other_channels"], errors="coerce")
+                         .fillna(0).astype(int))) if {"group_id", "c3_n_other_channels"} <= set(thr.columns) else None)
+        if not len(tr) and want and sum(want.values()) > 0:
+            probs["thresholds_ratio.csv"].append(f"empty table, but thresholds.csv names {sum(want.values())} "
+                                                 "reference ratio range(s) (c3_n_other_channels)")
+        elif len(tr):
+            bad = sorted(set(tr["group_id"].astype(str)) - gids)
+            if bad:
+                probs["thresholds_ratio.csv"].append(f"group_id not in thresholds.csv: {', '.join(bad[:10])}")
+            if want is not None:
+                have = tr["group_id"].astype(str).value_counts().to_dict()
+                diff = sorted(g for g in want if have.get(g, 0) != want[g])
+                if diff:
+                    probs["thresholds_ratio.csv"].append(
+                        "rows per group differ from c3_n_other_channels of thresholds.csv: "
+                        + ", ".join(f"{g} ({have.get(g, 0)} vs {want[g]})" for g in diff[:10]))
+
+    # per_image_channel_ratios.csv: ordered pairs of channels of per_image_channel_metrics.csv
+    rat = tabs["per_image_channel_ratios.csv"]
+    if ok["per_image_channel_ratios.csv"] and {"item_id", "population", "channel"} <= set(met.columns):
+        mk = _keys(met, ["item_id", "population", "channel"])
+        if not len(rat):
+            m = met
+            if "mask_n" in m:
+                m = m[pd.to_numeric(m["mask_n"], errors="coerce").fillna(0) > 0]
+            n2 = int((m.groupby(["item_id", "population"])["channel"].nunique() >= 2).sum()) if len(m) else 0
+            if n2:
+                probs["per_image_channel_ratios.csv"].append(
+                    f"empty table, but per_image_channel_metrics.csv holds {n2} (item, population) with two or more "
+                    "channels whose mask is not empty")
+        else:
+            bad = sorted(k for c in ("num_channel", "den_channel")
+                         for k in _keys(rat, ["item_id", "population", c]) - mk)
+            if bad:
+                probs["per_image_channel_ratios.csv"].append(
+                    "(item_id, population, channel) not in per_image_channel_metrics.csv: "
+                    + ", ".join("/".join(k) for k in bad[:10]))
+
+    # sensitivity.csv: one row per item of intensity_flags.csv x alternative definition
+    sn = tabs["sensitivity.csv"]
+    if ok["sensitivity.csv"] and "item_id" in fl:
+        items = set(fl["item_id"].astype(str))
+        if not len(sn):
+            if items:
+                probs["sensitivity.csv"].append(f"empty table, but intensity_flags.csv holds {len(items)} item(s)")
+        else:
+            have = set(sn["item_id"].astype(str))
+            if have != items:
+                extra, lack = sorted(have - items), sorted(items - have)
+                probs["sensitivity.csv"].append(
+                    "item_id does not match intensity_flags.csv"
+                    + (f"; not in intensity_flags.csv: {', '.join(extra[:10])}" if extra else "")
+                    + (f"; without rows: {', '.join(lack[:10])}" if lack else ""))
+            per = sn.groupby(sn["item_id"].astype(str))["alternative"].apply(lambda v: tuple(sorted(map(str, v))))
+            if per.nunique() > 1 or sn.duplicated(["item_id", "alternative"]).any():
+                probs["sensitivity.csv"].append("items do not carry the same alternative definitions once each")
+
+    # reference_leave_one_out.csv: one row per group x reference image of that group
+    lo = tabs["reference_leave_one_out.csv"]
+    if ok["reference_leave_one_out.csv"]:
+        if not len(lo):
+            if gids:
+                probs["reference_leave_one_out.csv"].append(
+                    f"empty table, but thresholds.csv holds {len(gids)} comparison group(s)")
+        else:
+            bad = sorted(set(lo["group_id"].astype(str)) - gids)
+            if bad:
+                probs["reference_leave_one_out.csv"].append(f"group_id not in thresholds.csv: {', '.join(bad[:10])}")
+            cat = set(ca["item_id"].astype(str)) if "item_id" in ca else set()
+            unk = sorted(set(lo["reference_item"].astype(str)) - cat)
+            if unk:
+                probs["reference_leave_one_out.csv"].append(
+                    f"reference_item not in the catalogue (04_control_assignment.csv): {', '.join(unk[:10])}")
+            if "reference_items" in thr:
+                refs = {str(g): set(str(v).split(";")) if pd.notna(v) else set()
+                        for g, v in zip(thr["group_id"], thr["reference_items"])}
+                got = lo.groupby(lo["group_id"].astype(str))["reference_item"].apply(lambda v: set(map(str, v)))
+                diff = sorted(g for g in refs if got.get(g, set()) != refs[g])
+                if diff:
+                    probs["reference_leave_one_out.csv"].append(
+                        "reference images differ from reference_items of thresholds.csv for group(s) "
+                        + ", ".join(diff[:10]))
+    return tabs, {k: v for k, v in probs.items() if v}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", description="Checks of the intensity tables and INTENSITY_METHODS.md.")
     ap.add_argument("--qc", required=True, help="QC folder with table 04")
@@ -72,10 +216,11 @@ def main(argv=None):
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
     rd = lambda f, **k: pd.read_csv(os.path.join(out, f), **{"dtype": ID_DTYPES, **k})
     ca = pd.read_csv(os.path.join(a.qc, "04_control_assignment.csv"), dtype=ID_DTYPES)
-    fl, thr, thr_r = rd("intensity_flags.csv"), rd("thresholds.csv"), rd("thresholds_ratio.csv")
-    met, rat, msk = rd("per_image_channel_metrics.csv"), rd("per_image_channel_ratios.csv"), rd("per_image_mask.csv")
-    sens, ssum = rd("sensitivity.csv"), rd("sensitivity_summary.csv")
-    loo, lsum = rd("reference_leave_one_out.csv"), rd("reference_leave_one_out_summary.csv")
+    fl, thr = rd("intensity_flags.csv"), rd("thresholds.csv")
+    met, msk = rd("per_image_channel_metrics.csv"), rd("per_image_mask.csv")
+    ssum, lsum = rd("sensitivity_summary.csv"), rd("reference_leave_one_out_summary.csv")
+    # thresholds_ratio, per_image_channel_ratios, sensitivity, reference_leave_one_out: checked, not used below
+    _, table_problems = check_input_tables(out, ca, fl, thr, met)
     oc, prov = rd("operating_characteristics_by_definition.csv"), rd("provenance_collision_items.csv")
     with open(os.path.join(out, "verification_summary.json"), encoding="utf8") as fh:
         vs = json.load(fh)
@@ -117,12 +262,16 @@ def main(argv=None):
     qa["verification_n_items_compared"] = vs.get("n_items_compared")
     qa["n_assessed_with_n_control_lt3"] = int((fl.loc[fl["flag"] != "not assessable", "n_control"] < 3).sum())
     qa["n_assessed_without_bound_note"] = int(fl.loc[fl["flag"] != "not assessable", "bound_note"].isna().sum())
+    qa["input_table_problems"] = table_problems
+    for name_, ps in table_problems.items():
+        print(f"intensity-report: {name_}: " + "; ".join(ps), file=sys.stderr)
     hard = dict(flags_rows=len(ca), flags_item_ids_equal_catalogue=True, flag_values_valid=True, n_above_control_outside_tiers_ABC=0,
                 n_above_control_with_cap_candidate=0, n_inherited_flag_differs_from_parent=0, n_derived_with_parent_not_inheriting=0,
                 n_used_references_not_of_reference_class=0, n_items_using_reference_not_assigned=0,
                 n_positive_controls_used_as_reference=0, n_items_in_mask_table=qa["n_items_converted"],
                 verification_n_mismatch=0, step1_errors=0, n_assessed_without_bound_note=0,
-                verification_rows_not_compared={}, verification_n_items_compared=qa["verification_n_items_done"])
+                verification_rows_not_compared={}, verification_n_items_compared=qa["verification_n_items_done"],
+                input_table_problems={})
     failed = {k: (qa[k], v) for k, v in hard.items() if qa[k] != v}
     qa["hard_checks_failed"] = {k: list(map(str, v)) for k, v in failed.items()}
     with open(os.path.join(out, "qa_checks.json"), "w", encoding="utf8") as fh:
@@ -176,7 +325,7 @@ def main(argv=None):
     w(f"""# Intensity flags: does the treatment channel carry signal above the autofluorescence of the assigned reference images?
 
 **Credit:** {AUTHOR}.
-**Generated:** {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())} by `python -m lmproc.qc intensity-report` (every number in section 9 is read back from the output files at run time).
+**Generated by** `python -m lmproc.qc intensity-report` (every number in section 9 is read back from the output files at run time; the time of the run is in `improc_manifest.json`).
 **Steps:** intensity-metrics (metrics), intensity-flags (thresholds, flags, sensitivity), intensity-report (checks, this document).
 
 This document describes what was computed and how. It does not interpret biology: a flag states only whether the pixel
@@ -187,7 +336,7 @@ data of the expected channel exceed the assigned reference images under the stat
 Conda environment `lmproc` (python 3.11; numpy, pandas, scipy, tifffile), from the ImProc repository root. Threads only (process pools can be refused in sandboxed sessions).
 
 ```
-python -m lmproc.qc intensity-metrics --qc <qc folder> --workers 11   # last run: {vs['seconds']/60:.0f} min for {vs['n_items_done']} OME-TIFFs; resumable (_cache); --force recomputes
+python -m lmproc.qc intensity-metrics --qc <qc folder> --workers 11   # {vs['n_items_done']} OME-TIFFs; run times per item in intensity_metrics_log.csv; resumable (_cache); --force recomputes
 python -m lmproc.qc intensity-flags   --qc <qc folder> --config <yaml>
 python -m lmproc.qc intensity-report  --qc <qc folder> --config <yaml>   # checks + this document
 ```

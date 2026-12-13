@@ -8,6 +8,10 @@ Purpose
 
         python -m lmproc.qc <step> [options]       (python -m lmproc.qc <step> --help lists the options)
         python -m lmproc.qc --list-steps
+        python -m lmproc.qc <step> --identical-bytes [options]
+                    no run id or time in the record embedded in PNG and PDF outputs, so that two runs write the
+                    same bytes (also IMPROC_IDENTICAL_BYTES=1; docs/PROVENANCE.md). The option is taken by this
+                    entry point, before the step's own options are read, and may stand anywhere after <step>.
 
     Typical order: validate; intensity-metrics; dup-hash; (the study writes duplicates/duplicate_sets.csv);
     dup-apply; intensity-flags; intensity-report; flim-flags all (and reference, sensitivity); review-select and
@@ -17,19 +21,37 @@ Options common to most steps
     --qc DIR        QC folder with the input tables (lmproc.qc.schema) and the outputs of earlier steps
     --config YAML   decision rules, seeds and report wording (lmproc.qc.config); required where a step needs a value
                     that has no generic default (review seeds, flim.rng_seed, averages.seed)
+Run manifest (since 1.2.0)
+    Every step writes improc_manifest.json (docs/PROVENANCE.md) in each folder given with --qc (--qc-dir), --out,
+    --out-dir or --work that holds a file the step created or changed, listing those files with their SHA-256;
+    avg-build also writes one in each <root>/<session>/analysis_AVG folder it writes into (never at --root
+    itself, where the manifest of the lmproc run lies). A step that stops with an error still lists what it wrote.
+    Check a folder later with `python -m improc verify <folder>`.
 Exit code
-    0 success; 1 the step reported a failure; 2 wrong command line or configuration (including an output folder
-    inside the code repository). Every step function returns an explicit exit code; a step that returns None is
-    treated as a failure (1), so a forgotten return value can never be reported as success.
+    0 success; 1 the step reported a failure, or a run manifest could not be written; 2 wrong command line or
+    configuration (including an output folder inside the code repository, or a value of IMPROC_IDENTICAL_BYTES
+    other than 0 or 1). Every step function returns an
+    explicit exit code; a step that returns None is treated as a failure (1), so a forgotten return value can
+    never be reported as success.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import argparse
 import importlib
+import os
 import sys
 
+from improc import provenance as _prov   # run manifest (docs/PROVENANCE.md)
 from lmproc.qc import __version__
 from lmproc.qc.config import ConfigError
+
+# options of the steps that name a folder the step writes into (each step's own parser checks them)
+OUTPUT_OPTIONS = ("--qc", "--qc-dir", "--out", "--out-dir", "--work")
+# steps that also write below --root (the session folders of an lmproc output root): the folder name they write
+# into in every session folder. Each such folder gets its own manifest, so the lmproc manifest of the output root
+# itself is never replaced by a QC manifest.
+ROOT_OUTPUTS = {"avg-build": "analysis_AVG"}
 
 # step name -> (module, function, one-line description); functions take argv and return an exit code
 STEPS = {
@@ -57,6 +79,29 @@ def list_steps() -> str:
     return "\n".join(f"  {k:{w}}  {v[2]}" for k, v in STEPS.items())
 
 
+def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
+    """(folders the step may write into, --config value) read from the step's options; unknown options are
+    ignored here (the step's own parser reports them). The folders are the roots of the run manifests: the
+    folders of OUTPUT_OPTIONS and, for a step of ROOT_OUTPUTS, <root>/<session>/<folder> for every session folder
+    below --root (a folder that does not exist yet is a root too: everything the step writes there is new)."""
+    ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    for opt in OUTPUT_OPTIONS:
+        ap.add_argument(opt, dest=opt.lstrip("-").replace("-", "_"), default=None)
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--root", default=None)
+    known, _rest = ap.parse_known_args(step_argv)
+    roots = []
+    for opt in OUTPUT_OPTIONS:
+        v = getattr(known, opt.lstrip("-").replace("-", "_"))
+        if v and v not in roots:
+            roots.append(v)
+    if step in ROOT_OUTPUTS and known.root and os.path.isdir(known.root):
+        for session in sorted(os.listdir(known.root)):
+            if os.path.isdir(os.path.join(known.root, session)) and not session.startswith(("_", ".")):
+                roots.append(os.path.join(known.root, session, ROOT_OUTPUTS[step]))
+    return roots, known.config
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
@@ -70,15 +115,34 @@ def main(argv=None) -> int:
     if step not in STEPS:
         print(f"unknown step '{argv[0]}'. Steps:", file=sys.stderr); print(list_steps(), file=sys.stderr)
         return 2
+    step_argv = [x for x in argv[1:] if x != _prov.IDENTICAL_BYTES_OPTION]   # the switch of every ImProc command
+    try:                                                                       # line; the steps do not know it
+        _prov.identical_bytes_switch(len(step_argv) < len(argv) - 1)
+    except ValueError as e:
+        print(f"lmproc.qc: {e}", file=sys.stderr)
+        return 2
     mod, fn, _ = STEPS[step]
     func = getattr(importlib.import_module(mod), fn)
+    roots, config = run_folders(step, step_argv)
+    _prov.start_run(config)
+    before = _prov.snapshot_roots(roots)
     try:
-        rc = func(argv[1:])
+        rc = func(step_argv)
     except ConfigError as e:
         print(f"configuration error: {e}", file=sys.stderr)
-        return 2
-    if rc is None:                      # never turn a missing exit code into success
-        print(f"step '{step}' returned no exit code; treated as a failure (exit code 1)", file=sys.stderr)
+        rc = 2
+    except (Exception, SystemExit):     # the step stopped: list what it wrote before stopping, then stop as before
+        _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
+        raise
+    else:
+        if rc is None:                  # never turn a missing exit code into success
+            print(f"step '{step}' returned no exit code; treated as a failure (exit code 1)", file=sys.stderr)
+            rc = 1
+    manifests = _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
+    for m in manifests:
+        print(f"provenance manifest: {m}", flush=True)
+    if manifests.failed and int(rc) == 0:    # a run without its manifest is not a complete run
+        print(f"exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)", file=sys.stderr)
         return 1
     return int(rc)
 

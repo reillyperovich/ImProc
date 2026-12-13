@@ -822,7 +822,7 @@ def main(argv=None):
     # ---------------- counts, READ BACK from the written file ------------------------------------
     rb = pd.read_csv(os.path.join(out, "intensity_flags.csv"), dtype=ID_DTYPES)
     pos = rb[rb["item_role"] == "positive control"]
-    counts = dict(author=AUTHOR, created_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), n_rows=int(len(rb)),
+    counts = dict(author=AUTHOR, n_rows=int(len(rb)),   # no creation time (since 1.2.0): it is in the run manifest
                   flag_counts=rb["flag"].value_counts().to_dict(),
                   flag_counts_independent_observations=rb[rb["independent_observation"]]["flag"].value_counts().to_dict(),
                   flag_by_treatment={t: s["flag"].value_counts().to_dict() for t, s in rb.groupby("treatment")},

@@ -302,10 +302,12 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
               "channel_length" the image record is one byte short of nx*ny*nz
               "overlap"       two runs of the ROI "class_c ROI" overlap
               "total"         TotalLabelSize of the multi-ROI "labels 1" is one voxel too large
+              "image_layout"  the image record holds the image with x and y swapped: every hard
+                              check still passes, the layout controls must fail
     Returned dict: the scene (synthetic_scene) plus `trees` (node pools per multi-ROI title),
     `n_records` and `path`.
     """
-    known = ("truncate", "array_length", "channel_length", "overlap", "total")
+    known = ("truncate", "array_length", "channel_length", "overlap", "total", "image_layout")
     if corrupt is not None and corrupt not in known:
         raise ValueError(f"unknown corruption {corrupt!r}; known: {known}")
     scene = synthetic_scene()
@@ -313,6 +315,8 @@ def write_session(path, corrupt: str | None = None, version: str = "1619", seg_s
     image_bytes = scene["image"].tobytes()
     if corrupt == "channel_length":
         image_bytes = image_bytes[:-1]
+    if corrupt == "image_layout":
+        image_bytes = np.ascontiguousarray(scene["image"].transpose(0, 2, 1)).tobytes()   # same length, x and y swapped
     array = scene["array"][:4] if corrupt == "array_length" else scene["array"]
 
     channel = Node("CxvChannel", {"GUID": guid_of("image 1") + "CxvChannel", "isRepresentable": "true"},

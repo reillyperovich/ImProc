@@ -21,8 +21,35 @@ DISPLAY (identical for every variant of one image, so a channel looks the
         at or above hi (saturated in the PNG) are written to
         display_ranges.csv and into each PNG's text chunks.
         PNGs are for viewing and figures. They are NOT for quantification:
-        auto-scaled per image, so brightness is not comparable between
-        images. Quantify on the OME-TIFF.
+        by default auto-scaled per image, so brightness is not comparable
+        between images. Quantify on the OME-TIFF.
+
+DISPLAY GROUPS (config render.display_groups; since 1.2.0)
+        A set of series rendered on one display range per channel, for
+        example a labelled sample and its unlabelled control. Each group
+        names its members by "<out_folder>/<out_base>" (the output names the
+        catalogue gives a series; stable while the sources and the
+        configuration are unchanged) and sets each channel's range either
+        from a reference member (the reference's own percentiles, as above,
+        applied to every member) or as fixed grey values. Channels are
+        matched by name and role. A member that lacks a channel of the
+        group, has a channel the group does not set, has another pixel type
+        than the reference (or, without a reference, the first member), is
+        a colour-camera image, or has a maximum-over-time projection that
+        the reference lacks is NOT rendered: it gets one row in
+        png_skipped.csv (variant "all (display group)") with the reason, and
+        the render step ends with exit code 1. A series in no group is
+        rendered as before, byte for byte.
+        Every row of display_ranges.csv states how its range was set:
+        range_source (own percentiles, reference or fixed), range_reference,
+        display_group, and the image's own range (own_lo, own_hi,
+        own_percentiles), so that a reader sees what a member would have
+        looked like on its own. PNGs of a group member carry the same in the
+        text chunk DisplayRange, and their Note says that they are not
+        auto-scaled. render.label_display_range: true (default false) burns
+        a short label into the top-left corner of every display copy (own
+        range, range of the reference, or fixed range) and stores its text
+        in DisplayRange_label.
 
 VARIANTS (config render.merges; skipped with a recorded reason when the
         required channels are absent)
@@ -45,6 +72,13 @@ SCALE BAR (every PNG; lmproc.scalebar, config render.scale_bar)
         block-averaging factor; length, pixels and um/px are stored in the PNG
         text chunks and in scale_bars.csv. Uncalibrated images get no bar and
         are listed in scale_bar_missing.csv with the reason.
+        The pixel size is the value that STEP 2 wrote into the OME-XML
+        (lmproc.verify.pixel_sizes_written, saved in proj.npz with its
+        source). The source (bioformats, vendor or none) is named in the PNG
+        text (PixelSize_source, ScaleBar_calibration) and in the column
+        physical_size_x_source of scale_bars.csv and scale_bar_missing.csv.
+        A projection written by 1.1.0 or earlier records no source: the
+        source then reads "not recorded".
 """
 from __future__ import annotations
 
@@ -63,6 +97,18 @@ RGB = {"green": (0, 1, 0), "red": (1, 0, 0), "magenta": (1, 0, 1), "blue": (0, 0
        "cyan": (0, 1, 1), "yellow": (1, 1, 0), "grey": (1, 1, 1)}
 
 
+# Text for the source of the pixel size (proj.npz "physical_size_x_source", written by lmproc.convert).
+SOURCE_NOT_RECORDED = "not recorded"        # a projection written by 1.1.0 or earlier
+PIXEL_SIZE_SOURCE_TEXT = {
+    "bioformats": "value of the source as given by Bio-Formats",
+    "vendor": "vendor metadata value, written into the empty OME-XML field",
+    "vendor_on_mismatch": "vendor metadata value, written over the Bio-Formats value after a mismatch "
+                          "(convert.on_pixel_size_mismatch: vendor)",
+    "none": "no pixel size in micrometres in the OME-XML",
+    SOURCE_NOT_RECORDED: "source not recorded (projection written by 1.1.0 or earlier)",
+}
+
+
 def display_range(img: np.ndarray, pct):
     lo, hi = np.percentile(img, pct)
     if not hi > lo:
@@ -72,6 +118,194 @@ def display_range(img: np.ndarray, pct):
 
 def scale(img, lo, hi):
     return np.clip((img.astype(np.float32) - lo) / (hi - lo), 0.0, 1.0)
+
+
+# ---- display groups (render.display_groups) -------------------------------------------------------------------
+RANGE_OWN, RANGE_REFERENCE, RANGE_FIXED = "own percentiles", "reference", "fixed"
+GROUP_SKIP_VARIANT = "all (display group)"     # `variant` of the png_skipped.csv row of a member not rendered
+GROUP_KEYS = {"members", "reference", "fixed"}
+RANGE_ROLES = ("FL", "TL", "UNKNOWN")           # roles whose channels get a display range (RGB: native values)
+
+
+def member_id(row) -> str:
+    """How a display group names a series: "<out_folder>/<out_base>" of the catalogue."""
+    return f"{row['out_folder']}/{row['out_base']}"
+
+
+def check_display_groups(groups) -> list:
+    """Problems of render.display_groups (refused with exit code 2 before anything runs); [] when valid."""
+    if groups is None or groups == {}:
+        return []
+    if not isinstance(groups, dict):
+        return ["'render.display_groups' must be a mapping of group names to groups"]
+    out, seen = [], {}
+    for g, spec in groups.items():
+        w = f"render.display_groups.{g}"
+        if not isinstance(spec, dict):
+            out.append(f"'{w}' must be a mapping with 'members' and 'reference' and/or 'fixed'")
+            continue
+        out += [f"'{w}.{k}' is not a known key (known: {', '.join(sorted(GROUP_KEYS))})" for k in spec
+                if k not in GROUP_KEYS]
+        mem = spec.get("members")
+        if not (isinstance(mem, list) and len(mem) >= 2 and all(isinstance(m, str) and "/" in m for m in mem)):
+            out.append(f"'{w}.members' must list two or more series as \"<out_folder>/<out_base>\"")
+            mem = [m for m in mem if isinstance(m, str)] if isinstance(mem, list) else []
+        if len(set(mem)) != len(mem):
+            out.append(f"'{w}.members' names a series twice")
+        for m in mem:
+            if m in seen and seen[m] != g:
+                out.append(f"series {m!r} is a member of the groups '{seen[m]}' and '{g}'; one range per image")
+            seen.setdefault(m, g)
+        ref, fixed = spec.get("reference"), spec.get("fixed")
+        if ref is not None and ref not in mem:
+            out.append(f"'{w}.reference' ({ref!r}) is not one of its members")
+        if fixed is not None:
+            if not isinstance(fixed, dict) or not fixed:
+                out.append(f"'{w}.fixed' must map channel names to [lo, hi] grey values")
+            else:
+                for name, v in fixed.items():
+                    ok = (isinstance(v, (list, tuple)) and len(v) == 2
+                          and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v) and v[0] < v[1])
+                    if not ok:
+                        out.append(f"'{w}.fixed.{name}' must be [lo, hi] with lo < hi (grey values), not {v!r}")
+        if ref is None and not fixed:
+            out.append(f"'{w}' needs a 'reference' member or 'fixed' grey values for its channels")
+    return out
+
+
+def _projection(row: dict):
+    """(npz, projection meta) of a converted series (meta/<base>.proj.npz)."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
+    d = np.load(os.path.join(meta_dir, row["out_base"] + ".proj.npz"))
+    return d, json.loads(bytes(d["meta"]).decode())
+
+
+def pixel_type(row: dict):
+    """Pixel type of the converted series as STEP 2 recorded it (conversion.json series_info.pixel_type), or None."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
+    try:
+        with open(os.path.join(meta_dir, row["out_base"] + ".conversion.json"), encoding="utf8") as fh:
+            return (json.load(fh).get("series_info") or {}).get("pixel_type")
+    except (OSError, ValueError):
+        return None
+
+
+def _range_channels(chans):
+    return [c for c in chans if c.get("role") in RANGE_ROLES]
+
+
+def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
+    """Resolve render.display_groups against the converted series.
+    `rows`: {member_id: catalogue row} of every series to convert (not only those selected for this run).
+    Returns {member_id: plan}; a plan is a dict with 'group', 'reference' (member id or None), 'fixed'
+    ({channel name: (lo, hi)}), 'ranges' ({projection tag: {(name, role): (lo, hi, percentiles)}} of the
+    reference), 'channels' (the (name, role) pairs the group sets), 'pixel_type' (that of the reference or of
+    the first member) and, when the member cannot be rendered on the group's range, 'skip' (the reason)."""
+    plans = {}
+    for g, spec in (groups or {}).items():
+        members, ref = list(spec["members"]), spec.get("reference")
+        fixed = {str(k): (float(v[0]), float(v[1])) for k, v in (spec.get("fixed") or {}).items()}
+        base = dict(group=g, reference=ref, fixed=fixed, ranges={}, channels=None, pixel_type=None, skip=None)
+        why = None
+        basis = ref or members[0]
+        if basis not in rows:
+            why = f"the {'reference' if ref else 'first member'} {basis} is not a series to convert in the catalogue"
+        elif conversion_status(rows[basis]) != "ok":
+            why = f"the {'reference' if ref else 'first member'} {basis} has no verified conversion"
+        else:
+            base["pixel_type"] = pixel_type(rows[basis])
+            if base["pixel_type"] is None:
+                why = f"the pixel type of {basis} is not recorded (meta/<base>.conversion.json)"
+        if why is None and ref:
+            try:
+                d, pm = _projection(rows[ref])
+            except (OSError, ValueError, KeyError) as e:
+                d, pm = None, None
+                why = f"the projection of the reference {ref} cannot be read ({type(e).__name__})"
+        if why is None and ref:
+            if any(c.get("role") == "RGB" for c in pm["channels"]):
+                why = f"the reference {ref} is a colour-camera image (native values, no display range)"
+            else:
+                chans = _range_channels(pm["channels"])
+                base["channels"] = [(c["name"], c["role"]) for c in chans]
+                for tag in ("t0", "tmax"):
+                    if tag not in d.files:
+                        continue
+                    P = d[tag]
+                    rng_ = {}
+                    for c in chans:
+                        if c["index"] < P.shape[0]:
+                            pct = cfg_render["tl_percentiles"] if c["role"] == "TL" else cfg_render["fl_percentiles"]
+                            lo, hi = display_range(P[c["index"]], pct)
+                            rng_[(c["name"], c["role"])] = (lo, hi, list(pct))
+                    base["ranges"][tag] = rng_
+                unknown = [n for n in fixed if n not in {nm_ for nm_, _ in base["channels"]}]
+                if unknown:
+                    why = f"fixed grey values for channel(s) {unknown} that the reference {ref} does not have"
+        for m in members:
+            plans[m] = dict(base, skip=why if why else (None if m in rows else
+                                                         f"{m} is not a series to convert in the catalogue"))
+    return plans
+
+
+def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
+    """Why a member cannot be rendered on its group's range (None: it can)."""
+    g = plan["group"]
+    if any(c.get("role") == "RGB" for c in chans):
+        return f"display group {g}: a colour-camera image is rendered with its native values, not on a shared range"
+    if ptype != plan["pixel_type"]:
+        return (f"display group {g}: pixel type {ptype or 'not recorded'} differs from {plan['pixel_type']} of "
+                f"{plan['reference'] or 'the first member'}")
+    have = [(c["name"], c["role"]) for c in _range_channels(chans)]
+    if plan["channels"] is not None:                       # a reference sets the channels of the group
+        missing = [f"{n} ({r})" for n, r in plan["channels"] if (n, r) not in have]
+        extra = [f"{n} ({r})" for n, r in have if (n, r) not in plan["channels"]]
+        if missing:
+            return f"display group {g}: lacks channel(s) {', '.join(missing)} of the reference {plan['reference']}"
+        if extra:
+            return (f"display group {g}: channel(s) {', '.join(extra)} not in the reference {plan['reference']}; "
+                    "no stated range for them")
+        if "tmax" in files and "tmax" not in plan["ranges"]:
+            return (f"display group {g}: the reference {plan['reference']} has no maximum-over-time projection "
+                    "(Tmax) to take the range from")
+    else:                                                  # fixed grey values only
+        names = [n for n, _ in have]
+        missing = [n for n in plan["fixed"] if n not in names]
+        extra = [n for n in names if n not in plan["fixed"]]
+        if missing:
+            return f"display group {g}: lacks channel(s) {', '.join(missing)} that have fixed grey values"
+        if extra:
+            return f"display group {g}: channel(s) {', '.join(extra)} have no fixed grey values; no stated range"
+    return None
+
+
+def label_text(how: str, reference: str | None, group: str | None) -> str:
+    """The label burned in with render.label_display_range."""
+    if how == RANGE_OWN:
+        return "own display range"
+    if how == RANGE_FIXED:
+        return f"fixed display range ({group})"
+    ref = reference if len(reference) <= 48 else "..." + reference[-45:]
+    return f"display range of {ref}"
+
+
+def burn_label(arr: np.ndarray, text: str, cfg_render: dict) -> np.ndarray:
+    """Burn `text` into the top-left corner of the display copy, drawn like the scale-bar label (same font,
+    size rule and colours: render.scale_bar). Returns an RGB uint8 array."""
+    from PIL import ImageDraw
+    sb = sbar.settings(cfg_render)
+    a = arr if arr.ndim == 3 else np.repeat(arr[..., None], 3, axis=2)
+    h, w = a.shape[:2]
+    im = Image.fromarray(np.ascontiguousarray(a))
+    dr = ImageDraw.Draw(im)
+    size = max(int(sb["min_label_px"]), int(round(sb["label_height_fraction"] * h)))
+    f, _fname, _micro = sbar.label_font(sb, size)
+    o = max(1, int(round(size * 0.08)))
+    m = max(int(sb["min_margin_px"]), int(round(sb["margin_fraction"] * w)))
+    bb = dr.textbbox((0, 0), text, font=f, stroke_width=o)
+    dr.text((m - bb[0], m - bb[1]), text, font=f, fill=tuple(sb["bar_rgb"]), stroke_width=o,
+            stroke_fill=tuple(sb["outline_rgb"]))
+    return np.asarray(im)
 
 
 def compose(layers):
@@ -130,11 +364,15 @@ def conversion_status(row: dict):
 
 
 def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None,
-                  bars_missing: list | None = None) -> tuple[list, list]:
+                  bars_missing: list | None = None, display: dict | None = None) -> tuple[list, list]:
     """Write all PNG variants for one converted series.
     Returns (png_rows, skipped_rows) for the manifest. When `bars` /
     `bars_missing` lists are given, one row per PNG is appended to them
-    (scale_bars.csv / scale_bar_missing.csv)."""
+    (scale_bars.csv / scale_bar_missing.csv). `display`: the plan of the
+    series' display group (plan_display_groups), or None for a series in no
+    group (rendered on its own percentiles, as before). A member that cannot
+    be rendered on its group's range returns no PNG and one skipped row with
+    variant GROUP_SKIP_VARIANT."""
     rc = cfg["render"]
     base = row["out_base"]
     # A conversion that failed verification is never rendered: its PNG would look like a good one. STEP 2
@@ -143,10 +381,13 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     if cst is not None and cst != "ok":
         return [], [dict(base=base, variant=NOT_VERIFIED_VARIANT,
                          reason=f"conversion not verified (status {cst}): no PNG rendered")]
-    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
-    d = np.load(os.path.join(meta_dir, base + ".proj.npz"))
-    pmeta = json.loads(bytes(d["meta"]).decode())
+    d, pmeta = _projection(row)
     chans = pmeta["channels"]
+    if display is not None:
+        why = display.get("skip") or _member_problem(display, chans, d.files, pixel_type(row))
+        if why:
+            return [], [dict(base=base, variant=GROUP_SKIP_VARIANT, reason=why)]
+    label_on = bool(rc.get("label_display_range", False))
     binf = int(d["bin"])
     # Pixel size used for the scale bar: the value written into the OME-TIFF
     # (stored by convert in proj.npz; older npz files lack Y -> catalogue row).
@@ -154,6 +395,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     enr = json.loads(_e) if isinstance(_e, str) and _e.strip() else (_e if isinstance(_e, dict) else {})
     px = _num_or_none(pmeta.get("physical_size_x_um"))
     py = _num_or_none(pmeta.get("physical_size_y_um", enr.get("physical_size_y_um") or row.get("physical_size_y_um")))
+    # where the X value comes from (written with it since the version after 1.1.0; older files: "not recorded")
+    px_src = pmeta.get("physical_size_x_source") or SOURCE_NOT_RECORDED
+    px_src_txt = PIXEL_SIZE_SOURCE_TEXT.get(px_src, px_src)
     bars = [] if bars is None else bars
     bars_missing = [] if bars_missing is None else bars_missing
     out_dir = row["out_png_dir"]
@@ -163,8 +407,12 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     common = {"Source": row["path"], "Series": str(row["series"]), "OME-TIFF": row["out_tif"],
               "Software": f"lmproc {versions.get('lmproc')} (git {versions.get('git_commit')})",
               "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",
+              "PixelSize_source": f"{px_src} ({px_src_txt})",
               "Construct": _text_or_empty(row.get("construct")),
-              "Note": "Display image (auto-scaled, 8-bit). Quantify on the OME-TIFF."}
+              "Note": "Display image (auto-scaled, 8-bit). Quantify on the OME-TIFF." if display is None else
+                      f"Display image (8-bit) on the display range of group {display['group']} (DisplayRange), "
+                      "not auto-scaled. Quantify on the OME-TIFF."}
+    extra = {}                  # channel index -> how its range was set (display_ranges.csv, DisplayRange text)
 
     for tag, P in stacks:
         sfx = "" if len(stacks) == 1 else ("__t0" if tag == "t0" else "__Tmax")
@@ -175,8 +423,25 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
 
         def emit(variant, arr, used):
             fn = os.path.join(out_dir, f"{base}__{variant}{sfx}.png")
+            how = [extra.get(u.get("channel"), {}) for u in used]
+            more = {}
+            if display is not None:
+                more["DisplayRange"] = {"group": display["group"], "reference": display["reference"],
+                                        "channels": [{"name": u.get("name"), "role": u.get("role"), "lo": u.get("lo"),
+                                                      "hi": u.get("hi"), **x} for u, x in zip(used, how)]}
+            if label_on:
+                srcs = {x.get("range_source") for x in how} - {None}
+                if srcs == {RANGE_REFERENCE, RANGE_FIXED}:
+                    txt = label_text(RANGE_REFERENCE, display["reference"], None) + " and fixed values"
+                elif srcs:
+                    txt = label_text(srcs.pop(), (display or {}).get("reference"), (display or {}).get("group"))
+                else:
+                    txt = "native values (colour camera)"
+                arr = burn_label(arr, txt, rc)
+                more["DisplayRange_label"] = txt
             # calibrated scale bar on EVERY PNG (or a recorded reason for none)
             arr, rec, why = sbar.bar_for(arr, px, py, binf, rc)
+            rec["physical_size_x_source"] = px_src            # scale_bars.csv and scale_bar_missing.csv
             if why:
                 sb_txt = {"ScaleBar": "none", "ScaleBar_missing_reason": why}
                 bars_missing.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
@@ -187,16 +452,17 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                           "ScaleBar_px": f"{rec['scale_bar_px']:.3f}",
                           "ScaleBar_um_per_px": f"{rec['um_per_px_png']:.6g}",
                           "ScaleBar_calibration": (f"OME PhysicalSizeX {rec['physical_size_x_um']:.6g} um"
+                                                   f" ({px_src_txt})"
                                                    f" x bin {binf}" + ("; X/Y anisotropic, X used"
                                                                         if rec.get("anisotropic") else ""))}
                 bars.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx, png=fn, **rec))
             save_png(fn, arr, {**common, "Variant": variant, "Projection": proj_txt,
-                               "Channels": used, **sb_txt})
+                               "Channels": used, **sb_txt, **more})
             sb_cols = dict(scale_bar_um=rec.get("scale_bar_um"), scale_bar_px=rec.get("scale_bar_px"),
                            um_per_px_png=rec.get("um_per_px_png"))
-            for u in used:
+            for u, x in zip(used, how):
                 pngs.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
-                                 png=fn, projection=proj_txt, bin=binf, **sb_cols, **u))
+                                 png=fn, projection=proj_txt, bin=binf, **sb_cols, **u, **x))
             if not used:
                 pngs.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
                                  png=fn, projection=proj_txt, bin=binf, **sb_cols))
@@ -204,20 +470,32 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
         if chans and chans[0].get("role") == "RGB":
             a = P[0]
             a = np.clip(a + 0.5, 0, 255).astype(np.uint8) if a.dtype != np.uint8 else a
+            extra[0] = dict(display_group="", range_source="native values (colour camera)", range_reference="",
+                            own_lo=0, own_hi=255, own_percentiles=None)
             emit("rgb", a, [dict(channel=0, name="RGB", colour="native", lo=0, hi=255,
                                  saturated_fraction=float((a >= 255).mean()))])
             continue
 
-        # per-channel display ranges (shared by all variants of this projection)
+        # per-channel display ranges (shared by all variants of this projection): the image's own percentiles,
+        # or, for a member of a display group, the range of the group's reference or its fixed grey values
         v, rng = {}, {}
         for chn in chans:
             c = chn["index"]
-            if chn["role"] in ("FL", "TL", "UNKNOWN") and c < P.shape[0]:
+            if chn["role"] in RANGE_ROLES and c < P.shape[0]:
                 pct = rc["tl_percentiles"] if chn["role"] == "TL" else rc["fl_percentiles"]
-                lo, hi = display_range(P[c], pct)
+                own_lo, own_hi = display_range(P[c], pct)
+                if display is None:
+                    lo, hi, used_pct, how_, ref_ = own_lo, own_hi, list(pct), RANGE_OWN, ""
+                elif chn["name"] in display["fixed"]:
+                    (lo, hi), used_pct, how_, ref_ = display["fixed"][chn["name"]], None, RANGE_FIXED, ""
+                else:
+                    lo, hi, used_pct = display["ranges"][tag][(chn["name"], chn["role"])]
+                    how_, ref_ = RANGE_REFERENCE, display["reference"]
                 v[c] = scale(P[c], lo, hi)
                 rng[c] = dict(channel=c, name=chn["name"], role=chn["role"], lo=lo, hi=hi,
-                              percentiles=list(pct), saturated_fraction=float((P[c] >= hi).mean()))
+                              percentiles=used_pct, saturated_fraction=float((P[c] >= hi).mean()))
+                extra[c] = dict(display_group="" if display is None else display["group"], range_source=how_,
+                                range_reference=ref_, own_lo=own_lo, own_hi=own_hi, own_percentiles=list(pct))
         fl = [ch for ch in chans if ch["role"] == "FL" and ch["index"] in v]
         tl = [ch for ch in chans if ch["role"] == "TL" and ch["index"] in v][:1]
 

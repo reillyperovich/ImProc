@@ -16,6 +16,9 @@ Options
                     Steps always run in the order catalog, convert, render, analyse, report.
     --list-steps    print the step names with a one-line description and exit 0
     --version       print the version and exit
+    --identical-bytes  no run id or time in the record embedded in OME-TIFF, PNG and PDF outputs (they stay in
+                    improc_manifest.json), so that two runs write the same bytes; also IMPROC_IDENTICAL_BYTES=1
+                    (docs/PROVENANCE.md)
 Behaviour
     * Every configuration problem (unknown key, placeholder, wrong value, work_dir inside the
       repository or overlapping a source) and every unknown step name stops the run before any
@@ -24,8 +27,9 @@ Behaviour
       still run; the exit code is then 1.
 Exit code
     0  every requested step succeeded
-    1  at least one item of a step failed
-    2  wrong command line or configuration
+    1  at least one item of a step failed, or the run manifest (improc_manifest.json) could not be
+       written (since 1.2.0)
+    2  wrong command line or configuration (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -68,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--steps", default="all", help='comma-separated step names or "all" (default)')
     ap.add_argument("--list-steps", action="store_true", help="list the steps and exit")
     ap.add_argument("--version", action="version", version=f"emproc.sem {__version__}")
+    _prov.add_identical_bytes_argument(ap)
     return ap
 
 
@@ -78,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:                      # argparse error -> 2, --help/--version -> 0
         return int(err.code or 0)
+    try:                                           # --identical-bytes / IMPROC_IDENTICAL_BYTES
+        _prov.identical_bytes_switch(args.identical_bytes)
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     if args.list_steps:
         for name in STEP_ORDER:
             print(f"{name:<10s} {step_summary(name)}")
@@ -112,7 +122,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"--- step {name}: {status}; elapsed {time.time() - t0:.1f} s")
         results.append((name, status))
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps))
+    if manifests.failed:                           # since 1.2.0: a run without its manifest is not a complete run
+        print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
+        return 1
     return 1 if any(r == "FAILED" for _n, r in results) else 0
 
 

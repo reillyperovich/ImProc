@@ -511,6 +511,8 @@ def read_caifz_label_names(path: str | os.PathLike, records: list[dict], entry: 
     ASSUMED (not named in the XML): slot 2 is the name slot. Evidence: it is the only
     string-typed slot (type code 9 in DataTypesScalarValues) and its content equals the class
     list stored by the Segmentation Wizard. Returns {} if the slot is absent.
+    Raises ValueError when a frame decodes to another length than declared, is shorter than its
+    8-byte label number, or repeats a label number (a later name would silently replace an earlier one).
     """
     import zstandard
 
@@ -521,13 +523,21 @@ def read_caifz_label_names(path: str | os.PathLike, records: list[dict], entry: 
     names: dict[int, str] = {}
     dctx = zstandard.ZstdDecompressor()
     with open(path, "rb") as fh:
-        for first_seg, stop_seg, _content in rec["frames"]:
+        for first_seg, stop_seg, content in rec["frames"]:
             parts = []
             for off, n in rec["segs"][first_seg:stop_seg]:
                 fh.seek(off)
                 parts.append(fh.read(n))
             data = dctx.decompress(b"".join(parts))
-            names[int.from_bytes(data[:8], "little")] = data[8:].decode("utf-16-be").rstrip("\x00")
+            if len(data) != content:
+                raise ValueError(f"label-name frame decoded to {len(data)} bytes, declared {content}")
+            if len(data) < 8:
+                raise ValueError(f"label-name frame of {len(data)} bytes is shorter than its 8-byte label number")
+            number = int.from_bytes(data[:8], "little")
+            if number in names:
+                raise ValueError(f"label number {number} occurs twice in the label-name slot "
+                                 f"({names[number]!r} and {data[8:].decode('utf-16-be', 'replace').rstrip(chr(0))!r})")
+            names[number] = data[8:].decode("utf-16-be").rstrip("\x00")
     return names
 
 

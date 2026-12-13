@@ -16,6 +16,11 @@ Read this first. Last updated 2026-12-06.
    unrequested session and a zero-filled resampled volume each end a run with exit code 1
    (`test_failure_paths`, 19), the export macro found in an installed package (`test_installed_macro`, 3), and which
    files the `mrc` step reads: `.map` and `.mrcs` with the MRC2014 stamp, others listed as skipped (`test_mrc_extensions`, 4).
+   Added after 1.1.0: a `work_dir` inside a source folder is refused (`test_output_folders`, 2); the MRC reader in
+   both byte orders and four voxel modes, modes it does not read refused, the cross-check with a second reader
+   (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
+   `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 18, one of them skipped without
+   `mrcfile`).
    The private-reference check and the installation check have 13 tests of their own in `tests/tools`, and the
    evaluation scripts in `paper/` have 18.
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
@@ -44,6 +49,10 @@ Read this first. Last updated 2026-12-06.
 - The Dragonfly export macro (`macros/emproc`) has been run inside one Dragonfly version (2027.1.0.2243) only.
 - Session reader: image channels other than unsigned 8-bit, rotated objects and time series are not handled; the older
   container type (`ORSZ`) is not read (the steps say so in one line).
+- MRC reader (after 1.1.0, unreleased): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
+  only; no real big-endian or 16-bit volume has been read. The cross-check with `mrcfile` (`mrc.crosscheck`) has not
+  been run against the library itself, which is not in the environment files (adding it waits for the maintainer's
+  yes). A public volume as evidence for this arm (brief 9, step 5) is not part of this change.
 - Surface areas come from marching cubes (Lewiner case table) and are not matched to Dragonfly's estimator: on eight
   real labels they were 0.03 % below to 2.2 % above Dragonfly's printed values (the classic case table reproduces the
   two largest differences), and 18 % above for one label whose printed value excluded an enclosed label. Volumes and

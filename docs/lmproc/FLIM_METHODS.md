@@ -8,6 +8,19 @@ value used is written into each figure's JSON sidecar and into `<base>__flim_sum
 `tests/lmproc/test_flim.py` (synthetic decays with known lifetimes). Where this text and the code disagree, the code
 is authoritative.
 
+## What the results are
+
+**The lifetimes lmproc fits are screening estimates.** The instrument response function (IRF) is **modelled, not
+measured**: a Gaussian or an exponentially modified Gaussian (EMG) whose parameters are fitted to the sample decay
+itself, and no reference dye is used (section 6, item 1). Every own fit carries a **quality flag** (`quality` in
+`<base>__flim_fits.csv` and in the figure: `ok`, or `poor` with the reasons: too few photons, χ²_red outside
+`fit.chi2_red_range`, not converged); poor fits are reported, not hidden, and every lifetime should be read with its
+flag. The unit tests simulate decays with the same IRF families that the fit assumes (a Gaussian, with or without an
+exponential tail), so they test the fitting code, not the IRF model. Since 1.2.0 (unreleased) this statement is also
+written into every fit caption (JSON sidecar and analysis index), into the notes of the fits table and into
+`<base>__flim_summary.json` (key `interpretation`). Calibrated lifetimes need a measured IRF or a reference dye,
+which lmproc does not support yet (see `HANDOVER.md`, roadmap).
+
 ## 1. Data and what can be read
 
 Leica Stellaris FALCON acquisitions (LAS X) are stored in `.lif` with an optional `.lifext`. Each raw TCSPC
@@ -204,7 +217,8 @@ modification time), the parameters, the software versions and the git tree id of
 ## 6. Assumptions and limitations
 
 1. **No measured IRF and no reference dye.** The IRF is modelled (Gaussian or EMG, parameters fitted to the sample
-   decay itself), so the IRF and short lifetimes are partly degenerate. With 10⁶ photons or more in a decay, residual
+   decay itself), not measured, so the IRF and short lifetimes are partly degenerate and the results are screening
+   estimates (see "What the results are" above). With 10⁶ photons or more in a decay, residual
    model error, not counting noise, can dominate χ²_red, and fits are then flagged poor. The phasor calibration
    inherits the same assumption.
 2. **No per-pixel raw analysis from `.lif` alone** (raw photon formats not decoded): decay fits are whole-image per

@@ -27,6 +27,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os, sys, json, time, argparse, numpy as np, pandas as pd
+from improc.provenance import savez   # numpy.savez_compressed with the same bytes on every platform
 P = 256      # target size of the shorter image side, in pixels
 
 def cyx_mip(path):
@@ -70,7 +71,7 @@ def run(QC):
                 s_, f = area_mean(a[c], P); small.append(s_)
             try: um = float(px.get(it)) * f                                          # pixel size of the down-sampled image
             except Exception: um = np.nan
-            np.savez_compressed(dst, chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]))
+            savez(dst, compressed=True, chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]))   # same bytes on every platform
         except Exception as e:
             rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:100]
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)

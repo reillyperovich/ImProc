@@ -5,7 +5,9 @@ emproc.sem.png -- deterministic PNG writing, display scaling and a 1-2-5 scale b
 
 Purpose
     * write_png: greyscale PNG (8- or 16-bit) written by this module (zlib level 6, no text or
-      time chunks), so the bytes depend only on the pixels.
+      time chunks), so the bytes depend only on the pixels. The render step then adds the ImProc
+      provenance record as one iTXt chunk (improc.provenance.embed_png): with the run id and start time by
+      default, the same in every run with --identical-bytes.
     * choose_bar: the scale-bar length L = s x 10^k (s from the series, default 1, 2, 5) that is the
       largest value not above max_fraction x the displayed field width; in_range tells whether it is
       also >= min_fraction (always true for the 1-2-5 series and fractions 0.10-0.25).

@@ -22,27 +22,37 @@ step is a named command; configuration lives outside the repository; sources are
 
 Which instruments, software and file formats the readers expect: [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md).
 
+The FLIM lifetimes LmProc fits are screening estimates: the instrument response is modelled, not measured, and every
+fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](docs/lmproc/FLIM_METHODS.md)).
+
 ## What every arm guarantees
 
 - Source folders are opened read-only; every output goes to folders you configure, and the pipeline commands, the
   quality-control steps and the lmproc tools refuse an output folder inside the repository.
-- Pixel and voxel sizes come from each file's metadata and are never assumed.
-- Conversions are lossless and checked by reading the written file back.
+- Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the X and Y pixel
+  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files and, by default, does not verify a
+  conversion whose two values differ.
+- Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`
+  sources, a second decoder that shares no code with Bio-Formats (liffile) must also give every source plane
+  unchanged.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
   verified (the rest still ran); `2` command line or configuration refused, nothing started. The cases known not
   to follow this rule yet are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
-- Every run of `python -m lmproc`, `python -m emproc.vem` and `python -m emproc.sem` writes `improc_manifest.json`,
-  listing each output file with its SHA-256 alongside the tool version and the settings used, so a figure or
-  table can be traced back to the run that produced it (`python -m lmproc.qc` and the lmproc tools do not write
-  one yet). Pixel data and
-  table values are never altered: see [docs/PROVENANCE.md](docs/PROVENANCE.md) for every field recorded, and for
-  how to inspect or switch it off. ImProc has no telemetry and no update check, and the provenance record is
-  never sent anywhere. One command uses the network, and only when asked: `python -m lmproc.qc references --online`
-  sends DOIs to Crossref (and, with `--refresh-open-sources`, article identifiers to Europe PMC) to re-verify the
-  literature tables. Every other command makes no network connection.
+- Every run of `python -m lmproc`, `python -m lmproc.qc`, `python -m emproc.vem` and `python -m emproc.sem` writes
+  `improc_manifest.json`, listing each output file with its SHA-256 alongside the tool version and a hash of the
+  settings used, so a figure or table can be traced back to the run that produced it (the lmproc tools do not write
+  one yet); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
+  OME-TIFF and PDF names the run that wrote it (run identifier and start time). With `--identical-bytes` (or
+  `IMPROC_IDENTICAL_BYTES=1`), two runs of one version on the same input with the same settings write the same
+  bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](docs/PROVENANCE.md) for every field recorded, and for
+  how to inspect or switch it off. ImProc has no telemetry and no automatic update check, and the provenance
+  record is never sent anywhere. Two commands use the network, and only when asked:
+  `python -m lmproc.qc references --online` sends DOIs to Crossref (and, with `--refresh-open-sources`, article
+  identifiers to Europe PMC) to re-verify the literature tables, and `python -m improc check-update` asks the
+  project's public release list whether a newer release exists. Every other command makes no network connection.
 
 ## Installing
 
@@ -53,7 +63,16 @@ still needs a Java runtime and the Bio-Formats jar, which pip cannot install. Bo
 installation: [docs/INSTALL.md](docs/INSTALL.md). ImProc is not on a package index: `pip install improc`
 installs an unrelated project.
 
+Upgrading from 1.1.0: some runs that worked with 1.1.0 now give another result, another exit code or other
+output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](docs/UPGRADING.md).
+
 ## Running
+
+To check an installation first, without microscope data or a download, run the quick start in the arm's
+environment, from a clone or an installed package, naming a new folder outside the code folder:
+`python -m improc quickstart <new folder>`. It builds the synthetic inputs of the unit tests in that folder,
+converts them, and verifies the outputs against their run manifest (SEmProc in the emproc environment; SEmProc and
+LmProc in the lmproc environment). Details: [RUNNING.md](RUNNING.md), "Quick start".
 
 Each arm has a configuration template under `config/`. Copy it to a folder outside the repository, fill in every
 `<placeholder>`, then run the arm's named steps from the repository root:
@@ -63,6 +82,16 @@ python -m lmproc     --config <your pipeline.yaml> --steps catalog,convert,rende
 python -m lmproc.qc  --list-steps
 python -m emproc.vem --config <your pipeline.yaml> --steps all
 python -m emproc.sem --config <your pipeline.yaml> --steps all
+```
+
+An OME-TIFF that already exists, written by any converter, can be checked against its vendor source with the
+same comparison that `convert` runs on its own output: every plane by SHA-256, the plane count, data type and
+sizes, channel names, pixel sizes and the other facts of the OME-XML, read back with two readers. Differences
+that do not change the image (compression, tiling and the like) are reported by class; the file is only read.
+The exit code is 0 when the file is verified and 1 when it is not:
+
+```bat
+python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
 ```
 
 Step-by-step instructions for each arm, the test commands and the output folders: [RUNNING.md](RUNNING.md).
@@ -88,6 +117,7 @@ House rules for automated coding agents working in this repository: [agents/READ
 ├── docs/INSTRUMENTS.md     instruments, vendor software and file formats the readers expect
 ├── docs/figures/           overview figure (drawn by docs/make_overview_figure.py)
 ├── docs/PROVENANCE.md      what every run records, and how to inspect or switch it off
+├── docs/UPGRADING.md       changes after 1.1.0 that alter a run's result, exit code or output names, and what to do
 ├── improc/                 the run manifest and provenance record shared by all arms
 ├── lmproc/                 light-microscopy arm: the Python package (steps, command line), lmproc.qc, lmproc.tools
 ├── config/lmproc/          configuration templates and analysis/FLIM/QC parameter blocks (placeholders only)

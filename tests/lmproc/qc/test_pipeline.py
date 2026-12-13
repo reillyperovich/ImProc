@@ -159,6 +159,41 @@ class TestPipeline(unittest.TestCase):
                   "treatment_flag_workflow_model.png"):
             self.assertTrue(os.path.exists(os.path.join(self.qc, f)), f)
 
+    def test_09_avg_summary_names_groups_not_built(self):
+        """avg-summary over an avg_build_log.csv with an ERROR group and a skipped group (1.2.0, failure-path review).
+
+        In 1.1.0 avg-summary read only the 'ok' rows and ended with exit code 0, so a summary over an incomplete set
+        of groups looked complete. Now it still writes the report, names every group not built, and ends with exit
+        code 1 when a group has status ERROR. The log is restored afterwards so that the other tests are unaffected.
+        """
+        log_path = os.path.join(self.qc, "averages", "avg_build_log.csv")
+        if not os.path.exists(log_path):                                 # test_08 builds the averages; run it if needed
+            self.test_08_averages()
+        saved = log_path + ".saved_by_test"
+        shutil.copy2(log_path, saved)
+        try:
+            log = pd.read_csv(log_path)
+            extra = pd.DataFrame([
+                {"session": "S_err", "family": "FAM_E", "label": "groupE", "status": "ERROR: ValueError('synthetic')"},
+                {"session": "S_skip", "family": "FAM_S", "label": "groupS",
+                 "status": "skipped: no assessable independent image"},
+            ])
+            pd.concat([log, extra], ignore_index=True).to_csv(log_path, index=False)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc, txt = run("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)
+            self.assertEqual(rc, 1, txt + err.getvalue())
+            self.assertIn("FAILED: the summary covers an incomplete set", err.getvalue())
+            self.assertIn("S_err / FAM_E / groupE", err.getvalue())
+            self.assertNotIn("S_skip", err.getvalue())                  # a skipped group is named in the report only
+            self.assertIn("averaged analyses not built: 1 with an avg-build error, 1 skipped", txt)
+            self.assertTrue(os.path.exists(os.path.join(self.qc, "treatment_flag_summary.pdf")))
+            # Unchanged: the summary tables are built from the 'ok' groups only.
+            bt = pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_by_treatment.csv"))
+            self.assertEqual(int(bt.n_images.sum()), 2)
+        finally:
+            shutil.move(saved, log_path)
+
 
 if __name__ == "__main__":
     unittest.main()

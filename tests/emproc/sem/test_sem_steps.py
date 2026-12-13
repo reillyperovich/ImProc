@@ -18,8 +18,10 @@ Covered
     * render: both PNGs per micrograph, display range from the valid rows, scale-bar facts;
     * analyse: histogram files sum to the valid-region pixel count; image_quality rows;
     * report: summary, acquisition table, methods paragraph naming the acquisition values, run_info;
-    * determinism: two runs into different work folders give byte-identical outputs (run_info.json
-      excepted); sources are read-only: file census (size, mtime, SHA-256) unchanged, and the run
+    * determinism: two runs with --identical-bytes into different work folders give byte-identical outputs
+      (run_info.json excepted); without the switch (the default) the files that carry the ImProc record (the
+      OME-TIFFs and the PNGs) differ, in that record only, and every other output is byte-identical except
+      the SHA-256 of each OME-TIFF in convert/conversion.csv; sources are read-only: file census (size, mtime, SHA-256) unchanged, and the run
       succeeds with every source file set read-only.
 How to run (repository root)
     python -m unittest discover -s tests/emproc/sem -t tests/emproc -v
@@ -31,6 +33,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import tifffile
@@ -57,7 +60,9 @@ class PipelineCase(unittest.TestCase):
         cls.census_before = H.census(cls.src)
         cls.work = cls.base / "work"
         cls.cfg = H.write_config(cls.base / "cfg.yaml", [cls.src], cls.work)
-        cls.code, cls.out, cls.err = H.run_cli(["--config", str(cls.cfg), "--steps", ALL])
+        with mock.patch.dict(os.environ):                     # the default mode, whatever the shell has set
+            os.environ.pop("IMPROC_IDENTICAL_BYTES", None)
+            cls.code, cls.out, cls.err = H.run_cli(["--config", str(cls.cfg), "--steps", ALL])
         cls.micro = {m["relpath"]: m for m in read_csv(cls.work / "catalog" / "micrographs.csv")}
 
     @classmethod
@@ -193,15 +198,51 @@ class PipelineCase(unittest.TestCase):
         self.assertEqual(info["steps_requested"], ALL.split(","))
         self.assertEqual(len(self.t("report", "acquisition_table.csv")), 6)
 
-    def test_determinism(self):
-        work2 = self.base / "work2"
-        cfg2 = H.write_config(self.base / "cfg2.yaml", [self.src], work2)
-        code, _o, err = H.run_cli(["--config", str(cfg2), "--steps", ALL])
+    def run_into(self, name, *extra):
+        work = self.base / name
+        cfg = H.write_config(self.base / f"{name}.yaml", [self.src], work)
+        with mock.patch.dict(os.environ):                     # --identical-bytes sets the variable: keep it here
+            os.environ.pop("IMPROC_IDENTICAL_BYTES", None)
+            code, _o, err = H.run_cli(["--config", str(cfg), "--steps", ALL, *extra])
         self.assertEqual(code, 0, err)
-        a, b = H.all_bytes(self.work), H.all_bytes(work2)
+        return work
+
+    def test_determinism(self):
+        """With --identical-bytes two runs write the same bytes into every output (run_info.json excepted)."""
+        work2, work3 = self.run_into("work2", "--identical-bytes"), self.run_into("work3", "--identical-bytes")
+        a, b = H.all_bytes(work2), H.all_bytes(work3)
         self.assertEqual(sorted(a), sorted(b))
         diff = [k for k in a if a[k] != b[k]]
         self.assertEqual(diff, [])
+
+    def test_default_runs_differ_in_the_record_only(self):
+        """Without the switch the OME-TIFFs and PNGs carry the run keys, so they differ between runs; their pixels do
+        not. Every other output is byte-identical, except the column out_sha256 of convert/conversion.csv, the
+        SHA-256 of each OME-TIFF file."""
+        from improc import provenance as pv
+        work4 = self.run_into("work4")
+        a, b = H.all_bytes(self.work), H.all_bytes(work4)
+        self.assertEqual(sorted(a), sorted(b))
+        diff = sorted(k for k in a if a[k] != b[k])
+        carriers = sorted(k for k in a if k.endswith((".ome.tif", ".png")))
+        self.assertTrue(carriers)
+        self.assertEqual(diff, sorted(carriers + ["convert/conversion.csv"]))
+        c1, c2 = read_csv(self.work / "convert/conversion.csv"), read_csv(work4 / "convert/conversion.csv")
+        self.assertEqual([{k: v for k, v in r.items() if k != "out_sha256"} for r in c1],
+                         [{k: v for k, v in r.items() if k != "out_sha256"} for r in c2])
+        self.assertTrue(all(r1["out_sha256"] != r2["out_sha256"] for r1, r2 in zip(c1, c2) if r1["out_sha256"]))
+        for k in carriers:
+            read = pv.read_tiff if k.endswith(".tif") else pv.read_png
+            r1, r2 = read(self.work / k), read(work4 / k)
+            self.assertNotEqual(r1["run_id"], r2["run_id"], k)
+            self.assertEqual({x: v for x, v in r1.items() if x not in pv.RUN_KEYS},
+                             {x: v for x, v in r2.items() if x not in pv.RUN_KEYS}, k)
+            if k.endswith(".tif"):
+                np.testing.assert_array_equal(tifffile.imread(self.work / k), tifffile.imread(work4 / k))
+            else:
+                from PIL import Image
+                with Image.open(self.work / k) as i1, Image.open(work4 / k) as i2:
+                    np.testing.assert_array_equal(np.asarray(i1), np.asarray(i2))
 
 
 class TestReadOnlyAndFailures(unittest.TestCase):

@@ -53,7 +53,9 @@ LM_PLANNED = "every run: SHA-256 manifest of its outputs"
 
 LM_INPUTS = [("Evident IXplore SpinSR", "spinning-disk confocal · cellSens .vsi / .ets"),
              ("Leica Stellaris 8 DIVE", "confocal · multiphoton · FLIM · LAS X .lif"),
-             ("other formats", "any format Bio-Formats reads")]
+             # Only these extensions, with .vsi and .lif above, are converted (lmproc/catalog.py VENDOR_EXT); a file
+             # with any other extension is not converted, so "any format Bio-Formats reads" said more than the code does.
+             ("other vendor files", ".oif / .oib · .oir · .czi · .nd2 · .lsm · .ims, via Bio-Formats")]
 EM_INPUTS = [("Zeiss Crossbeam 350 FIB-SEM", "aligned .mrc volumes · depth-resampling sidecar"),
              ("Dragonfly", ".ORSSession sessions · exports · STL meshes")]
 SEM_INPUTS = [("Zeiss Crossbeam 350 · SmartSEM", "single micrographs · TIFF tag 34118 (CZ_SEM)"),
@@ -66,8 +68,11 @@ EM_OUTPUTS = ["header, slice-spacing and noise tables",
               "decoded images and labels, validated;\nvoxel-for-voxel check against Dragonfly exports",
               "morphometrics: volumes, components,\nmarching-cubes surface areas",
               "traced-slice, version and mesh tables"]
-SEM_OUTPUTS = ["OME-TIFF, lossless: pixel size and every vendor key;\nread back: pixel SHA-256 and OME structure checked",
-               "PNGs with a scale bar from the metadata",
+# docs/emproc/sem/WORKFLOW.md: on a calibration mismatch (pixel size x columns against the stored field width,
+# above 0.5 %) the default `refuse` passes no pixel size on and draws no scale bar, unless the configuration names
+# the value to use (catalog.on_calibration_mismatch). The outputs say so instead of promising both unconditionally.
+SEM_OUTPUTS = ["OME-TIFF, lossless: every vendor key; pixel size only\nif the field width agrees or a value is configured;\nread back: pixel SHA-256 and OME structure checked",
+               "PNGs with a scale bar from the metadata;\nnone on an unresolved calibration mismatch",
                "image quality: histogram, saturation, noise,\nsharpness, row stripes, drift",
                "report + generated methods paragraph"]
 GUARANTEES = ["sources opened read-only", "outputs refused inside the repository",
@@ -87,7 +92,7 @@ SEM = "#00785A"      # 2D scanning EM (darkened Okabe-Ito bluish green; white te
 LM_T, EM_T, SEM_T = "#E3EFF8", "#F5E6EE", "#E0F2EC"   # light tints of the same hues for panels
 GREY, DARK = "#6B6B6B", "#222222"
 F_BASE, F_SMALL, F_TICK = 9, 8, 7   # three-size ladder (pt) at 250 mm width
-W_MM, H_MM = 250, 198
+W_MM, H_MM = 250, 202   # 202 (was 198): two more output lines in the SEmProc lane (1.2.0)
 
 
 def box(ax, x, y, w, h, fc, ec="none", lw=0.8, ls="-", r=0.6, z=1):
@@ -234,7 +239,7 @@ def draw(outdir: pathlib.Path) -> int:
     outputs(EM_OUTPUTS, top2 - 10, EM)
 
     # ---------------- 2D scanning-EM lane ----------------
-    top3 = top2 - h2 - 4; h3 = 48
+    top3 = top2 - h2 - 4; h3 = 52
     box(ax, 2, top3 - h3, W_MM - 4, h3, SEM_T, r=1.4, z=0)
     t = text(ax, 4, top3 - 3.4, "emproc.sem", size=F_BASE + 1, weight="bold", color=SEM, family="DejaVu Sans Mono")
     text(ax, right_of(ax, r, t) + 2, top3 - 3.4, "SEmProc · 2D scanning electron microscopy", size=F_BASE, weight="bold", color=SEM)

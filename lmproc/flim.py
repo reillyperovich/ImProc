@@ -14,6 +14,13 @@ PUBLIC INTERFACE (called by the `analyse` step of lmproc.cli)
     find_flim_acquisitions(lif_path) -> list[dict]
     analyse_lif_flim(lif_path, image_path, out_dir, base, cfg, um_per_px) -> list[dict]
 
+WHAT THE RESULTS ARE (INTERPRETATION below; written into every fit caption, the fits
+table notes and <base>__flim_summary.json)
+    Screening estimates. The instrument response function (IRF) is modelled, not
+    measured: a Gaussian or exponentially modified Gaussian whose parameters are fitted to
+    the sample decay itself, with no reference dye. Every own fit carries a quality flag
+    (`quality`: ok, or poor with the reasons); read each lifetime with it.
+
 WHAT IS ANALYSED, AND FROM WHICH DATA (read this before using the numbers)
     A. LAS X results. The FLIM-analysis child images LAS X stores under each
        raw acquisition (FlimDecayTime/Amplitude/Intensity per component,
@@ -74,6 +81,9 @@ import numpy as np
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
+# What the own fits are: stated in every fit caption, the notes of the fits table and the summary JSON.
+INTERPRETATION = ("screening estimates: the instrument response (IRF) is modelled, not measured (Gaussian or EMG "
+                  "fitted to the sample decay itself; no reference dye); read every lifetime with its quality flag")
 
 # ---------------------------------------------------------------------------
 # configuration (mirrors config/lmproc/blocks/flim.yaml; see comments there)
@@ -1737,7 +1747,7 @@ class _Writer:
         fig.savefig(png, dpi=self.fc["display"]["dpi"], metadata={"Author": AUTHOR, "Title": title,
                                                                   "Software": "lmproc.flim"})
         _prov.embed_png(png, "lmproc", "analyse.flim")       # iTXt chunk only
-        fig.savefig(pdf, metadata={"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"})
+        fig.savefig(pdf, metadata=_prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Creator": "lmproc.flim"}))
         _prov.embed_pdf(pdf, "lmproc", "analyse.flim")       # incremental update, page content untouched
         import matplotlib.pyplot as plt
         plt.close(fig)
@@ -1745,7 +1755,7 @@ class _Writer:
         if csv_rows is not None:
             files.append(_write_csv(self.path(kind, "csv"), csv_rows))
         side = {"figure": os.path.basename(png), "files": [os.path.basename(f) for f in files],
-                "author": AUTHOR, "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "author": AUTHOR,   # no creation time (since 1.2.0): the run manifest holds the time of the run
                 "inputs": {**self.prov["source"], **(inputs_extra or {})}, "channel": channel,
                 "scale_bar_um": scale_bar_um, "n_photons": n_photons, "notes": notes,
                 "parameters": params, "flim_config": self.fc, "software": self.prov["software"]}
@@ -2317,7 +2327,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                                                                for i in range(tsel["n_exp"])) + f", chi2_red {tsel['chi2_red']:.3g}"
                             if tsel is not None else f"tail fit: {tailres['reason']}")
                 W.figure(fig, f"fit_{chl}", c + 1, None, sel["n_photons"],
-                         f"plot (no scale bar). Own IRF-reconvolution Poisson-MLE fits over IRF models {fc['fit']['irf_models']} x "
+                         f"plot (no scale bar). {INTERPRETATION}. Own IRF-reconvolution Poisson-MLE fits over IRF models {fc['fit']['irf_models']} x "
                          f"{fc['fit']['models']}-exp (+/- satellite); decay source: {src_txt}; selected ({fc['fit']['criterion'].upper()}): "
                          f"{fitres['reason']}; BIC choice: {fitres['reason_bic']}; quality: {flag}; resolution: {sel['resolution_flag']}; "
                          f"headline lifetime: {sel['headline_lifetime']}; tau_amp ({sel['tau_amp_status']}) = "
@@ -2463,11 +2473,13 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                      "no scale bar, axes are LAS X plot pixels (G/S axis calibration not stored in the XML)",
                      {"child": kp.path, "shape": list(arr.shape)})
         if fit_rows:
-            W.csv("fits", fit_rows, n_photons=None, notes="own IRF-reconvolution Poisson-MLE fits, every model; column 'selected'")
+            W.csv("fits", fit_rows, n_photons=None,
+                  notes=f"own IRF-reconvolution Poisson-MLE fits, every model; column 'selected'; {INTERPRETATION}")
         if mapstat_rows:
             W.csv("lasx_mapstats", mapstat_rows, notes=f"LAS X maps, photon-weighted statistics over pixels >= {thr_l} photons")
         if phasor_rows:
             W.csv("phasor", phasor_rows, notes="phasor summary: summed-decay phasor and per-pixel maps; apparent lifetimes")
+        summary["interpretation"] = INTERPRETATION
         summary["records_before_summary"] = len(W.records)
         summary["software"] = prov["software"]
         summary["source"] = prov["source"]

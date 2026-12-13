@@ -204,6 +204,35 @@ class Source:
             "acquisition_date": jstr(acq.getValue()) if acq is not None else None,
         }
 
+    def pixel_facts(self, s: int) -> dict:
+        """Facts of the OME Pixels element of series `s` beyond sizes and names (compared by the read-backs since
+        after 1.1.0; lmproc.verify): dimension_order and significant_bits as the metadata hold them;
+        time_increment_s, the time increment in seconds (None if absent or in a unit without a length in seconds);
+        units, the unit symbol of each physical size ("x", "y", "z") and of the time increment ("t"), None where
+        there is no value. Values come from the metadata, so for a written OME-TIFF they are what its OME-XML
+        says."""
+        m = self.meta
+        from ome.units import UNITS
+
+        def _sym(q):
+            return None if q is None else jstr(q.unit().getSymbol())
+
+        sb = m.getPixelsSignificantBits(s)
+        ti = m.getPixelsTimeIncrement(s)
+        t_s = None
+        if ti is not None:
+            try:
+                v = ti.value(UNITS.SECOND)
+                t_s = None if v is None else float(v.doubleValue())
+            except Exception:
+                t_s = None
+        do = m.getPixelsDimensionOrder(s)
+        return {"dimension_order": None if do is None else str(do.getValue()),
+                "significant_bits": None if sb is None else int(sb.getValue()),
+                "time_increment_s": t_s,
+                "units": {"x": _sym(m.getPixelsPhysicalSizeX(s)), "y": _sym(m.getPixelsPhysicalSizeY(s)),
+                          "z": _sym(m.getPixelsPhysicalSizeZ(s)), "t": _sym(ti)}}
+
     def zct(self, s: int, i: int):
         """Plane index -> (z, c, t) for the current series."""
         self.reader.setSeries(s)

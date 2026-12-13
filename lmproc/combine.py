@@ -51,7 +51,6 @@ Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
 """
 from __future__ import annotations
 
-import datetime as dt
 import json
 import os
 import re
@@ -151,7 +150,7 @@ def _cover_pdf(path: str, meta: dict, toc: list[tuple[int, str, str]]) -> None:
               ("Organism", meta.get("organism")), ("Construct", meta.get("construct")),
               ("Acquisition date", meta.get("acquisition_date")), ("Pixel size", meta.get("pixel_size")),
               ("Figures made by", meta.get("figures_code")), ("Combined by", meta.get("combine_code")),
-              ("Combined (UTC)", meta.get("combined_utc")), ("Credit", CREDIT)]
+              ("Credit", CREDIT)]   # no build time on the page (since 1.2.0): the run manifest holds it
     import textwrap
     for k, v in fields:
         v = "" if v is None else str(v)
@@ -177,15 +176,20 @@ def _cover_pdf(path: str, meta: dict, toc: list[tuple[int, str, str]]) -> None:
         fig.text(0.14, y, group, fontsize=size, va="top")
         fig.text(0.33, y, f, fontsize=size, family="monospace", va="top")
         y -= step
-    with PdfPages(path, metadata={"Author": "Reilly Perovich, ORCID 0009-0002-2767-9060",
-                                  "Title": f"{meta.get('item', '')} analysis cover"}) as pp:
+    # pdf_metadata: no creation date unless SOURCE_DATE_EPOCH is set (the same bytes in every run with --identical-bytes)
+    with PdfPages(path, metadata=_prov.pdf_metadata({"Author": "Reilly Perovich, ORCID 0009-0002-2767-9060",
+                                                    "Title": f"{meta.get('item', '')} analysis cover"})) as pp:
         pp.savefig(fig)
     plt.close(fig)
 
 
 def combined_dir_of(analysis_dir: str, name: str | None = None) -> str:
-    """<session>/<combined_dir>: sibling of the item's analysis folder."""
-    d = os.path.join(os.path.dirname(os.path.normpath(analysis_dir)), name or DEFAULT_COMBINED_DIR)
+    """<session>/<combined_dir>: sibling of the item's analysis folder. `name` must be a plain folder name (no
+    path separator, not absolute, not '.' or '..'); the command line refuses any other value before a run."""
+    name = name or DEFAULT_COMBINED_DIR
+    if name.strip() != name or name in (".", "..") or any(c in name for c in "/\\:") or os.path.isabs(name):
+        raise ValueError(f"combined_dir must be a plain folder name, got {name!r}")
+    d = os.path.join(os.path.dirname(os.path.normpath(analysis_dir)), name)
     if os.path.normcase(os.path.normpath(d)) == os.path.normcase(os.path.normpath(analysis_dir)):
         raise ValueError("combined_dir must differ from the analysis folder")
     return d
@@ -241,7 +245,6 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         page += r["pages"]
     meta.setdefault("item", base)
     meta["combine_code"] = combine_code or meta.get("combine_code", "")
-    meta["combined_utc"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     os.makedirs(out_dir, exist_ok=True)
     fd_, tmp_cover = tempfile.mkstemp(suffix=".pdf", prefix="lmproc_cover_")   # outside the combined folder
     os.close(fd_)

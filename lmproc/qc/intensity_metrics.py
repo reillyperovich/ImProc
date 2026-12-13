@@ -519,7 +519,10 @@ def _compare(iid, channel, pop, mine: dict, lm: pd.DataFrame) -> list:
 
 
 def _write_cache(res: dict, npz: dict, cj: str, cz: str):
-    np.savez_compressed(cz, **npz)
+    # same bytes on every platform (improc.provenance.savez); the JSON holds the run time of the item, so the
+    # manifest classes it as a run record (docs/PROVENANCE.md)
+    from improc.provenance import savez
+    savez(cz, compressed=True, **npz)
     tmp = cj + ".tmp"
     with open(tmp, "w", encoding="utf8") as fh:
         json.dump(res, fh)
@@ -623,7 +626,11 @@ def main(argv=None):
                              n_planes=results[i].get("n_planes"), size_y=results[i].get("size_y"), size_x=results[i].get("size_x"),
                              dtype=results[i].get("dtype"), is_rgb=results[i].get("is_rgb"),
                              n_fl_channels=results[i].get("n_fl_channels", 0), notes="; ".join(results[i].get("notes", [])),
-                             seconds=results[i].get("seconds"), **results[i].get("mask", {})) for i in order])
+                             **results[i].get("mask", {})) for i in order])
+    # run times are a record of the run, not data: they go to a log of their own (a run record in the manifest), so
+    # per_image_mask.csv has the same bytes in every run (until 1.1.0 it held a column `seconds`)
+    pd.DataFrame([dict(item_id=i, seconds=results[i].get("seconds")) for i in order],
+                 columns=["item_id", "seconds"]).to_csv(os.path.join(out, "intensity_metrics_log.csv"), index=False)
     # mask flag text is derived from the stored numbers at assembly time (so the wording can change without recomputation)
     if len(msk) and "mask_fraction" in msk:
         msk["mask_flag"] = [mask_flag(f, None if pd.isna(e) else e) if pd.notna(f) else "" for f, e in zip(msk["mask_fraction"], msk["mask_eta"])]
@@ -635,7 +642,7 @@ def main(argv=None):
     prov = provenance(ca, rec)
     prov.to_csv(os.path.join(out, "provenance_collision_items.csv"), index=False)
     cmpd = ver[ver["abs_dev"].notna()]
-    summ = dict(author=AUTHOR, created_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    summ = dict(author=AUTHOR,   # no creation time and no run time (since 1.2.0): both are records of the run
                 n_items_requested=int(len(todo)), n_items_done=int(len(results)), n_errors=len(errors), errors=errors,
                 n_items_with_metrics=int(met["item_id"].nunique()) if len(met) else 0,
                 n_metric_rows=int(len(met)), n_ratio_rows=int(len(rat)),
@@ -647,8 +654,8 @@ def main(argv=None):
                 other_status=ver.loc[~ver["status"].isin(["ok", "MISMATCH"]), "status"].value_counts().to_dict(),
                 other_status_items=sorted(ver.loc[~ver["status"].isin(["ok", "MISMATCH"]), "item_id"].unique()
                                           .tolist()),
-                items_not_compared=[i for i in order if i not in set(cmpd["item_id"])],
-                seconds=time.time() - t0)
+                items_not_compared=[i for i in order if i not in set(cmpd["item_id"])])
+    print(f"intensity-metrics: {time.time() - t0:.0f} s", flush=True)
     with open(os.path.join(out, "verification_summary.json"), "w", encoding="utf8") as fh:
         json.dump(summ, fh, indent=1)
     print(json.dumps({k: v for k, v in summ.items() if k != "errors"}, indent=1))

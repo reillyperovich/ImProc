@@ -32,7 +32,10 @@ Writes
   reports/qa_series_status.csv   every catalogue series to convert: conversion status, analysis
                                  status, reason for anything not 'ok'.
   reports/qa_summary.json        the counts above.
-Parameters: --config only. Requires pandas, pyyaml.
+Parameters: --config; --identical-bytes is accepted, as on every command line of the toolkit, and changes
+    nothing here (no record is embedded in the tables). Requires pandas, pyyaml.
+Exit code 0 every series converted and analysed; 1 at least one is not; 2 work_dir inside the code
+    repository, a wrong command line, or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
@@ -44,6 +47,8 @@ import sys
 
 import pandas as pd
 import yaml
+
+from improc import provenance as _prov
 
 PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms only|it is a plot|"
                      r"plot, not a micrograph|wavelength diagram|not directly comparable", re.I)
@@ -57,7 +62,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.qa_full_run",
                                  description="Post-run QA tables of an lmproc run (writes <work_dir>/reports only).")
     ap.add_argument("--config", required=True, help="run configuration used for the run (key work_dir is read)")
+    _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
+    try:                                                 # the switch of every command line (docs/PROVENANCE.md)
+        _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"qa_full_run: {e}", file=sys.stderr)
+        return 2
     cfg = yaml.safe_load(open(a.config, encoding="utf8"))
     wd = cfg["work_dir"]
     from lmproc.cli import _inside                       # the test the main command applies to its output folders

@@ -7,6 +7,7 @@ steps (without `--steps`, the five pipeline steps `catalog,convert,render,analys
 
 ```
 python -m lmproc --config <pipeline.yaml> --steps <comma-separated names>
+python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>
 python -m lmproc.tools.qa_full_run --config <pipeline.yaml>
 python -m lmproc.tools.crosscheck_lif --catalog <work_dir>/catalog_series.csv --out <csv>
 python -m lmproc.qc --list-steps
@@ -23,10 +24,10 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 
 | Guarantee | How it is enforced |
 |---|---|
-| Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository |
-| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match |
+| Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
+| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif` source, liffile decodes every plane a second time and must give the same hash (since after 1.1.0) |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
-| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
+| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
 | A failed file cannot pass as good | A file that fails any check is renamed `<base>.FAILED.ome.tif` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number |
@@ -47,17 +48,22 @@ key is explained by a comment in the template; the values shown are the defaults
 | A value still begins with a template placeholder (`<data-root>`, `<output-root>/_pipeline`, ...) | Refused before any step starts (`ConfigError`, listing every problem) |
 | `work_dir`, `output_root` or `config_dir` missing | Refused |
 | `work_dir`, `output_root`, `config_dir` or `analysis.output_root` inside the repository | Refused (results must not be committable) |
+| `work_dir`, `output_root`, `config_dir` or `analysis.output_root` inside (or equal to) a folder of `sources` | Refused (outputs are never written into a source folder) |
+| `analysis.combined_dir` not a plain folder name (path separator, drive, absolute path, `.` or `..`) | Refused |
 | `config_dir` is a relative path | Resolved against the folder of the configuration file |
 | `analysis_config` is `null` | Analysis parameters come from `config/lmproc/blocks/analysis.yaml` of the repository; keys under `analysis:` in the run configuration override them (deep merge) |
 | `analysis.flim` not set | FLIM parameters are `lmproc.flim.DEFAULTS`, identical to `config/lmproc/blocks/flim.yaml` |
 | `naming` empty | Every organism proposal is `Xx`; the study supplies its own vocabulary (`naming.organisms`, `description_keep_tokens`, `organism_names`) |
 | `constructs.windows` empty | No sample annotation; `constructs.primary_label_prefixes` is empty by default |
+| `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused |
 
 Before anything starts, the command line refuses (exit code 2, message naming the problem): a wrong command line, an
 unknown name in `--steps` (valid: `catalog`, `convert`, `render`, `analyse` (alias `analyze`), `report`), a template
 placeholder, a key that neither the template nor the analysis/FLIM blocks know (a misspelt key would otherwise leave
 the default in force; the children of `exclude_reasons`, `code_commits`, `naming.organisms` and
-`naming.organism_names` are data and are not checked), an output folder inside the repository, a configuration
+`naming.organism_names` are data and are not checked; the group names under `render.display_groups` are free and
+each group is checked by its own rules, section 3.3), an output folder inside the repository or inside a source
+folder, an `analysis.combined_dir` that is not a plain folder name, a configuration
 file that is not valid YAML, an invalid `--match` / `--match-base` regular expression, a negative `--limit`
 (`--limit 0`, like no `--limit`, means no limit), and a run that cannot start (`run.log` not writable, the JVM
 does not start). A series that fails to convert, render or analyse does not stop the run; it is reported in
@@ -66,11 +72,23 @@ in `run.log`). Exit code 1 is also given for: a vendor file that Bio-Formats can
 cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header without its pixel folder are documented
 outcomes and do not count); an analysis whose spectral or FLIM part raised an error (`__analysis.json` then records
 `status: partial`, and the series is analysed again on the next run); a combined PDF that could not be built;
-failed series counted by `report`; and a selection that holds no series (`NOT VERIFIED`: nothing was checked). An
+failed series counted by `report`; a member of a display group that cannot be rendered on the group's range
+(`render`, since 1.2.0; section 3.3); and a selection that holds no series (`NOT VERIFIED`: nothing was checked). An
 exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
 requested step ran and no item failed or was left unverified. Every run writes `<work_dir>/run_config.used.yaml` (configuration,
 command line, software versions, `git_commit`, `git_tree_lmproc`) and appends everything it prints to
-`<work_dir>/run.log`.
+`<work_dir>/run.log`. At the end it writes `improc_manifest.json` into `work_dir`, `output_root` and
+`analysis.output_root`, listing every file it created or changed there with its SHA-256 and class; a manifest that
+cannot be written ends the run with exit code 1 (since 1.2.0), and `python -m improc verify <folder>` checks a folder
+later ([PROVENANCE.md](../PROVENANCE.md)). By default the record embedded in every OME-TIFF, PNG and PDF ends with the
+run id, install id, start time and configuration hash of the run, as in 1.1.0, and `run.log` says
+`identical bytes: off`. With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`, which the worker processes of the FLIM
+fits inherit) the record leaves these four out, and two runs of one version on the same sources with the same
+settings and the same folders write the same bytes into every file of class `data`, whatever `tiff.threads` is; the
+run records
+(`run.log`, `run_config.used.yaml`, `source_hashes.csv`, `conversion_log.csv`, `<name>.conversion.json`, which holds
+the conversion time) differ by design. The OME-TIFF's `UUID` is derived from the source's SHA-256, the series and the
+version (since 1.2.0; random before).
 
 Environment variables: `LMPROC_BF_JAR` (path of `bioformats_package.jar`) and `LMPROC_JVM` (path of the JVM library)
 override the search in the conda environment (`lmproc/bf.py`).
@@ -114,6 +132,15 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    element in the LIF XML (the FLIM-analysis children of an acquisition), or a top-level image whose name matches
    `lasx_derived.name_patterns` (default: name ending in ` separated` or ` separated <n>`). Each is listed in
    `derived_not_reprocessed.csv` with its parent acquisition.
+   Since after 1.1.0 each series also records, for the check of the pixel size in `convert` (section 3.2, step 3
+   (f)), a vendor pixel size read without Bio-Formats' pixel-size code (`vendor_pixel_size` in the `enrich` column
+   of `catalog_series.csv`, with its source, its convention and the axes not checked): for a `.lif`, X and Y from
+   the image's own LAS X `DimensionDescription` (`Length` in `Unit` / (`NumberOfElements` − 1), read with liffile;
+   `lmproc.catalog.lif_vendor_pixel_size`; X is DimID 1, and Y the first of DimID 2, 3 and 4 in the listed order,
+   as Bio-Formats 8.0.0 assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a
+   public file); for a `.vsi`, the cellSens `Calibration` entry, as Bio-Formats reads it into its original metadata,
+   when its units are `10^-6m`. This value fills no OME field; only the cellSens entry still fills an empty X and Y
+   as before.
 4. **Channel roles and colours** (`channels.py`), from vendor metadata only; pixel values are never looked at.
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`
@@ -127,6 +154,14 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      otherwise FL, coloured by the dye setting (`DyeName`) against the table, with the acquisition LUT only as a
      fallback when no dye is set (a grey or absent LUT then gives UNKNOWN). Reason: LUTs chosen at the microscope can
      differ between sessions, so colouring by LUT would make one colour mean different channels in different images.
+     The k-th Bio-Formats series of a name belongs to the k-th LAS X image of that name in file order; names are
+     compared without leading and trailing spaces of each path component (`naming.resolve_image`, the one resolver
+     also used by `analyse`). A tile scan is one LAS X image with a tile dimension that Bio-Formats lists as one
+     series per tile: tiles 2 to N inherit the channel descriptions of tile 1 of the same scan when the channel
+     counts are equal (channel rule `lif-tile(t of N; channel descriptions of tile 1)`); where they differ, the rule
+     reads `lif-xml-mismatch(0 descriptions vs C channels)` and the channels are UNKNOWN. The tile counts are used
+     only when they add up to the number of series of that name. Columns `lif_entry` (k-th image of the name) and
+     `lif_tile` (0 for tile 1) record the match; the LIF identifiers and duplicate detection stay with tile 1.
    * cellSens projections store no channel names; their channels are UNKNOWN unless `csmip.py` proves that the
      channel count and order equal those of the projected parent (every channel's pixels equal the parent MIP in at
      least `cs_projection.inherit_min_equal_fraction` of the pixels, unique best match). Only names are inherited; the
@@ -145,7 +180,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in
    `<config_dir>/sessions.csv` (columns `organism_confirmed`, `description_confirmed`). The description is the session
    folder's own name with date and organism tokens removed (the user's words); names shorter than four characters are
-   extended with the words shared by the file names. If an image's own session folder is dated with a different date,
+   extended with the words shared by the file names. A file directly in a source folder (no session folder) is its
+   own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
+   only if their stems give the same description. If an image's own session folder is dated with a different date,
    the description comes from the one session folder whose name carries the acquisition date. Rows without
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
@@ -164,7 +201,7 @@ Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denie
 `content_hashes.csv`; to `<config_dir>`: `sessions.csv`. **Review `sessions.csv` and re-run `catalog` before
 converting**: the folder names are fixed from it.
 
-### 3.2 `convert` (`lmproc/convert.py`, `bf.py`, `csmip.py`)
+### 3.2 `convert` (`lmproc/convert.py`, `verify.py`, `bf.py`, `csmip.py`)
 
 For every series with `action == convert` (after `--match`, `--match-base`, `--limit`):
 
@@ -172,7 +209,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    to this one image; `<MetadataOnly/>` is replaced by one `TiffData` per IFD (IFD i = Bio-Formats plane i) with UUIDs.
    Fields Bio-Formats left empty are filled from vendor keys the catalogue parsed: channel names, display colours,
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
-   never overwritten, with one exception: **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
+   never overwritten, with one exception (and a pixel size replaced on a mismatch only where the configuration asks
+   for it, step 3 (f)): **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
@@ -193,16 +231,103 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    series count, dimensions, channel names, pixel sizes with the same rule, SHA-256 per plane; (c) the OME-XML schema
    check of step 1 must have passed. Before 1.1.0 the pixel size was recorded but did not decide the result, and tifffile's
    read-back did not compare channel names. A pixel size in a unit that has no fixed length (`pixel`, `reference frame`)
-   is recorded under `physical_size_units_not_compared` and not compared. Pass moves the
-   file into `tif/`; any failure renames it `<base>.FAILED.ome.tif`.
+   is recorded under `physical_size_units_not_compared` and not compared.
+   Since after 1.1.0: (d) the **check of the write** (`ome_xml_write_check`): the OME-XML block (ImageDescription of
+   the first IFD) is read back from disk as raw bytes and must equal, byte for byte, the text given to the writer,
+   after removing the one trailing NUL byte that ends a TIFF ASCII field; the SHA-256 of both is recorded. It shows
+   that the file holds the text the writer was given, not that the text agrees with the source. Both read-backs
+   also compare with the source, under `pixel_facts`, the dimension order, significant bits, time increment (in
+   seconds) and the unit of each physical size and of the time increment (a fact that a reader does not expose is
+   recorded as not compared, never as passed); the Bio-Formats read-back counts the IFDs of the file with its TIFF
+   parser (`ifd_count`), which the OME-XML does not show; the tifffile read-back fails when the number of channel
+   names differs (`channel_count`).
+   Since after 1.1.0: (e) the **second decode of the source** (`second_decoder`): for a Leica `.lif`, liffile (a
+   Python library that shares no code with Bio-Formats and is by the author of tifffile; what the three readers
+   share is listed at the end of this section) decodes every plane of the series again, one plane at a time, and
+   each plane must give the SHA-256 that Bio-Formats gave, with the same data type and sizes. The liffile image is
+   found by the LAS X UniqueID that the catalogue recorded, else by its LAS X path and occurrence, as the catalogue
+   pairs them. A difference fails the conversion; the record lists each differing plane (index, Z, C, T) with both
+   digests (`status` `MISMATCH`). Recorded as `not compared`, with the reason, and neither passed nor failed: every
+   other format; an image that liffile does not give as the same planes (a FLIM histogram, a dimension such as M,
+   the tiles of a tile scan); an image found only by its path whose sizes differ (the pairing may be wrong); and a
+   file or image that liffile cannot decode. The key `second_decoder.enabled: false` switches the second decode off;
+   each record then says so. Before this, the decode of the source was checked only by the separate tool
+   `crosscheck_lif`, and a decoding fault of Bio-Formats passed both read-backs, because Bio-Formats both decoded the
+   source and was one of the two readers.
+   Since after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X
+   and Y pixel size that Bio-Formats gives is compared with the vendor value that the catalogue read without
+   Bio-Formats' pixel-size code (section 3.1, step 3): for a `.lif`, the LAS X dimension description (length /
+   (N − 1)), from the LAS X XML as liffile reads it from the file and parsed with Python's `xml.etree` (Bio-Formats
+   parses the same XML with the Java parser `javax.xml`); for a `.vsi`, the cellSens `Calibration` entry, which is
+   read by Bio-Formats itself (its original metadata, `lmproc.bf.Source.series_metadata`), and in Bio-Formats 8.0.0
+   the numbers read for that entry also set the pixel size (`CellSensReader.readTags`, tag 2019, checked in the
+   bytecode of the jar). For a `.vsi` the check therefore covers Bio-Formats' step from that entry to the OME pixel
+   size (unit, axis, series), not its reading of the file: the two values agree unless that step is wrong. An axis
+   passes (`ok`) when the relative difference
+   |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
+   with its reason): `.lif` 1e-9, measured on the 9 series to convert of the 5 public `.lif` files of
+   `paper/demo/open_data_sources.json` (largest difference 2.0e-16, rounding) and on the maintainer's own files,
+   the tolerance of the read-back comparison; `.vsi` 1e-9, measured on the maintainer's own cellSens files (48
+   series, all within 1e-12) because no public `.vsi` was available (TODO: repeat on a public file). The
+   measurement is repeatable with `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither
+   passed nor failed: Z (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi`
+   entry holds X and Y only), an axis without a value from one of the readers (a vendor value that fills an empty
+   field is the only value), the Y of an XT scan (time), a catalogue written before this check, and every other format
+   (FluoView: TODO). On a mismatch, `convert.on_pixel_size_mismatch` decides: `refuse` (default) leaves the result
+   not verified (the pixels are still verified), `ome` keeps the Bio-Formats value, `vendor` writes the vendor
+   value into the OME-XML over the Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y>(replaced on mismatch)`
+   with the enriched fields) and the read-backs and the scale bar then expect and use that value (source
+   `vendor_on_mismatch`). For a `.lif` both readers apply the same rule to the same stored length: the check finds
+   a fault in decoding or parsing the length, or the option `leicalif.old_physical_size` (length / N); it does not
+   check the calibration of the instrument.
+   Pass moves the
+   file into `tif/`; any failure renames it `<base>.FAILED.ome.tif`. The comparison functions of (a), (b), (e) and
+   (f) are in `lmproc/verify.py` (those of (a) and (b) moved from `lmproc/convert.py` after 1.1.0, without a change
+   in what they compare).
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
    point and, for time series, over Z and T. Planes whose longer side exceeds `render.max_png_px` are block-averaged by
    an integer factor (for the PNGs only).
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
-verification, plane map `plane_zct`, `plane_sha256`, enriched fields, writer, timings, versions),
+verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
+size in the OME-XML in micrometres and its source: `bioformats`, `vendor` for a vendor value that filled an empty
+field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
+`convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
 once per run and appended to `<work_dir>/source_hashes.csv`. Needs Java and the Bio-Formats jar.
+
+**What the three readers share** (since 1.2.0). Checked on 2026-12-13 in the pinned LmProc environment on Linux
+x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of
+liffile reading a synthetic `.lif` (every Python function and C function called while frames are read and hashed as
+step 3 (e) does). Windows and macOS builds were not checked (TODO). The checks were made with a script that is not
+yet part of this repository (TODO).
+
+| | Bio-Formats 8.0.0 | tifffile 2026.3.3 | liffile 2026.2.16 |
+|---|---|---|---|
+| Used for | first decode of the source; read-back (b) | writing the file; read-back (a) | second decode of a `.lif` (e) |
+| Author and licence | the Open Microscopy Environment; `LIFReader` GPL-2.0-or-later, its Deflate codec of TIFF BSD-2-Clause | Christoph Gohlke; BSD-3-Clause | Christoph Gohlke; BSD-3-Clause |
+| Language | Java (OpenJDK 17), called through JPype | Python; its codecs come from imagecodecs 2026.3.6 (C; same author, BSD-3-Clause) | Python and NumPy; NumPy is its only required dependency |
+| Parses the `.lif` XML with | `javax.xml` (the JDK's parser) | – | `xml.etree` (Python standard library) |
+| Reads the pixels of a `.lif` | raw bytes at the offset of the plane (`LIFReader.openBytes`; no codec) | – | raw bytes at the offset of the frame; no tifffile or imagecodecs code runs |
+| Deflate of the written OME-TIFF | `java.util.zip` (through `ome.codecs.ZlibCodec`), linked to zlib 1.3.2 | imagecodecs with libdeflate 1.25, for writing and for reading back | – |
+| Code in common | none with the other two | adapted copies of some of its helpers are in liffile (right) | of its 27 top-level definitions, 9 have a namesake in tifffile, none identical |
+
+What follows from this:
+
+- liffile and Bio-Formats share no code and no codec. A `.lif` stores its pixels uncompressed, and each reads them
+  at the offsets that its own reading of the memory blocks and of the LAS X XML gives. Both interpret the same
+  format as LAS X writes it (liffile cites Leica's documents on the LIF format of 2016; `LIFReader` cites none), so
+  a misreading of the format that both make is not found by step 3 (e).
+- liffile and tifffile have the same author, and liffile carries adapted copies of tifffile helpers. Two of them run
+  on every frame that step 3 (e) reads: `create_output`, which allocates the output array, and `product`. liffile
+  imports imagecodecs when it is installed and uses it only for frames stored as separate TIFF, JPEG, PNG or BMP
+  files (XLIF), and tifffile only for XLIF references to an OME-TIFF; neither runs for a `.lif`.
+- The tifffile read-back (a) uses the library and the Deflate codec (libdeflate) that wrote the file: it shows that
+  tifffile reads back what tifffile wrote. The Bio-Formats read-back (b) uses another TIFF parser and another Deflate
+  implementation (zlib, through `java.util.zip`).
+- Every comparison shares ImProc's own code: the digests (SHA-256 of Python's `hashlib`, from OpenSSL, over NumPy
+  arrays in C order) and the pairing of planes by Z, C and T. Every reader reads the files through the operating
+  system.
 
 ### 3.3 `render` (`lmproc/render.py`, `scalebar.py`)
 
@@ -220,7 +345,10 @@ and a maximum-over-time (`__Tmax`) version.
 
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
 PNG block-averaging factor (X because the bar is horizontal; an X/Y difference above `anisotropy_tolerance` is
-recorded). Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
+recorded). The value comes from the one function that also sets the value the read-backs compare
+(`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `vendor` or
+`none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
+`ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness
 max(`min_thickness_px`, `thickness_fraction` × height); margin max(`min_margin_px`, `margin_fraction` × width); white
 bar with a dark outline and an optional `N µm` label, readable on dark fluorescence and bright transmitted light.
@@ -228,10 +356,44 @@ With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_u
 bar is drawn and the PNG is listed in `scale_bar_missing.csv` with the reason. The bar exists only in the 8-bit display
 copy.
 
+**Display groups** (`render.display_groups`, since 1.2.0). By default each image is scaled on its own percentiles, so
+a control that holds no signal is stretched to full brightness, and its noise or autofluorescence looks as bright as
+the signal of a labelled sample. A display group renders a set of series on one range per channel. Each group names
+its members as `<out_folder>/<out_base>`, the two columns of `catalog_series.csv` that also name the output files
+(the folder of the session and the base name of the series); and per channel it takes the range either from a
+`reference` member (the reference's own percentiles, as above, applied unchanged to every member; for a time series
+the first time point and the maximum over time each take the range of the same projection of the reference) or from
+`fixed` grey values `[lo, hi]` given by channel name. `fixed` may be combined with `reference` (the fixed channels then
+take their grey values, the others the reference's range) or stand alone (every channel then needs fixed values).
+Channels are matched by name and role. A member is **not rendered** when it is a colour-camera image, has another
+pixel type than the reference (or, without a reference, the first member; from `meta/<base>.conversion.json`), lacks a
+channel of the group, has a channel for which the group states no range, or has a maximum-over-time projection that
+the reference lacks; a member that the catalogue does not list as a series to convert is not rendered either. Each
+such member gets one row in `png_skipped.csv` (variant `all (display group)`) with the reason, and the render step
+ends with exit code 1: a member is never drawn on its own range instead. The configuration check refuses with exit
+code 2 a group that is not a mapping, has an unknown key, names fewer than two members or a member twice, names a
+member that is also in another group, has a reference that is not a member, fixed values that are not `[lo, hi]` with
+lo < hi, or neither a reference nor fixed values. A series in no group is rendered as before, and its PNG files are
+the same bytes as without the option. The member names are stable between runs while the sources and the session
+names (date, organism and description of `sessions.csv`) are unchanged. When a new source gives a series the same
+output name, the catalogue renames every series of that clash, so the old name is no longer found: the member is
+listed as not in the catalogue and the run ends with exit code 1 rather than drawing another series.
+
+Every row of `display_ranges.csv` states how its range was set: `range_source` (`own percentiles`, `reference`,
+`fixed`, or `native values (colour camera)` for colour-camera images), `range_reference` (the reference member, empty
+otherwise), `display_group` (empty for a series in no group) and the image's own range `own_lo`, `own_hi`,
+`own_percentiles`, so that a reader sees what a member would have looked like on its own; `lo`, `hi` and `percentiles`
+are the values used (`percentiles` is empty for fixed values). The PNG of a group member carries the same in the text
+chunk `DisplayRange` (group, reference and, per channel, the range used and its own range), and its `Note` says that
+it is not auto-scaled. With `render.label_display_range: true` (default `false`) a short label is burned into the top
+left of every display copy, drawn like the scale-bar label: `own display range`, `display range of <reference>`,
+`fixed display range (<group>)`, or `native values (colour camera)`; its text is stored in `DisplayRange_label`.
+
 Writes `<folder>/png/<base>__<variant>[__t0|__Tmax].png` (text chunks: source, series, OME-TIFF path, projection,
-per-channel range, pixel size, scale bar, software version) and, in `<work_dir>`, `display_ranges.csv` (with the
-fraction of pixels at or above hi), `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`. PNGs are for viewing
-and figures, not for quantification: brightness is not comparable between images.
+per-channel range, pixel size, scale bar, software version; for a group member `DisplayRange`) and, in
+`<work_dir>`, `display_ranges.csv` (with the fraction of pixels at or above hi, and how each range was set),
+`png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`. PNGs are for viewing and figures, not for
+quantification: outside a display group, brightness is not comparable between images.
 
 ### 3.4 `analyse` (`lmproc/analysis.py`, `spectral.py`, `flim.py`, `combine.py`)
 
@@ -250,7 +412,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification, size, time |
+| `conversion_log.csv` | one row per series: status, verification, size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, instrument, dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -274,13 +436,29 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   without FLIM gives the header only) and `qa_summary.json`. Exit code 0 when every series is converted and
   analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`); 2 when `work_dir` is
   inside the repository.
-- **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (an
-  independent implementation) and compares SHA-256 per plane; images are matched by LAS X UUID, else by name and
-  occurrence. Output columns: file, path, series, name, match, liffile_path, liffile_dims, planes, mismatched, status
-  (`identical`, `MISMATCH`, `no liffile match`, `ERROR`), error (the exception text of an `ERROR` row; a `.lif` that
-  cannot be opened gives one `ERROR` row per series, and the other files are still checked). Exit code 0 only when
+- **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
+  code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
+  with the function that `convert` runs (section 3.2,
+  step 3 (e)); images are matched by LAS X UUID, else by LAS X path and occurrence among all series of the file
+  (up to 1.1.0: by image name among the series to convert). Output columns: file, path, series, name, match,
+  liffile_path, liffile_dims, planes, mismatched, status (`identical`, `MISMATCH`, `no liffile match`, `not
+  compared`, `ERROR`), error (the exception text of an `ERROR` row, the reason of a `not compared` row (a FLIM image,
+  or a dimension such as M that one Bio-Formats series does not have) or what differs in a `MISMATCH` row; a `.lif`
+  that cannot be opened gives one `ERROR` row per series, and the other files are still checked). Exit code 0 only when
   every series is identical; 1 otherwise, and when there is no `.lif` series to check (`NOT VERIFIED`); 2 for a wrong
   command line or an `--out` inside the repository. Needs Java.
+- **`pixel_size_agreement`** (since after 1.1.0): `python -m lmproc.tools.pixel_size_agreement --catalog
+  <work_dir>/catalog_series.csv [--catalog ...] --out <folder> [--tolerances 1e-12,1e-9,1e-6,1e-4,1e-3]
+  [--print-values]`. The measurement behind the tolerance of the pixel-size check (section 3.2, step 3 (f)): for every
+  series of the catalogues, the X and Y pixel size of Bio-Formats against the vendor value that `catalog` recorded,
+  with the comparison of `convert`. Reads the catalogue tables only (no image, no Java). Writes
+  `pixel_size_agreement.csv` (per series, with paths and names: keep it with the data) and
+  `pixel_size_agreement_summary.json` (per format and group, `to convert` or `not converted`: counts, outcomes, the
+  largest relative difference and, per tolerance, the series above it; no path, name or pixel size). The printed
+  lines carry no value unless `--print-values` is given, so a run on private data can be reported by them alone.
+  Exit code 0 when no series to convert is a mismatch at its format's tolerance; 1 when one is, or when no series to
+  convert has an axis compared (`NOT VERIFIED`); 2 for a wrong command line, a catalogue that cannot be read or lacks a
+  column, or an `--out` inside the repository.
 
 ### 3.7 Second-level quality control (`lmproc.qc`)
 
@@ -293,7 +471,75 @@ writes `duplicates/duplicate_sets.csv`); `dup-apply`; `intensity-flags`; `intens
 `review-select` and `review-sheets` (round 1, blinded scoring, round 2); `consolidate`; `avg-thumbnails`; `avg-build`;
 `avg-summary`. `references` is independent of the image data. Exit code: 0 everything requested succeeded and was verified; 1 the step
 reported a failure or something could not be verified (for example rows that intensity-metrics could not compare
-with lmproc); 2 wrong command line or configuration, including an output folder inside the repository. Methods: [qc/METHODS.md](qc/METHODS.md).
+with lmproc), or a run manifest could not be written; 2 wrong command line or configuration, including an output folder
+inside the repository. Since 1.2.0 every step writes `improc_manifest.json` into each folder given with `--qc`,
+`--out`, `--out-dir` or `--work` that it wrote into, and `avg-build` into each `<root>/<session>/analysis_AVG/`
+([PROVENANCE.md](../PROVENANCE.md)). Run times per item are in `intensity_metrics_log.csv` (before 1.2.0, a column of
+`per_image_mask.csv`). Methods: [qc/METHODS.md](qc/METHODS.md).
+
+### 3.8 `verify` (`lmproc/verify_cli.py`, `verify.py`)
+
+```
+python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
+```
+
+Added after 1.1.0. Runs the comparison of section 3.2, step 3, on an OME-TIFF that already exists, written by any
+converter (or by `convert` earlier), against one series of its vendor source. It takes files, not a run
+configuration. The file that is checked is opened read-only: it is never written to, renamed or moved, and its
+SHA-256 before and after the run is recorded and must be equal.
+
+1. **Source.** Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
+   interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
+   channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. The vendor
+   values that `convert` fills in where Bio-Formats has none are not used by this step.
+2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
+   writes; each is either handled or refused with exit code 2 and a message that names the layout:
+
+   | Layout of the checked file | Outcome |
+   |---|---|
+   | reduced-resolution copies in SubIFDs (a pyramid) | handled: only the full resolution is compared, and the record says how many reduced copies were not |
+   | BigTIFF | handled |
+   | RGB samples interleaved, or planar (separate) | handled: planar samples are compared after reordering to interleaved, the order in which the source is decoded |
+   | a data set spread over several OME-TIFF files (a `TiffData` that names another file, or the OME-XML in a companion file) | refused |
+   | several series (`Image` elements) in one file | refused |
+   | reduced-resolution copies in the main chain of image file directories | refused: the planes cannot be told from their copies |
+   | an RGB source stored as single-sample planes | refused: the samples of one source plane are spread over several image file directories |
+
+3. **Comparison.** Both read-backs of section 3.2, step 3 (a) and (b), run, with three differences. Each source
+   plane is found in the file by its Z, C and T index (through the `TiffData` elements of the file's OME-XML for
+   tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
+   that the source does not state but the file does (a channel name, a pixel size and its unit, a time
+   increment) is listed as not compared, with the value in the file: it neither passes nor fails; the number of
+   channels is still compared, and a value that the source states must be in the file, the same. The check of the
+   write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
+   is validated against the OME schema (Bio-Formats `OMEXMLService`).
+4. **Differences that do not change the image** are reported by class and never fail; any other difference fails.
+   The classes (`lmproc.verify.HARMLESS_CLASSES`) and why none of them can change a pixel or a compared fact:
+
+   | Class | Reason |
+   |---|---|
+   | `compression` | lossless compression of the stored planes: the planes are compared after decoding |
+   | `tiling` | tiles or strips of another size: the planes are compared after decoding, as whole planes |
+   | `strip_layout` | rows per strip: the planes are compared after decoding, as whole planes |
+   | `plane_order_on_disk` | the order of the image file directories, and the `DimensionOrder` that describes it, when every plane is found by its Z, C and T index and is identical |
+   | `creator` | the `Creator` attribute of the OME-XML and the TIFF `Software` tag name the writer, not the image |
+   | `rgb_sample_layout` | RGB samples stored planar instead of interleaved: compared after reordering to interleaved |
+   | `bigtiff` | 64-bit offsets instead of classic TIFF: a property of the container |
+   | `significant_bits_unstated` | no `SignificantBits` attribute in the file while the source uses every bit of the pixel type: the attribute is optional in the OME schema (2016-06) and a value equal to the width of the type adds nothing to the pixel type; a smaller source value that the file leaves out still fails |
+   | `sub_resolutions` | reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record says so |
+
+   The list began as the five classes of the change plan (compression, tiling, strip layout, plane order on disk,
+   creator); the other four were added, each with the reason above, for the layouts of step 2 and for files that
+   leave out an optional attribute.
+
+Writes into `--out`, which must lie outside the repository and outside the folder of the source (else exit code 2,
+nothing written): `<name>.verify.json` (inputs and the SHA-256 of every source file and of the checked file before
+and after, versions, expected values, both read-back records, layout, outcome, exit code), `<name>.verify.csv` (one
+row per check: `reader`, `fact`, `source_value`, `file_value`, `outcome` = `pass`, `FAIL`, `not compared: <why>` or
+`harmless: <class>`) and `improc_manifest.json`; `<name>` is the file name without `.ome.tif`. An earlier output of the
+same name is moved to `_superseded/`. Exit code 0 verified; 1 not verified (a check failed, or the file changed
+during the run), or the run manifest could not be written; 2 wrong command line, unreadable input, a refused layout or a refused output folder, nothing
+verified. Needs Java and the Bio-Formats jar.
 
 ## 4. Outputs
 
@@ -305,18 +551,26 @@ Nothing is written next to the sources and nothing into the repository.
 | `<work_dir>/reports/` | the tables of `report` (section 3.5), `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`, the `qa_full_run` tables (`crosscheck_lif` writes to the path given with `--out`) |
 | `<config_dir>/` | `sessions.csv` |
 | `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>.png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf` |
+| `--out` of `verify` | `<name>.verify.json`, `<name>.verify.csv`, `improc_manifest.json`, `_superseded/` (section 3.8) |
 | `<qc>/` (`lmproc.qc`) | step sub-folders and tables listed in [qc/METHODS.md](qc/METHODS.md); averaged documents in `<root>/<session folder>/analysis_AVG/` |
 
-Every step after `catalog` reads `<work_dir>/catalog_series.csv`, so `catalog` must have run once. Independent spot
-check of any image: open the `.ome.tif` in Fiji with *File > Import > Bio-Formats*; channel names, pixel size and the
-original metadata (*Image > Show Info*) are present.
+Every step after `catalog` reads `<work_dir>/catalog_series.csv`, so `catalog` must have run once. Spot check of any
+image by hand: open the `.ome.tif` in Fiji with *File > Import > Bio-Formats*; channel names, pixel size and the
+original metadata (*Image > Show Info*) are present. Fiji reads the file with Bio-Formats, the library of read-back
+(b): this shows what a user sees, not a check by another reader.
 
 ## 5. Limits
 
 - PNGs and MIP panels are auto-scaled per image and are not comparable in brightness between images; for
   side-by-side figures use fixed ranges or the OME-TIFFs. Maximum projections hide depth; the OME-TIFF has every plane.
 - Bio-Formats is the only open decoder of cellSens `.vsi`/`.ets`; its decode of those files cannot be checked by a
-  second independent reader. For `.lif`, `crosscheck_lif` compares Bio-Formats with liffile plane by plane.
+  second decoder. For `.lif`, `convert` compares Bio-Formats with liffile plane by plane (section 3.2,
+  step 3 (e)); the two share no code but interpret the same format, so a misreading that both make is not found
+  (section 3.2, "What the three readers share"); every other format is recorded as `not compared`. The second
+  decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
+- `verify` compares a file with what Bio-Formats decodes from the source. When the file was written by a converter
+  that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
+  found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied
   only when the counts match.
 - Raw TCSPC photon streams in `.lif` are not decoded (FLIM_METHODS.md, section 1); FLIM fits use the whole-image decays

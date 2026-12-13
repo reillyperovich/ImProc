@@ -1,0 +1,367 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Tests of the MRC reader's byte order and voxel modes, the optional cross-check with a second reader,
+and the setting session_read.controls (changed after 1.1.0, planned as 1.2.0).
+
+Purpose
+    * Byte order: the same volume written little-endian and big-endian, with and without the machine
+      stamp, gives the same header values and the same voxels; a header that is plausible in neither
+      order is refused with a message naming the stamp. 1.1.0 read every header as little-endian.
+    * Voxel modes: modes 0, 1, 2 and 6 are read in both orders; modes 3, 12 and an unknown mode are
+      refused with a message naming the mode, and make the step `mrc` return 1. A truncated file is
+      still reported as incomplete.
+    * Cross-check: crosscheck_mrc compares the header fields and a SHA-256 of the voxels with a second
+      reader. Here the second reader is a stand-in with the interface of the library mrcfile that
+      parses the file on its own (numpy record dtype), so the comparison logic is tested offline;
+      the test against the real library is skipped where mrcfile is not installed. Without the
+      library the step records the cross-check as "not run" and keeps its exit code.
+    * session_read.controls: a session whose image record holds x and y swapped passes every hard
+      check and fails the layout controls: exit code 1 under `enforce` (the default), 0 under
+      `report` (the behaviour of 1.1.0). Any other value is refused by the configuration check.
+Inputs
+    MRC files of 5 x 4 x 3 voxels and a synthetic session, written by the tests (no microscope data).
+How to run
+    python -m unittest discover -s tests/emproc -t .
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import contextlib
+import importlib.util
+import io
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import synth  # noqa: E402
+from emproc.vem import mrc  # noqa: E402
+from emproc.vem.config import Config, ConfigError  # noqa: E402
+from emproc.vem.steps import load_step, session_read  # noqa: E402
+
+SHAPE = (3, 4, 5)                      # (nz, ny, nx); nx != ny
+VOXEL_NM = (1.5, 2.0, 2.5)             # x, y, z
+STAMP = {"<": b"\x44\x44\x00\x00", ">": b"\x11\x11\x00\x00"}
+TYPE_OF_MODE = {0: "u1", 1: "i2", 2: "f4", 6: "u2", 12: "f2", 3: "i2", 7: "u1"}   # 3: complex, two i2 per voxel
+
+
+def volume(mode: int) -> np.ndarray:
+    """Known voxel values for a mode, shape SHAPE (mode 3: one complex value = two int16 per voxel)."""
+    n = int(np.prod(SHAPE))
+    k = np.arange(n * (2 if mode == 3 else 1))
+    values = {0: k % 251, 1: k * 37 - 400, 2: k * 0.25 - 3.0, 6: (k * 700) % 65535, 12: k * 0.5,
+              3: k - 7, 7: k % 13}[mode]
+    shape = SHAPE + ((2,) if mode == 3 else ())
+    return values.astype(TYPE_OF_MODE[mode]).reshape(shape)
+
+
+def mrc_bytes(mode: int, order: str = "<", machine_stamp: bytes | None = None, map_stamp: bool = True,
+              nx: int | None = None, cut: int = 0) -> bytes:
+    """An MRC file written byte by byte in byte order `order`; machine_stamp None = the stamp of that order."""
+    nz, ny, nx0 = SHAPE
+    nx = nx0 if nx is None else nx
+    h = bytearray(1024)
+    struct.pack_into(order + "4i", h, 0, nx, ny, nz, mode)
+    struct.pack_into(order + "3i", h, 28, nx0, ny, nz)                        # grid sampling
+    struct.pack_into(order + "3f", h, 40, *(n * v * 10 for n, v in zip((nx0, ny, nz), VOXEL_NM)))   # cell, Angstrom
+    struct.pack_into(order + "3i", h, 64, 1, 2, 3)                            # axis order
+    struct.pack_into(order + "i", h, 108, 20140)                              # MRC2014 version
+    if map_stamp:
+        h[208:212] = b"MAP "
+    h[212:216] = STAMP[order] if machine_stamp is None else machine_stamp
+    vol = volume(mode)
+    data = bytes(h) + vol.astype(vol.dtype.newbyteorder(order)).tobytes()
+    return data[: len(data) - cut] if cut else data
+
+
+def run_quiet(fn, *args):
+    """Call a step function with its printed report captured; return (result, console)."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        result = fn(*args)
+    return result, buf.getvalue()
+
+
+class StandInReader:
+    """Stand-in for the library mrcfile: the interface crosscheck_mrc uses (mmap -> header, voxel_size, data).
+
+    It parses the file on its own with a numpy record dtype, takes the byte order from the machine
+    stamp (little-endian when the stamp is not 0x11, as mrcfile does in permissive mode) and reads
+    mode 0 as signed 8-bit, as mrcfile does. `alter` makes it differ: "nz" adds one slice to the
+    header, "voxel" changes one voxel."""
+
+    def __init__(self, alter: str | None = None):
+        self.alter = alter
+        self.opened = []
+
+    def mmap(self, path, mode="r", permissive=False):
+        assert mode == "r" and permissive
+        self.opened.append(str(path))
+        raw = Path(path).read_bytes()
+        o = ">" if raw[212] == 0x11 else "<"
+        dt = np.dtype({"names": ["nx", "ny", "nz", "mode", "mx", "my", "mz", "cx", "cy", "cz", "nsymbt"],
+                       "formats": [o + "i4"] * 7 + [o + "f4"] * 3 + [o + "i4"],
+                       "offsets": [0, 4, 8, 12, 28, 32, 36, 40, 44, 48, 92], "itemsize": 1024})
+        rec = np.frombuffer(raw[:1024], dtype=dt)[0]
+        head = SimpleNamespace(**{k: int(rec[k]) for k in ("nx", "ny", "nz", "mode", "nsymbt")}, dtype=dt)
+        size = SimpleNamespace(x=float(rec["cx"]) / int(rec["mx"]), y=float(rec["cy"]) / int(rec["my"]),
+                               z=float(rec["cz"]) / int(rec["mz"]))
+        code = {0: "i1", 1: "i2", 2: "f4", 6: "u2"}[head.mode]
+        data = np.frombuffer(raw[1024 + head.nsymbt:], dtype=o + code).reshape(head.nz, head.ny, head.nx).copy()
+        if self.alter == "nz":
+            head.nz += 1
+        if self.alter == "voxel":
+            data[1, 2, 3] += 1
+        return contextlib.nullcontext(SimpleNamespace(header=head, voxel_size=size, data=data))
+
+
+class ByteOrder(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="vemproc_mrc_"))          # rule: nothing is deleted
+
+    def write(self, name: str, data: bytes) -> Path:
+        path = self.dir / name
+        path.write_bytes(data)
+        return path
+
+    def test_both_byte_orders_give_the_same_header_and_voxels(self):
+        cases = {"le.mrc": ("<", None, "little", "machine stamp"),
+                 "be.mrc": (">", None, "big", "machine stamp"),
+                 "le_blank.mrc": ("<", b"\0\0\0\0", "little", "machine stamp blank"),
+                 "be_blank.mrc": (">", b"\0\0\0\0", "big", "machine stamp blank")}
+        for mode in (0, 1, 2, 6):
+            hashes = set()
+            for name, (order, stamp, expect, source) in cases.items():
+                with self.subTest(mode=mode, file=name):
+                    path = self.write(f"m{mode}_{name}", mrc_bytes(mode, order, stamp))
+                    hd = mrc.read_mrc_header(path)
+                    self.assertEqual((hd["nx"], hd["ny"], hd["nz"], hd["mode"]), (5, 4, 3, mode))
+                    self.assertEqual((hd["voxel_x_nm"], hd["voxel_y_nm"], hd["voxel_z_nm"]), VOXEL_NM)
+                    self.assertEqual(hd["byte_order"], expect)
+                    self.assertTrue(hd["byte_order_source"].startswith(source), hd["byte_order_source"])
+                    self.assertTrue(hd["complete"] and hd["mode_supported"])
+                    vol = mrc.open_mrc(path)
+                    self.assertEqual(vol.shape, SHAPE)
+                    np.testing.assert_array_equal(np.asarray(vol), volume(mode))
+                    hashes.add(mrc.voxel_sha256(path))
+            self.assertEqual(len(hashes), 1, f"mode {mode}: the voxel hash depends on the byte order")
+
+    def test_big_endian_header_is_not_read_as_little_endian(self):
+        # 1.1.0 unpacked this header as little-endian: nx would have been 83,886,080
+        hd = mrc.read_mrc_header(self.write("be.mrc", mrc_bytes(0, ">")))
+        self.assertEqual((hd["nx"], hd["byte_order"]), (5, "big"))
+
+    def test_unrecognised_stamp_and_implausible_header_is_refused(self):
+        path = self.write("bad.mrc", mrc_bytes(0, "<", machine_stamp=b"\x99\x99\0\0", nx=0))
+        with self.assertRaisesRegex(ValueError, r"byte order unknown: the machine stamp is not recognised \(99 99 00 00\)"):
+            mrc.read_mrc_header(path)
+
+    def test_unrecognised_stamp_with_plausible_header_names_the_stamp(self):
+        hd = mrc.read_mrc_header(self.write("odd.mrc", mrc_bytes(2, ">", machine_stamp=b"\x99\x99\0\0")))
+        self.assertEqual(hd["byte_order"], "big")
+        self.assertIn("not recognised (99 99 00 00)", hd["byte_order_source"])
+        self.assertEqual(hd["machine_stamp"], "99 99 00 00")
+
+    def test_truncated_big_endian_file(self):
+        path = self.write("cut.mrc", mrc_bytes(1, ">", b"\0\0\0\0", cut=7))
+        hd = mrc.read_mrc_header(path)
+        self.assertEqual((hd["byte_order"], hd["complete"], hd["expected_bytes"] - hd["actual_bytes"]), ("big", False, 7))
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            mrc.open_mrc(path)
+
+
+class VoxelModes(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="vemproc_mrc_"))
+
+    def test_modes_not_read_are_refused_with_the_mode_named(self):
+        for mode, words, complete in [(12, "16-bit float", True), (3, "complex signed 16-bit", True),
+                                      (7, "unknown mode", None)]:
+            with self.subTest(mode=mode):
+                path = self.dir / f"mode{mode}.mrc"
+                path.write_bytes(mrc_bytes(mode, ">"))
+                hd = mrc.read_mrc_header(path)
+                self.assertFalse(hd["mode_supported"])
+                self.assertEqual(hd["complete"], complete)          # size known for MRC2014 modes, not for mode 7
+                with self.assertRaisesRegex(ValueError, rf"MRC voxel mode {mode} \({words}.*modes read: 0 "):
+                    mrc.open_mrc(path)
+                with self.assertRaisesRegex(ValueError, rf"expected 8-bit MRC \(mode 0\), got mode {mode}"):
+                    mrc.open_mrc_uint8(path)
+
+    def test_step_fails_on_a_mode_not_read_and_reads_the_others(self):
+        files = {"le_mode0.mrc": mrc_bytes(0, "<"), "be_mode2.mrc": mrc_bytes(2, ">"),
+                 "be_mode6_blank.mrc": mrc_bytes(6, ">", b"\0\0\0\0"), "mode12.mrc": mrc_bytes(12, "<")}
+        code, console, hd = run_mrc_step(self.dir, files)
+        self.assertEqual(code, 1, console)
+        self.assertIn("FAILED: 1 MRC file(s) with a voxel mode that is not read", console)
+        self.assertIn("voxel mode 12 (16-bit float (not read))", console)
+        self.assertNotIn("incomplete or with an unreadable header", console)
+        self.assertEqual(hd.loc["be_mode2.mrc", "byte_order"], "big")
+        self.assertEqual(hd.loc["be_mode6_blank.mrc", "byte_order"], "big")
+        self.assertEqual(bool(hd.loc["mode12.mrc", "mode_supported"]), False)
+        self.assertTrue(hd.drop("mode12.mrc").mode_supported.astype(bool).all())
+        self.assertTrue(hd.complete.astype(bool).all())
+
+    def test_step_passes_on_supported_modes_in_both_orders(self):
+        files = {f"m{m}_{n}.mrc": mrc_bytes(m, o) for m in (0, 1, 2, 6) for n, o in (("le", "<"), ("be", ">"))}
+        code, console, hd = run_mrc_step(self.dir, files)
+        self.assertEqual(code, 0, console)
+        self.assertEqual(sorted(hd.byte_order.unique()), ["big", "little"])
+
+
+def run_mrc_step(base: Path, files: dict, **section) -> tuple[int, str, pd.DataFrame]:
+    """Write `files` into a source folder, run inventory and mrc; return (code, console, header table by file)."""
+    src, work = base / "source", base / "work"
+    src.mkdir()
+    for name, data in files.items():
+        (src / name).write_bytes(data)
+    cfg = Config({"work_dir": str(work), "inventory": {"roots": [str(src)]}, "mrc": dict(section)})
+    cfg.check_step("mrc")
+    assert run_quiet(load_step("inventory").run, cfg)[0] == 0
+    code, console = run_quiet(load_step("mrc").run, cfg)
+    hd = pd.read_csv(work / "mrc" / "mrc_headers.csv")
+    hd["file"] = hd.path.map(lambda p: Path(p).name)
+    return code, console, hd.set_index("file")
+
+
+class CrossCheck(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="vemproc_mrc_"))
+        self.files = {"le_mode0.mrc": mrc_bytes(0, "<"), "be_mode1.mrc": mrc_bytes(1, ">"),
+                      "le_mode2_blank.mrc": mrc_bytes(2, "<", b"\0\0\0\0", map_stamp=False),
+                      "be_mode6.mrc": mrc_bytes(6, ">"), "cut.mrc": mrc_bytes(0, "<", cut=3)}
+
+    def table(self) -> pd.DataFrame:
+        cc = pd.read_csv(self.dir / "work" / "mrc" / "mrc_crosscheck.csv")
+        cc["file"] = cc.path.map(lambda p: Path(p).name)
+        return cc
+
+    def test_agreeing_reader(self):
+        stand_in = StandInReader()
+        with mock.patch.object(mrc, "second_reader", return_value=stand_in):
+            code, console, _hd = run_mrc_step(self.dir, self.files, crosscheck=True)
+        self.assertEqual(code, 1, console)                           # cut.mrc is incomplete: the 1.1.0 failure
+        self.assertIn("FAILED: 1 MRC file(s) incomplete", console)
+        self.assertNotIn("second reader differs", console)
+        cc = self.table()
+        self.assertEqual(sorted(Path(p).name for p in stand_in.opened), sorted(set(self.files) - {"cut.mrc"}))
+        compared = cc[cc.file != "cut.mrc"]
+        self.assertEqual(set(compared.result), {"agree"})
+        self.assertEqual(len(compared), 4 * 10)                     # ten fields per file
+        self.assertEqual(list(cc[cc.file == "cut.mrc"].result), ["not compared"])
+        sha = compared[compared.field == "voxel_sha256"].set_index("file")
+        self.assertEqual(sha.loc["le_mode0.mrc", "improc"], mrc.array_sha256(volume(0)))
+
+    def test_differing_reader_fails_the_step(self):
+        for alter, field in (("nz", "nz"), ("voxel", "voxel_sha256")):
+            with self.subTest(alter=alter):
+                base = Path(tempfile.mkdtemp(prefix="vemproc_mrc_"))
+                files = {k: v for k, v in self.files.items() if k != "cut.mrc"}
+                with mock.patch.object(mrc, "second_reader", return_value=StandInReader(alter)):
+                    code, console, _hd = run_mrc_step(base, files, crosscheck=True)
+                self.assertEqual(code, 1, console)
+                self.assertIn("FAILED: the second reader differs on 4 MRC file(s)", console)
+                cc = pd.read_csv(base / "work" / "mrc" / "mrc_crosscheck.csv")
+                self.assertEqual(set(cc[cc.result == "DIFFER"].field), {field})
+
+    def test_reader_that_cannot_open_a_file_fails_the_step(self):
+        class Refusing:
+            def mmap(self, path, mode="r", permissive=False):
+                raise ValueError("cannot read this file")
+        with mock.patch.object(mrc, "second_reader", return_value=Refusing()):
+            code, console, _hd = run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)}, crosscheck=True)
+        self.assertEqual(code, 1, console)
+        cc = self.table()
+        self.assertEqual(list(cc.result), ["ERROR"])
+        self.assertIn("cannot read this file", cc.second_reader[0])
+
+    def test_without_the_library_the_cross_check_is_not_run(self):
+        files = {k: v for k, v in self.files.items() if k != "cut.mrc"}
+        with mock.patch.object(mrc, "second_reader", return_value=None):
+            code, console, _hd = run_mrc_step(self.dir, files, crosscheck=True)
+        self.assertEqual(code, 0, console)
+        self.assertIn("cross-check NOT RUN: the library mrcfile is not installed", console)
+        cc = self.table()
+        self.assertEqual(list(cc.result), ["not run"] * 4)
+
+    def test_cross_check_is_off_by_default(self):
+        code, console, _hd = run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)})
+        self.assertEqual(code, 0, console)
+        self.assertFalse((self.dir / "work" / "mrc" / "mrc_crosscheck.csv").exists())
+
+    def test_setting_must_be_true_or_false(self):
+        cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {"crosscheck": "yes"}})
+        with self.assertRaisesRegex(ConfigError, "'mrc.crosscheck' must be true or false"):
+            cfg.check_step("mrc")
+
+
+@unittest.skipUnless(importlib.util.find_spec("mrcfile"),
+                     "mrcfile is not installed: it is a new dependency that waits for the maintainer's yes")
+class CrossCheckWithTheLibrary(unittest.TestCase):
+    """The real comparison with mrcfile, on stamped files of both byte orders and the four modes read."""
+
+    def test_library_agrees(self):
+        import mrcfile
+        base = Path(tempfile.mkdtemp(prefix="vemproc_mrc_"))
+        for mode in (0, 1, 2, 6):
+            for order in "<>":
+                with self.subTest(mode=mode, order=order):
+                    path = base / f"m{mode}_{'le' if order == '<' else 'be'}.mrc"
+                    path.write_bytes(mrc_bytes(mode, order))
+                    rows = mrc.crosscheck_mrc(path, mrcfile)
+                    self.assertEqual({r["result"] for r in rows}, {"agree"}, rows)
+
+
+class SessionReadControls(unittest.TestCase):
+    """A layout error that only the controls see: exit code 1 under enforce, 0 under report."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = Path(tempfile.mkdtemp(prefix="vemproc_controls_"))
+        synth.write_session(cls.base / "swapped.ORSSession", corrupt="image_layout")
+
+    def run_step(self, name: str, **section) -> tuple[int, str, pd.DataFrame]:
+        work = self.base / f"work_{name}"
+        cfg = Config({"work_dir": str(work), "session": {"path": str(self.base / "swapped.ORSSession"), "tag": "t"},
+                      "session_read": {"label_controls": 2, **section}})
+        cfg.check_step("session_read")
+        code, console = run_quiet(session_read.run, cfg)
+        return code, console, pd.read_csv(work / "session_read" / "reader_validation_t.csv")
+
+    def check_table(self, checks: pd.DataFrame) -> None:
+        hard, control = checks[checks.kind == "hard"], checks[checks.kind == "control"]
+        self.assertTrue(hard.passed.all(), hard[~hard.passed].to_string())          # the decoding itself is sound
+        self.assertFalse(control.passed.all(), control.to_string())                 # the layout is not
+
+    def test_failed_control_under_enforce_gives_exit_code_1(self):
+        for name, section in (("default", {}), ("enforce", {"controls": "enforce"})):
+            with self.subTest(setting=name):
+                code, console, checks = self.run_step(name, **section)
+                self.check_table(checks)
+                self.assertEqual(code, 1, console)
+                self.assertIn("layout control(s) failed (session_read.controls: enforce", console)
+
+    def test_failed_control_under_report_keeps_exit_code_0(self):
+        code, console, checks = self.run_step("report", controls="report")
+        self.check_table(checks)
+        self.assertEqual(code, 0, console)
+        self.assertIn("reported only (session_read.controls: report)", console)
+
+    def test_other_values_are_refused(self):
+        cfg = Config({"work_dir": str(self.base / "work_x"), "session": {"path": "s.ORSSession"},
+                      "session_read": {"controls": "warn"}})
+        with self.assertRaisesRegex(ConfigError, "'session_read.controls' must be one of: enforce, report"):
+            cfg.check_step("session_read")
+
+
+if __name__ == "__main__":
+    unittest.main()

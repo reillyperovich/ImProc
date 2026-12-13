@@ -99,7 +99,7 @@ redistributes neither.
 | pillow | 13.0.0 / - | PNG output, scale bars, contact sheets | MIT-CMU (P) / HPND (C), the same historical-permission licence family | P, C |
 | PyYAML | 6.0.3 / 6.0.3 | configuration files | MIT | P, C |
 | matplotlib | 3.11.2 / 3.11.2 (`matplotlib-base`) | figures; in the emproc environment only for the figure scripts in `docs/` | Matplotlib licence (PSF-based): PSF-2.0 (C) | P, C |
-| liffile | 2026.2.16 / - | independent Leica `.lif` reader | BSD-3-Clause | P |
+| liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
 | phasorpy | 0.7 / - | FLIM phasor analysis | MIT | P |
 | pypdf | 7.1.0 / - | combined PDF per micrograph | BSD-3-Clause (P metadata; LICENSE text is a three-clause BSD with "The name of the author may not be used") | P |

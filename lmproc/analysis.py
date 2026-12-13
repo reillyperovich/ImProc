@@ -60,7 +60,6 @@ Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
 """
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import json
 import math
@@ -203,8 +202,8 @@ def save_figure(fig, stem: str, title: str, description: str, versions: dict) ->
         p = stem + ext
         _aside(p)
         if ext == ".pdf":
-            md = {"Author": AUTHOR, "Title": title, "Subject": description[:2000], "Creator": sw,
-                  "Keywords": ORCID_URL}
+            md = _prov.pdf_metadata({"Author": AUTHOR, "Title": title, "Subject": description[:2000], "Creator": sw,
+                                     "Keywords": ORCID_URL})   # no creation date: same bytes in every run
         else:
             md = {"Author": AUTHOR, "Title": title, "Description": description[:2000], "Software": sw,
                   "Source": ORCID_URL}
@@ -642,8 +641,9 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     except (OSError, ValueError):
         pass
     ident = input_identity(row)
-    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    common_side = {"author": AUTHOR, "orcid": ORCID_URL, "created_utc": now, "inputs": ident,
+    # no creation time in the side files (since 1.2.0): they are data outputs, identical between runs; the time of
+    # the run is in the run manifest (improc_manifest.json, "run")
+    common_side = {"author": AUTHOR, "orcid": ORCID_URL, "inputs": ident,
                    "software": versions, "lmproc_git_tree": versions.get("git_tree_lmproc"),
                    "analysis_config": {k: v for k, v in acfg.items() if not k.startswith("_")},
                    "analysis_config_file": acfg.get("_block_file"),
@@ -801,7 +801,10 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 # ---------------------------------------------------------------------------
 def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
     """Paths of the raw TCSPC images (liffile LifFlimImage) that ARE or lie
-    BELOW the LIF image `name` (k-th image of that path). LAS X stores the
+    BELOW the LIF image `name` (k-th image of that path; names compared without
+    leading and trailing spaces, lmproc.naming.resolve_image). Raises
+    lmproc.naming.NotFound when that image does not exist: it is never replaced
+    by another image of the same name. LAS X stores the
     raw FLIM data of acquisition 'X' as child element 'X/FLIM'; Bio-Formats
     exposes only 'X'. Nesting is decided on the XML tree itself (the FLIM
     Element is a descendant of X's Element; lmproc.catalog.xml_image_parents,
@@ -809,14 +812,17 @@ def flim_images_of(lif_path: str, name: str, occurrence: int = 0) -> list:
     liffile 2026.2.16 resolves the parent by a case-insensitive path lookup, so
     'a_1/FLIM' can be attributed to a differently-cased image 'A_1'."""
     import liffile
+    from . import naming as nm
     from .catalog import xml_image_parents        # exact, case-sensitive XML nesting
     out = []
     with liffile.LifFile(lif_path) as lf:
         images = list(lf.images)
-        same = [im for im in images if im.path == name]
-        if not same:
-            return []
-        me = same[min(occurrence, len(same) - 1)]
+        paths = [im.path for im in images]
+        hit = nm.resolve_image(paths, name, occurrence)
+        if hit is None:
+            n_same = sum(1 for p in paths if nm.name_key(p) == nm.name_key(name))
+            raise nm.NotFound(nm.not_found_reason(name, occurrence, n_same, os.path.basename(lif_path)))
+        me = images[hit[0]]
         parents = xml_image_parents(images, getattr(lf, "xml_element", None))
         for im in images:
             if type(im).__name__ != "LifFlimImage":
@@ -833,9 +839,13 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print) 
     """FLIM track of one .lif series: {'index', 'skipped', 'errors'}. 'errors' holds the failures that make the
     series not 'ok' (LIF structure unreadable, FLIM module unavailable, a FLIM image that raised); products that
     lmproc.flim reports as not makeable (record with 'skipped') and a series without FLIM data are not errors."""
+    from . import naming as nm
     idx, skipped = [], []
     try:
         imgs = flim_images_of(row["path"], str(row.get("name")), occurrence)
+    except nm.NotFound as e:                      # the image itself is not in the .lif: reported, not guessed
+        return {"index": [], "skipped": [dict(series=base, kind="flim", channel="", reason=str(e)[:400])],
+                "errors": []}
     except Exception as e:
         reason = f"LIF structure not readable: {e!r}"[:300]
         return {"index": [], "skipped": [dict(series=base, kind="flim", channel="", reason=reason)],

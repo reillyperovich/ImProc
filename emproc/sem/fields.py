@@ -15,6 +15,10 @@ Purpose
     Conventional choices (documented in docs/emproc/sem/WORKFLOW.md):
       * Zeiss pixel size: "Image Pixel Size" (ap_image_pixel_size), else "Pixel Size" (ap_pixel_size);
         SmartSEM stores one pixel size, so pixel_size_y_nm = pixel_size_x_nm (square pixels).
+        ap_pixel_size is defined for a 1024-pixel raster, so on a frame of another width the pixel size of
+        the stored image is that value x 1024 / columns (changed after 1.1.0; 1.1.0 used the value as stored).
+        The column pixel_size_scaling then reads "ap_pixel_size x 1024 / <columns>"; it is empty when the
+        value is used as stored (ap_image_pixel_size, Hitachi PixelSize).
       * Zeiss "Serial No." holds the model and the serial number in one value, e.g.
         "<model> <model number>-<serial>". serial_raw keeps it verbatim; instrument = the text
         before the LAST '-', serial = the text after it (TODO: unconfirmed convention). A value
@@ -31,7 +35,11 @@ Purpose
       * Hitachi Date is MM/DD/YYYY (TODO: confirm against Hitachi documentation); a first field
         above 12 is a format_unknown.
     Calibration cross-check: pixel size x columns (rows) against the stored field width (height);
-    calibration_check = mismatch if they differ by more than 0.5 %. What happens to a mismatch is decided
+    calibration_check = mismatch if they differ by more than the tolerance (configuration key
+    catalog.calibration_tolerance, default CALIBRATION_TOLERANCE = 0.005 = 0.5 %; the value used is written
+    to the column calibration_tolerance). Without a stored field width or height the row reads not_checked:
+    a cross-check against the data bar would need the bar's label read from the pixels, which needs text
+    recognition, a dependency the package does not have (TODO). What happens to a mismatch is decided
     by apply_calibration_policy() from the configuration key catalog.on_calibration_mismatch: by default
     the micrograph is treated as uncalibrated (no pixel size is passed on), because the two values in the
     file contradict each other and the software cannot know which one holds.
@@ -40,7 +48,15 @@ Inputs
 Outputs
     normalise(...) -> (values: dict field -> value, missing: list of (field, reason))
 Parameters
-    CALIBRATION_TOLERANCE = 0.005
+    CALIBRATION_TOLERANCE = 0.005 (default of catalog.calibration_tolerance). TODO: the reason for 0.5 % is
+        not recorded. Rounding of the stored values is far smaller (in the public case of paper/README.md,
+        5.825 nm and 5.965 um, the last digit is at most 0.009 % of the value); whether 0.5 % separates sound
+        from faulty micrographs is what brief 10, step 4 of the 1.2.0 plan is to measure, with the tool
+        emproc.sem.tools.calibration_agreement (not yet run on instrument data).
+    RASTER_OF_AP_PIXEL_SIZE = 1024 (columns of the raster for which SmartSEM defines ap_pixel_size). The scaling
+        rests today on one public micrograph (512 columns, 5.825 nm in the header, a stored field width of
+        5.965 um: 11.65 nm after scaling agrees with the field width; paper/README.md). TODO: micrographs of other
+        SmartSEM instruments, software versions and frame widths (emproc.sem.tools.calibration_agreement).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -51,6 +67,7 @@ from emproc.sem import units
 from emproc.sem.zeiss import split_value
 
 CALIBRATION_TOLERANCE = 0.005
+RASTER_OF_AP_PIXEL_SIZE = 1024
 
 CORE_FIELDS = [
     "id", "vendor", "instrument", "serial", "software_version", "file", "sha256", "rows", "cols", "dtype",
@@ -68,7 +85,7 @@ EXTRA_FIELDS = [
     "serial_raw", "pixel_sha256", "source_index", "relpath", "folder", "n_vendor_keys", "metadata_parser",
     "metadata_encoding", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
     "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
-    "status", "message",
+    "status", "message", "calibration_tolerance", "pixel_size_scaling",
 ]
 MICROGRAPH_COLUMNS = CORE_FIELDS + EXTRA_FIELDS
 
@@ -249,16 +266,19 @@ def _special(field: str, key: str, values_by_key: dict, parse, out: dict, missin
     out[field] = v
 
 
-def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int) -> tuple[dict, list[tuple[str, str]]]:
+def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
+              tolerance: float = CALIBRATION_TOLERANCE) -> tuple[dict, list[tuple[str, str]]]:
     """Normalised metadata fields of one micrograph.
 
     values_by_key: vendor key -> raw value text (Zeiss: lower-case keys, value text as written incl.
-    unit; Hitachi: keys as written). Returns (values, missing) where missing is a sorted list of
-    (field, reason) with reason absent | empty | unit_unknown:<key> | format_unknown:<key> |
-    not_recorded_by_vendor | not_applicable:<why>.
+    unit; Hitachi: keys as written). tolerance: relative difference above which the calibration
+    cross-check reads mismatch (catalog.calibration_tolerance). Returns (values, missing) where
+    missing is a sorted list of (field, reason) with reason absent | empty | unit_unknown:<key> |
+    format_unknown:<key> | not_recorded_by_vendor | not_applicable:<why>.
     """
     out: dict = {f: None for f in METADATA_FIELDS}
     out["pixel_size_source_key"] = None
+    out["pixel_size_scaling"] = None
     out["serial_raw"] = None
     codes: dict[str, str] = {}
     if vendor == "zeiss":
@@ -322,6 +342,12 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int) 
     else:
         raise ValueError(f"unknown vendor {vendor!r}")
 
+    # SmartSEM defines ap_pixel_size for a 1024-pixel raster: the pixel of the stored image is that value
+    # x 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm). ap_image_pixel_size is per stored pixel.
+    if (vendor == "zeiss" and out["pixel_size_source_key"] == "ap_pixel_size" and out["pixel_size_x_nm"] is not None
+            and cols):
+        out["pixel_size_x_nm"] = out["pixel_size_x_nm"] * RASTER_OF_AP_PIXEL_SIZE / cols
+        out["pixel_size_scaling"] = f"ap_pixel_size x {RASTER_OF_AP_PIXEL_SIZE} / {cols}"
     # Square pixels: both vendors store one pixel size.
     out["pixel_size_y_nm"] = out["pixel_size_x_nm"]
     if out["pixel_size_x_nm"] is None:
@@ -334,10 +360,13 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int) 
             diffs.append(abs(px * cols / 1000.0 - out["field_width_um"]) / out["field_width_um"])
         if out.get("field_height_um"):
             diffs.append(abs(px * rows / 1000.0 - out["field_height_um"]) / out["field_height_um"])
+    out["calibration_tolerance"] = tolerance
     if diffs:
         out["calibration_rel_diff"] = max(diffs)
-        out["calibration_check"] = "mismatch" if max(diffs) > CALIBRATION_TOLERANCE else "ok"
+        out["calibration_check"] = "mismatch" if max(diffs) > tolerance else "ok"
     else:
+        # TODO: no stored field width or height. A cross-check against the data bar would need the bar's
+        # label (e.g. "1 um") read from the pixels; that needs text recognition, which is not a dependency.
         out["calibration_rel_diff"] = None
         out["calibration_check"] = "not_checked"
     # Both candidate values are kept, whatever is decided: the value of the header key, and the value that the

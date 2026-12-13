@@ -51,13 +51,21 @@ _NUM_UNIT_RE = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?:\s+(.*
 _UNIT_RE = re.compile(r"[^\d=*]{1,12}")
 
 
-def decode_tag(data: bytes) -> str:
-    """Text of the tag bytes: UTF-8 if valid, else cp1252 (as tifffile does); trailing NULs removed."""
+def decode_tag_counted(data: bytes) -> tuple[str, int]:
+    """(text, n_replaced): text of the tag bytes, UTF-8 if valid, else cp1252 (as tifffile does);
+    trailing NULs removed. n_replaced = number of bytes that neither encoding defines (cp1252 leaves
+    0x81, 0x8D, 0x8F, 0x90 and 0x9D undefined); each became U+FFFD in the text, so the caller can
+    report the loss instead of passing altered text on silently."""
     try:
-        text = data.decode("utf-8")
+        return data.decode("utf-8").rstrip("\x00"), 0
     except UnicodeDecodeError:
         text = data.decode("cp1252", errors="replace")
-    return text.rstrip("\x00")
+        return text.rstrip("\x00"), text.count("\ufffd")
+
+
+def decode_tag(data: bytes) -> str:
+    """Text of the tag bytes (see decode_tag_counted); undecodable bytes become U+FFFD."""
+    return decode_tag_counted(data)[0]
 
 
 def split_value(raw: str) -> tuple[str | None, str]:
@@ -78,10 +86,13 @@ def parse_cz_sem_bytes(data: bytes) -> tuple[list[dict], list[str], list[str]]:
     digits and '_'; the next line is its "label = value" line (split at the first '='; if the
     line has no '=', at the first ':'). Lines before the first key line are unnamed values.
     """
-    text = decode_tag(data)
+    text, n_replaced = decode_tag_counted(data)
     entries: list[dict] = []
     unnamed: list[str] = []
     anomalies: list[str] = []
+    if n_replaced:
+        anomalies.append(f"{n_replaced} byte(s) of the tag are neither UTF-8 nor cp1252 text and were replaced "
+                         "by U+FFFD: the values that hold them are not the bytes written by the instrument")
     pending: str | None = None
     for lineno, line in enumerate(text.splitlines(), start=1):
         s = line.strip().strip("\x00")

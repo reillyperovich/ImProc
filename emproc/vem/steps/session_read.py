@@ -30,8 +30,12 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                ROI:       mean image grey level inside minus outside the ROI;
                multi-ROI: fraction of image variance explained by the labels (eta squared).
              Controls are reported with a heuristic verdict (assumed layout at least 3x stronger
-             than the swapped one, or correlation at least 0.2 higher) and do not change the
-             return value: they depend on image content. They need nx != ny.
+             than the swapped one, or correlation at least 0.2 higher). They need nx != ny.
+             What a failed control does is set by session_read.controls:
+               enforce (default since 1.2.0)  the step returns 1 after the tables are written;
+               report                          the control is written and counted, and the return
+                                               value is not changed (the behaviour of 1.1.0: the
+                                               verdict depends on image content).
     not applicable  a control that cannot be computed (e.g. a constant image has no
              correlation); recorded as such, counted neither as passed nor as failed.
     NOT covered here: agreement with what Dragonfly itself exports (orientation conventions,
@@ -43,6 +47,8 @@ Inputs (configuration)
                                   names (or --session / --tag on the command line)
     session_read.label_controls   optional, default 3: number of largest ROIs used for the ROI
                                   control
+    session_read.controls         optional, default enforce: enforce = a failed control makes the
+                                  step return 1; report = it is written and counted only (1.1.0)
     session_read.export_titles    optional; object titles (exact match) to export as TIFF +
                                   export_manifest.csv into <work_dir>/session_read/export_<tag>/
     session_read.macro_file       optional; path of the Dragonfly export macro whose TIFF
@@ -74,6 +80,7 @@ import numpy as np
 import pandas as pd
 
 from emproc.vem import caifz
+from improc import provenance as _prov   # embedding outcome of exported TIFFs (docs/PROVENANCE.md)
 
 ARRAY_ITEM_BYTES = {"CxvArrayDouble": 8, "CxvArrayUnsignedLong": 4, "CxvArrayFloat": 4, "CxvArrayBool": 1}
 OBJECT_COLUMNS = ["cls", "title", "guid", "nx", "ny", "nz", "spacing_x_nm", "spacing_y_nm", "spacing_z_nm",
@@ -148,6 +155,10 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> None:
                    nonzero_voxels_in_array=int(np.count_nonzero(arr)))
         row["file_bytes"] = mod.write_tiff(str(exp / name), arr, sp, dict(kind=kind, title=o["title"], guid=o["guid"]),
                                            kind != "channel")
+        # The export layout keeps a JSON ImageDescription (that of the export macro), which cannot carry the ImProc
+        # record safely: embed_tiff leaves the file unchanged and logs the skip, which the run manifest shows in its
+        # `embedded` field (docs/PROVENANCE.md). The file is covered by the manifest.
+        _prov.embed_tiff(exp / name, "vem", "session-read")
         man.append(row)
         print(f"exported {kind} '{o['title']}' -> {exp / name}")
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
@@ -162,11 +173,13 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> None:
 def run(cfg) -> int:
     """Decode the session, write the object catalogue and the validation table.
 
-    Returns 1 if any hard check failed, else 0.
+    Returns 1 if any hard check failed, or a control failed under session_read.controls: enforce
+    (the default); else 0.
     """
     session, tag = cfg.session_path, cfg.session_tag
     out_dir = cfg.out_dir("session_read")
     n_controls = cfg.get("session_read", "label_controls", 3)
+    controls_mode = cfg.get("session_read", "controls", "enforce")
     checks: list[dict] = []
     rows: list[dict] = []
 
@@ -182,7 +195,15 @@ def run(cfg) -> int:
         print(f"hard checks {sum(c['passed'] for c in hard)}/{len(hard)} passed; "
               f"controls {sum(c['passed'] for c in control)}/{len(control)} passed")
         print(f"wrote {out_dir / f'session_objects_{tag}.csv'} and {out_dir / f'reader_validation_{tag}.csv'}")
-        return 0 if all(c["passed"] for c in hard) else 1
+        failed_controls = [c for c in control if not c["passed"]]
+        if failed_controls and controls_mode == "enforce":
+            print(f"FAILED: {len(failed_controls)} layout control(s) failed (session_read.controls: enforce; "
+                  f"set it to report to keep the exit code, as 1.1.0 did)")
+        elif failed_controls:
+            print(f"{len(failed_controls)} layout control(s) failed; reported only (session_read.controls: report)")
+        if not all(c["passed"] for c in hard):
+            return 1
+        return 1 if failed_controls and controls_mode == "enforce" else 0
 
     # ------------------------------------------------------------------ container
     t0 = time.time()

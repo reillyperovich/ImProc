@@ -61,7 +61,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 import re
-import argparse, json, os, sys, itertools, math, datetime, warnings
+import argparse, json, os, sys, itertools, math, warnings
 import numpy as np
 import pandas as pd
 from scipy.special import erfcx, erfc
@@ -167,8 +167,8 @@ def write_csv(df, path, header_note):
     """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#')."""
     with open(path, "w", encoding="utf-8", newline="") as fh:
         fh.write(f"# {os.path.basename(path)} - {header_note}\n")
-        fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION} on "
-                 f"{datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}\n")
+        # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
+        fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
         fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
         df.to_csv(fh, index=False)
 
@@ -457,23 +457,33 @@ def perpixel_spread(summary_json, phasor_rows):
     """Photon-weighted centroid and covariance of the per-pixel IRF-calibrated phasor.
     Source: LAS X per-pixel 'Phasor Real/Imaginary/Intensity' maps inside the .lif (read-only), 3x3 median
     filter, pixels with >= PIXEL_MIN_PHOTONS photons, calibrated with the fitted-IRF phasor stored by lmproc
-    (phase, modulation) - the same recipe lmproc used for its per-pixel centroid."""
+    (phase, modulation) - the same recipe lmproc used for its per-pixel centroid.
+    A channel for which no spread can be computed gets {'px_note': reason} (maps not stored as exactly one image
+    each, channel outside the map stack, IRF phasor not finite): never an absent value without a reason. A map that
+    cannot be read raises (the caller records it as px_error, which fails the step)."""
     import liffile
     from scipy.ndimage import median_filter
     res = {}
+    chans = [int(c) for c in phasor_rows["channel"]]
     with liffile.LifFile(summary_json["lif_path"]) as lif:
         base = summary_json["image_path"]
         arr = {}
         for nm in ("Phasor Real", "Phasor Imaginary", "Phasor Intensity"):
             ims = [im for im in lif.images if im.path == base + "/" + nm]
             if len(ims) != 1:
-                return res
+                why = (f"per-pixel spread not computed: {len(ims)} images named '{base}/{nm}' in the .lif "
+                       "(exactly 1 needed)")
+                return {c: dict(px_note=why) for c in chans}
             arr[nm] = np.asarray(ims[0].asarray(), dtype=np.float64)
     for _, row in phasor_rows.iterrows():
         c = int(row["channel"]) - 1
         if arr["Phasor Real"].ndim != 3 or c >= arr["Phasor Real"].shape[0]:
+            res[c + 1] = dict(px_note=f"per-pixel spread not computed: channel {c + 1} is not in the LAS X phasor "
+                                      f"map stack (shape {arr['Phasor Real'].shape})")
             continue
         if not (np.isfinite(row["irf_phase_rad"]) and np.isfinite(row["irf_modulation"])):
+            res[c + 1] = dict(px_note="per-pixel spread not computed: the fitted-IRF phasor (phase, modulation) "
+                                      "of this channel is not finite")
             continue
         g = median_filter(arr["Phasor Real"][c], size=3, mode="nearest")
         s = median_filter(arr["Phasor Imaginary"][c], size=3, mode="nearest")
@@ -635,6 +645,14 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
     ev = pd.DataFrame(rows)
+    # A value that no row holds (no __flim_fits.csv, no LAS X map statistics or no phasor table anywhere in the run)
+    # is a column of NA, never an absent column: baseline, shift and reference read these columns by name, and in
+    # 1.1.0 stopped with a KeyError. Each such row already says why (own_fit_quality 'no fit', lasx_note).
+    absent = [c_ for c_ in W_METRICS + ("ph_G", "ph_S") if c_ not in ev.columns]
+    for c_ in absent:
+        ev[c_] = np.nan
+    if absent:
+        log(f"[evidence] no row holds a value for {', '.join(absent)}: columns written as NA")
     log(f"[evidence] rows (acquisition x detector): {len(ev)}; stored decays found: {len(decays)}")
 
     # ---- pulse-resolved two-pulse fits (cached)
@@ -753,6 +771,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             c.append(r["ph_note"])
         if isinstance(r.get("ph_px_error"), str):
             c.append(f"per-pixel phasor maps not read ({r['ph_px_error']}): no per-pixel spread")
+        if isinstance(r.get("ph_px_note"), str):
+            c.append(r["ph_px_note"])
         if r.get("excitation_lines") == "unknown" and isinstance(r.get("decay_file"), str):
             c.append(EXCITATION_NOT_RECORDED + ": the pulses of the stored decay are not attributed to a laser line")
         if isinstance(r.get("assessability"), str) and r["assessability"] != "assessable":
@@ -1084,6 +1104,8 @@ def _shift_stats(row, bid, pts, match):
 
 _ID_COLS = ["item_id", "treatment", "acq_date", "detector", "band", "intensity_channel_index", "layer", "excitation",
             "excitation_config", "line_nm", "line_pct"]
+NOT_A_FLIM_CHANNEL = ("not assessable: expected channel {ch} was not recorded by a FLIM detector (no row in "
+                      "flim_evidence_per_channel.csv)")
 
 def step_shift(qc_dir, out_dir):
     ca, st, flim = load_phase1(qc_dir)
@@ -1095,6 +1117,13 @@ def step_shift(qc_dir, out_dir):
         exp = parse_expected(it["expected_channels"])
         for ch in exp:
             sub = both[(both["item_id"] == it["item_id"]) & (both["intensity_channel_index"] == ch)]
+            if not len(sub):                         # the expected channel was not recorded by a FLIM detector
+                base = {c: np.nan for c in _ID_COLS}
+                base.update(item_id=it["item_id"], treatment=it["treatment"], layer="P", excitation="none",
+                            detector="no FLIM detector", intensity_channel_index=ch,
+                            status=NOT_A_FLIM_CHANNEL.format(ch=ch))
+                rows.append(base)
+                continue
             if not (sub["layer"] == "P").any():      # no pulse-resolved row at all (no stored decay)
                 w = sub[sub["layer"] == "W"]
                 base = {c: (w.iloc[0][c] if len(w) else np.nan) for c in _ID_COLS}
@@ -1114,6 +1143,15 @@ def step_shift(qc_dir, out_dir):
                 for bid, pts in bl:
                     rr = dict(base); rr.update(_shift_stats(r, bid, pts, match)); rows.append(rr)
     sh = pd.DataFrame(rows)
+    # the columns of a comparison exist even where no row was compared: no treated acquisition with an expected
+    # channel, no matching baseline for any value, or only channels that are not assessable (1.1.0: KeyError)
+    for c_ in _ID_COLS + ["status", "phasor_outside_95", "phasor_p", "baseline_id"]:
+        if c_ not in sh.columns:
+            sh[c_] = np.nan
+    if not rows:                                 # no treated acquisition with an expected channel: an empty table, said
+        log("[shift] no treated acquisition with an expected channel: flim_shift_vs_baseline.csv has no rows")
+    elif not (sh["status"] == "compared").any():
+        log("[shift] no value was compared with a baseline: every row of flim_shift_vs_baseline.csv says why (status)")
     sh["layer"] = sh["layer"].map({"P": "pulse-resolved", "W": "whole-histogram (lmproc)"})
     # one verdict per combination (item x detector x layer x excitation): shifted only if beyond EVERY baseline used
     keyc = ["item_id", "detector", "layer", "excitation"]
@@ -1137,7 +1175,11 @@ def step_shift(qc_dir, out_dir):
                          excitation=exc, acq_date=date, excitation_config=cfg, is_expected_channel_of_item=False)
                 d.update(_shift_stats(r, bid + "|leave-one-out", rest, "leave-one-out within its own date + configuration subgroup"))
                 loo.append(d)
-    loo = pd.DataFrame(loo)
+    if not loo:                                  # 1.1.0 stopped here with KeyError 'layer' (no column to group by)
+        log(f"[shift] leave-one-out: no reference subgroup has more than {MIN_N_BASELINE} usable values; "
+            "flim_baseline_leave_one_out.csv has no rows (the false-positive rate of the 95 % region is not estimated)")
+    loo = pd.DataFrame(loo, columns=None if loo else ["item_id", "detector", "band", "layer", "excitation", "acq_date",
+                                                      "excitation_config", "phasor_outside_95"])
     write_csv(loo, os.path.join(out_dir, "flim_baseline_leave_one_out.csv"),
               "STEP 3a check: each reference acquisition tested against the rest of its own baseline subgroup")
     log(f"[shift] wrote flim_shift_vs_baseline.csv ({len(sh)} rows); leave-one-out rows {len(loo)}")
@@ -1281,7 +1323,15 @@ def step_reference(qc_dir, out_dir, table=None, synthetic=False):
             s_ch = sh[(sh["item_id"] == it["item_id"]) & (sh["intensity_channel_index"] == ch)]
             sp = s_ch[s_ch["layer"] == "pulse-resolved"]
             sw = s_ch[(s_ch["layer"] == "whole-histogram (lmproc)")]
-            e_ch = ev[(ev["item_id"] == it["item_id"]) & (ev["intensity_channel_index"] == ch)].iloc[0]
+            e_rows = ev[(ev["item_id"] == it["item_id"]) & (ev["intensity_channel_index"] == ch)]
+            if not len(e_rows):                      # not a FLIM channel: a row that says so (1.1.0: IndexError)
+                why = NOT_A_FLIM_CHANNEL.format(ch=ch)
+                rows.append(dict(item_id=it["item_id"], treatment=it["treatment"], intensity_channel_index=ch,
+                                 reference_mode=sel["mode"], reference_label=sel["label"], reference_table=src,
+                                 parent_protein_context=sel["context"], reference_status="not evaluated: " + why[len("not assessable: "):],
+                                 reference_value_kind="none", row_class=why))
+                continue
+            e_ch = e_rows.iloc[0]
             # ---- whole-histogram values side by side (never enter the flag)
             wh = dict(wh_g=e_ch["ph_G"], wh_s=e_ch["ph_S"], wh_tau_int_ns=e_ch["own_tau_int_ns"], wh_own_fit_quality=e_ch["own_fit_quality"],
                       wh_lasx_meantau_ns=e_ch["lasx_meantau_pw_mean_ns"], wh_fastflim_ns=e_ch["fastflim_pw_mean_ns"],
@@ -1598,7 +1648,7 @@ def step_qcplot(qc_dir, out_dir):
     path = os.path.join(out_dir, "flim_two_pulse_fit_qc.pdf")
     col = {"data": "#444444", "model": "#D55E00", "A": "#0072B2", "B": "#009E73"}
     n_pages = 0
-    with PdfPages(path) as pdf:
+    with PdfPages(path, metadata=_prov.pdf_metadata()) as pdf:   # no creation date (same bytes with --identical-bytes)
         for _, it in flim.iterrows():
             c_it = cache[(cache["item_id"] == it["item_id"]) & (cache["p2_status"] == "fitted")]
             if not len(c_it):

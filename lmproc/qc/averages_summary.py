@@ -20,6 +20,10 @@ Parameters
     averages.organism_names, summary.organism_short_names for labels), --references CSV
 How to run (after avg-build)
     python -m lmproc.qc avg-summary --qc <qc folder> --root <processed root> --config <yaml>
+Exit code
+    0 written; 1 written, but avg_build_log.csv holds a group with status ERROR (named on page 1, at the top of the
+    index page and on stderr). Groups skipped by avg-build (no assessable independent image) are named the same way
+    and do not change the exit code.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os, re, sys, textwrap as tw
@@ -61,7 +65,11 @@ def build_report():
             tf[c_] = tf[c_].astype(object)
     io = tf[tf.independent_observation.map(b)]; tr = io[io.item_role == "treated"].copy(); pc = io[io.item_role == "positive control"]; rf = io[io.item_role == "reference"]
     tr["ev"] = tr.evidence_summary_posthoc.map(SHORT)
-    L = pd.read_csv(os.path.join(AVG, "avg_build_log.csv")); L = L[L.status == "ok"]
+    L_all = pd.read_csv(os.path.join(AVG, "avg_build_log.csv")); L = L_all[L_all.status == "ok"]
+    # groups avg-build did not build are named in the report (page 1 and the index) and on the console; an ERROR
+    # row makes this step return 1 (main), so an incomplete set of documents is never summarised without a word
+    not_built = L_all[L_all.status != "ok"]
+    n_err = int(not_built.status.astype(str).str.startswith("ERROR").sum()); n_skip = len(not_built) - n_err
     dup = pd.read_csv(os.path.join(QC, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
     loo = pd.read_csv(os.path.join(QC, "intensity", "reference_leave_one_out_summary.csv"), dtype=ID_DTYPES)
     rl = pd.read_csv(REFS, comment="#")
@@ -89,7 +97,7 @@ def build_report():
     bg = bg.reset_index(); bg.assign(credit=CREDIT).to_csv(os.path.join(QC, "treatment_flag_summary_by_group.csv"), index=False)
     rat.assign(credit=CREDIT).to_csv(os.path.join(QC, "treatment_flag_summary_ratios.csv"), index=False)
 
-    with PdfPages(os.path.join(QC, "treatment_flag_summary.pdf")) as pdf:
+    with PdfPages(os.path.join(QC, "treatment_flag_summary.pdf"), metadata=_prov.pdf_metadata()) as pdf:   # no creation date
         page = 0
         # ================= page 1: what was asked, what was found =================
         page += 1; fig = newpage(TITLE, page); y = 0.95
@@ -133,6 +141,9 @@ def build_report():
                  f"({', '.join(dd.item_id.astype(str))}) are now treated as copies."
                  + (f" {int(dd.action.astype(str).str.contains('relabelled').sum())} of them carried a label different from the kept copy and took its label." if dd.action.astype(str).str.contains("relabelled").any() else ""), indent="  ")
         y = para(fig, 0.08, y, "- Images of one session are not independent biological replicates (plants and fields per plant are not recorded); all n are images.", indent="  ")
+        if len(not_built):
+            y = para(fig, 0.08, y, f"- Averaged analyses NOT built: {n_err} group(s) with an avg-build error and {n_skip} skipped (no assessable independent image), "
+                     "listed at the top of the index page; they are missing from the counts of page 2 and from the index.", indent="  ")
         para(fig, 0.07, 0.085, "Pages: 2 workflow model; 3 evidence by treatment; then evidence by sampling date (one page per organism), example images, signal relative to the reference maximum, lifetime references and FLIM, open items, and the index of the averaged-analysis PDFs (one per treatment x date x instrument group, in <session>/analysis_AVG/).", fs=7)
         save(pdf, fig); plt.close(fig)
 
@@ -311,6 +322,11 @@ def build_report():
             fig.text(0.07, 0.955, "Index of the averaged-analysis documents", fontsize=11, weight="bold")
             fig.text(0.07, 0.93, f"{'n':>3} {'refs':>4} {'pages':>5}  file in <session>\\analysis_AVG\\", fontsize=5.6, family="monospace", va="top", weight="bold"); return 0.915
         page += 1; fig = newpage(TITLE, page); y = head(fig); last = None
+        for r in not_built.itertuples():
+            if y < 0.06: save(pdf, fig); plt.close(fig); page += 1; fig = newpage(TITLE, page); y = head(fig)
+            fig.text(0.07, y, f"NOT BUILT  {r.session} / {r.family} / {r.label}: {str(r.status)[:110]}", fontsize=5.6,
+                     family="monospace", va="top", color="#B00020" if str(r.status).startswith("ERROR") else "k"); y -= 0.0108
+        if len(not_built): y -= 0.006
         for r in Ls.itertuples():
             if y < 0.06: save(pdf, fig); plt.close(fig); page += 1; fig = newpage(TITLE, page); y = head(fig); last = None
             if r.session != last:
@@ -319,7 +335,10 @@ def build_report():
         save(pdf, fig); plt.close(fig)
     _prov.embed_pdf(os.path.join(QC, "treatment_flag_summary.pdf"), "lmproc", "qc.avg-summary")
     print("pages:", page, "| layout issues:", len(ISSUES)); [print("  ", i) for i in ISSUES[:20]]
-    return dict(pdf=os.path.join(QC, "treatment_flag_summary.pdf"), pages=page, issues=list(ISSUES), by_treatment=bt, by_group=bg, ratios=rat)
+    if len(not_built):
+        print(f"averaged analyses not built: {n_err} with an avg-build error, {n_skip} skipped (named on page 1 and the index page)")
+    return dict(pdf=os.path.join(QC, "treatment_flag_summary.pdf"), pages=page, issues=list(ISSUES), by_treatment=bt, by_group=bg, ratios=rat,
+                not_built=not_built)
 
 def main(argv=None) -> int:
     global QC, ROOT, AVG, REFS, CFG, ORGN, OSHORT
@@ -337,7 +356,13 @@ def main(argv=None) -> int:
     QC, ROOT = a.qc, a.root; AVG = os.path.join(QC, "averages")
     REFS = a.references or (os.path.join(QC, "references", "reference_lifetimes.csv") if os.path.exists(os.path.join(QC, "references", "reference_lifetimes.csv")) else PACKAGED_REFERENCES)
     ORGN = dict(CFG["averages"]["organism_names"]); OSHORT = dict(CFG["summary"]["organism_short_names"])
-    build_report()
+    res = build_report()
+    err = res["not_built"][res["not_built"].status.astype(str).str.startswith("ERROR")]
+    if len(err):
+        print(f"FAILED: the summary covers an incomplete set: {len(err)} group(s) were not built by avg-build "
+              "(avg_build_log.csv; named in the report): " + "; ".join(f"{r.session} / {r.family} / {r.label}: {r.status}"
+                                                                      for r in err.itertuples()), file=sys.stderr)
+        return 1
     return 0
 
 

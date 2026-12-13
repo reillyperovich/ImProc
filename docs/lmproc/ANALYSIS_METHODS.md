@@ -120,7 +120,12 @@ no bar and is listed with the reason.
 Excitation and detection settings are read from vendor metadata only and are never assumed.
 
 **Leica LAS X (`.lif`, read with liffile, XML only).** The image is the LAS X element whose path equals the
-Bio-Formats series name (k-th occurrence for repeated names). For each channel:
+Bio-Formats series name, compared without leading and trailing spaces of each path component (k-th occurrence for
+repeated names, as matched by `catalog`, column `lif_entry`, which counts the tiles of a tile scan; the same
+resolver, `lmproc.naming.resolve_image`, is used by the lifetime track). An image or occurrence that does not exist
+is never replaced by another image of the same name: the series gets rows of kind `spectral_windows` and
+`emission_profile` in `analysis_skipped.csv` (and `flim` for the lifetime track) whose reason names the image, the
+occurrence and how many images of that name the file holds. For each channel:
 
 | Item | Source in the LIF XML |
 |---|---|

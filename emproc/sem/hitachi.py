@@ -78,12 +78,12 @@ def detect_encoding(data: bytes, encodings=SUPPORTED_ENCODINGS) -> tuple[str, st
 
 
 def sniff_sidecar(path: str | os.PathLike, encodings=SUPPORTED_ENCODINGS) -> bool:
-    """True if the first non-empty line of the file is [SemImageFile] (reads at most 256 bytes)."""
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(SNIFF_BYTES)
-    except OSError:
-        return False
+    """True if the first non-empty line of the file is [SemImageFile] (reads at most 256 bytes).
+
+    A file that cannot be opened raises OSError: "unreadable" is not "not a sidecar", so the
+    caller reports it (emproc.sem.steps.catalog writes a warning to errors.csv)."""
+    with open(path, "rb") as fh:
+        head = fh.read(SNIFF_BYTES)
     if head[:2] in (b"\xff\xfe", b"\xfe\xff") or (len(head) >= 4 and head[1:64:2].count(0) >= len(head[1:64:2]) * 0.9):
         head = head[: len(head) // 2 * 2]          # do not cut a UTF-16 code unit in half
     try:

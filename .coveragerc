@@ -1,0 +1,27 @@
+# .coveragerc -- line and branch coverage of the unit tests, reported per arm in continuous integration.
+# Tool  : coverage.py 7.18.0 (Apache-2.0), a test-only tool. It is installed in the CI job only; no environment
+#         or lock file names it.
+# Run   : python -m pip install --no-deps coverage==7.18.0        (once, in the arm's environment)
+#         export COVERAGE_FILE=<a folder outside the clone>/.coverage   (nothing is written inside the clone)
+#         python -m coverage run -m unittest discover -s tests/<suite> [-t .]   (one run per suite)
+#         python -m coverage combine ; python -m coverage report
+# Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+[run]
+branch = true
+# one data file per process, joined by `coverage combine`
+parallel = true
+# measure the Python subprocesses that the tests start (the command lines of the arms)
+patch = subprocess
+source_pkgs = lmproc, emproc, improc
+relative_files = true
+# A test subprocess that imports none of the measured packages would otherwise print warnings on its error
+# stream, which a test that reads that stream could see.
+disable_warnings = module-not-imported, no-data-collected, module-not-measured
+# A test builds a stand-in `lmproc` package under a temporary folder; it is not the toolkit's code, and the
+# folder is gone at report time.
+omit =
+    */stub/lmproc/*
+
+[report]
+precision = 1
+skip_empty = true

@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Failure reporting of the SEmProc readers (failure-path review of package 14, changed after 1.1.0, planned as 1.2.0;
+docs/FAILURE_REVIEW.md rows Z1 and H1).
+
+Purpose
+    * Z1: bytes of a CZ_SEM tag that are neither UTF-8 nor cp1252 text become U+FFFD. Before the change the altered
+      text went on without a word; now reader_notes.csv receives an anomaly that counts the replaced bytes. A tag in
+      valid cp1252 (for example the micro sign 0xB5) gives no such anomaly.
+    * H1: a .txt file that cannot be opened was treated as "not a sidecar", so the image it may describe became
+      tiff_other without a word. Now hitachi.sniff_sidecar raises OSError and the catalogue writes the file as kind
+      text_unreadable with a warning in errors.csv (exit code unchanged: warnings do not fail the step, as for an
+      unreadable TIFF).
+    * H1b: a SmartSEM TIFF whose CZ_SEM tag cannot be read (tifffile drops the tag and only logs it) became
+      tiff_other without a word. The maintainer decided (2026-12-12) that an unreadable source file is skipped with
+      a warning and does not fail the run; the catalogue now lists such a file as kind zeiss_tag_unreadable, with
+      the message of tifffile, and writes a warning to errors.csv.
+Inputs
+    synthetic SmartSEM-like TIFF files and Hitachi sidecars written by emproc/sem/synthetic.py
+How to run
+    python -m unittest discover -s tests/emproc -t .
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import logging
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+try:
+    from . import _helpers as H
+except ImportError:  # run as a script from this folder
+    import _helpers as H  # type: ignore
+
+from emproc.sem import synthetic as synth  # noqa: E402  (in the package since 1.2.0; was tests/emproc/sem/synth.py)
+
+from emproc.sem import hitachi, zeiss  # noqa: E402
+from emproc.sem.tables import read_csv  # noqa: E402
+
+
+class TestZeissTagText(unittest.TestCase):
+    def test_undecodable_bytes_are_reported(self):
+        data = b"AP_WD\r\nWD = 5.000 mm\x81\x8d\r\nAP_MAG\r\nMag = 10.00 K X\r\n"
+        entries, _unnamed, anomalies = zeiss.parse_cz_sem_bytes(data)
+        self.assertEqual([e["key"] for e in entries], ["ap_wd", "ap_mag"])
+        hits = [a for a in anomalies if "replaced by U+FFFD" in a]
+        self.assertEqual(len(hits), 1, anomalies)
+        self.assertTrue(hits[0].startswith("2 byte(s)"), hits[0])
+
+    def test_valid_cp1252_gives_no_anomaly(self):
+        data = b"AP_WIDTH\r\nWidth = 5.965 \xb5m\r\n"                     # 0xB5 = micro sign in cp1252
+        entries, _unnamed, anomalies = zeiss.parse_cz_sem_bytes(data)
+        self.assertEqual(entries[0]["unit"], "µm")
+        self.assertEqual(anomalies, [])
+
+    def test_in_the_catalogue(self):
+        base = Path(tempfile.mkdtemp(prefix="semproc_fail_"))
+        src, work = base / "source", base / "work"
+        synth.write_zeiss(src / "odd.tif", tag=synth.czsem_bytes() + b"AP_NOTE\r\nNote = a\x81b\r\n")
+        cfg = H.write_config(base / "pipeline.yaml", [src], work)
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog"])
+        self.assertEqual(code, 0, out + err)
+        notes = read_csv(work / "catalog" / "reader_notes.csv")
+        self.assertTrue(any("replaced by U+FFFD" in str(r.values()) for r in notes), notes)
+
+
+class TestUnreadableText(unittest.TestCase):
+    def test_sniff_raises_for_an_unreadable_file(self):
+        folder = Path(tempfile.mkdtemp(prefix="semproc_fail_")) / "not_a_file.txt"
+        folder.mkdir()                                  # opening a folder as a file fails on every platform
+        with self.assertRaises(OSError):
+            hitachi.sniff_sidecar(folder)
+
+    def test_catalogue_warns_and_keeps_going(self):
+        base = Path(tempfile.mkdtemp(prefix="semproc_fail_"))
+        src, work = base / "source", base / "work"
+        synth.write_hitachi(src / "hitachi", "vp_0001")
+        synth.write_zeiss(src / "zeiss" / "plain.tif")
+        target = (src / "hitachi" / "vp_0001.txt").resolve()
+        original = hitachi.sniff_sidecar
+
+        def sniff(path, *a, **k):
+            if Path(path).resolve() == target:
+                raise PermissionError(13, "Permission denied", str(path))
+            return original(path, *a, **k)
+
+        cfg = H.write_config(base / "pipeline.yaml", [src], work)
+        with mock.patch.object(hitachi, "sniff_sidecar", side_effect=sniff):
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog"])
+        self.assertEqual(code, 0, out + err)                         # a warning, as for an unreadable TIFF
+        files = {Path(r["file"]).name: r for r in read_csv(work / "catalog" / "files.csv")}
+        self.assertEqual(files["vp_0001.txt"]["kind"], "text_unreadable")
+        self.assertIn("PermissionError", files["vp_0001.txt"]["note"])
+        errs = [r for r in read_csv(work / "catalog" / "errors.csv") if Path(r["file"]).name == "vp_0001.txt"]
+        self.assertEqual(len(errs), 1, errs)
+        self.assertEqual(errs[0]["severity"], "warning")
+        self.assertIn("may be an unrecognised [SemImageFile] sidecar", errs[0]["message"])
+
+
+def damage_cz_sem_tag(path: Path) -> None:
+    """Point the value offset of tag 34118 beyond the end of the file (classic TIFF entry: code, type, count, offset;
+    2 + 2 + 4 + 4 bytes, little-endian as tifffile writes it), as a truncated or overwritten file would."""
+    import tifffile
+
+    with tifffile.TiffFile(path) as tif:
+        entry = tif.pages.first.tags[zeiss.CZ_SEM_TAG].offset
+    raw = bytearray(path.read_bytes())
+    struct.pack_into("<I", raw, entry + 8, len(raw) + 4096)
+    path.write_bytes(bytes(raw))
+
+
+class TestDamagedZeissTag(unittest.TestCase):
+    def test_catalogue_skips_with_a_warning(self):
+        base = Path(tempfile.mkdtemp(prefix="semproc_fail_"))
+        src, work = base / "source", base / "work"
+        synth.write_zeiss(src / "good.tif")
+        damage_cz_sem_tag(synth.write_zeiss(src / "damaged.tif"))
+        handlers_before = list(logging.getLogger("tifffile").handlers)
+        cfg = H.write_config(base / "pipeline.yaml", [src], work)
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog"])
+        self.assertEqual(code, 0, out + err)                         # skipped with a warning: the run does not fail
+        files = {Path(r["file"]).name: r for r in read_csv(work / "catalog" / "files.csv")}
+        self.assertEqual(files["damaged.tif"]["kind"], "zeiss_tag_unreadable")
+        self.assertEqual(files["damaged.tif"]["vendor"], "zeiss")
+        self.assertIn("34118", files["damaged.tif"]["note"])
+        self.assertEqual(files["good.tif"]["kind"], "zeiss_tiff")      # the readable micrograph is processed as before
+        errs = [r for r in read_csv(work / "catalog" / "errors.csv") if Path(r["file"]).name == "damaged.tif"]
+        self.assertEqual(len(errs), 1, errs)
+        self.assertEqual(errs[0]["severity"], "warning")
+        self.assertIn("CZ_SEM tag (34118) present but not readable, so the micrograph is skipped", errs[0]["message"])
+        rows = read_csv(work / "catalog" / "micrographs.csv")
+        self.assertEqual([Path(r["file"]).name for r in rows], ["good.tif"])
+        self.assertEqual(logging.getLogger("tifffile").handlers, handlers_before)   # the capture is removed again
+
+
+if __name__ == "__main__":
+    unittest.main()

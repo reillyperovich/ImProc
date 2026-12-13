@@ -1,0 +1,927 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+lmproc.verify - the comparison of a written OME-TIFF with its decoded source (STEP 2, part 3 "VERIFY").
+
+PURPOSE
+    The functions that decide whether a conversion is verified. They read a written OME-TIFF back with two readers
+    and compare what they find with what the source holds. `lmproc.convert` writes the file and calls them; they
+    write nothing and never change the file they read.
+
+    Moved here unchanged from `lmproc/convert.py` after 1.1.0, so that the comparison can be extended in one
+    module and called on files that `convert` did not write. `lmproc.convert` still provides every name below
+    under its old name, so existing imports keep working.
+
+FUNCTIONS (inputs, outputs, parameters)
+    pixel_sizes_written(info, enrich=None, filled=None) -> {"x", "y", "z": {"um", "source"}}
+        info: the series description of `lmproc.bf.Source.series_info`; enrich: the vendor values of the catalogue;
+        filled: the record of `convert.enrich_metadata`. The pixel size of each axis as the written OME-XML holds
+        it (the Bio-Formats value of the source and, only where Bio-Formats gives none, the vendor value that
+        `convert.enrich_metadata` fills in) and its source ("bioformats", "vendor", "vendor_on_mismatch" or
+        "none"). The only function that decides this value: the read-backs compare with it and the scale bar uses
+        it (since after 1.1.0).
+    expected_physical_um(info, enrich=None, filled=None) -> {"x", "y", "z": micrometres or None}
+        The values of pixel_sizes_written(), without their sources.
+    ome_xml_facts(xml) -> {"channel_names", "physical_um", "units_not_compared"}
+        Channel names and pixel sizes (micrometres) of the first image of an OME-XML text, parsed as XML.
+    verify_with_tifffile(path, info, plane_hashes, band_rows, chans, physical_um=None) -> record
+        Read-back with tifffile: image file directory count, SHA-256 of every plane, data type, Y/X size,
+        presence and parse of the OME-XML, channel names, pixel sizes. tifffile shares no code with Bio-Formats,
+        but it is the library that wrote the file, with the same Deflate codec (imagecodecs, libdeflate): it shows
+        that tifffile reads back what tifffile wrote (see READERS below).
+    verify_with_bioformats(path, info, plane_hashes, band_rows, names, physical_um=None) -> record
+        Read-back with Bio-Formats (OMETiffReader): series count, sizes, plane count, pixel type, samples per
+        pixel, channel names, pixel sizes and the SHA-256 of every plane. Bio-Formats decoded the source too; its
+        TIFF parser and Deflate codec (java.util.zip, zlib) are not those of the writer.
+    ome_xml_write_check(path, given) -> record
+        Check of the write (since after 1.1.0): the OME-XML block read back from disk equals, byte for byte, the
+        text the writer was given (one documented normalisation: the trailing NUL of a TIFF ASCII field). It does
+        not compare with the source; the read-backs do.
+    expected_pixel_facts(source_facts, written=None), compare_pixel_facts(want, got)
+        Dimension order, significant bits, time increment and the unit of every physical size: what the file must
+        hold, and the comparison with what a reader exposes (a fact it does not expose is "not compared").
+    ome_plane_layout(xml, file_name=None) -> {"images", "binary_only", "other_files", "dimension_order",
+                                              "plane_ifd", "planes", "error"}
+        Where each plane (Z, C, T) of the first image is stored, by the TiffData rules of the OME-TIFF
+        specification (IFD, FirstZ/C/T, PlaneCount; without TiffData, IFD i = plane i in DimensionOrder); used by
+        the verify step (lmproc/verify_cli.py) for files that other converters wrote.
+    HARMLESS_CLASSES
+        The differences that do not change the image, each with its reason. The verify step reports them by class
+        and they never fail; `convert` does not use them.
+    verify_with_tifffile / verify_with_bioformats keywords plane_zct and source_gaps_not_compared, and
+    compare_pixel_facts keywords harmless and source_gaps_not_compared: used only by the verify step (planes
+    found by Z, C and T; a value that the source does not state is not compared). `convert` passes none of them.
+    second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True) -> record
+    second_decode_lif(path, info, zct, bf_hashes, uid=None, occurrence=0, lif=None) -> record
+    lif_image_for_series(images, info, uid=None, occurrence=0) -> (image, how, reason)
+        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, which shares no code or
+        codec with Bio-Formats (see READERS below), decodes every plane again (one at a time) and each must give
+        the SHA-256 that Bio-Formats gave. Record {"decoder", "status" ("identical" | "MISMATCH" |
+        "not compared"), "passed" (True | False | None), "reason", ...}; any
+        other format, an image liffile does not give as the same planes, or enabled=False is "not compared"
+        (passed None). `convert` fails on "MISMATCH"; lmproc.tools.crosscheck_lif runs the same comparison.
+    check_pixel_size(info, vendor, ext=None, tolerance=None) -> record
+        The check of the pixel size against the vendor metadata (since after 1.1.0): per axis, the Bio-Formats
+        value against the vendor value that the catalogue read without Bio-Formats' pixel-size code
+        (lmproc.catalog): for a .lif, from the LAS X XML as liffile reads it (parsed with xml.etree; Bio-Formats
+        parses it with javax.xml); for a .vsi, the cellSens "Calibration" entry, which Bio-Formats itself reads
+        into its original metadata and which, in Bio-Formats 8.0.0, comes from the numbers that also set its pixel
+        size (CellSensReader.readTags, tag 2019): for a .vsi the check covers Bio-Formats' step from that entry to
+        the OME pixel size, not its reading of the file. Record
+        {"outcome" ("ok" | "mismatch" | "not_checked"), "tolerance_relative", "tolerance_reason", "vendor_source",
+        "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference", "outcome", "reason"}}};
+        `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused".
+        Tolerance per format (pixel_size_tolerance): .lif 1e-9 (measured on public files) and .vsi 1e-9 (measured
+        on the maintainer's own files; no public .vsi was available); any other format PIXEL_SIZE_REL_TOLERANCE =
+        1e-4, provisional (TODO), used by no check today.
+    Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
+    plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
+    time for large planes (memory bound only; the digest is the same for any band height).
+
+READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, Linux x86-64; Windows and macOS: TODO)
+    Bio-Formats 8.0.0 (decodes the source; read-back with Bio-Formats): Java, the Open Microscopy Environment,
+        LIFReader GPL-2.0-or-later. Reads the pixels of a .lif as raw bytes at the plane's offset (no codec),
+        parses the LAS X XML with javax.xml, inflates TIFF Deflate with java.util.zip (ome.codecs.ZlibCodec;
+        zlib 1.3.2 in this environment).
+    tifffile 2026.3.3 (writes the file; read-back with tifffile): Python, Christoph Gohlke, BSD-3-Clause; TIFF
+        Deflate in both directions with imagecodecs 2026.3.6 (same author) and libdeflate 1.25.
+    liffile 2026.2.16 (second decode of a .lif): Python and NumPy, Christoph Gohlke, BSD-3-Clause; requires NumPy
+        only. Reads the pixels of a .lif as raw bytes at the frame's offset and parses the LAS X XML with
+        xml.etree. No Bio-Formats code. It carries adapted copies of tifffile helpers (9 of its 27 top-level
+        definitions have a namesake in tifffile, none identical); two run on every frame (create_output,
+        product). It imports imagecodecs when installed but uses it, and tifffile, only for XLIF files; a traced
+        frame read of a .lif ran no tifffile or imagecodecs code.
+    Shared by every comparison: ImProc's own code (SHA-256 from hashlib over NumPy arrays in C order; the pairing
+    of planes by Z, C and T) and the operating system's file reads. liffile and Bio-Formats interpret the same
+    format as LAS X writes it, so a misreading of the format that both make is not found by the second decode.
+    Details: docs/lmproc/WORKFLOW.md, section 3.2, "What the three readers share".
+
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+
+import numpy as np
+
+from .bf import Source
+
+_UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
+                "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
+
+
+def _same_size(a, b) -> bool:
+    """Two physical sizes in micrometres are the same value (the XML holds the full decimal form of a double)."""
+    return a is not None and b is not None and math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=0.0)
+
+
+# Where the pixel size written into the OME-XML comes from (conversion.json "physical_size_written", the
+# projection sidecar, scale_bars.csv and the PNG text). "none": no length that converts to micrometres is written.
+PIXEL_SIZE_SOURCES = ("bioformats", "vendor", "vendor_on_mismatch", "none")
+# filled-record key of an axis whose Bio-Formats value was replaced by the vendor value on a mismatch
+# (convert.on_pixel_size_mismatch: vendor; see check_pixel_size)
+REPLACED_ON_MISMATCH = "Pixels.PhysicalSize{AX}(replaced on mismatch)"
+
+
+def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | None = None) -> dict:
+    """The pixel size of each axis as the written OME-XML holds it, and where the value comes from.
+
+    The one place that decides this value: `convert.convert_series` uses it for the read-back comparison and for
+    the value saved for the scale bar, so the bar and the OME-XML always carry the same number.
+
+    Returns {"x" | "y" | "z": {"um": micrometres or None, "source": "bioformats" | "vendor" | "none"}}.
+    Rule (that of `convert.enrich_metadata`): the value of the source as Bio-Formats gives it; only where Bio-Formats
+    gives none, the vendor value that the catalogue parsed (`enrich`) fills the empty field.
+    filled: the record returned by `convert.enrich_metadata` (keys "Pixels.PhysicalSizeX" and so on). When given,
+    the vendor value counts for exactly the axes listed there, that is, for what was written. When None, the rule
+    above is applied to `info` and `enrich`. An axis listed under REPLACED_ON_MISMATCH (the vendor value written
+    over the Bio-Formats value because convert.on_pixel_size_mismatch is `vendor`; since after 1.1.0) has the
+    source "vendor_on_mismatch" and the value enrich["physical_size_<axis>_um"]."""
+    enrich = enrich or {}
+    out = {}
+    for ax in ("x", "y", "z"):
+        key = f"physical_size_{ax}_um"
+        bf = info.get(key)
+        if filled is not None and REPLACED_ON_MISMATCH.format(AX=ax.upper()) in filled:
+            out[ax] = {"um": float(enrich[key]), "source": "vendor_on_mismatch"}
+            continue
+        if filled is not None:
+            vendor = f"Pixels.PhysicalSize{ax.upper()}" in filled
+        else:
+            vendor = bf is None and bool(enrich.get(key))
+        if vendor:
+            out[ax] = {"um": float(enrich[key]), "source": "vendor"}
+        elif bf is not None:
+            out[ax] = {"um": bf, "source": "bioformats"}
+        else:
+            out[ax] = {"um": None, "source": "none"}
+    return out
+
+
+def expected_physical_um(info: dict, enrich: dict | None = None, filled: dict | None = None) -> dict:
+    """The pixel sizes that the written OME-XML must hold, {"x", "y", "z": micrometres or None}: the values of
+    pixel_sizes_written() (the value of the source as Bio-Formats gives it and, only where Bio-Formats gives none,
+    the vendor value that enrich_metadata() fills in)."""
+    return {ax: v["um"] for ax, v in pixel_sizes_written(info, enrich, filled).items()}
+
+
+_S_PER_UNIT = {"s": 1.0, "ms": 1e-3, "µs": 1e-6, "μs": 1e-6, "ns": 1e-9, "ps": 1e-12, "min": 60.0, "h": 3600.0,
+               "d": 86400.0}               # TimeIncrement units with a fixed length in seconds; others are not compared
+
+
+def ome_xml_facts(xml: str) -> dict:
+    """Facts of the first image of an OME-XML block, parsed as XML (so names with characters that XML escapes
+    compare as the names they are).
+
+    channel_names; physical_um: the physical pixel sizes in micrometres (a size whose unit is not in _UM_PER_UNIT
+    is None, with "<axis>:<unit>" in "units_not_compared"); and, since after 1.1.0, dimension_order,
+    significant_bits, time_increment_s (seconds; a unit not in _S_PER_UNIT gives None and "T:<unit>" in
+    "units_not_compared") and units: the unit of each physical size ("x", "y", "z") and of the time increment
+    ("t") as written, or the OME default ("µm", "s") when a value is given without a unit, or None without a value."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml)
+    pixels = next((e for e in root.iter() if e.tag.rsplit("}", 1)[-1] == "Pixels"), None)
+    if pixels is None:
+        raise ValueError("the OME-XML has no Pixels element")
+    names = [e.get("Name") for e in pixels if e.tag.rsplit("}", 1)[-1] == "Channel"]
+    sizes, skipped, units = {}, [], {}
+    for ax in ("X", "Y", "Z"):
+        raw, unit = pixels.get(f"PhysicalSize{ax}"), pixels.get(f"PhysicalSize{ax}Unit", "µm")
+        units[ax.lower()] = None if raw is None else unit
+        if raw is None:
+            sizes[ax.lower()] = None
+        elif unit in _UM_PER_UNIT:
+            sizes[ax.lower()] = float(raw) * _UM_PER_UNIT[unit]
+        else:
+            sizes[ax.lower()] = None
+            skipped.append(f"{ax}:{unit}")
+    raw_t, unit_t = pixels.get("TimeIncrement"), pixels.get("TimeIncrementUnit", "s")
+    units["t"] = None if raw_t is None else unit_t
+    t_s = None
+    if raw_t is not None:
+        if unit_t in _S_PER_UNIT:
+            t_s = float(raw_t) * _S_PER_UNIT[unit_t]
+        else:
+            skipped.append(f"T:{unit_t}")
+    sb = pixels.get("SignificantBits")
+    return {"channel_names": names, "physical_um": sizes, "units_not_compared": skipped,
+            "dimension_order": pixels.get("DimensionOrder"),
+            "significant_bits": None if sb is None else int(sb),
+            "time_increment_s": t_s, "units": units}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Facts of the Pixels element beyond sizes, pixels and names (since after 1.1.0; change plan 1.2.0, package 2)
+# ---------------------------------------------------------------------------------------------------------------
+PIXEL_FACTS = ("dimension_order", "significant_bits", "time_increment_s", "units")
+
+
+def expected_pixel_facts(source_facts: dict | None, written: dict | None = None) -> dict | None:
+    """The facts that the written OME-XML must hold: those of the source (`lmproc.bf.Source.pixel_facts`), with
+    the unit of an axis whose pixel size was filled from the vendor metadata set to the unit it was written in
+    (micrometres; `written` = pixel_sizes_written()). None when the source gives no facts."""
+    if source_facts is None:
+        return None
+    want = {k: source_facts.get(k) for k in PIXEL_FACTS}
+    units = dict(source_facts.get("units") or {})
+    for ax, v in (written or {}).items():
+        if v.get("source") == "vendor":
+            units[ax] = "µm"
+    want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
+    return want
+
+
+def compare_pixel_facts(want: dict | None, got: dict, harmless: dict | None = None,
+                        source_gaps_not_compared: bool = False) -> tuple[dict, bool]:
+    """Compare the facts that a reader exposes (`got`, same keys as PIXEL_FACTS) with the expected ones.
+
+    Returns (record, ok). Per fact: {"expected", "read_back", "same"}. A fact the reader does not expose (key
+    absent from `got`) is recorded as {"not_compared": reason} and does not count as passed or failed. With
+    want None, nothing is compared and the record says so. harmless: {fact: class}; a difference in such a fact
+    is recorded with "harmless": class and does not fail (used by the verify step for the dimension order when
+    the planes are matched by their Z, C and T index; see HARMLESS_CLASSES). source_gaps_not_compared (the verify
+    step): a fact, or the unit of an axis, that the source does not state (expected None) while the file does is
+    recorded as {"expected": None, "read_back": value, "not_compared": reason} and neither passes nor fails;
+    False (convert): compared, as before."""
+    gap = "the source states no value; the value in the file cannot be checked"
+    if want is None:
+        return {"not_compared": "no expected values were given"}, True
+    harmless = harmless or {}
+    rec, ok = {}, True
+    for k in PIXEL_FACTS:
+        if k not in got:
+            rec[k] = {"not_compared": "not exposed by this reader"}
+            continue
+        w, g = want.get(k), got.get(k)
+        if k == "units":
+            sub = {}
+            for ax in ("x", "y", "z", "t"):
+                wa, ga = (w or {}).get(ax), (g or {}).get(ax)
+                if source_gaps_not_compared and wa is None and ga is not None:
+                    sub[ax] = {"expected": None, "read_back": ga, "not_compared": gap}
+                    continue
+                same = wa == ga
+                sub[ax] = {"expected": wa, "read_back": ga, "same": bool(same)}
+                ok &= same
+            rec[k] = sub
+            continue
+        if source_gaps_not_compared and w is None and g is not None:
+            rec[k] = {"expected": None, "read_back": g, "not_compared": gap}
+            continue
+        if k == "time_increment_s":
+            same = (w is None and g is None) or _same_size(w, g)
+        else:
+            same = w == g
+        rec[k] = {"expected": w, "read_back": g, "same": bool(same)}
+        if not same and k in harmless:
+            rec[k]["harmless"] = harmless[k]
+            continue
+        ok &= same
+    return rec, bool(ok)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Where each plane is on disk, from the OME-XML (since after 1.1.0; used by the verify step for files that other
+# converters wrote, whose image file directories need not follow the plane order of the source)
+# ---------------------------------------------------------------------------------------------------------------
+# Differences that do not change the image. The verify step reports them by class and they never fail the check;
+# anything not in this list that differs fails. Each entry states why the class cannot change a pixel or a
+# compared fact.
+HARMLESS_CLASSES = {
+    "compression": "lossless compression of the stored planes: the planes are compared after decoding",
+    "tiling": "tiles or strips of another size: the planes are compared after decoding, as whole planes",
+    "strip_layout": "rows per strip: the planes are compared after decoding, as whole planes",
+    "plane_order_on_disk": "the order of the image file directories, and the DimensionOrder that describes it, "
+                           "when every plane is found by its Z, C and T index (TiffData) and is identical",
+    "creator": "the Creator attribute of the OME-XML and the Software tag: they name the writer, not the image",
+    "rgb_sample_layout": "samples of an RGB plane stored planar (separate) instead of interleaved: compared after "
+                         "reordering to interleaved, the order in which the source is decoded",
+    "bigtiff": "BigTIFF (64-bit offsets) instead of classic TIFF: a container property",
+    "significant_bits_unstated": "no SignificantBits attribute in the file while the source uses every bit of the "
+                                 "pixel type: the attribute is optional in the OME schema (2016-06) and a value "
+                                 "equal to the width of the type says nothing the pixel type does not; a smaller "
+                                 "source value that the file leaves out still fails",
+    "sub_resolutions": "reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record "
+                       "says so",
+}
+
+
+def _zct_of_index(i: int, order: str, sizes: dict) -> tuple:
+    """Z, C, T of plane index `i` for a DimensionOrder such as "XYCZT" (the first letter after XY varies fastest)."""
+    coords = {}
+    for d in order[2:]:
+        coords[d] = i % sizes[d]
+        i //= sizes[d]
+    return coords["Z"], coords["C"], coords["T"]
+
+
+def _index_of_zct(z: int, c: int, t: int, order: str, sizes: dict) -> int:
+    idx, mult = 0, 1
+    for d, v in zip(order[2:], [{"Z": z, "C": c, "T": t}[d] for d in order[2:]]):
+        idx += v * mult
+        mult *= sizes[d]
+    return idx
+
+
+def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
+    """The layout of the planes of an OME-TIFF as its OME-XML describes it.
+
+    Returns {"images": number of Image elements, "binary_only": True when the OME-XML is in a companion file,
+    "other_files": file names (or UUIDs) of other files that TiffData refers to, "dimension_order",
+    "plane_ifd": {(z, c, t): IFD index} for the first image, "planes": number of planes, "error": text or ""}.
+    TiffData rules of the OME-TIFF specification: IFD defaults to 0, FirstZ/C/T to 0; PlaneCount defaults to 1
+    when IFD is given, else to every remaining plane; without TiffData, IFD i holds plane i in DimensionOrder.
+    C counts channels (an RGB channel with three samples is one)."""
+    import xml.etree.ElementTree as ET
+    out = {"images": 0, "binary_only": False, "other_files": [], "dimension_order": None, "plane_ifd": {},
+           "planes": 0, "error": ""}
+    try:
+        root = ET.fromstring(xml)
+    except Exception as err:
+        out["error"] = f"{type(err).__name__}: {err}"[:200]
+        return out
+    tag = lambda e: e.tag.rsplit("}", 1)[-1]                               # noqa: E731
+    out["binary_only"] = any(tag(e) == "BinaryOnly" for e in root)
+    images = [e for e in root if tag(e) == "Image"]
+    out["images"] = len(images)
+    pixels = next((e for e in images[0] if tag(e) == "Pixels"), None) if images else None
+    if pixels is None:
+        out["error"] = "no Image with a Pixels element"
+        return out
+    order = pixels.get("DimensionOrder", "XYZCT")
+    chans = [e for e in pixels if tag(e) == "Channel"]
+    spp = int(chans[0].get("SamplesPerPixel", 1)) if chans else 1
+    sizes = {"Z": int(pixels.get("SizeZ", 1)), "T": int(pixels.get("SizeT", 1)),
+             "C": max(1, int(pixels.get("SizeC", 1)) // max(1, spp))}
+    n = sizes["Z"] * sizes["C"] * sizes["T"]
+    out.update(dimension_order=order, planes=n)
+    root_uuid = (root.get("UUID") or "").strip()
+    tds = [e for e in pixels if tag(e) == "TiffData"]
+    if not tds:
+        out["plane_ifd"] = {_zct_of_index(i, order, sizes): i for i in range(n)}
+        return out
+    for td in tds:
+        uu = next((e for e in td if tag(e) == "UUID"), None)
+        if uu is not None:
+            fn = (uu.get("FileName") or "").strip()
+            val = (uu.text or "").strip()
+            if fn and file_name and fn != file_name:
+                out["other_files"].append(fn)
+            elif not fn and val and root_uuid and val != root_uuid:
+                out["other_files"].append(val)
+        ifd = int(td.get("IFD", 0))
+        start = _index_of_zct(int(td.get("FirstZ", 0)), int(td.get("FirstC", 0)), int(td.get("FirstT", 0)),
+                              order, sizes)
+        pc = td.get("PlaneCount")
+        pc = int(pc) if pc is not None else (1 if td.get("IFD") is not None else n - start)
+        for k in range(pc):
+            if start + k < n:
+                out["plane_ifd"][_zct_of_index(start + k, order, sizes)] = ifd + k
+    out["other_files"] = sorted(set(out["other_files"]))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Check of the write: the OME-XML block on disk is the text the writer was given (since after 1.1.0)
+# ---------------------------------------------------------------------------------------------------------------
+OME_XML_WRITE_CHECK_NORMALISATION = (
+    "one trailing NUL byte removed from the ImageDescription read back: the terminator that the TIFF "
+    "specification requires at the end of an ASCII field, which the writer adds")
+
+
+def ome_xml_write_check(path: str, given: bytes) -> dict:
+    """Read the OME-XML block (ImageDescription of the first image file directory) back from disk as raw bytes
+    and compare it byte for byte with the text the writer was given.
+
+    This checks the WRITE: it shows that the file holds the text the writer was given, not that the text agrees
+    with the source (the read-backs compare the source). The one normalisation is OME_XML_WRITE_CHECK_NORMALISATION.
+    Returns {"check": "ome_xml_write_check", "given_sha256", "read_back_sha256", "given_bytes", "read_back_bytes",
+    "normalisation", "normalisation_applied", "passed"}; "error" names why the block could not be read."""
+    import tifffile
+    given = bytes(given)
+    out = {"check": "ome_xml_write_check", "given_sha256": hashlib.sha256(given).hexdigest(),
+           "given_bytes": len(given), "read_back_sha256": None, "read_back_bytes": None,
+           "normalisation": OME_XML_WRITE_CHECK_NORMALISATION, "passed": False}
+    try:
+        with tifffile.TiffFile(path) as tf:
+            tag = tf.pages[0].tags.get(270)            # ImageDescription
+            if tag is None:
+                out["error"] = "the first image file directory has no ImageDescription"
+                return out
+            fh = tf.filehandle
+            fh.seek(tag.valueoffset)
+            raw = fh.read(tag.count)
+    except Exception as err:                              # a file that cannot be opened passes nothing
+        out["error"] = f"{type(err).__name__}: {err}"[:200]
+        return out
+    applied = raw.endswith(b"\x00")
+    if applied:
+        raw = raw[:-1]
+    out.update(read_back_sha256=hashlib.sha256(raw).hexdigest(), read_back_bytes=len(raw), passed=raw == given,
+               normalisation_applied=bool(applied))
+    return out
+
+
+def _page_hash(p, band_rows: int) -> tuple:
+    """(SHA-256 of a page's samples in C order, interleaved; True when the samples are stored planar)."""
+    h = hashlib.sha256()
+    sep = p.samplesperpixel > 1 and int(p.planarconfig) == 2           # PLANARCONFIG.SEPARATE
+    if p.is_tiled and p.imagelength * p.imagewidth > 64e6:
+        import zarr
+        z = zarr.open(p.aszarr(), mode="r")
+        for y in range(0, p.imagelength, band_rows):
+            a = np.asarray(z[:, y: y + band_rows] if sep else z[y: y + band_rows])
+            a = np.moveaxis(a, 0, -1) if sep else a
+            h.update(np.ascontiguousarray(a.astype(a.dtype.newbyteorder("="))).tobytes())
+    else:
+        a = p.asarray()
+        a = np.moveaxis(a, 0, -1) if sep else a
+        h.update(np.ascontiguousarray(a.astype(a.dtype.newbyteorder("="))).tobytes())
+    return h.hexdigest(), sep
+
+
+def verify_with_tifffile(path: str, info: dict, plane_hashes: list, band_rows: int,
+                         chans: list, physical_um: dict | None = None, pixel_facts: dict | None = None,
+                         plane_zct: list | None = None, source_gaps_not_compared: bool = False) -> dict:
+    """Read the written file back with tifffile and compare it with the source.
+
+    chans: the channel names that the file must hold ([] = none to compare). physical_um: the pixel sizes that
+    it must hold, {"x": .., "y": .., "z": ..} in micrometres; None = those of `info`. Since 1.1.0 the channel
+    names and the VALUES of the pixel sizes decide the result; before 1.1.0 it was only recorded whether they were present.
+    pixel_facts: the dimension order, significant bits, time increment and units that the file must hold
+    (expected_pixel_facts()); None = not compared, and the record says so. Since after 1.1.0 a different number
+    of channel names fails (before, the file passed when every expected name was among the names found).
+    plane_zct: the (z, c, t) of each source plane. None (what convert uses for its own files): image file
+    directory i holds plane i. Given (the verify step): each plane is found by its Z, C and T index through the
+    TiffData of the file's OME-XML (ome_plane_layout), a different DimensionOrder is reported as the harmless
+    class plane_order_on_disk, and a SignificantBits attribute that the file leaves out while the source uses
+    every bit of the pixel type as the harmless class significant_bits_unstated. RGB samples stored planar are
+    compared after reordering to interleaved. source_gaps_not_compared (the verify step): a channel name or a
+    pixel fact that the source does not state is recorded as not compared (compare_pixel_facts); the number of
+    channel names is still compared."""
+    import tifffile
+    out = {"reader": f"tifffile {tifffile.__version__}", "checks": {}}
+    ok = True
+    with tifffile.TiffFile(path) as tf:
+        pages = tf.pages
+        n = len(pages)
+        out["checks"]["ifd_count"] = [n, len(plane_hashes)]
+        ok &= n == len(plane_hashes)
+        if plane_zct is None:
+            where = list(range(min(n, len(plane_hashes))))          # IFD i holds plane i
+            unplaced = []
+        else:
+            lay = ome_plane_layout(tf.ome_metadata or "", os.path.basename(path))
+            where = [lay["plane_ifd"].get(tuple(int(v) for v in zct)) for zct in plane_zct]
+            unplaced = [k for k, w in enumerate(where) if w is None or w >= n]
+            out["checks"]["plane_ifd"] = where
+        bad, planar = [], False
+        for k, ifd in enumerate(where):
+            if k in unplaced:
+                bad.append(k)
+                continue
+            digest, sep = _page_hash(pages[ifd], band_rows)
+            planar |= sep
+            if digest != plane_hashes[k]:
+                bad.append(k)
+        if planar:
+            out["checks"]["rgb_sample_layout"] = "planar (separate); compared after reordering to interleaved"
+        out["checks"]["planes_identical"] = [len(where) - len(bad), len(plane_hashes)]
+        out["checks"]["mismatched_planes"] = bad[:20]
+        if plane_zct is not None:
+            out["checks"]["mismatched_planes_zct"] = [list(plane_zct[k]) for k in bad[:20]]
+            out["checks"]["planes_without_a_directory"] = unplaced[:20]
+        ok &= not bad and len(where) == len(plane_hashes)
+        p0 = pages[0]
+        out["checks"]["dtype"] = [str(p0.dtype), info["pixel_type"]]
+        want = {"float": "float32", "double": "float64"}.get(info["pixel_type"], info["pixel_type"])
+        ok &= str(p0.dtype.newbyteorder("=")) == want
+        out["checks"]["yx"] = [[p0.imagelength, p0.imagewidth], [info["size_y"], info["size_x"]]]
+        ok &= [p0.imagelength, p0.imagewidth] == [info["size_y"], info["size_x"]]
+        ome = tf.ome_metadata or ""
+        out["checks"]["ome_xml_bytes"] = len(ome)
+        out["checks"]["original_metadata_annotations"] = ome.count("OriginalMetadata")
+        out["checks"]["physical_size_x_in_ome"] = 'PhysicalSizeX="' in ome
+        ok &= len(ome) > 0
+        want_px = physical_um if physical_um is not None else expected_physical_um(info)
+        try:
+            facts = ome_xml_facts(ome)
+        except Exception as err:                      # an OME-XML block that cannot be parsed verifies nothing
+            out["checks"]["ome_xml_parsed"] = f"{type(err).__name__}: {err}"[:200]
+            out["checks"]["channel_names_in_ome"] = False
+            ok = False
+        else:
+            out["checks"]["ome_xml_parsed"] = True
+            got = [_no_name(n) for n in facts["channel_names"]]
+            want = [_no_name(n) for n in chans]
+            # [] = no names to compare; otherwise the names are compared one by one, and a different number of
+            # names fails (before, the file passed when every expected name was among the names found)
+            names_ok, gaps = _names_agree(got, want, source_gaps_not_compared)
+            out["checks"]["channel_names_in_ome"] = bool(names_ok)
+            out["checks"]["channel_names_same"] = bool(names_ok)
+            if gaps:
+                out["checks"]["channel_names_not_compared"] = gaps
+            out["checks"]["channel_names"] = facts["channel_names"]
+            if want:
+                out["checks"]["channel_count"] = [len(got), len(want)]
+            ok &= names_ok
+            harmless = None
+            if plane_zct is not None:                 # the verify step: files from other converters
+                harmless = {"dimension_order": "plane_order_on_disk"}
+                full_width = 8 * p0.dtype.itemsize
+                if facts["significant_bits"] is None and (pixel_facts or {}).get("significant_bits") == full_width:
+                    harmless["significant_bits"] = "significant_bits_unstated"
+            rec, facts_ok = compare_pixel_facts(pixel_facts, {k: facts[k] for k in PIXEL_FACTS}, harmless,
+                                                source_gaps_not_compared)
+            out["checks"]["pixel_facts"] = rec
+            ok &= facts_ok
+            px = {}
+            for ax in ("x", "y", "z"):
+                w, g = want_px.get(ax), facts["physical_um"].get(ax)
+                not_compared = any(u.startswith(ax.upper() + ":") for u in facts["units_not_compared"])
+                # a size that the source has must be in the file with the same value; a unit outside the table
+                # is left to the Bio-Formats read-back, which converts every unit
+                same = True if (w is None or not_compared) else _same_size(w, g)
+                px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
+                ok &= same
+            out["checks"]["physical_size_um"] = px
+            if facts["units_not_compared"]:
+                out["checks"]["physical_size_units_not_compared"] = facts["units_not_compared"]
+    out["passed"] = bool(ok)
+    return out
+
+
+def _no_name(n):
+    """None for a channel without a name (None, empty or blank text, or the text "None"), else `n` unchanged."""
+    return None if n is None or str(n).strip() in ("", "None") else n
+
+
+def _names_agree(got: list, want: list, source_gaps_not_compared: bool = False) -> tuple[bool, list]:
+    """(agree, channels not compared). got, want: names after _no_name(). want [] = nothing to compare. By default
+    the lists must be equal (a channel without a name must have none in the file either). source_gaps_not_compared
+    (the verify step): the counts must be equal, a channel that has a name in the source must have the same name,
+    and a channel without a name in the source is not compared (its index is returned)."""
+    if not want:
+        return True, []
+    if not source_gaps_not_compared:
+        return got == want, []
+    if len(got) != len(want):
+        return False, []
+    gaps = [k for k, w in enumerate(want) if w is None and got[k] is not None]
+    return all(w is None or got[k] == w for k, w in enumerate(want)), gaps
+
+
+def ifd_count_bioformats(path: str) -> tuple:
+    """(number of image file directories, "") as the TIFF parser of Bio-Formats counts them in the file, or
+    (None, reason) when it cannot. Independent of the OME-XML, which declares the planes but does not count the
+    directories."""
+    try:
+        from loci.formats.tiff import TiffParser
+        tp = TiffParser(str(path))
+        try:
+            return int(len(tp.getIFDOffsets())), ""
+        finally:
+            tp.getStream().close()
+    except Exception as err:                      # any failure: not compared, with the reason
+        return None, f"{type(err).__name__}: {err}"[:200]
+
+
+def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows: int, names: list,
+                           physical_um: dict | None = None, pixel_facts: dict | None = None,
+                           plane_zct: list | None = None, source_gaps_not_compared: bool = False) -> dict:
+    """Re-open the OME-TIFF with Bio-Formats (the reader used by Fiji/QuPath).
+
+    physical_um: the pixel sizes that the file must hold, in micrometres; None = those of `info`. Since 1.1.0 a
+    pixel size that the source has must read back with the same value; before 1.1.0 the value was only recorded.
+    pixel_facts: as for verify_with_tifffile. Since after 1.1.0 the number of image file directories in the file,
+    counted by the Bio-Formats TIFF parser, must equal the number of planes (before, a file whose last directory
+    was missing passed this read-back when the missing plane was blank).
+    plane_zct: as for verify_with_tifffile; given, each source plane is read from the file at the plane index that
+    Bio-Formats gives for its Z, C and T. source_gaps_not_compared: as for verify_with_tifffile."""
+    out = {"reader": "Bio-Formats OMETiffReader", "checks": {}}
+    ok = True
+    n_ifd, why = ifd_count_bioformats(path)
+    if n_ifd is None:
+        out["checks"]["ifd_count"] = {"not_compared": why}
+    else:
+        out["checks"]["ifd_count"] = [n_ifd, len(plane_hashes)]
+        ok &= n_ifd == len(plane_hashes)
+    with Source(path) as o:
+        out["checks"]["format"] = o.format_name()
+        out["checks"]["series_count"] = o.series_count
+        ok &= o.series_count == 1
+        oi = o.series_info(0)
+        for k in ("size_x", "size_y", "size_z", "size_c", "size_t", "image_count", "pixel_type", "rgb_channel_count"):
+            out["checks"][k] = [oi[k], info[k]]
+            ok &= oi[k] == info[k]
+        out["checks"]["channel_names"] = oi["ome_channel_names"]
+        # A channel without a name reads back as None or as the empty string, and is expected as None, ""
+        # or the text "None"; all of these mean "no name" on BOTH sides. A real name is compared exactly.
+        if source_gaps_not_compared:
+            names_ok, gaps = _names_agree([_no_name(n) for n in oi["ome_channel_names"]],
+                                          [_no_name(n) for n in names], True)
+            if gaps:
+                out["checks"]["channel_names_not_compared"] = gaps
+        else:
+            names_ok = [_no_name(n) for n in oi["ome_channel_names"]] == [_no_name(n) for n in names]
+        out["checks"]["channel_names_same"] = bool(names_ok)
+        ok &= names_ok
+        out["checks"]["physical_size_x_um"] = oi["physical_size_x_um"]
+        want_px = physical_um if physical_um is not None else expected_physical_um(info)
+        px = {}
+        for ax in ("x", "y", "z"):
+            w, g = want_px.get(ax), oi.get(f"physical_size_{ax}_um")
+            same = True if w is None else _same_size(w, g)
+            px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
+            ok &= same
+        out["checks"]["physical_size_um"] = px
+        got_facts = o.pixel_facts(0) if hasattr(o, "pixel_facts") else {}
+        rec, facts_ok = compare_pixel_facts(pixel_facts, got_facts,
+                                            None if plane_zct is None else {"dimension_order": "plane_order_on_disk"},
+                                            source_gaps_not_compared)
+        out["checks"]["pixel_facts"] = rec
+        ok &= facts_ok
+        bad = []
+        n_file = int(oi["image_count"])
+        for i in range(len(plane_hashes)):
+            j = i if plane_zct is None else o.plane_index(0, *[int(v) for v in plane_zct[i]])
+            if not 0 <= j < n_file:
+                bad.append(i)
+                continue
+            h = hashlib.sha256()
+            for y0 in range(0, info["size_y"], band_rows):
+                hh = min(band_rows, info["size_y"] - y0)
+                h.update(np.ascontiguousarray(o.read_plane(0, j, 0, y0, info["size_x"], hh)).tobytes())
+            if h.hexdigest() != plane_hashes[i]:
+                bad.append(i)
+        out["checks"]["planes_identical"] = [len(plane_hashes) - len(bad), len(plane_hashes)]
+        out["checks"]["mismatched_planes"] = bad[:20]
+        if plane_zct is not None:
+            out["checks"]["mismatched_planes_zct"] = [list(plane_zct[k]) for k in bad[:20]]
+        ok &= not bad
+    out["passed"] = bool(ok)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A second decoder of the source (since after 1.1.0; change plan 1.2.0, package 5)
+# ---------------------------------------------------------------------------------------------------------------
+# Bio-Formats decodes the source for the conversion and is also one of the two readers of the written file, so a
+# decoding fault of Bio-Formats would pass both read-backs. For Leica .lif sources the source is decoded a second
+# time with liffile and every plane must give the same SHA-256. liffile shares no code or codec with Bio-Formats
+# (Python and NumPy; its own parse of the LAS X XML; raw bytes at each frame's offset); it is by the author of
+# tifffile and carries adapted copies of some tifffile helpers. A misreading of the format that both decoders make
+# is not found. What the readers share: the module docstring, READERS.
+SECOND_DECODERS = {".lif": "liffile"}         # file extension -> library; other formats: "not compared"
+BF_NUMPY_DTYPES = {"uint8": "uint8", "int8": "int8", "uint16": "uint16", "int16": "int16", "uint32": "uint32",
+                   "int32": "int32", "float": "float32", "double": "float64"}
+
+
+def _open_lif(path: str):
+    """liffile.LifFile(path), opened read-only (a function so that tests can put a stand-in in its place)."""
+    import liffile
+    return liffile.LifFile(path)
+
+
+def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0) -> tuple:
+    """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
+
+    By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else the
+    `occurrence`-th image whose LAS X path equals the Bio-Formats series name, as the catalogue pairs them
+    (lmproc.catalog.lif_structure; occurrence = number of earlier series of the file with the same name;
+    how "name+occurrence"); (None, "none", reason) when neither finds one."""
+    if isinstance(uid, str) and uid.strip():
+        by_uid = [im for im in images if str(getattr(im, "uuid", "") or "") == uid]
+        if len(by_uid) == 1:
+            return by_uid[0], "uuid", ""
+    cands = [im for im in images if getattr(im, "path", None) == info.get("name")]
+    if 0 <= occurrence < len(cands):
+        return cands[occurrence], "name+occurrence", ""
+    return None, "none", (f"no liffile image with UniqueID {uid!r}, and {len(cands)} image(s) with the path "
+                          f"{info.get('name')!r} for occurrence {occurrence}")
+
+
+def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
+                      occurrence: int = 0, lif=None, max_listed: int = 20) -> dict:
+    """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the
+    digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the (z, c, t)
+    of each). `lif`: an open liffile.LifFile (else the file is opened here). One plane is in memory at a time.
+
+    Returns {"decoder", "status", "passed", "reason", "match", "liffile_path", "liffile_dims", "planes",
+    "n_mismatched", "mismatched_planes", "seconds"}:
+      status "identical", passed True: every plane gives the same digest, with the same data type and sizes;
+      status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
+          digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
+      status "not compared", passed None, with the reason: no image found; an image found only by name whose
+          data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; a dimension other than Z,
+          C, T, Y, X and S (for example M, the tiles of a tile scan); or liffile cannot decode the image
+          ("exception" holds its text). A disagreement found before such an exception still fails."""
+    import time
+    t0 = time.time()
+    try:
+        import liffile
+        version = getattr(liffile, "__version__", "unknown version")
+    except ImportError:
+        version = "not installed"
+    rec = {"decoder": f"liffile {version}", "status": "not compared", "passed": None, "reason": "",
+           "match": "none", "planes": 0, "n_mismatched": 0, "mismatched_planes": []}
+
+    def done(**kw):
+        rec.update(kw)
+        rec["seconds"] = round(time.time() - t0, 3)
+        return rec
+    own = lif is None
+    try:
+        lf = _open_lif(path) if own else lif
+    except Exception as err:
+        return done(reason=f"liffile cannot open the file: {type(err).__name__}: {err}"[:300],
+                    exception=f"{type(err).__name__}: {err}"[:300])
+    try:
+        im, how, why = lif_image_for_series(list(lf.images), info, uid, occurrence)
+        rec["match"] = how
+        if im is None:
+            return done(reason=why)
+        dims = tuple(im.dims)
+        rec.update(liffile_path=getattr(im, "path", None), liffile_dims="".join(dims))
+        if getattr(im, "is_flim", False):
+            return done(reason="a FLIM (TCSPC histogram) image: liffile does not give it as the planes that "
+                               "Bio-Formats gives")
+        extra = [d for d in dims if d not in ("Z", "C", "T", "Y", "X", "S")]
+        if extra:
+            return done(reason=f"liffile dimension(s) {extra} (for example M, the tiles of a tile scan) have no "
+                               "counterpart in the planes of one Bio-Formats series")
+        sizes = dict(zip(dims, (int(v) for v in im.shape)))
+        rgb = int(info.get("rgb_channel_count", 1) or 1)
+        want = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // rgb, "T": int(info["size_t"]),
+                "Y": int(info["size_y"]), "X": int(info["size_x"]), "S": rgb}
+        got = {d: sizes.get(d, 1) for d in want}
+        want_dtype = np.dtype(BF_NUMPY_DTYPES.get(info.get("pixel_type"), str(info.get("pixel_type"))))
+        got_dtype = np.dtype(im.dtype).newbyteorder("=")
+        if got != want or got_dtype != want_dtype or len(zct) != len(bf_hashes):
+            what = (f"Bio-Formats sizes {want} and data type {want_dtype}, liffile sizes {got} and data type "
+                    f"{got_dtype}")
+            if how == "uuid":                     # the same image by its UniqueID: the decoders disagree
+                return done(status="MISMATCH", passed=False, reason="the two decoders disagree: " + what)
+            return done(reason="the image found by its path has other sizes or another data type, so the "
+                               "pairing may be wrong: " + what)
+        bad = []
+        n = 0
+        try:
+            for i, (z, c, t) in enumerate(zct):
+                idx = {d: int(v) for d, v in (("Z", z), ("C", c), ("T", t)) if d in sizes}
+                fr = np.ascontiguousarray(im.frame(**idx))
+                fr = fr.astype(fr.dtype.newbyteorder("="), copy=False)
+                digest = hashlib.sha256(fr.tobytes()).hexdigest()
+                n += 1
+                if digest != bf_hashes[i]:
+                    bad.append({"plane": i, "zct": [int(z), int(c), int(t)], "bioformats_sha256": bf_hashes[i],
+                                "liffile_sha256": digest})
+        except Exception as err:
+            text = f"{type(err).__name__}: {err}"[:300]
+            if bad:                               # a disagreement already found stands
+                return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                            mismatched_planes=bad[:max_listed], exception=text,
+                            reason=f"{len(bad)} plane(s) differ before liffile stopped: {text}")
+            return done(reason=f"liffile cannot decode this image: {text}", exception=text, planes=n)
+        if bad:
+            return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                        mismatched_planes=bad[:max_listed],
+                        reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and liffile")
+        return done(status="identical", passed=True, planes=n)
+    except Exception as err:
+        text = f"{type(err).__name__}: {err}"[:300]
+        return done(reason=f"liffile cannot decode this image: {text}", exception=text)
+    finally:
+        if own:
+            try:
+                lf.close()
+            except Exception:
+                pass
+
+
+def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
+                         uid: str | None = None, occurrence: int = 0, enabled: bool = True) -> dict:
+    """The second decode of `convert` for one series: second_decode_lif() for a .lif source; for any other
+    format, or when switched off by the configuration (second_decoder.enabled: false), a record with status
+    "not compared" and the reason. Never "passed" without a comparison (passed None)."""
+    ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
+    lib = SECOND_DECODERS.get(ext)
+    if lib is None:
+        return {"decoder": None, "status": "not compared", "passed": None,
+                "reason": f"no second decoder for {ext or 'files without an extension'} (only "
+                          + ", ".join(f"{e}: {v}" for e, v in SECOND_DECODERS.items()) + ")"}
+    if not enabled:
+        return {"decoder": lib, "status": "not compared", "passed": None,
+                "reason": "switched off by the configuration (second_decoder.enabled: false)"}
+    return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A check of the pixel size against the vendor metadata (since after 1.1.0; change plan 1.2.0, package 1 part b)
+# ---------------------------------------------------------------------------------------------------------------
+# The pixel size that Bio-Formats gives is compared, per axis, with the value that the catalogue read from the
+# vendor metadata without Bio-Formats' pixel-size code (lmproc.catalog: the LAS X dimension description of a .lif
+# through liffile; the cellSens "Calibration" entry of a .vsi, which Bio-Formats itself reads into its original
+# metadata from the numbers that also set its pixel size, so for a .vsi only Bio-Formats' step from that entry to
+# the OME pixel size is checked). Both values follow the convention of the format, so
+# like values are compared (the record names the convention). A wrong value of the decoder is otherwise written,
+# read back and compared with itself.
+PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
+# Relative tolerance per format, each with its reason (recorded with every check). Measured 2026-12-12 with
+# lmproc.tools.pixel_size_agreement (change plan 1.2.0, package 1, step 9): .lif on public files; .vsi on the
+# maintainer's own files on a facility PC, because no public .vsi was available (only pass or fail per tolerance and
+# the data type were reported from that run).
+PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
+    ".lif": 1e-9,
+    ".vsi": 1e-9,
+}
+PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
+    ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
+             "(2026-12-12): relative differences 0 to 2.0e-16 on every axis compared, floating-point rounding, "
+             "because both readers apply length / (N - 1) to the same stored text. 1e-9 is the tolerance of the "
+             "read-back comparison of pixel sizes: about 10^7 times the measured differences, and below "
+             "1 / (N - 1) for any N below 10^9, so the other convention (length / N) always shows."),
+    ".vsi": ("measured on the maintainer's own cellSens files on a facility PC (2026-12-12; no public .vsi was "
+             "available): every one of the 48 series with an axis compared (46 to convert; spinning-disk confocal "
+             "and upright widefield, single planes, colour images, Z stacks, a time series, projections and a "
+             "deconvolved image) agrees within 1e-12; only pass or fail per tolerance was reported. 1e-9 is the "
+             "tolerance of the read-back comparison of pixel sizes. TODO: repeat on a public .vsi when one is "
+             "available."),
+}
+# For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
+# (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
+# a measurement before then.
+PIXEL_SIZE_REL_TOLERANCE = 1e-4
+PIXEL_SIZE_REL_TOLERANCE_REASON = (
+    "provisional (TODO: to be fixed from a measurement; no public file of this format was measured): small enough "
+    "to show a convention that differs by one pixel in 10,000, and large enough for a vendor value stored as "
+    "decimal text with five significant digits (relative rounding at most 5e-5)")
+
+
+def pixel_size_tolerance(ext: str | None) -> tuple:
+    """(relative tolerance, reason) of the pixel-size check for a file extension: the measured value of
+    PIXEL_SIZE_TOLERANCE_BY_FORMAT, else the provisional PIXEL_SIZE_REL_TOLERANCE."""
+    ext = (ext or "").lower()
+    if ext in PIXEL_SIZE_TOLERANCE_BY_FORMAT:
+        return PIXEL_SIZE_TOLERANCE_BY_FORMAT[ext], PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT[ext]
+    return PIXEL_SIZE_REL_TOLERANCE, PIXEL_SIZE_REL_TOLERANCE_REASON
+
+
+_NOT_CHECKED_BY_FORMAT = {
+    ".oif": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
+    ".oib": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
+}
+
+
+def _relative_difference(a: float, b: float) -> float:
+    """|a - b| / max(|a|, |b|): symmetric, 0 for equal values."""
+    m = max(abs(a), abs(b))
+    return 0.0 if m == 0 else abs(a - b) / m
+
+
+def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
+                     tolerance: float | None = None) -> dict:
+    """Compare, per axis (X, Y, Z), the Bio-Formats pixel size of a series with the vendor value.
+
+    info: lmproc.bf.Source.series_info (physical_size_<axis>_um); vendor: enrich["vendor_pixel_size"] of the
+    catalogue row, {"x_um", "y_um", "z_um", "source", "convention", "not_checked": {axis: reason}}, or None.
+    Returns {"outcome": "ok" | "mismatch" | "not_checked", "tolerance_relative", "tolerance_reason",
+    "vendor_source", "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference",
+    "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
+    "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing. The outcome is
+    "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
+    format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
+    vendor = vendor if isinstance(vendor, dict) else None
+    ext = (ext or "").lower()
+    if tolerance is None:
+        tolerance, reason = pixel_size_tolerance(ext)
+    else:
+        tolerance, reason = float(tolerance), "given by the caller"
+    rec = {"tolerance_relative": tolerance, "tolerance_reason": reason,
+           "vendor_source": (vendor or {}).get("source"), "convention": (vendor or {}).get("convention"),
+           "y_dimension": (vendor or {}).get("y_dimension"), "axes": {}}
+    gaps = (vendor or {}).get("not_checked") or {}
+    for ax in ("x", "y", "z"):
+        bf = info.get(f"physical_size_{ax}_um")
+        v = (vendor or {}).get(f"{ax}_um")
+        a = {"bioformats_um": bf, "vendor_um": v, "relative_difference": None}
+        if vendor is None:
+            a.update(outcome="not_checked", reason=_NOT_CHECKED_BY_FORMAT.get(
+                ext, "no vendor value in the catalogue row (no vendor reader of the pixel size for this format, "
+                     "the vendor metadata hold none, or the catalogue was written before this check)"))
+        elif ax in gaps:
+            a.update(outcome="not_checked", reason=gaps[ax])
+        elif v is None:
+            a.update(outcome="not_checked", reason="the vendor metadata hold no value for this axis")
+        elif bf is None:
+            a.update(outcome="not_checked", reason="Bio-Formats gives no value for this axis (where the vendor value "
+                                                   "fills the empty field, it is the only value)")
+        else:
+            d = _relative_difference(float(bf), float(v))
+            a.update(relative_difference=d, outcome="ok" if d <= tolerance else "mismatch", reason="")
+        rec["axes"][ax] = a
+    outs = [a["outcome"] for a in rec["axes"].values()]
+    rec["outcome"] = "mismatch" if "mismatch" in outs else ("ok" if "ok" in outs else "not_checked")
+    return rec

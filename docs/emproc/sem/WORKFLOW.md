@@ -13,7 +13,13 @@ Every table is written by `emproc.sem.tables`: UTF-8, LF, header row, rows sorte
 `format(v, ".10g")`, booleans `true`/`false`, empty cell = no value. Paths inside `work_dir` are
 relative to it; source paths are absolute. The only files with a timestamp are
 `report/run_info.json` and the run manifest `improc_manifest.json` (run id and start time; see
-`docs/PROVENANCE.md`). Two runs over the same sources give byte-identical outputs otherwise (tested).
+`docs/PROVENANCE.md`). Since 1.2.0 the OME-TIFFs and PNGs also carry the ImProc provenance record (tool, version,
+step, citation; for an OME-TIFF the conversion identifier of its source), which by default ends with the run id,
+install id, start time and configuration hash of the run, as in 1.1.0. With `--identical-bytes` (or
+`IMPROC_IDENTICAL_BYTES=1`) the record leaves these four out, and two runs over the same sources give byte-identical
+outputs otherwise (tested). Without the switch, two runs differ only in the records of the OME-TIFFs and PNGs and in
+the column `out_sha256` of `convert/conversion.csv` (tested); pixels and every other table are the same. A run manifest that cannot be written ends the run with exit code 1; `python -m improc verify
+<work_dir>` checks the folder later.
 
 ## 1. catalog
 
@@ -29,7 +35,13 @@ source-relative path with `/`).
 | `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` exists in the same folder |
 | `hitachi_image` | the image named by such a sidecar (TIFF in this release; BMP/JPEG are failed items) |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
-| `tiff_other`, `tiff_unreadable`, `other` | everything else |
+| `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
+| `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
+| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`: warning in `errors.csv`) |
+
+A source file that cannot be read (`tiff_unreadable`, `text_unreadable`, `zeiss_tag_unreadable`) is skipped with a
+warning in `errors.csv`: it is not processed, and the warning does not change the exit code (the maintainer's
+decision for 1.2.0). Read the warnings and the `kind` column of `files.csv` before using a run.
 
 **Duplicates.** SHA-256 of every candidate file. Byte-identical files form one set (`kind file` in
 `duplicates.csv`); the first by (source index, path) is the representative and the only row in
@@ -61,14 +73,15 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 **Normalised core fields** (`micrographs.csv`, then the extra columns `serial_raw, pixel_sha256,
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
-pixel_size_field_width_nm, calibration_decision, status, message`).
+pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
+pixel_size_scaling`; the last two since 1.2.0, unreleased).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: instrument = text before the LAST `-`, serial = text after it (TODO: unconfirmed convention); no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster and is therefore too large by columns/1024 on wider frames: the calibration cross-check below then reports `mismatch`, and no pixel size is passed on for such a micrograph unless the configuration names the value to use (see below and `KNOWN_ISSUES.md` 12) | `PixelSize` (nm) |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. Since 1.2.0 (unreleased); 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
@@ -92,9 +105,16 @@ the field name. `missing_fields.csv` gives every blank field with its reason (`a
 `unit_unknown:…`, `format_unknown:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
-width (height); `calibration_check = mismatch` above 0.5 %, `ok` at or below it, `not_checked` when no
-field width is stored. Both candidate values are kept in every row: `pixel_size_header_nm` (the header
-key) and `pixel_size_field_width_nm` (field width / columns).
+width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when no
+field width is stored. The tolerance is the setting `catalog.calibration_tolerance` (a fraction; default 0.005
+= 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
+to `report/run_info.json`. TODO: the reason for 0.5 % is not recorded; the rounding of the stored values is far
+smaller (5.825 nm and 5.965 µm in the public case of `paper/README.md`: at most 0.009 % per value), and the
+false-refusal and false-acceptance rates at 0.5 % have not been measured. Both candidate values are kept in
+every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
+`pixel_size_field_width_nm` (field width / columns). A micrograph without a stored field width is not checked
+against its data bar either: `databar.py` finds the bar but does not read its length or label, and reading the
+label needs text recognition, which is not a dependency (TODO).
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
 values contradict each other and the file cannot say which holds, so the configuration must:
@@ -112,6 +132,37 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 `calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
 bar or a calibration specimen; the choice applies to every mismatching micrograph of the run.
+
+**What the scaling and the tolerance rest on, and how to measure them** (since 1.2.0, unreleased). The scaling
+of `ap_pixel_size` by 1024 / columns rests on one public micrograph today: a SmartSEM TIFF of 512 columns whose
+header gives 5.825 nm and whose stored field width is 5.965 µm (`paper/README.md`); scaled, the two agree within
+0.05 %; as stored, they differ by a factor of 2. The 1,024-column public micrograph does not test the scaling
+(the factor is 1). TODO: whether that public file lacks `ap_image_pixel_size` was not confirmed (its record names
+the header value, not the key); micrographs of other SmartSEM instruments, software versions and frame widths
+have not been measured. The tolerance stays 0.5 % and its reason TODO until the measurement below has been run on
+instrument data.
+
+The measurement reads only `micrographs.csv` (no image, no header):
+
+```bat
+python -m emproc.sem.tools.calibration_agreement --catalog <work_dir>/catalog/micrographs.csv [--catalog ...] --out <folder outside the repository> [--tolerance 0.005] [--tolerances 0.0001,0.001,0.005,0.01,0.05]
+```
+
+Per micrograph, `calibration_agreement.csv`: the header pixel size and the key it came from, whether it was
+scaled and the value as stored, the columns and rows, the field width and height, the pixel size each implies,
+the relative difference to each and the larger of the two (the value of `calibration_rel_diff`), the same
+without the scaling, and the outcome at `--tolerance` (`ok`, `mismatch`, `not_checked` without a header pixel
+size or a stored field width or height, `not_read` for a micrograph the catalogue could not read). This table
+names the files: keep it with the data. `calibration_agreement_summary.json` and the printed lines hold, per
+family (column `vendor`), key, scaling and column count, the number of micrographs and of those compared, the
+outcome counts, the largest relative difference, the number above each of `--tolerances` and, for scaled
+groups, how many would be within `--tolerance` without the scaling: no path, file name, id, instrument, serial
+number or value of a pixel size or a field width, so that a run on data that must stay private can be reported
+by its printed lines alone. A micrograph found again (the same SHA-256 in another catalogue, or the second file
+of a paired Hitachi twin) is listed but counted once. Exit code 0 every micrograph compared within
+`--tolerance` (default 0.5 %); 1 at least one mismatch, or nothing compared; 2 wrong input (a catalogue that
+cannot be read, lacks a column, was written before the scaling, or holds a number that is not one; a tolerance
+outside 0 < v < 1; `--out` inside the code repository). An earlier output is moved to `_superseded/`.
 
 ### Data-bar algorithm (`emproc/sem/databar.py`, method `row_stats_v2`)
 
@@ -201,11 +252,12 @@ For every `ok` micrograph: re-reads the source frame and checks its pixel SHA-25
 catalogue; writes `tif/<id>.ome.tif` with tifffile — the full stored frame, same dtype, zlib (or
 no) compression; OME-XML (2016-06) with `PhysicalSizeX/Y` in µm copied from the vendor pixel size
 (omitted when there is none), every vendor key as `<M K="key">label = value</M>` in one
-MapAnnotation (namespace `emproc.sem/vendor-metadata`), the data bar as ROI `Rectangle` (X 0,
+MapAnnotation (namespace `emproc.sem/vendor-metadata`), the ImProc record in a second MapAnnotation
+(namespace `improc-provenance/2`, since 1.2.0), the data bar as ROI `Rectangle` (X 0,
 Y first row, full width, rows to the bottom). The XML is UTF-8 with literal non-ASCII characters
 (see below); XML-forbidden control characters are replaced by U+FFFD and counted. No UUID or date
-is written. Read-back check: pixel SHA-256, physical size (same text), OME recognised, MapAnnotation
-entry count, and an offline structural check of the ImageDescription bytes (`ometiff.check_structure`:
+is written. Read-back check: pixel SHA-256, physical size (same text), OME recognised, entry count of
+the vendor MapAnnotation, and an offline structural check of the ImageDescription bytes (`ometiff.check_structure`:
 UTF-8, XML declaration, `</OME>` at the end, no numeric character reference, OME 2016-06
 namespace, one Image / Pixels / Channel, one TiffData IFD 0, µm units, unique IDs, no dangling
 ROIRef / AnnotationRef; column `ome_structure`). Any difference makes the item fail.
@@ -264,8 +316,8 @@ field width (it is ≥ `scale_bar_fraction[0]` for 1-2-5 and 0.10–0.25); bar l
 round(L / displayed pixel size); drawn bottom right, white on a black box, with a built-in 5 × 7
 bitmap font. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
 rounding error. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
-unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no
-text/time chunks).
+unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
+text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2.0).
 
 ## 4. analyse
 
@@ -287,7 +339,8 @@ amplitude. These are descriptive, not calibrated, measures.
 used, WD, detector, vacuum/pressure, probe current, dwell, averaging, noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
 metadata hold no value) and `run_info.json` (versions, configuration SHA-256, steps, code commit
-read from `.git` when available, timestamp).
+read from `.git` when available, timestamp; since 1.2.0, unreleased, also `calibration_tolerance` and
+`on_calibration_mismatch`).
 
 ## Guarantees and limits
 
@@ -295,9 +348,9 @@ read from `.git` when available, timestamp).
 |---|---|---|
 | sources read-only | files opened `rb`; census (size, mtime, SHA-256) before/after; run with every source file read-only | yes |
 | lossless conversion | read-back pixel SHA-256 equals the source | yes |
-| calibration traceable | pixel size copied with its unit; field-width cross-check; on a mismatch > 0.5 % no pixel size is passed on and the run ends with exit code 1, unless the configuration names the value to use | yes |
+| calibration traceable | pixel size copied with its unit (`ap_pixel_size` scaled to the stored raster); field-width cross-check; on a mismatch above `catalog.calibration_tolerance` (default 0.5 %) no pixel size is passed on and the run ends with exit code 1, unless the configuration names the value to use | yes |
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
-| deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json and improc_manifest.json | yes (two runs, identical bytes) |
+| deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |
 
 Limits: no calibration-specimen check; multi-frame TIFFs are only listed; Hitachi BMP/JPEG images
 are failed items in this release; RGB or multi-sample frames are failed items; image-quality measures are

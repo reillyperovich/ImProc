@@ -18,7 +18,11 @@ Purpose
     then falls back from OMETiffReader to TiffDelegateReader and reports PhysicalSizeX = 1 (found
     by bisection against a tifffile ome=True control; see docs/emproc/sem/WORKFLOW.md).
     Characters that XML 1.0 forbids (control characters) are replaced by U+FFFD, counted and
-    reported. No UUID, date or host name is written, so two runs give identical bytes.
+    reported. No UUID, date or host name is written by this module.
+    Since 1.2.0 write(..., record=...) adds the ImProc provenance record (improc.provenance, schema
+    improc-provenance/2) as a second MapAnnotation; by default the record carries the run id and start time
+    of the run, and with --identical-bytes it holds none, so the bytes are identical between runs. It is kept
+    only if check_structure() accepts the XML with it.
     verify() reads the file back and compares the pixel SHA-256 and the physical pixel size.
 Inputs
     numpy 2-D array, pixel size (um or None), vendor key/value pairs, data-bar rows
@@ -43,6 +47,7 @@ import numpy as np
 
 from emproc.sem import __version__
 from emproc.sem.tables import pixel_sha256
+from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 NAMESPACE = "emproc.sem/vendor-metadata"
 OME_NS = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
@@ -122,8 +127,9 @@ def build_ome_xml(name: str, frame_shape: tuple[int, int], dtype: str, px_um: fl
 
 def write(path: str | os.PathLike, frame: np.ndarray, *, name: str, px_um: float | None,
           channel_name: str, pairs: list[tuple[str, str]] | None, databar: tuple[int, int] | None,
-          compression: str = "zlib", description: str = "") -> dict:
-    """Write `frame` unchanged as a one-plane OME-TIFF (see module header)."""
+          compression: str = "zlib", description: str = "", record: dict | None = None) -> dict:
+    """Write `frame` unchanged as a one-plane OME-TIFF (see module header). record: the ImProc provenance
+    record to embed (improc.provenance.record), or None for none."""
     import tifffile
 
     if frame.ndim != 2:
@@ -131,8 +137,11 @@ def write(path: str | os.PathLike, frame: np.ndarray, *, name: str, px_um: float
     xml, replaced = build_ome_xml(name, frame.shape, str(frame.dtype), px_um, px_um, channel_name, pairs,
                                   databar, description)
     comp = None if compression == "none" else "zlib"
+    data = xml.encode("utf-8")
+    if record is not None:                 # kept only if the structural check still passes (else logged, left out)
+        data = _prov.embed_ome_xml(data, record, validate=lambda x: not check_structure(x))
     # bytes: tifffile writes them unchanged (a str description must be 7-bit ASCII)
-    tifffile.imwrite(path, frame, description=xml.encode("utf-8"), metadata=None, photometric="minisblack",
+    tifffile.imwrite(path, frame, description=data, metadata=None, photometric="minisblack",
                      compression=comp, software=f"emproc.sem {__version__}")
     return {"xml_replaced_chars": replaced}
 
@@ -216,6 +225,14 @@ def check_structure(data: bytes) -> list[str]:
     return problems
 
 
+def vendor_map_entries(xml: str) -> int:
+    """Number of M entries in the MapAnnotation(s) of NAMESPACE (the vendor keys); the provenance record's
+    annotation (another namespace) is not counted. Before 1.2.0 every M entry of the XML was counted."""
+    root = ET.fromstring(xml.encode("utf-8") if isinstance(xml, str) else xml)
+    return sum(1 for ann in root.iter(f"{{{OME_NS}}}MapAnnotation") if ann.get("Namespace") == NAMESPACE
+               for _m in ann.iter(f"{{{OME_NS}}}M"))
+
+
 def verify(path: str | os.PathLike, expected_sha: str, px_um: float | None) -> dict:
     """Read the OME-TIFF back; compare pixel SHA-256 and physical pixel size with the source."""
     import tifffile
@@ -232,7 +249,7 @@ def verify(path: str | os.PathLike, expected_sha: str, px_um: float | None) -> d
     else:
         phys_ok = (x is not None and y is not None and unit == "\u00b5m"
                    and _num(x) == _num(px_um) and _num(y) == _num(px_um))
-    n_map = len(re.findall(r"<M K=", xml))
+    n_map = vendor_map_entries(xml) if xml else 0
     return {"pixel_sha256": sha, "pixel_match": sha == expected_sha, "physical_size_x_um": x,
             "physical_size_y_um": y, "physical_match": phys_ok, "is_ome": is_ome, "n_map_entries": n_map,
             "shape": tuple(arr.shape), "dtype": str(arr.dtype), "structure_problems": check_structure(raw)}

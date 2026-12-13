@@ -4,7 +4,7 @@
 lmproc.report - STEP 4. Tables that document exactly what happened.
 
 Written to <work_dir>/reports/:
-    conversion_log.csv        one row per series: status, verification, size, time
+    conversion_log.csv        one row per series: status, verification, size, time, pixel-size check
     worked_up_images.csv      the final list of processed images (e.g. for a
                               results appendix): folder, image, source, instrument,
                               dimensions, channels, pixel size, date, files; only
@@ -110,6 +110,22 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(fdi, columns=cols)
 
 
+def _pixel_size_check_columns(chk) -> dict:
+    """Columns of conversion_log.csv for the check of the pixel size against the vendor metadata
+    (lmproc.verify.check_pixel_size; since after 1.1.0): the outcome, the policy, and per axis X and Y both values
+    and their relative difference. A record written before the check gives 'not recorded' and empty values."""
+    if not isinstance(chk, dict):
+        return {"pixel_size_check": "not recorded", "pixel_size_policy": "",
+                **{f"pixel_size_{ax}_{k}": "" for ax in ("x", "y")
+                   for k in ("bioformats_um", "vendor_um", "relative_difference")}}
+    out = {"pixel_size_check": chk.get("outcome", ""), "pixel_size_policy": chk.get("policy", "")}
+    for ax in ("x", "y"):
+        a = (chk.get("axes") or {}).get(ax) or {}
+        for k in ("bioformats_um", "vendor_um", "relative_difference"):
+            out[f"pixel_size_{ax}_{k}"] = "" if a.get(k) is None else a[k]
+    return out
+
+
 def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     rd = os.path.join(wd, "reports")
@@ -131,7 +147,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
-            seconds=d.get("seconds", {}).get("total")))
+            seconds=d.get("seconds", {}).get("total"),
+            **_pixel_size_check_columns(v.get("pixel_size_check"))))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
             chans = d["channels"]                 # as written at conversion (CSMIP names: lmproc/csmip.py)

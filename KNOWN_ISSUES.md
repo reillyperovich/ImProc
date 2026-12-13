@@ -1,65 +1,58 @@
-# Known issues in ImProc 1.1.0
+# Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in this release. Each entry
-states what happens, what the user sees, and what to do until it is fixed. Entries leave this file when a
-release fixes them; the fix is then recorded in [CHANGELOG.md](CHANGELOG.md). The numbers of the other entries do
-not change, so that a number quoted elsewhere keeps pointing at the same issue.
+This file lists what is known not to work as documented, or not to be checked yet, in the release after 1.1.0
+(unreleased, planned as 1.2.0; its changes are under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
+**Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
+**Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
+changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
+same issue.
+
+Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the exit code or an output name of a run
+that worked in 1.1.0, with what the user sees and what to do.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
 
-Fixed in 1.1.0 and no longer listed: entry 4 (two metadata checks of `convert` did not decide the result). Entry
-12 is rewritten: a pixel size that disagrees with the stored field width is no longer passed on.
+## Open in this release
 
-## LmProc (light microscopy)
+### LmProc (light microscopy)
 
-### 1. Leica LAS X tile scans: tiles 2 to N have no channel metadata
+#### 1. Leica LAS X tile scans: tiles 2 to N have no channel metadata where their channel count differs
 
-- What happens: LAS X stores a tile scan as one image with a tile dimension. Bio-Formats lists it as N series
-  that share one name. `catalog` matches the k-th series of a name to the k-th LAS X image of that name, so every
-  tile after the first finds no match.
-- What the user sees: for those series, channel role `UNKNOWN` with rule `no-name;lif-xml-mismatch(...)` in
-  `channel_table.csv`; no detector, dye, display colour or LIF identifier; grey PNGs labelled `unnamed`. These
-  series also take no part in the LIF duplicate detection, which needs the LIF identifier.
+- Changed in this release: `catalog` matches the k-th series of a name to the LAS X image it belongs to, counting
+  the tiles of each image. Tiles 2 to N inherit the channel descriptions of tile 1 of the same scan when the
+  channel counts are equal, and their channel rule says so (`lif-tile(t of N; channel descriptions of tile 1)`).
+  See [CHANGELOG.md](CHANGELOG.md).
+- Still open: where tile 1 and the scan's descriptions have different channel counts, tiles 2 to N keep the
+  1.1.0 behaviour: channel role `UNKNOWN` with rule `lif-xml-mismatch(0 descriptions vs C channels)` in
+  `channel_table.csv`, no detector, dye or display colour, grey PNGs labelled `unnamed`. Tiles 2 to N carry no
+  LIF identifier and take no part in the LIF duplicate detection. The change was checked on synthetic tile scans
+  only; TODO: a real LAS X tile scan.
 - Pixel data: not affected. Each tile is converted and verified plane by plane (SHA-256) like any other series.
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-### 2. Leica LAS X image names with leading or trailing spaces are not matched
+#### 5. The independent check of the pixel size covers X and Y of `.lif` and `.vsi` files only
 
-- What happens: LAS X keeps a trailing space in an image name (for example `R1` followed by a space);
-  Bio-Formats reports the name without it. The name comparisons in `catalog` (channel metadata) and in
-  `analyse` (spectral detection windows, FLIM data) are exact.
-- What the user sees: as in issue 1 for every series of such an image, including the first tile. For FLIM, the
-  acquisition is treated as having no FLIM data: no lifetime output and no row in `analysis_skipped.csv`.
-- Until fixed: rename the image in LAS X before export (no leading or trailing space), or check
-  `channel_table.csv` for `UNKNOWN` roles after `catalog` and before `convert`.
+- Changed in this release: the scale bar and the OME-XML take their pixel size from one function
+  (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
+  `conversion.json` (`physical_size_written`), in `scale_bars.csv` and `scale_bar_missing.csv` (column
+  `physical_size_x_source`) and in the PNG text (`PixelSize_source`, `ScaleBar_calibration`). `convert` compares
+  the Bio-Formats X and Y pixel size with the vendor value read without Bio-Formats' pixel-size code (`.lif`: the
+  LAS X dimension description; `.vsi`: the cellSens `Calibration` entry) and records both
+  (`verification.pixel_size_check`, `conversion_log.csv`). On a mismatch, `convert.on_pixel_size_mismatch`
+  decides: `refuse` (default; not verified), `ome` or `vendor`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
+- Still open: the tolerance (1e-9) of `.lif` was measured on public and on the maintainer's own files, that of
+  `.vsi` on the maintainer's own files only (no public `.vsi` was available; TODO). Most FLIM-analysis images of a
+  LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
+  1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. Z is not
+  compared (a `.lif` takes it from `dblStepSize`); FluoView `.oif`/`.oib` and every other format are not checked
+  (TODO); for a `.lif` both readers apply the same rule to the same stored length, so the check finds a decoding or
+  parsing fault, not a calibration error of the instrument. A catalogue written before the check carries no
+  vendor value (`not_checked` until `catalog` runs again). Projections converted with 1.1.0 or earlier record
+  no source (`not recorded`); convert again with `--force` to record it, or compare `scale_bars.csv` with
+  `checks.physical_size_um` in `conversion.json` as before.
 
-### 3. Files directly in the source folder are filed under `root`
-
-- What happens: a vendor file that lies directly in a configured source folder, not in a session subfolder, has
-  an empty session name. The description part of the output folder name is then `root`.
-- What the user sees: unrelated experiments acquired on one day share one output folder name. File names inside
-  it stay distinct (output names that would collide get a distinguishing suffix; see the changelog).
-- Until fixed: put each session's files in a subfolder of the source folder, named for the session.
-
-### 5. The scale bar may use the vendor pixel size where the OME-XML holds another value
-
-- What happens: the pixel size stored for rendering is the value parsed from the vendor metadata when there is
-  one, otherwise the Bio-Formats value. The OME-XML keeps the Bio-Formats value whenever Bio-Formats gives one.
-  The PNG footer names the value as the OME pixel size.
-- What the user sees: nothing, unless the two readers disagree for a file. The two values are not compared by
-  the pipeline, so a disagreement is not reported.
-- Until fixed: `scale_bars.csv` lists the pixel size used for each bar; compare it with
-  `checks.physical_size_x_um` in `conversion.json` where a scale bar is used for measurement.
-
-### 6. `analysis.combined_dir` and output folders inside a source folder are not refused
-
-- What happens: `analysis.combined_dir` is meant to be a folder name; an absolute path or a path with `..` is
-  accepted and is not checked against the repository. An output folder inside a source folder is accepted;
-  `catalog` skips the output folder when it walks the sources. (SEmProc refuses this layout.)
-- Until fixed: give `combined_dir` a plain folder name, and keep output folders outside every source folder.
-
-### 7. Display details of Leica LAS X channels
+#### 7. Display details of Leica LAS X channels
 
 - Detection band limits are printed as LAS X stores them (for example `600.000001`-`649.999999` nm), not rounded.
 - The dye shown for a channel is the LAS X dye preset of the detector setting, which is not necessarily the
@@ -67,91 +60,143 @@ Fixed in 1.1.0 and no longer listed: entry 4 (two metadata checks of `convert` d
 - Every series of a `.lif` carries the file-level LAS X metadata in its OME-XML. For a tile scan of many small
   tiles this is most of each OME-TIFF's size and of the conversion time.
 
-### 8. Author field of figures
+#### 8. Author field of figures
 
 - The PNG and PDF figures written by `analyse` (intensity, spectral, FLIM and the combined PDF) carry the name
   and ORCID of the tool's author in the metadata field `Author`, as `docs/lmproc/ANALYSIS_METHODS.md` describes.
   The field credits the software; it does not name the person who acquired or analysed the data. Set the author
   of a publication figure in the software used for the final layout.
 
-### 9. `lmproc.qc intensity-report` reads four tables without checking their content
+#### 19. `lmproc.qc references` writes the time of the run into five kinds of output
 
-- `thresholds_ratio.csv`, `per_image_channel_ratios.csv`, `sensitivity.csv` and `reference_leave_one_out.csv`
-  are read by `intensity-report`, but no consistency check is made on them. The checks cover the flag,
-  metrics and mask tables and the comparison with the lmproc statistics.
+- With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`), two runs of every other step give the same bytes in
+  every data file (see [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes"). `references` still
+  writes the time of the run into `references.bib` (online runs), each `*.csv.meta.json`,
+  `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, with or without the switch, so
+  these files differ between two runs of the step.
+- Until fixed: compare the reference tables (`*.csv`) themselves, which hold no time.
 
-## vEmProc (volume EM)
+#### 22. A LIF image whose memory block cannot be hashed is kept without a recorded reason
 
-### 10. `session-read`: layout controls are reported, not enforced
+- Found by the review of failure paths after 1.1.0 ([docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md), D2).
+- What happens: `catalog` compares LIF images that share name, sizes and date by a hash of their memory block
+  (`lif_series_duplicates`). An image whose block cannot be read is kept and converted, which is safe, but its
+  duplicate check was not done.
+- What the user sees: one line in the log (`lif series dedupe: cannot hash ...`); no table names the image and
+  the run ends with exit code 0.
+- Until fixed: search the catalogue log for `cannot hash`. The containers whose pixel files could not be hashed
+  are named in `catalog_files.csv` since after 1.1.0 (unreleased, planned as 1.2.0); the LIF images are not.
 
-- What happens: a failed check of kind `hard` ends `session-read` with exit code 1. The layout controls (kind
-  `control`: the comparisons with x and y swapped, described in `docs/emproc/vem/SESSION_FORMAT.md`, section 4)
-  are written to `reader_validation_<tag>.csv` and counted in the printed summary; a failed control does not
-  change the exit code.
-- Until fixed: read the `control` rows of `reader_validation_<tag>.csv` for every session; `export-compare`
-  against a Dragonfly export is the independent check of the array layout.
+#### 23. `analysis.flim.fit.source: ptu` does not require a PTU export
 
-### 11. An output folder inside a source folder is not refused
+- Found by the review of failure paths after 1.1.0 ([docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md), F1).
+- What happens: the configuration describes `ptu` as "require a PTU export". When no PTU export is found, or the
+  one found cannot be used, `analyse` fits the whole-image decay that LAS X stored in the XML, as with `auto`.
+- What the user sees: column `decay_source` of `<base>__flim_fits.csv` names the decay that was fitted and
+  `decay_source_note` of `<base>__flim_summary.json` gives the reason; no row in `analysis_skipped.csv`; exit
+  code 0. Not fixed here because no offline test runs `analyse_lif_flim` end to end.
+- Until fixed: with `source: ptu`, check `decay_source` of every fits table before using the lifetimes.
 
-- As LmProc issue 6. Keep `work_dir` outside `inventory.roots` and `versions.roots`.
+### vEmProc (volume EM)
 
-## SEmProc (2D SEM)
+#### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
 
-### 12. A pixel size is cross-checked only where a field width is stored
+- Found by the review of failure paths after 1.1.0 ([docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md), T3).
+- What happens: `morpho` measures the ROIs whose titles begin with an entry of `morpho.object_roi_prefixes`. An
+  entry that begins no title (for example a typing error) selects nothing.
+- What the user sees: no rows for it, no message, exit code 0. The step `traced` reports the same case with exit
+  code 1 since after 1.1.0 (unreleased, planned as 1.2.0).
+- Until fixed: compare the object ROIs listed by `morpho` with the titles in the session.
 
-- What happens: the pixel size of a micrograph is compared with its stored field width. Since 1.1.0 a
-  disagreement above 0.5 % is no longer passed on: by default the micrograph is treated as uncalibrated, gets
-  no scale bar, and the run ends with exit code 1 (`catalog.on_calibration_mismatch`, see
-  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)). A micrograph that stores no field width
-  cannot be compared; its row reads `calibration_check = not_checked` and its pixel size is used as stored.
-- Zeiss SmartSEM: when the key `ap_image_pixel_size` is absent, `ap_pixel_size` is used, which SmartSEM defines
-  for a 1024-pixel raster; on other frame widths the value is wrong by columns/1024, and the cross-check then
-  reports `mismatch`. The catalogue column `pixel_size_source_key` names the key used.
+### SEmProc (2D SEM)
+
+#### 12. A pixel size is cross-checked only where a field width is stored
+
+- Changed in this release: when the SmartSEM key `ap_image_pixel_size` is absent, `ap_pixel_size`, which SmartSEM
+  defines for a 1024-pixel raster, is scaled to the stored raster (× 1024 / columns; column `pixel_size_scaling`
+  of `micrographs.csv`). The tolerance of the cross-check is the setting `catalog.calibration_tolerance` (default
+  0.5 %), recorded in `micrographs.csv` and `run_info.json`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
+- Still open: the pixel size of a micrograph is compared with its stored field width only. A micrograph that
+  stores no field width is not compared: its row reads `calibration_check = not_checked` and its pixel size is
+  used as stored. A cross-check against the data bar needs its label read, which needs text recognition (not a
+  dependency). A disagreement above the tolerance is not passed on: by default the micrograph is treated as
+  uncalibrated, gets no scale bar, and the run ends with exit code 1 (`catalog.on_calibration_mismatch`, see
+  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)).
+- Not yet checked: the scaled value rests on one public micrograph today (512 columns, 5.825 nm in the header, a
+  stored field width of 5.965 µm, 11.65 nm after scaling; `paper/README.md`). TODO: micrographs of other
+  instruments and frame widths. The reason for the default tolerance of 0.5 % is not recorded (TODO).
 - Until fixed: for micrographs that read `not_checked`, check the pixel size against the data bar before
   measuring. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
   one micrograph per session against its data bar before choosing either.
 
-## All arms
+### All arms
 
-### 13. A manifest that cannot be written does not change the exit code
+#### 15. Lock files and environment files
 
-- If `improc_manifest.json` cannot be written (for example a read-only output folder), the reason is printed on
-  the error stream and logged; the exit code of the run is that of the processing steps.
+- `environment-lmproc.lock.txt` and `environment-emproc.lock.txt` record 64-bit Windows (`win-64`) environments in
+  which the suites were run during development. `environment-lmproc.linux-64.lock.txt` and
+  `environment-emproc.linux-64.lock.txt` record 64-bit Linux (`linux-64`) environments built from the `.yml` files
+  on 2026-12-12 in which the suites passed: every conda package with its build, address and MD5 (explicit format,
+  usable with `conda create --file`), and the packages that pip installed by name and version only. All four are
+  records of tested environments; the `.yml` files stay the input for a new build. The evidence runs recorded in
+  `paper/README.md` for 1.1.0 were made on Linux before the Linux lock files existed, so their exact packages are
+  not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
+  installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
 
-### 14. `lmproc.qc` writes no run manifest
-
-- The QC steps embed the provenance record in their PNG and PDF outputs but do not write `improc_manifest.json`.
-
-### 15. Lock files and environment files
-
-- `environment-*.lock.txt` record the environments in which the suites were run during development. They are
-  records, not inputs. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records
-  it as installed by pip (same version); the release was tested in environments newly created from the `.yml`
-  files.
-
-### 17. vEmProc and SEmProc outputs carry no embedded provenance record
-
-- The record is in `improc_manifest.json` only; it is embedded in the PNG, OME-TIFF and PDF outputs of LmProc
-  and `lmproc.qc`. See [docs/PROVENANCE.md](docs/PROVENANCE.md).
-
-### 18. Bio-Formats command-line tools on Windows
+#### 18. Bio-Formats command-line tools on Windows
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
+
+## Closed in this release
+
+Each line names what changed; the details are under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.1.0 has to do is in
+[docs/UPGRADING.md](docs/UPGRADING.md).
+
+- **2.** Leica LAS X image names with leading or trailing spaces: `catalog` and `analyse` use one name resolver that
+  ignores them; an image or occurrence that does not exist is a row of `analysis_skipped.csv`. ([CHANGELOG.md](CHANGELOG.md))
+- **3.** Files directly in a source folder: each is its own session, named after its stem (`own-file`), so output
+  folder names of existing runs change for these files. ([CHANGELOG.md](CHANGELOG.md))
+- **6.** `analysis.combined_dir` must be a plain folder name, and LmProc output folders inside a source folder are
+  refused, with exit code 2 before anything is written. ([CHANGELOG.md](CHANGELOG.md))
+- **9.** `lmproc.qc intensity-report` checks the four tables it read without checking; a problem is a failed hard
+  check (`input_table_problems`, exit code 1). ([CHANGELOG.md](CHANGELOG.md))
+- **10.** vEmProc `session-read`: a failed layout control ends the step with exit code 1 by default
+  (`session_read.controls: enforce`; `report` keeps the behaviour of 1.1.0). ([CHANGELOG.md](CHANGELOG.md))
+- **11.** vEmProc refuses a `work_dir` inside (or equal to) a source folder, with exit code 2. ([CHANGELOG.md](CHANGELOG.md))
+- **13.** A run manifest that cannot be written ends the run with exit code 1 in every arm. ([CHANGELOG.md](CHANGELOG.md))
+- **14.** Every `lmproc.qc` step writes a run manifest. ([CHANGELOG.md](CHANGELOG.md))
+- **17.** SEmProc embeds the provenance record in its OME-TIFF and PNG outputs; vEmProc writes no PNG, PDF or
+  OME-TIFF, and its TIFF exports keep the export macro's description, which the manifest shows. ([CHANGELOG.md](CHANGELOG.md))
+- **20** (added after 1.1.0; decided by the maintainer): a SEmProc source file that cannot be read is skipped with a
+  warning in `errors.csv` and does not fail the run (kinds `tiff_unreadable`, `text_unreadable`,
+  `zeiss_tag_unreadable`). ([CHANGELOG.md](CHANGELOG.md))
+- In part: **1** (tile scans whose channel counts are equal), **5** (one pixel size for the OME-XML and the scale
+  bar), **12** (`ap_pixel_size` scaled to the stored raster). What stays open is under each number above.
+
+Closed in earlier releases: entry 4 (1.1.0) and entry 16 (1.0.1).
 
 ## Limits of the checks done for this release
 
 - What the two read-backs of `convert` compare: every plane (SHA-256), the plane count, shape, pixel type,
   channel names and pixel sizes. Other content of the OME-TIFF (the rest of the OME-XML text, bytes of the
   TIFF structure that no reader interprets) is not compared by the read-backs. A change there after the run is
-  found by re-hashing the file against the run manifest (`improc.provenance.verify_manifest`), which covers
-  every byte.
+  found by re-hashing the file against the run manifest (`python -m improc verify <folder>`), which covers
+  every byte. Changed after 1.1.0 (unreleased; planned for 1.2.0): during the run the whole OME-XML block on disk
+  is compared byte for byte with the text the writer was given (`ome_xml_write_check`, a check of the write, not
+  a comparison with the source); both read-backs also compare the dimension order, significant bits, time
+  increment and the unit of every physical size with the source; the Bio-Formats read-back counts the image file
+  directories; the tifffile read-back fails on a different number of channel names. A change of the OME-XML
+  after the run that alters none of the compared facts is still found only by the manifest.
 - A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
   models, software versions and acquisition modes are untested.
-- The review of failure reporting before release read every command-line entry point and step for cases where a
-  failure could end with exit code 0. These modules were read for that purpose but not line by line:
-  `lmproc/flim.py`, `lmproc/spectral.py`, `lmproc/csmip.py`, `lmproc/dedupe.py`, `lmproc/constructs.py`,
-  `lmproc/qc/references.py`, `lmproc/qc/averages_summary.py`, most of `lmproc/qc/lifetime.py`,
-  `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers.
+- The review of failure reporting before 1.1.0 read every command-line entry point and step for cases where a
+  failure could end with exit code 0. After 1.1.0 (unreleased, planned as 1.2.0), these modules were read line
+  by line for the same question: `lmproc/spectral.py`, `lmproc/csmip.py`, `lmproc/dedupe.py`,
+  `lmproc/constructs.py`, `lmproc/qc/references.py`, `lmproc/qc/averages_summary.py`, `lmproc/qc/lifetime.py`,
+  `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers (`emproc/sem/zeiss.py`,
+  `emproc/sem/hitachi.py`); in `lmproc/flim.py` only the failure paths were read (every exception handler,
+  fallback value, skipped channel and early return, and `analyse_lif_flim`), not the fitting. The findings, their
+  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); those not fixed are entries 21 to 23 (entry 20 is decided; see "Closed in this release").

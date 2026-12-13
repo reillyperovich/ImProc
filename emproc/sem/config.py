@@ -18,7 +18,8 @@ Structure (template with comments: config/emproc/sem/pipeline.example.yaml)
     work_dir       folder receiving every output, one sub-folder per step       (required)
     exclude_globs  glob patterns matched against the source-relative path (/)   (optional, [])
     catalog        hash: sha256 ; sidecar_encodings: subset of [utf-16, utf-8, cp1252] ;
-                   on_calibration_mismatch: refuse | field_width | pixel_size
+                   on_calibration_mismatch: refuse | field_width | pixel_size ;
+                   calibration_tolerance: number, 0 < value < 1 (relative; default 0.005 = 0.5 %)
     databar        method: auto | none
     convert        compression: zlib | none ; write_original_metadata: true | false
     render         max_px: int >= 64 ; scale_bar_fraction: [min, max] with 0 < min < max < 1 ;
@@ -51,7 +52,7 @@ class ConfigError(ValueError):
 
 DEFAULTS: dict[str, dict] = {
     "catalog": {"hash": "sha256", "sidecar_encodings": ["utf-16", "utf-8", "cp1252"],
-                "on_calibration_mismatch": "refuse"},
+                "on_calibration_mismatch": "refuse", "calibration_tolerance": 0.005},
     "databar": {"method": "auto"},
     "convert": {"compression": "zlib", "write_original_metadata": True},
     "render": {"max_px": 2048, "scale_bar_fraction": [0.10, 0.25], "series": [1, 2, 5]},
@@ -79,6 +80,8 @@ CHECKS = {
                               and all(x in ("utf-16", "utf-8", "cp1252") for x in v),
                               "a non-empty list drawn from [utf-16, utf-8, cp1252]"),
         "on_calibration_mismatch": _choice("refuse", "field_width", "pixel_size"),
+        "calibration_tolerance": (lambda v: _is_num(v) and 0 < v < 1,
+                                  "a number between 0 and 1 (a fraction: 0.005 = 0.5 %)"),
     },
     "databar": {"method": _choice("auto", "none")},
     "convert": {"compression": _choice("zlib", "none"),

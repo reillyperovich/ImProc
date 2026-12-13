@@ -13,10 +13,38 @@ Usage (repository root, any ImProc environment)
     python -m improc templates <name> --out <file or folder>
                                                 copy a template to start a configuration (improc.resources);
                                                 refused if the file exists or lies inside the code folder
+    python -m improc verify <manifest or folder> [--include-superseded]
+                                                re-hash every file listed in a run manifest (or in every
+                                                improc_manifest.json below a folder) and report what differs
+    python -m improc quickstart <new folder> [--arm auto|sem|lm] [--identical-bytes]
+                                                a first run on synthetic data, offline: build synthetic
+                                                inputs in the folder, convert them, verify them
+                                                (improc.quickstart; from a clone or an installed package).
+                                                --identical-bytes: no run id or time in the record
+                                                embedded in its outputs (also IMPROC_IDENTICAL_BYTES=1;
+                                                docs/PROVENANCE.md)
+    python -m improc check-update [--timeout S]  ask the public release list whether a newer release exists and
+                                                print the installed and the latest version and the address of
+                                                the changelog (improc.check_update; only when run, never by
+                                                any other command; one HTTPS request, nothing else sent)
+    Every command above takes --identical-bytes, as every command line of the toolkit does; provenance,
+    templates, verify and check-update embed no record in any file, so there it changes nothing (provenance
+    --show then shows the example record of a run with the switch).
     python -m improc --version
 Exit code
-    0  done; 1  reset not confirmed; 2  wrong command line, or a template copy refused (nothing written)
-Nothing here opens a network connection. Documentation: docs/PROVENANCE.md
+    Every command: 2 for a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty (nothing is done).
+    provenance, templates: 0 done; 1 reset not confirmed; 2 wrong command line or a template copy refused
+    (nothing written).
+    verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs
+    or a listed file is missing; 2 wrong command line, no manifest found, or a manifest that cannot be read.
+    A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
+    printed with its class and does not change the exit code.
+    quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
+    folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
+    check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
+    timeout, an HTTP error, an answer that is not a release), with the reason printed.
+Only check-update opens a network connection, and only when it is run; its module (improc/check_update.py) is
+imported by nothing else. Documentation: docs/PROVENANCE.md
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -43,10 +71,29 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--reset", action="store_true", help="issue a new random install id")
     g.add_argument("--explain", action="store_true", help="print what is recorded and what is not")
     p.add_argument("--yes", action="store_true", help="with --reset: do not ask for confirmation")
+    pv.add_identical_bytes_argument(p, help="with --show: show the example record as a run with the switch writes it "
+                                            "(same as IMPROC_IDENTICAL_BYTES=1); accepted with --explain and --reset")
     t = sub.add_parser("templates", help="list the configuration templates, or copy one to start a configuration")
     t.add_argument("name", nargs="?", choices=rs.template_names(), help="template to copy")
     t.add_argument("--out", help="file (or existing folder) to copy the template to; outside the code folder")
     t.add_argument("--list", action="store_true", help="list the templates and where each is read from")
+    pv.add_identical_bytes_argument(t, help=pv.IDENTICAL_BYTES_NO_EFFECT_HELP)
+    v = sub.add_parser("verify", help="check a delivered folder against its run manifests (re-hash every file)")
+    v.add_argument("target", help="an improc_manifest.json, or a folder: every improc_manifest.json below it")
+    v.add_argument("--include-superseded", action="store_true",
+                   help="also check the manifests of earlier runs kept in _superseded folders (a file that a "
+                        "later run replaced is then reported as changed, which is correct for that manifest)")
+    pv.add_identical_bytes_argument(v, help=pv.IDENTICAL_BYTES_NO_EFFECT_HELP)
+    q = sub.add_parser("quickstart", help="build synthetic inputs in a new folder, convert and verify them (offline)")
+    q.add_argument("folder", help="a new or empty folder outside the code folder; everything is written there")
+    q.add_argument("--arm", choices=("auto", "sem", "lm"), default="auto",
+                   help="sem: SEmProc (emproc environment); lm: LmProc (lmproc environment, Java); "
+                        "auto (default): every arm whose packages this environment has")
+    pv.add_identical_bytes_argument(q)
+    c = sub.add_parser("check-update", help="ask the public release list whether a newer release exists (network; "
+                                            "only when run)")
+    c.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for the answer (default 10)")
+    pv.add_identical_bytes_argument(c, help=pv.IDENTICAL_BYTES_NO_EFFECT_HELP)
     return ap
 
 
@@ -106,8 +153,13 @@ def show() -> None:
     print(f"embedding       {'on' if pv.embedding_enabled() else 'off (IMPROC_EMBED)'}")
     print(f"schema          {pv.SCHEMA}")
     print("network         none: the provenance record and the install id are never sent anywhere")
-    print("example record (arm/step as written by a run; run_id is new for every run):")
+    same = pv.identical_bytes()
+    print(f"identical bytes {'on (IMPROC_IDENTICAL_BYTES=1): no run keys in the embedded record' if same else 'off (default): the embedded record carries the run keys'}")
+    print("example record (arm/step as written by a run" + ("; the same in every run of this version):" if same else
+                                                             "; the run keys at the end differ between runs):"))
     print(json.dumps(pv.record("example", "example"), indent=1, ensure_ascii=False))
+    print("example run block (in every manifest; run_id is new for every run):")
+    print(json.dumps(pv.run_record(), indent=1, ensure_ascii=False))
 
 
 def reset(assume_yes: bool) -> int:
@@ -129,6 +181,65 @@ def reset(assume_yes: bool) -> int:
     return 0
 
 
+def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], int]:
+    """(manifests to check, number of superseded manifests left out) below `folder`, sorted by path.
+    A manifest under a `_superseded` folder belongs to an earlier run; it is checked only on request."""
+    found = sorted(p for p in folder.rglob("*" + pv.MANIFEST_NAME) if p.is_file())
+    old = [p for p in found if "_superseded" in p.relative_to(folder).parts]
+    keep = found if include_superseded else [p for p in found if p not in old]
+    return keep, (0 if include_superseded else len(old))
+
+
+def verify(args) -> int:
+    """`python -m improc verify`: 0 all data files match and none is missing; 1 a difference; 2 nothing to check
+    or an unreadable manifest. One line per file that differs, then a summary. Paths are printed relative to the
+    folder given (or to the manifest's folder), so the output can be shared without the account name."""
+    target = Path(args.target)
+    if target.is_dir():
+        manifests, left_out = find_manifests(target, args.include_superseded)
+        shown_base = target
+        if not manifests:
+            print(f"python -m improc verify: no {pv.MANIFEST_NAME} below {display_path(target)}"
+                  + (f" ({left_out} superseded manifest(s) left out; add --include-superseded)" if left_out else ""),
+                  file=sys.stderr)
+            return 2
+    elif target.is_file():
+        manifests, left_out, shown_base = [target], 0, target.parent
+    else:
+        print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)
+        return 2
+    counts = {"files": 0, "data_bad": 0, "record_changed": 0, "missing": 0}
+    for m in manifests:
+        try:
+            rows = pv.check_manifest(m)
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"python -m improc verify: cannot read {display_path(m)}: {type(err).__name__}: {err}",
+                  file=sys.stderr)
+            return 2
+        rel_m = m.relative_to(shown_base).as_posix() if m.is_relative_to(shown_base) else m.name
+        print(f"manifest {rel_m}: {len(rows)} files "
+              f"({sum(r['class'] == pv.DATA for r in rows)} data, {sum(r['class'] == pv.RUN_RECORD for r in rows)} run-record)")
+        for r in rows:
+            counts["files"] += 1
+            if r["status"] == "same":
+                continue
+            if r["status"] == "missing":
+                counts["missing"] += 1
+                print(f"  MISSING  {r['class']:<10s} {r['path']}")
+            elif r["class"] == pv.RUN_RECORD:
+                counts["record_changed"] += 1
+                print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
+            else:
+                counts["data_bad"] += 1
+                print(f"  CHANGED  {r['class']:<10s} {r['path']}")
+    bad = counts["data_bad"] + counts["missing"]
+    print(f"verify: {len(manifests)} manifest(s), {counts['files']} files; {counts['data_bad']} data file(s) changed, "
+          f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
+          + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")
+          + (": OK" if not bad else ": DIFFERENCES FOUND"))
+    return 1 if bad else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point; returns the exit code (see the module header)."""
     ap = build_parser()
@@ -136,8 +247,22 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:
         return int(err.code or 0)
+    if args.command:                               # every command takes the switch and refuses a value it does not know
+        try:
+            pv.identical_bytes_switch(args.identical_bytes)
+        except ValueError as err:
+            print(f"python -m improc {args.command}: {err}", file=sys.stderr)
+            return 2
     if args.command == "templates":
         return templates(args)
+    if args.command == "verify":
+        return verify(args)
+    if args.command == "check-update":
+        from improc import check_update                      # imported here only: no other command loads it
+        return check_update.main(args.timeout)
+    if args.command == "quickstart":
+        from improc import quickstart
+        return quickstart.main(args.folder, args.arm, identical_bytes=args.identical_bytes)
     if args.command != "provenance":
         ap.print_usage(sys.stderr)
         return 2

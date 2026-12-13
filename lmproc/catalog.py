@@ -73,6 +73,11 @@ SESSIONS (column `session`)
     is '2030_01_05_experiment_a' (session_container records the
     skipped part). `rel_in_session` is the path below the session folder;
     (session, rel_in_session) identifies "the same file" across copies.
+    A file that lies directly in a source folder (or directly in a session
+    container) has no session folder: `session` stays empty, and the file
+    is named as its own session for the output folder (`name_session` =
+    the file's stem, rule 'own-file'). Two such files therefore never share
+    an output folder unless their stems give the same description.
 
 DATES OF OLYMPUS FLUOVIEW FILES
     FluoView writes no OME AcquisitionDate; '[Acquisition Parameters Common]
@@ -103,6 +108,20 @@ SERIES CLASSES (column series_class; a .lif file holds many series)
                    (rule 2; recorded as not found when absent).
     thumbnail      cellSens overview beside a full image (skipped)
     otherwise the file class.
+
+LEICA .lif IMAGE NAMES AND TILE SCANS (lmproc.naming.resolve_image)
+    The k-th Bio-Formats series of a name is matched to the LAS X image it
+    belongs to; names are compared without leading and trailing spaces. A
+    LAS X tile scan is one image with a tile dimension that Bio-Formats lists
+    as one series per tile. Tile 1 takes the image's channel descriptions as
+    any image does; tiles 2 to N inherit the channel descriptions of tile 1 of
+    the same scan when the channel counts are equal, and their channel rule
+    says so ('lif-tile(t of N; channel descriptions of tile 1)'). Where the
+    counts differ, tiles 2 to N are treated as in 1.1.0 (rule
+    'lif-xml-mismatch(0 descriptions vs C channels)'). The LIF identifiers
+    (lif_uuid, lif_memblock) and the LIF duplicate detection stay with tile 1.
+    Columns lif_entry (k-th image of that name) and lif_tile (0 for tile 1)
+    record the match for the later steps (lmproc.analysis, lmproc.spectral).
 
 UNDATED SERIES (never crash, never invent a date)
     1. LIF child image without AcquisitionDate -> date of its parent
@@ -313,7 +332,8 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
     # --- (a) duplicates by CONTENT (backup copies anywhere under any root) ---
-    dup = dd.find_content_duplicates(df, set(PIXEL_CLASSES), dc, cache_csv, log=log)
+    unhashed = []                    # (path, reason): duplicate check not done -> stated in `reason`
+    dup = dd.find_content_duplicates(df, set(PIXEL_CLASSES), dc, cache_csv, log=log, unhashed=unhashed)
     by_path = {p: i for i, p in df.path.items()}
     for r in dup.itertuples():
         j = by_path[r.path]
@@ -324,7 +344,14 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, r.content_sha256
         df.at[by_path[r.canonical], "content_sha256"] = r.content_sha256
     # --- (a2) same PIXELS, different header (.vsi re-saved, .oif text edited) --
-    pdup = dd.find_pixel_duplicates(df, set(PIXEL_CLASSES) - {"header_only"}, dc, cache_csv, log=log)
+    pdup = dd.find_pixel_duplicates(df, set(PIXEL_CLASSES) - {"header_only"}, dc, cache_csv, log=log,
+                                    unhashed=unhashed)
+    for p, why in unhashed:           # kept and converted (identity not proven), never without a word
+        j = by_path[p]
+        df.at[j, "reason"] = ((df.at[j, "reason"] + "; ") if df.at[j, "reason"] else "") + why
+    if unhashed:
+        log(f"  duplicate check NOT done for {len({p for p, _ in unhashed})} container(s) whose pixel files "
+            "could not be hashed (kept; reason in catalog_files.csv)")
     for r in pdup.itertuples():
         j = by_path[r.path]
         df.at[j, "reason"] = (f"same PIXEL files as {r.canonical} ({df.at[j, 'file_class']}, "
@@ -556,7 +583,11 @@ def lif_structure(path: str, cfg: dict | None = None) -> dict:
     the Bio-Formats series name. Each entry: shape, dims, chans (own
     ChannelDescription + ChannelProperty dicts), derived_rule, parent.
     A list because LAS X allows two images with the same path; the k-th
-    Bio-Formats series of a name takes the k-th entry.
+    Bio-Formats series of a name takes the k-th entry (lmproc.naming.resolve_image,
+    which also counts the tiles of a tile scan). Each entry also carries `order`
+    (position in the file), `path` (exact LAS X path), `tiles` (size of the
+    tile dimension 'M', 1 when absent) and `vendor_pixel_size` (X and Y from the
+    image's own dimension description, lif_vendor_pixel_size; since after 1.1.0).
     """
     import liffile
     dcfg = (cfg or {}).get("lasx_derived") or {}
@@ -565,13 +596,86 @@ def lif_structure(path: str, cfg: dict | None = None) -> dict:
         images = list(lf.images)
         names = {im.path for im in images}
         parents = xml_image_parents(images, getattr(lf, "xml_element", None))
-        for im in images:
+        for order, im in enumerate(images):
             rule, parent = lasx_derived_rule(im, names, dcfg, parents)
             mb = getattr(im, "memory_block", None)
+            dims, shape = tuple(im.dims), tuple(im.shape)
+            tiles = int(shape[dims.index("M")]) if "M" in dims and len(shape) == len(dims) else 1
             out.setdefault(im.path, []).append(dict(
-                shape=tuple(im.shape), dims=tuple(im.dims), chans=channel_props_of(im.xml_element),
+                shape=shape, dims=dims, chans=channel_props_of(im.xml_element),
                 name=im.name, derived_rule=rule, parent=parent, uuid=str(getattr(im, "uuid", "") or ""),
-                memblock=str(getattr(mb, "id", "") or ""), nbytes=int(getattr(mb, "size", 0) or 0)))
+                memblock=str(getattr(mb, "id", "") or ""), nbytes=int(getattr(mb, "size", 0) or 0),
+                order=order, path=im.path, tiles=max(1, tiles),
+                vendor_pixel_size=lif_vendor_pixel_size(im.xml_element)))
+    return out
+
+
+# LAS X stores, per dimension of an image, its number of elements and the physical length from the first to the
+# last element ("Length", with "Unit"). The size of one pixel is therefore length / (N - 1): the convention of
+# Bio-Formats since 5.3.3 (LIFReader, `physicalLen /= (len - 1)`, checked in the source of version 8.0.0) and of
+# liffile (LifDimension.length: "Physical length from first to last element"; coordinates by linspace with
+# N points). Bio-Formats' option leicalif.old_physical_size uses length / N instead.
+# Which dimension gives the image Y also follows Bio-Formats 8.0.0 (LIFReader): X is DimID 1; Y is the first of
+# DimID 2 (Y), 3 (Z) and 4 (T) in the order the description lists them ("XZ scan - swap Y and Z", "XT scan - swap
+# Y and T"). Measured on the public file xz-example.lif (readlif test artifacts, 2026-12-12): for its three XZ
+# scans, the image Y that Bio-Formats gives equals the Z dimension's length / (N - 1).
+# Units: Bio-Formats multiplies a length in "m" by 10^6 and takes any other unit as micrometres; this reader
+# converts every unit in _LIF_UM_PER_UNIT, so a description in mm or nm shows as a mismatch, which it is.
+LIF_PIXEL_SIZE_CONVENTION = "length / (N - 1): LAS X Length runs from the first to the last element"
+_LIF_UM_PER_UNIT = {"m": 1e6, "mm": 1e3, "um": 1.0, "µm": 1.0, "μm": 1.0, "nm": 1e-3}
+_LIF_DIM_NAMES = {1: "X", 2: "Y", 3: "Z", 4: "T"}
+
+
+def lif_vendor_pixel_size(xml_element) -> dict:
+    """The pixel size of a LAS X image read from its own dimension description (DimensionDescription elements:
+    DimID, NumberOfElements, Length, Unit), independently of Bio-Formats' pixel-size code:
+    {"x_um", "y_um", "source", "convention", "y_dimension", "not_checked": {axis: reason}}.
+    X is DimID 1; Y is the first of DimID 2, 3 and 4 in the listed order, as Bio-Formats assigns it (an XZ scan
+    gives its Z as the image Y; "y_dimension" names the one used). Not checked, with the reason: an axis without
+    a description, with fewer than two elements, a unit not in _LIF_UM_PER_UNIT or a non-positive length; a Y
+    that is time (an XT scan); and Z, which Bio-Formats 8.0.0 takes from the separate entry dblStepSize when it is
+    present (TODO: compare Z after a measurement that covers it)."""
+    out = {"source": "LAS X DimensionDescription (Length, NumberOfElements, Unit) read with liffile",
+           "convention": LIF_PIXEL_SIZE_CONVENTION, "not_checked": {}}
+    dims, order = {}, []
+    for d in (xml_element.findall("./Data/Image/ImageDescription/Dimensions/DimensionDescription")
+              if xml_element is not None else []):
+        try:
+            dim_id = int(d.attrib.get("DimID", "0"))
+        except ValueError:
+            continue
+        if dim_id not in dims:
+            dims[dim_id] = d
+            order.append(dim_id)
+    y_id = next((i for i in order if i in (2, 3, 4)), None)
+    if y_id is not None:
+        out["y_dimension"] = f"DimID {y_id} ({_LIF_DIM_NAMES[y_id]}" + {2: ")", 3: "; an XZ scan)",
+                                                                       4: "; an XT scan)"}[y_id]
+    for ax, dim_id in (("x", 1), ("y", y_id)):
+        d = dims.get(dim_id) if dim_id is not None else None
+        if d is None:
+            out["not_checked"][ax] = ("no Y, Z or T dimension description (Bio-Formats takes none as the image Y)"
+                                      if ax == "y" else "no X dimension description")
+            continue
+        if ax == "y" and dim_id == 4:
+            out["not_checked"][ax] = "an XT scan: the image Y is time (DimID 4), not a length"
+            continue
+        try:
+            n, length, unit = int(d.attrib["NumberOfElements"]), float(d.attrib["Length"]), d.attrib.get("Unit", "")
+        except (KeyError, ValueError) as err:
+            out["not_checked"][ax] = f"dimension description not readable: {type(err).__name__}: {err}"
+            continue
+        if n < 2:
+            out["not_checked"][ax] = f"{n} element(s): no pixel size from the length"
+        elif unit not in _LIF_UM_PER_UNIT:
+            out["not_checked"][ax] = f"unit {unit!r} is not a length unit known here"
+        elif length <= 0:
+            out["not_checked"][ax] = f"length {length} {unit} is not positive"
+        else:
+            out[f"{ax}_um"] = length * _LIF_UM_PER_UNIT[unit] / (n - 1)
+    out["not_checked"]["z"] = ("Bio-Formats 8.0.0 takes the Z step of a .lif from the entry dblStepSize when it is "
+                               "present, not from the Z dimension; TODO: compare Z after a measurement that "
+                               "covers it")
     return out
 
 
@@ -582,14 +686,26 @@ def lif_channel_props(path: str) -> dict:
 
 
 def vsi_enrichment(info: dict, smd: dict) -> dict:
-    """Vendor values for OME fields Bio-Formats left empty (cellSens)."""
+    """Vendor values for OME fields Bio-Formats left empty (cellSens), and the vendor pixel size for the check of the
+    pixel size against the vendor metadata (key "vendor_pixel_size"; lmproc.verify.check_pixel_size; since after
+    1.1.0). `smd` is Bio-Formats' original metadata of the series: the "Calibration" entry is read by Bio-Formats
+    (CellSensReader), from the numbers that in Bio-Formats 8.0.0 also set its pixel size."""
     e = {}
     cal = smd.get("Calibration")
     units = smd.get("Calibration units", "")
-    if info["physical_size_x_um"] is None and cal:
+    if cal:
         m = re.findall(r"[-+0-9.eE]+", cal)
         if len(m) >= 2 and "10^-6m" in units:
-            e["physical_size_x_um"], e["physical_size_y_um"] = float(m[0]), float(m[1])
+            # since after 1.1.0 the entry is returned whenever it is present, for the independent check of the
+            # pixel size (lmproc.verify.check_pixel_size); it still fills the OME fields only when Bio-Formats
+            # gives no X value, as before
+            e["vendor_pixel_size"] = {
+                "x_um": float(m[0]), "y_um": float(m[1]),
+                "source": "cellSens 'Calibration' entry (units 10^-6m)",
+                "convention": "the size of one pixel, as the entry stores it",
+                "not_checked": {"z": "the Calibration entry holds X and Y only"}}
+            if info["physical_size_x_um"] is None:
+                e["physical_size_x_um"], e["physical_size_y_um"] = float(m[0]), float(m[1])
     # z step: cellSens stores it as 'Z increment' / 'Z step' in some versions
     for k, v in smd.items():
         if info["size_z"] > 1 and info["physical_size_z_um"] is None and \
@@ -626,6 +742,10 @@ def probe_file(row, cfg) -> tuple[list, dict]:
     """Series rows for one vendor file + file-level facts."""
     series_rows, facts = [], {}
     lifp = lif_structure(row.path, cfg) if row.ext == ".lif" else {}
+    # every LAS X image in file order, for the one name resolver (lmproc.naming.resolve_image)
+    lif_flat = sorted((e for v in lifp.values() for e in v), key=lambda e: e.get("order", 0))
+    lif_paths = [e.get("path", e.get("name", "")) for e in lif_flat]
+    lif_spans = [e.get("tiles", 1) for e in lif_flat]
     lif_seen = defaultdict(int)
     dcfg = cfg.get("lasx_derived") or {}
     with Source(row.path) as src:
@@ -636,6 +756,9 @@ def probe_file(row, cfg) -> tuple[list, dict]:
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
+        bf_count = defaultdict(int)                   # Bio-Formats series per image name (name_key)
+        for i in infos:
+            bf_count[nm.name_key(i["name"])] += 1
         for info in infos:
             s = info["series"]
             smd = src.series_metadata(s)
@@ -655,15 +778,21 @@ def probe_file(row, cfg) -> tuple[list, dict]:
                 enrich = oif_enrichment(info, gmd)
             elif row.ext == ".lif":
                 nmx = info["name"] or ""
-                cands = lifp.get(nmx, [])
-                k = lif_seen[nmx]
-                lif_seen[nmx] += 1
-                ent = cands[k] if k < len(cands) else None
+                key = nm.name_key(nmx)
+                k = lif_seen[key]
+                lif_seen[key] += 1
+                hit = nm.resolve_image(lif_paths, nmx, k, lif_spans, bf_count[key])
+                ent, tile = (lif_flat[hit[0]], hit[1]) if hit else (None, 0)
+                if ent is not None and tile > 0 and len(ent["chans"]) != info["size_c"]:
+                    ent = None                # tiles 2..N with unequal channel counts: as in 1.1.0 (module doc)
                 props = ent["chans"] if ent else []
                 if ent:
                     derived_rule, parent_acq = ent["derived_rule"], ent["parent"]
-                    lif_ids = dict(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
-                                   lif_block_bytes=ent.get("nbytes", 0), lif_index=k)
+                    j = sum(1 for p in lif_paths[: hit[0]] if nm.name_key(p) == key)   # k-th image of that name
+                    lif_ids = dict(lif_entry=j, lif_tile=tile)
+                    if tile == 0:             # identifiers and LIF duplicate detection stay with tile 1
+                        lif_ids.update(lif_uuid=ent.get("uuid", ""), lif_memblock=ent.get("memblock", ""),
+                                       lif_block_bytes=ent.get("nbytes", 0), lif_index=j)
                 elif dcfg.get("enabled", True) and "/" in nmx and nmx.split("/")[0] in bf_names:
                     # liffile structure unavailable for this name: Bio-Formats path fallback
                     derived_rule, parent_acq = "bf-name-child (no liffile entry)", nmx.split("/")[0]
@@ -673,7 +802,12 @@ def probe_file(row, cfg) -> tuple[list, dict]:
                         c["rule"] += f";lif-xml-mismatch({len(props)} descriptions vs {info['size_c']} channels)"
                 else:
                     chans = ch.classify_lif(props)
-                enrich = {}
+                    if ent and tile > 0:
+                        for c in chans:
+                            c["rule"] += f";lif-tile({tile + 1} of {ent.get('tiles', 1)}; channel descriptions of tile 1)"
+                # no OME field is filled for a .lif; the vendor pixel size is only compared (convert)
+                enrich = {"vendor_pixel_size": ent["vendor_pixel_size"]} if ent and ent.get("vendor_pixel_size") \
+                    else {}
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
@@ -724,7 +858,8 @@ def lif_block_sha256(path: str, image_path: str, k: int, chunk: int = 64 << 20) 
     import hashlib
     import liffile
     with liffile.LifFile(path) as lf:
-        ims = [im for im in lf.images if im.path == image_path]
+        key = nm.name_key(image_path)              # same name rule as the catalogue (lmproc.naming)
+        ims = [im for im in lf.images if nm.name_key(im.path) == key]
         mb = ims[k].memory_block
         h = hashlib.sha256()
         if len(getattr(mb, "frames", []) or []) == 0:
@@ -1170,6 +1305,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
     #   c) undated folders (e.g. 'stained_maps', 'mp') describe their own images.
     sess_dates = {x: nm.dates_in_text(x) for x in set(all_sessions) | set(s.session)}
     def name_session(r):
+        if not (isinstance(r.session, str) and r.session):    # directly in a source folder (module doc)
+            return str(r.stem), "own-file (directly in the source folder; named after the file)"
         own = sess_dates.get(r.session, [])
         if not own or r.acq_local_date is None or r.acq_local_date in own:
             return r.session, "own-folder"

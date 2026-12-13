@@ -11,6 +11,9 @@ Purpose
                            with a 1-2-5 scale bar computed from the vendor pixel size (none if the
                            pixel size is missing; that is recorded);
       png/<id>__frame.png  the full stored frame without any change (8- or 16-bit greyscale PNG).
+    Both PNGs carry the ImProc provenance record in one iTXt chunk (since 1.2.0; improc.provenance.embed_png:
+    the image chunks are not touched). By default the record carries the run id and start time of the run; with
+    --identical-bytes it holds none, so two runs write the same bytes.
 Inputs
     convert/conversion.csv, catalog/micrographs.csv, convert/tif/<id>.ome.tif
 Outputs (<work_dir>/render/)
@@ -24,6 +27,7 @@ from __future__ import annotations
 import numpy as np
 
 from emproc.sem import png
+from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
 from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to
 from emproc.sem.tables import num, write_csv
 
@@ -64,9 +68,11 @@ def run(cfg) -> int:
                                    "(see catalog.on_calibration_mismatch)")
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
             png.write_png(pv, img)
+            _prov.embed_png(pv, "sem", "render")     # one iTXt chunk (run keys unless --identical-bytes)
             note = ""
             if frame.dtype in (np.uint8, np.uint16):
                 png.write_png(pf, frame)
+                _prov.embed_png(pf, "sem", "render")
                 pf_rel = rel_to(pf, cfg.work_dir)
             else:
                 pf_rel, note = "", f"frame dtype {frame.dtype} has no lossless greyscale PNG form: frame PNG not written"

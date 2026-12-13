@@ -19,6 +19,9 @@ Options
     --session PATH    use this session file instead of session.path of the configuration
     --tag NAME        short name used in the output file names of the session steps instead of
                       session.tag (default with --session: derived from the file name)
+    --identical-bytes no run id or time in the record embedded in OME-TIFF outputs (they stay in
+                      improc_manifest.json), so that two runs write the same bytes; also
+                      IMPROC_IDENTICAL_BYTES=1 (docs/PROVENANCE.md)
 
 Behaviour
     * With --steps all, a step whose configuration section is absent is SKIPPED with a message;
@@ -39,8 +42,10 @@ Behaviour
 Exit code
     0  every step that ran succeeded (steps skipped under --steps all do not count) and at
        least one step ran
-    1  at least one step failed or verified nothing (NOT VERIFIED), or no step ran
-    2  wrong command line or configuration, including a step named in --steps without its section
+    1  at least one step failed or verified nothing (NOT VERIFIED), or no step ran, or a run manifest
+       (improc_manifest.json) could not be written (since 1.2.0)
+    2  wrong command line or configuration, including a step named in --steps without its section, or a
+       value of IMPROC_IDENTICAL_BYTES other than 0 or 1
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -130,6 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--session", default=None, help="session file to use instead of session.path")
     ap.add_argument("--tag", default=None, help="short name for output files instead of session.tag")
     ap.add_argument("--version", action="version", version=f"emproc.vem {__version__}")
+    _prov.add_identical_bytes_argument(ap)
     return ap
 
 
@@ -137,6 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     """Entry point; returns the process exit code (see the module header)."""
     ap = build_parser()
     args = ap.parse_args(argv)
+    try:                                         # --identical-bytes / IMPROC_IDENTICAL_BYTES
+        _prov.identical_bytes_switch(args.identical_bytes)
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
     if args.list_steps:
         for name in STEP_ORDER:
             print(f"{cli_name(name):<16s} {step_summary(name)}")
@@ -190,7 +201,10 @@ def main(argv: list[str] | None = None) -> int:
               + (f"{peak:.2f} GiB" if peak is not None else "NOT MEASURED"))
         results.append((shown, status))
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
-    _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo))
+    manifests = _prov.write_run_manifests(prov_roots, prov_before, "vem", ",".join(cli_name(n) for n, _p in todo))
+    if manifests.failed:                         # since 1.2.0: a run without its manifest is not a complete run
+        print(f"FAILED: {len(manifests.failed)} run manifest(s) not written (reason above); exit code 1")
+        return 1
     if not any(present for _n, present in todo):
         print("NOT VERIFIED: no step ran (the configuration has none of the step sections), so nothing was checked")
         return 1

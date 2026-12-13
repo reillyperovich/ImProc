@@ -316,11 +316,15 @@ def canonical_order(paths_prio: list, dcfg: dict) -> list:
 
 
 def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv: str | None,
-                            log=print) -> pd.DataFrame:
+                            log=print, unhashed: list | None = None) -> pd.DataFrame:
     """
     df: catalog_files frame (needs path, payload_bytes, root_priority,
     file_class). Returns rows {path, canonical, content_sha256,
     payload_bytes, rule} for every NON-canonical member of a group.
+    unhashed: when a list is given, (path, reason) of every container whose
+    pixel files could not be hashed is appended to it. Such a container is
+    kept (identity not proven), and the caller records that its duplicate
+    check was not done (lmproc.catalog writes it to catalog_files.csv).
     """
     if not dcfg.get("by_content", True):
         return pd.DataFrame(columns=["path", "canonical", "content_sha256", "payload_bytes", "rule"])
@@ -337,6 +341,9 @@ def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_cs
             keys[r.path] = content_key(r.path, cache, dcfg.get("lif_include_lifext", True))
         except OSError as e:                     # unreadable member file: cannot prove identity
             log(f"  content dedupe: cannot hash {r.path}: {e!r}"[:300])
+            if unhashed is not None:
+                unhashed.append((r.path, f"content duplicate check not done: a pixel file could not be hashed "
+                                         f"({type(e).__name__}: {e})"[:300]))
     rows = []
     tmp = coll[coll.path.isin(keys)].assign(key=lambda x: x.path.map(keys))
     for k, g in tmp.groupby("key"):
@@ -351,14 +358,15 @@ def find_content_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_cs
 
 
 def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv: str | None,
-                          log=print) -> pd.DataFrame:
+                          log=print, unhashed: list | None = None) -> pd.DataFrame:
     """
     Second pass (after find_content_duplicates, on the containers still in
     `classes`): containers whose PIXEL-ONLY files (pixel_only_files) are
     byte-identical although the header differs (e.g. a .vsi re-saved by
     cellSens). Same output columns + 'header_sha256' of both headers is not
     needed: the header difference is stated in `rule`. Canonical copy by
-    canonical_order (same rules as content duplicates).
+    canonical_order (same rules as content duplicates). unhashed: as in
+    find_content_duplicates.
     """
     cols = ["path", "canonical", "pixel_sha256", "payload_bytes", "rule"]
     if not dcfg.get("by_pixels", True):
@@ -380,6 +388,9 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
             keys[p] = pixel_key(p, cache)
         except OSError as e:
             log(f"  pixel dedupe: cannot hash {p}: {e!r}"[:300])
+            if unhashed is not None:
+                unhashed.append((p, f"pixel duplicate check not done: a pixel file could not be hashed "
+                                    f"({type(e).__name__}: {e})"[:300]))
     prio = dict(zip(df.path, df.root_priority))
     rows = []
     by_key = {}

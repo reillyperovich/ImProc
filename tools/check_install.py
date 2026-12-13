@@ -18,13 +18,17 @@ Purpose
          installed file and, with --repo, to the file of that repository (the release the wheel was built from);
       6. `lmproc --config <unfilled copy of the LmProc template> --steps catalog` stops with exit code 2 because of
          the placeholders, not because a template is missing, and starts nothing;
-      7. the LmProc analysis settings come from the installed parameter block.
+      7. the LmProc analysis settings come from the installed parameter block;
+      8. `python -m improc quickstart <new folder> --arm <arm>` ends with exit code 0 (converted and verified) for
+         every arm this installation can run (improc.quickstart.arm_problem: SEmProc where its packages import;
+         LmProc only where the Bio-Formats jar and a Java runtime are found, which pip does not install). An arm
+         that cannot run is printed as SKIP with the reason and not counted; no arm that can run is a FAIL.
 Inputs
     --expect-version X   optional; the version every package must report. Default with --repo: the version
                          in that repository's pyproject.toml
     --repo <folder>      optional; a clone of the release, to compare the installed templates with
 Outputs
-    One line per check, PASS or FAIL with the reason, then a summary line. Writes only to a temporary folder,
+    One line per check, PASS, FAIL or SKIP with the reason, then a summary line. Writes only to a temporary folder,
     which it deletes; the install id of the provenance record is created in a temporary IMPROC_CONFIG_DIR, so
     the user's own id is neither read nor created. Nothing is written to the installation.
 How to run (any folder OUTSIDE a clone; the Python of the environment that holds the installation)
@@ -108,6 +112,35 @@ class Checker:
         else:
             self.failed += 1
         return ok
+
+
+def quickstart_check(c: Checker, cwd: str, env: dict, timeout: int = 1800) -> list[str]:
+    """Check 8: run the quick start, in a new folder below cwd, for every arm that the installation reached through
+    `env` can run; report each on `c`. Returns the arms that ran."""
+    probe = ("import json; from improc import quickstart as q; "
+             "print(json.dumps({a: q.arm_problem(a) for a in q.ARMS}))")
+    r = subprocess.run([sys.executable, "-c", probe], cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        c.report(False, "quick start: improc.quickstart can be imported", r.stderr.strip()[-300:])
+        return []
+    problems = json.loads(r.stdout.strip().splitlines()[-1])
+    ran = []
+    for arm, why in problems.items():
+        if why:
+            print(f"SKIP  python -m improc quickstart --arm {arm}  (this installation cannot run it: {why})")
+            continue
+        folder = os.path.join(cwd, f"quickstart_{arm}")
+        r = subprocess.run([sys.executable, "-m", "improc", "quickstart", folder, "--arm", arm], cwd=cwd, env=env,
+                           capture_output=True, text=True, timeout=timeout)
+        last = [ln for ln in r.stdout.strip().splitlines() if ln.startswith("quickstart:")][-1:]
+        ok = r.returncode == 0 and bool(last) and last[0].endswith(": OK")
+        c.report(ok, f"python -m improc quickstart <new folder> --arm {arm}: converted and verified (exit 0)",
+                 "" if ok else f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-300:]}")
+        ran.append(arm)
+    if not ran:
+        c.report(False, "python -m improc quickstart: at least one arm can run in this installation",
+                 "; ".join(f"{a}: {w}" for a, w in problems.items()))
+    return ran
 
 
 def main(argv=None) -> int:
@@ -214,6 +247,9 @@ def main(argv=None) -> int:
         blk = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ""
         c.report(bool(blk) and any(_inside(blk, root) for root in inst_roots),
                  "LmProc analysis settings read the installed parameter block", blk or r.stderr.strip()[-200:])
+
+        # 8: the quick start runs from the installation (no clone) for every arm it can run
+        quickstart_check(c, tmp, env)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"{c.passed} passed, {c.failed} failed")

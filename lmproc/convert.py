@@ -10,8 +10,10 @@ For every series with action == 'convert' in catalog_series.csv:
     Every vendor key/value is kept as an OME OriginalMetadata annotation.
     OME fields Bio-Formats left EMPTY are filled from vendor keys that the
     catalogue parsed (channel names, display colour, pixel size, acquisition
-    date, a meaningful Image name). Non-empty fields are never overwritten.
-    Each filled field is listed in the sidecar under "enriched".
+    date, a meaningful Image name). Non-empty fields are never overwritten,
+    except a pixel size that the check of item 3 f. found to differ from the
+    vendor value when convert.on_pixel_size_mismatch is "vendor".
+    Each filled or replaced field is listed in the sidecar under "enriched".
  2. PIXELS. Planes are streamed from Bio-Formats in full-width row bands,
     hashed (SHA-256 over the plane's bytes in C order; streaming over row
     bands gives the identical digest as hashing the whole plane) and written
@@ -19,9 +21,10 @@ For every series with action == 'convert' in catalog_series.csv:
     OMEXMLService in the first IFD, zlib (Deflate) compression, tiled
     when planes are large, BigTIFF when large. Nothing is rescaled or
     cast: dtype, bit depth and every pixel value are preserved.
- 3. VERIFY. 'passed' requires all three of:
-    a. tifffile read-back (a reader independent of Bio-Formats): IFD count =
-       plane count, each plane's SHA-256 = the source hash, dtype and Y/X
+ 3. VERIFY. 'passed' requires all of:
+    a. tifffile read-back (no code in common with Bio-Formats; the library
+       and Deflate codec that wrote the file): IFD count = plane count,
+       each plane's SHA-256 = the source hash, dtype and Y/X
        size match, and the file carries OME-XML. Recorded only, not part of
        'passed': whether every channel name and a PhysicalSizeX appear in
        that OME-XML, and the number of OriginalMetadata annotations;
@@ -30,7 +33,33 @@ For every series with action == 'convert' in catalog_series.csv:
        channel names match (None, "" and "None" all mean "no name"); each
        plane's SHA-256 = the source hash. PhysicalSizeX is read back and
        recorded, not compared;
-    c. the OME-XML validates against the OME schema.
+    c. the OME-XML validates against the OME schema;
+    d. (since after 1.1.0) the check of the write: the OME-XML block read
+       back from disk equals, byte for byte, the text the writer was given
+       (SHA-256 of both recorded under "ome_xml_write_check").
+    Since after 1.1.0 both read-backs also compare the dimension order,
+    significant bits, time increment and the unit of every physical size
+    with the source; the Bio-Formats read-back counts the image file
+    directories; the tifffile read-back fails on a different number of
+    channel names.
+    e. (since after 1.1.0) the second decode of the source: for a Leica
+       .lif, liffile (no code in common with Bio-Formats) decodes every
+       plane again and each must give the SHA-256 that Bio-Formats gave; a
+       difference fails ("second_decoder", status MISMATCH, planes and both
+       digests listed). Other formats, an image liffile does not decode, or the
+       key second_decoder.enabled: false are recorded as "not compared"
+       with the reason, which neither passes nor fails.
+    f. (since after 1.1.0) the check of the pixel size against the vendor
+       metadata: the Bio-Formats value of X and Y against the value the
+       catalogue read from the vendor metadata (.lif: the LAS X dimension description,
+       length / (N - 1); .vsi: the cellSens Calibration entry), within a
+       relative tolerance per format (1e-9 for .lif and .vsi, measured;
+       lmproc.verify.pixel_size_tolerance). On a mismatch the key
+       convert.on_pixel_size_mismatch decides: refuse (default; not
+       verified), ome (Bio-Formats value kept) or vendor (vendor value
+       written; the scale bar uses it). Recorded as "pixel_size_check".
+    The comparison functions of a., b., e. and f. are in lmproc/verify.py (moved
+    there after 1.1.0); this module imports them under the same names.
     A failure renames the output *.FAILED.ome.tif, and a file that an
     earlier conversion left under the good name is moved to _superseded/,
     so the good name never holds a file whose current record says FAILED.
@@ -41,8 +70,20 @@ For every series with action == 'convert' in catalog_series.csv:
     only; the OME-TIFF is full resolution). Saved as meta/<base>.proj.npz.
 
 Sidecars per series in <out_folder>/meta/:
-    <base>.conversion.json        everything above + timings + versions
+    <base>.conversion.json        everything above + conversion time, timings, versions (a run record:
+                                  it differs between runs; docs/PROVENANCE.md)
     <base>.original_metadata.json the vendor key/values (also in the TIFF)
+    <base>.proj.npz               the projections of step 4 (written by improc.provenance.savez: the
+                                  same bytes on Windows and on other systems)
+Identical bytes (since 1.2.0, on request): with --identical-bytes (IMPROC_IDENTICAL_BYTES=1) the OME-TIFF, the
+projections and the original metadata hold nothing that differs between two runs of one version on the same
+source with the same settings. By default the ImProc record in the OME-XML carries the run id, install id,
+start time and configuration hash of the run (improc.provenance.record), so only that annotation differs. In
+both modes the OME UUID is a name-based UUID of the conversion identifier (improc.provenance.conversion_id:
+SHA-256 of the source files' SHA-256, the series and the version), not a random one; the conversion time is kept
+in conversion.json and in the run manifest, not in the OME-XML; the projections and the original metadata
+hold no run value. The thread count (tiff.threads) does not change the bytes: every strip or tile is
+compressed on its own.
 Source files (.vsi + every .ets, .lif) are SHA-256 hashed once per run and
 listed in <work_dir>/source_hashes.csv.
 """
@@ -59,6 +100,7 @@ import numpy as np
 
 from .bf import Source, bf_version, start_jvm
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
+from improc.provenance import conversion_id, conversion_uuid, savez   # identical bytes between runs
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -227,133 +269,19 @@ class Projector:
         d = {"t0": self.t0, "bin": np.int32(self.f)}
         if self.tmax is not None:
             d["tmax"] = self.tmax
-        np.savez_compressed(path, **d, meta=np.bytes_(json.dumps(meta, default=str)))
+        # improc.provenance.savez: numpy's own writer records the operating system in the ZIP headers
+        savez(path, **d, meta=np.bytes_(json.dumps(meta, default=str)))
 
 
 # ---------------------------------------------------------------------------
-# verification with tifffile (independent of Bio-Formats)
+# verification: the comparison functions live in lmproc/verify.py (moved there unchanged after 1.1.0). They are
+# imported under their old names, so that `from lmproc.convert import verify_with_tifffile` and the like keep
+# working and convert_series() calls them through this module.
 # ---------------------------------------------------------------------------
-_UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
-                "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
-
-
-def _same_size(a, b) -> bool:
-    """Two physical sizes in micrometres are the same value (the XML holds the full decimal form of a double)."""
-    return a is not None and b is not None and math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=0.0)
-
-
-def expected_physical_um(info: dict, enrich: dict | None = None) -> dict:
-    """The pixel sizes that the written OME-XML must hold: the value of the source as Bio-Formats gives it and,
-    only where Bio-Formats gives none, the vendor value that enrich_metadata() fills in."""
-    enrich = enrich or {}
-    return {ax: info.get(f"physical_size_{ax}_um") if info.get(f"physical_size_{ax}_um") is not None
-            else (float(enrich[f"physical_size_{ax}_um"]) if enrich.get(f"physical_size_{ax}_um") else None)
-            for ax in ("x", "y", "z")}
-
-
-def ome_xml_facts(xml: str) -> dict:
-    """Channel names and physical pixel sizes (in micrometres) of the first image of an OME-XML block.
-
-    Parsed as XML, so names with characters that XML escapes compare as the names they are. A size whose unit
-    is not in _UM_PER_UNIT is returned as None with its unit named in "units_not_compared"."""
-    import xml.etree.ElementTree as ET
-    root = ET.fromstring(xml)
-    pixels = next((e for e in root.iter() if e.tag.rsplit("}", 1)[-1] == "Pixels"), None)
-    if pixels is None:
-        raise ValueError("the OME-XML has no Pixels element")
-    names = [e.get("Name") for e in pixels if e.tag.rsplit("}", 1)[-1] == "Channel"]
-    sizes, skipped = {}, []
-    for ax in ("X", "Y", "Z"):
-        raw, unit = pixels.get(f"PhysicalSize{ax}"), pixels.get(f"PhysicalSize{ax}Unit", "µm")
-        if raw is None:
-            sizes[ax.lower()] = None
-        elif unit in _UM_PER_UNIT:
-            sizes[ax.lower()] = float(raw) * _UM_PER_UNIT[unit]
-        else:
-            sizes[ax.lower()] = None
-            skipped.append(f"{ax}:{unit}")
-    return {"channel_names": names, "physical_um": sizes, "units_not_compared": skipped}
-
-
-def verify_with_tifffile(path: str, info: dict, plane_hashes: list, band_rows: int,
-                         chans: list, physical_um: dict | None = None) -> dict:
-    """Read the written file back with tifffile and compare it with the source.
-
-    chans: the channel names that the file must hold ([] = none to compare). physical_um: the pixel sizes that
-    it must hold, {"x": .., "y": .., "z": ..} in micrometres; None = those of `info`. Since 1.1.0 the channel
-    names and the VALUES of the pixel sizes decide the result; before 1.1.0 it was only recorded whether they were present."""
-    import tifffile
-    out = {"reader": f"tifffile {tifffile.__version__}", "checks": {}}
-    ok = True
-    with tifffile.TiffFile(path) as tf:
-        pages = tf.pages
-        n = len(pages)
-        out["checks"]["ifd_count"] = [n, len(plane_hashes)]
-        ok &= n == len(plane_hashes)
-        bad = []
-        for k in range(min(n, len(plane_hashes))):
-            p = pages[k]
-            h = hashlib.sha256()
-            if p.is_tiled and p.imagelength * p.imagewidth > 64e6:
-                import zarr
-                z = zarr.open(p.aszarr(), mode="r")
-                for y in range(0, p.imagelength, band_rows):
-                    a = np.asarray(z[y: y + band_rows])
-                    h.update(np.ascontiguousarray(a.astype(a.dtype.newbyteorder("="))).tobytes())
-            else:
-                a = p.asarray()
-                h.update(np.ascontiguousarray(a.astype(a.dtype.newbyteorder("="))).tobytes())
-            if h.hexdigest() != plane_hashes[k]:
-                bad.append(k)
-        out["checks"]["planes_identical"] = [n - len(bad), len(plane_hashes)]
-        out["checks"]["mismatched_planes"] = bad[:20]
-        ok &= not bad
-        p0 = pages[0]
-        out["checks"]["dtype"] = [str(p0.dtype), info["pixel_type"]]
-        want = {"float": "float32", "double": "float64"}.get(info["pixel_type"], info["pixel_type"])
-        ok &= str(p0.dtype.newbyteorder("=")) == want
-        out["checks"]["yx"] = [[p0.imagelength, p0.imagewidth], [info["size_y"], info["size_x"]]]
-        ok &= [p0.imagelength, p0.imagewidth] == [info["size_y"], info["size_x"]]
-        ome = tf.ome_metadata or ""
-        out["checks"]["ome_xml_bytes"] = len(ome)
-        out["checks"]["original_metadata_annotations"] = ome.count("OriginalMetadata")
-        out["checks"]["physical_size_x_in_ome"] = 'PhysicalSizeX="' in ome
-        ok &= len(ome) > 0
-        want_px = physical_um if physical_um is not None else expected_physical_um(info)
-        try:
-            facts = ome_xml_facts(ome)
-        except Exception as err:                      # an OME-XML block that cannot be parsed verifies nothing
-            out["checks"]["ome_xml_parsed"] = f"{type(err).__name__}: {err}"[:200]
-            out["checks"]["channel_names_in_ome"] = False
-            ok = False
-        else:
-            out["checks"]["ome_xml_parsed"] = True
-            got = [_no_name(n) for n in facts["channel_names"]]
-            want = [_no_name(n) for n in chans]
-            # the names are compared one by one when the counts agree; otherwise every real name must be there
-            names_ok = (got == want) if len(got) == len(want) else all(n in got for n in want if n is not None)
-            out["checks"]["channel_names_in_ome"] = bool(names_ok)
-            out["checks"]["channel_names"] = facts["channel_names"]
-            ok &= names_ok
-            px = {}
-            for ax in ("x", "y", "z"):
-                w, g = want_px.get(ax), facts["physical_um"].get(ax)
-                not_compared = any(u.startswith(ax.upper() + ":") for u in facts["units_not_compared"])
-                # a size that the source has must be in the file with the same value; a unit outside the table
-                # is left to the Bio-Formats read-back, which converts every unit
-                same = True if (w is None or not_compared) else _same_size(w, g)
-                px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
-                ok &= same
-            out["checks"]["physical_size_um"] = px
-            if facts["units_not_compared"]:
-                out["checks"]["physical_size_units_not_compared"] = facts["units_not_compared"]
-    out["passed"] = bool(ok)
-    return out
-
-
-def _no_name(n):
-    """None for a channel without a name (None, empty or blank text, or the text "None"), else `n` unchanged."""
-    return None if n is None or str(n).strip() in ("", "None") else n
+from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
+                     expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
+                     second_decoder_check, verify_with_bioformats, verify_with_tifffile)
+from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 
 
 def final_names(meta) -> list:
@@ -362,12 +290,14 @@ def final_names(meta) -> list:
             for c in range(int(meta.getChannelCount(0)))]
 
 
-def ome_xml_with_tiffdata(service, meta, zct, filename):
-    """Add one TiffData per IFD (IFD i = plane i) + UUIDs; validate the XML."""
-    import uuid
+def ome_xml_with_tiffdata(service, meta, zct, filename, file_uuid: str):
+    """Add one TiffData per IFD (IFD i = plane i) + the file's UUID; validate the XML.
+
+    file_uuid: "urn:uuid:..." of the file; convert_series passes the name-based UUID of the conversion
+    (improc.provenance.conversion_uuid), so two runs write the same OME-XML. Before 1.2.0 it was random."""
     from ome.xml.model.primitives import NonNegativeInteger as NNI
     from java.lang import Integer
-    u = "urn:uuid:" + str(uuid.uuid4())
+    u = str(file_uuid)
     meta.setUUID(u)
     for i, (z, c, t) in enumerate(zct):
         meta.setTiffDataIFD(NNI(Integer(i)), 0, i)
@@ -383,49 +313,6 @@ def ome_xml_with_tiffdata(service, meta, zct, filename):
     # OME-TIFF writer does (the OME-TIFF specification allows UTF-8 there;
     # 'µm' units need it, and Bio-Formats does not decode &#181; references).
     return xml.encode("utf-8"), valid
-
-
-def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows: int, names: list,
-                           physical_um: dict | None = None) -> dict:
-    """Re-open the OME-TIFF with Bio-Formats (the reader used by Fiji/QuPath).
-
-    physical_um: the pixel sizes that the file must hold, in micrometres; None = those of `info`. Since 1.1.0 a
-    pixel size that the source has must read back with the same value; before 1.1.0 the value was only recorded."""
-    out = {"reader": "Bio-Formats OMETiffReader", "checks": {}}
-    ok = True
-    with Source(path) as o:
-        out["checks"]["format"] = o.format_name()
-        out["checks"]["series_count"] = o.series_count
-        ok &= o.series_count == 1
-        oi = o.series_info(0)
-        for k in ("size_x", "size_y", "size_z", "size_c", "size_t", "image_count", "pixel_type", "rgb_channel_count"):
-            out["checks"][k] = [oi[k], info[k]]
-            ok &= oi[k] == info[k]
-        out["checks"]["channel_names"] = oi["ome_channel_names"]
-        # A channel without a name reads back as None or as the empty string, and is expected as None, ""
-        # or the text "None"; all of these mean "no name" on BOTH sides. A real name is compared exactly.
-        ok &= [_no_name(n) for n in oi["ome_channel_names"]] == [_no_name(n) for n in names]
-        out["checks"]["physical_size_x_um"] = oi["physical_size_x_um"]
-        want_px = physical_um if physical_um is not None else expected_physical_um(info)
-        px = {}
-        for ax in ("x", "y", "z"):
-            w, g = want_px.get(ax), oi.get(f"physical_size_{ax}_um")
-            same = True if w is None else _same_size(w, g)
-            px[ax] = {"expected_um": w, "read_back_um": g, "same": bool(same)}
-            ok &= same
-        out["checks"]["physical_size_um"] = px
-        bad = []
-        for i in range(len(plane_hashes)):
-            h = hashlib.sha256()
-            for y0 in range(0, info["size_y"], band_rows):
-                hh = min(band_rows, info["size_y"] - y0)
-                h.update(np.ascontiguousarray(o.read_plane(0, i, 0, y0, info["size_x"], hh)).tobytes())
-            if h.hexdigest() != plane_hashes[i]:
-                bad.append(i)
-        out["checks"]["planes_identical"] = [len(plane_hashes) - len(bad), len(plane_hashes)]
-        ok &= not bad
-    out["passed"] = bool(ok)
-    return out
 
 
 def _xml_escape(s: str) -> str:
@@ -468,11 +355,18 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     for p in (tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
         move_aside(p)                       # never delete
 
+    # Conversion identifier: the same source files, series and version give the same id, in any run and
+    # folder. The source's own SHA-256 when the caller passes none (direct calls; the command line always does).
+    if source_hashes:
+        src_sha = {os.path.basename(k): v for k, v in source_hashes.items()}
+    else:
+        src_sha = {os.path.basename(row["path"]): file_sha256(row["path"])} if os.path.isfile(row["path"]) else {}
+    conv_id = conversion_id(src_sha, s)
+    converted_utc = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")   # conversion.json only
     provenance = {
         "pipeline": "ImProc lmproc", "pipeline_version": versions.get("lmproc"),
         "git_commit": versions.get("git_commit"), "source": row["path"], "source_series": s,
-        "source_sha256": {os.path.basename(k): v for k, v in source_hashes.items()},
-        "converted_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "source_sha256": src_sha, "conversion_id": conv_id,
         "bioformats": versions.get("bioformats"),
         # empty CSV cells arrive as NaN; the annotation is text or ''
         "construct_annotation": "" if not isinstance(row.get("construct"), str) else row["construct"],
@@ -482,6 +376,25 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         provenance["channel_name_inheritance"] = name_rec
     service, meta = single_image_metadata(src, s)
     filled = enrich_metadata(meta, row, chans, enrich, provenance)
+    # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
+    # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
+    # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
+    # value is written over it, and the scale bar uses it). Every outcome is recorded under "pixel_size_check".
+    ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else os.path.splitext(str(row["path"]))[1]
+    px_check = check_pixel_size(info, enrich.get("vendor_pixel_size") if isinstance(enrich, dict) else None, ext)
+    px_check["policy"] = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
+    if px_check["outcome"] == "mismatch" and px_check["policy"] == "vendor":
+        from ome.units import UNITS
+        from ome.units.quantity import Length
+        from java.lang import Double
+        enrich = dict(enrich)
+        for ax, a in px_check["axes"].items():
+            if a["outcome"] == "mismatch":
+                getattr(meta, f"setPixelsPhysicalSize{ax.upper()}")(
+                    Length(Double(float(a["vendor_um"])), UNITS.MICROMETER), 0)
+                enrich[f"physical_size_{ax}_um"] = float(a["vendor_um"])
+                filled[REPLACED_ON_MISMATCH.format(AX=ax.upper())] = (
+                    f"{a['bioformats_um']} um -> {a['vendor_um']} um (convert.on_pixel_size_mismatch: vendor)")
 
     spp = info["rgb_channel_count"]
     dtype = np.dtype({"uint8": np.uint8, "int8": np.int8, "uint16": np.uint16, "int16": np.int16,
@@ -496,9 +409,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     zct = [src.zct(s, i) for i in range(nplanes)]
 
     # OME-TIFF plane map: IFD i holds Bio-Formats plane i (z, c, t).
-    xml, xml_valid = ome_xml_with_tiffdata(service, meta, zct, os.path.basename(out_tif))
+    xml, xml_valid = ome_xml_with_tiffdata(service, meta, zct, os.path.basename(out_tif),
+                                           conversion_uuid(conv_id))
     # provenance record as an OME MapAnnotation; kept only if Bio-Formats still validates the XML
-    xml = _prov.embed_ome_xml(xml, _prov.record("lmproc", "convert"),
+    xml = _prov.embed_ome_xml(xml, _prov.record("lmproc", "convert", conversion_id=conv_id),
                               validate=lambda x: bool(service.validateOMEXML(x.decode("utf-8"))))
 
     proj = Projector(info, int(rcfg["max_png_px"]))
@@ -543,12 +457,40 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 tw.write(a, rowsperstrip=max(1, min(H, 256)), **kw)
             plane_hashes.append(h.hexdigest())
     t_write = time.time() - t_start
-    want_px = expected_physical_um(info, enrich)
-    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px)
-    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px)
+    # One value per axis for the OME-XML, the read-back comparison and the scale bar (lmproc/verify.py), with the
+    # source of each value: what enrich_metadata() actually filled decides where the vendor value was written.
+    written_px = pixel_sizes_written(info, enrich, filled)
+    want_px = {ax: v["um"] for ax, v in written_px.items()}
+    # dimension order, significant bits, time increment and units of the source, as the file must hold them
+    # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
+    want_facts = expected_pixel_facts(src.pixel_facts(s) if hasattr(src, "pixel_facts") else None, written_px)
+    # check of the write: the OME-XML block on disk is, byte for byte, the text given to the writer
+    write_check = ome_xml_write_check(tmp, xml)
+    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                               pixel_facts=want_facts)
+    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                                    pixel_facts=want_facts)
     ver["bioformats_readback"] = ver_bf
     ver["ome_xml_schema_valid"] = xml_valid
-    ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid)
+    ver["ome_xml_write_check"] = write_check
+    # second decode of the source (Leica .lif: liffile; lmproc/verify.py): every plane must give the
+    # digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded
+    # as "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
+    uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
+    ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
+    occurrence = 0
+    if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+        # without a UniqueID, the k-th series of a name is paired with the k-th liffile image of that path,
+        # counted over every series of the file, as the catalogue pairs them (lmproc.catalog.lif_structure)
+        occurrence = sum(1 for j in range(s) if src.series_info(j)["name"] == info["name"])
+    second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
+                                  enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)))
+    ver["second_decoder"] = second
+    # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
+    px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
+    ver["pixel_size_check"] = px_check
+    ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid and write_check["passed"]
+                         and second["passed"] is not False and not px_check["refused"])
     final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
     move_aside(final)                       # an older version is kept, not overwritten
     if not ver["passed"]:
@@ -561,18 +503,24 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         move_aside(old)                     # --force re-runs keep the previous sidecars
     proj.save(proj_path, {"channels": chans, "bin": proj.f, "size_t": info["size_t"],
                           "size_z": info["size_z"],
-                          # pixel sizes as written into the OME-XML (vendor value
-                          # only fills an EMPTY field); used for PNG scale bars
-                          "physical_size_x_um": enrich.get("physical_size_x_um") or info["physical_size_x_um"],
-                          "physical_size_y_um": enrich.get("physical_size_y_um") or info["physical_size_y_um"]})
+                          # pixel sizes exactly as written into the OME-XML, and their source (bioformats,
+                          # vendor or none); used for the PNG scale bars and named in their text
+                          "physical_size_x_um": written_px["x"]["um"],
+                          "physical_size_y_um": written_px["y"]["um"],
+                          "physical_size_x_source": written_px["x"]["source"],
+                          "physical_size_y_source": written_px["y"]["source"]})
     om = {"global": src.global_metadata(), "series": src.series_metadata(s)}
     with open(os.path.join(meta_dir, base + ".original_metadata.json"), "w", encoding="utf8") as fh:
         json.dump(om, fh, indent=1, sort_keys=True)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
+        "conversion_id": conv_id, "converted_utc": converted_utc,
         "output": final, "output_bytes": os.path.getsize(final),
         "source": row["path"], "source_series": s, "source_used_files_sha256": source_hashes,
         "series_info": info, "channels": chans, "enriched": filled,
+        # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
+        # source as Bio-Formats gives it), "vendor" (a vendor value that filled an empty field) or "none"
+        "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,
         "writer": {"library": f"tifffile {tifffile.__version__}", "ome_xml": "Bio-Formats OMEXMLService",
                    "compression": f"zlib/Deflate level {level} (lossless)", "bigtiff": bool(big),

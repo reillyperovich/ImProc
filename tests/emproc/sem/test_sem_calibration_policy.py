@@ -13,7 +13,7 @@ Purpose
       * a micrograph whose two values agree is not touched by any policy;
       * an unknown policy is refused with exit code 2 before any step runs.
 Inputs
-    synthetic SmartSEM-like TIFF files written by tests/emproc/sem/synth.py (no microscope data)
+    synthetic SmartSEM-like TIFF files written by emproc/sem/synthetic.py (no microscope data)
 How to run
     python -m unittest discover -s tests/emproc -t .
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -23,10 +23,11 @@ import unittest
 from pathlib import Path
 
 try:
-    from . import _helpers as H, synth
+    from . import _helpers as H
 except ImportError:  # run as a script from this folder
     import _helpers as H  # type: ignore
-    import synth  # type: ignore
+
+from emproc.sem import synthetic as synth  # noqa: E402  (in the package since 1.2.0; was tests/emproc/sem/synth.py)
 
 from emproc.sem import fields  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402

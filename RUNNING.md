@@ -11,6 +11,54 @@ environment; the two EM sub-arms share one. Run every command from the repositor
 [lmproc/README.md](lmproc/README.md), [emproc/vem/README.md](emproc/vem/README.md),
 [docs/emproc/sem/README.md](docs/emproc/sem/README.md).
 
+## Quick start (synthetic data, offline)
+
+One command checks that an installation converts and verifies, with no microscope data and no download. Name a new
+or empty folder outside the repository; everything is written there.
+
+```bat
+conda activate emproc
+python -m improc quickstart %USERPROFILE%\improc_quickstart_em
+conda activate lmproc
+python -m improc quickstart %USERPROFILE%\improc_quickstart_lm
+```
+
+- In the emproc environment it builds the synthetic SEM micrographs of the SEmProc unit tests (Zeiss SmartSEM and
+  Hitachi SU look-alikes, a duplicate, a stack and files that are not micrographs) in `sem/source/`, runs
+  `python -m emproc.sem --steps all` on them into `sem/work/` (console output in `sem/console.txt`) and checks
+  `sem/work/` with `python -m improc verify`.
+- In the lmproc environment it does the same, then also writes a synthetic OME-TIFF (2 time points, 3 z-slices,
+  2 channels) to `lm/source/`, converts it with the LmProc conversion (read back with tifffile and with
+  Bio-Formats), renders it into `lm/out/`, writes the run manifest and verifies it. This arm needs Java and the
+  Bio-Formats jar of the lmproc environment.
+- `--arm sem` or `--arm lm` runs one arm only. vEmProc is not part of the quick start.
+- The last line reads `quickstart: ... OK` when every arm that ran converted its inputs and every file verified.
+  Exit codes: `0` converted and verified; `1` a conversion, a read-back or the verification failed; `2` the folder
+  exists and is not empty or lies inside the code folder (the repository, or the folder of an installation), no
+  arm can run in the active environment, or Java could not be started.
+- The builders of the synthetic inputs are part of the package (`emproc.sem.synthetic`,
+  `improc.quickstart.synthetic_lm_source`), so the quick start runs from a clone and from an installed package
+  alike. An installation made with pip has no Java and no Bio-Formats jar: there the quick start runs SEmProc and
+  reports that LmProc was not run (exit code `0` when SEmProc converted and verified).
+
+## Is there a newer release? (network, only when you ask)
+
+ImProc never checks for updates by itself. To ask, in any ImProc environment:
+
+```bat
+python -m improc check-update
+```
+
+- It sends one HTTPS request to the public release list of the project
+  (`https://api.github.com/repos/reillyperovich/ImProc/releases/latest`) and nothing else: not the installed
+  version, not the install id, nothing about your data. It prints the installed version, the latest release and
+  the address of that release's changelog.
+- Exit codes: `0` up to date (or this installation is newer than the latest release); `1` a newer release exists;
+  `2` the check could not be made (no connection, a timeout, an HTTP error such as the hourly request limit, or an
+  answer that is not a release), with the reason printed.
+- `--timeout S` sets how long to wait for the answer (default 10 seconds). No run, step or other command calls it;
+  see [docs/PROVENANCE.md](docs/PROVENANCE.md), "Nothing leaves the machine unless you ask for it".
+
 ## Common to all arms
 
 | Rule | What it means for you |
@@ -18,7 +66,9 @@ environment; the two EM sub-arms share one. Run every command from the repositor
 | Configuration lives outside the repository | Copy the arm's template to your own folder and fill in every `<placeholder>`. An unfilled placeholder, an unknown key or step name, or an output folder inside the repository stops the run before any step starts (exit code `2`). |
 | Sources are read-only | Source folders are only read. Everything is written under the output folders you configure. |
 | Sizes come from the data | Pixel and voxel sizes are read from each file's metadata, never assumed (SEmProc never infers pixel size from magnification). |
-| Exit codes | `0` everything requested succeeded and was verified; `1` at least one item (series, step or micrograph) failed or could not be verified, the rest still ran; `2` command line or configuration refused, nothing started. Exceptions known in this release: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). |
+| Exit codes | `0` everything requested succeeded and was verified; `1` at least one item (series, step or micrograph) failed or could not be verified, the rest still ran, or a run manifest could not be written; `2` command line or configuration refused, nothing started. Exceptions known in this release: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). |
+| Run manifest | Every run, `lmproc.qc` steps included, writes `improc_manifest.json` into each output folder: every file it created or changed, with its SHA-256 and its class (`data` or `run-record`). Check a folder later, or after copying it, with `python -m improc verify <folder>` (exit code `0` all data files as written, `1` a file differs or is missing, `2` no readable manifest). See [docs/PROVENANCE.md](docs/PROVENANCE.md). |
+| Same input, same bytes, on request | By default the record embedded in every PNG, OME-TIFF and PDF names its run (run identifier, start time), so a file found on its own says which run wrote it. Add `--identical-bytes` to the command line, or set `IMPROC_IDENTICAL_BYTES=1` (worker processes inherit it), and two runs of one version on the same source with the same settings write the same bytes into every file of class `data`, whatever the thread count; the run identifier and start time then stay in the manifest only. Every command line takes the option; a value of the variable other than `1`, `0` or empty is refused with exit code `2`. Run logs, conversion times and other run records differ by design and are named in the manifest. See [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes". |
 | Tests need no microscope data | The tests generate synthetic inputs and run offline. |
 | Short paths on Windows | With Windows long paths disabled (the default), keep the conda installation and the clone on a short path such as `C:\ImProc`; `conda env create` fails when extracted package paths exceed 260 characters. |
 | Safe-path Python | If `PYTHONSAFEPATH` is set (or Python runs with `-P`), `python -m lmproc` / `python -m emproc.vem` cannot find the package. Set `PYTHONPATH` to the repository root: `$env:PYTHONPATH = (Get-Location).Path` (PowerShell) or `set PYTHONPATH=%CD%` (cmd). |
@@ -47,8 +97,18 @@ python -m lmproc.tools.qa_full_run --config <your pipeline.yaml>
 - Trial and partial runs: `--limit N`, `--match "<regex>"`, `--match-base "<regex>"`. Redo finished series with `--force`.
 - Results: `<work_dir>/run.log` and `<work_dir>/reports/`; failed series are listed in `conversion_log.csv` and
   `analysis_skipped.csv`.
+- Check an OME-TIFF that another converter wrote (or an earlier conversion) against one series of its vendor
+  source; the file is only read, and the record and table go to `--out`, outside the repository and outside the
+  folder of the source:
+  ```bat
+  python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
+  ```
+  Exit code 0 verified; 1 not verified (`<name>.verify.csv` lists every check, failures as `FAIL`); 2 wrong input,
+  a refused layout or a refused output folder, nothing verified. Method and the list of differences that pass:
+  [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.8.
 - Quality control on a processed archive: `python -m lmproc.qc --list-steps`, then `python -m lmproc.qc <step> --help`
   (template `config/lmproc/qc/qc.example.yaml`; input tables in [docs/lmproc/qc/INPUT_SCHEMA.md](docs/lmproc/qc/INPUT_SCHEMA.md)).
+  Each step writes a run manifest into the folders it writes into.
 
 ## EM environment (vEmProc and SEmProc)
 

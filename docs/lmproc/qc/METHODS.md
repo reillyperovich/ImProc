@@ -56,8 +56,13 @@ uninformative.
 * **Verification.** intensity-metrics compares every raw statistic it recomputes with lmproc's
   `__intensity_stats.csv`. A mismatch, a row that cannot be compared, or an item of which nothing was compared makes
   it end with exit code 1, and intensity-report stops on the same conditions (hard checks `verification_n_mismatch`,
-  `verification_rows_not_compared`, `verification_n_items_compared`). consolidate, review-select, avg-thumbnails and
-  avg-build refuse intensity tables whose `qa_checks.json` lists a failed hard check. The per-item cache is reused
+  `verification_rows_not_compared`, `verification_n_items_compared`). intensity-report also checks the four tables
+  it does not use for numbers (`thresholds_ratio.csv`, `per_image_channel_ratios.csv`, `sensitivity.csv`,
+  `reference_leave_one_out.csv`): readable, required columns present, row keys matching the tables they come from
+  (`thresholds.csv`, `per_image_channel_metrics.csv`, `intensity_flags.csv`, the catalogue), and not empty where
+  those tables say they hold rows (hard check `input_table_problems`, one line per table on the error stream).
+  consolidate, review-select, avg-thumbnails and avg-build refuse intensity tables whose `qa_checks.json` lists a
+  failed hard check. The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time).
 
 ## 4. Lifetime flag (flim-flags)
@@ -126,7 +131,10 @@ from the value the flag was computed from; a geometric layout check is recorded 
 
 `treatment_flag_summary.pdf`: answer and limits, workflow model, evidence by organism and treatment, by sampling date,
 example images, per-image fold over the image's own reference maximum, lifetime references and FLIM flags, open items,
-index of the group documents; every number is computed from the tables at run time.
+index of the group documents; every number is computed from the tables at run time. Groups that avg-build did not
+build (status ERROR, or skipped for want of an assessable independent image) are named on page 1 and at the top of the
+index page; since 1.2.0 (unreleased) an ERROR group makes avg-summary end with exit code 1 after the report is written
+(1.1.0 left such groups out of the report without a word and ended with 0).
 
 ## 10. Limits that travel with every result
 

@@ -17,7 +17,8 @@ Purpose
     fields (emproc.sem.fields). Hitachi annotated / _raw twins are paired when they share the
     folder and the stem (<stem> and <stem>_raw) and every key of HITACHI_TWIN_KEYS is identical.
 Inputs
-    cfg.sources (read-only), cfg.exclude_globs, catalog.sidecar_encodings, databar.method
+    cfg.sources (read-only), cfg.exclude_globs, catalog.sidecar_encodings, catalog.calibration_tolerance
+    (written to the column calibration_tolerance of every row), catalog.on_calibration_mismatch, databar.method
 Outputs (<work_dir>/catalog/)
     files.csv           every file: kind, vendor, sha256 (candidates), id, role, note
     micrographs.csv     one row per unique micrograph (emproc.sem.fields.MICROGRAPH_COLUMNS)
@@ -35,6 +36,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 import re
 from pathlib import Path
@@ -88,6 +90,35 @@ def _walk(cfg, errors: Errors) -> list[dict]:
     return out
 
 
+class _TifffileMessages(logging.Handler):
+    """Collects what tifffile logs while one file is opened.
+
+    tifffile drops a tag whose value it cannot read (for example a value offset beyond the end of the file) and
+    only logs it, so a SmartSEM TIFF whose CZ_SEM tag is damaged would otherwise look like a TIFF without the tag
+    (kind tiff_other) and be left out without a word. Used as a context manager around the open; the logger level
+    is lowered to WARNING for that time if it was set higher, and restored."""
+
+    def __init__(self):
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+    def __enter__(self):
+        self._log = logging.getLogger("tifffile")
+        self._level = self._log.level
+        if self._log.getEffectiveLevel() > logging.WARNING:
+            self._log.setLevel(logging.WARNING)
+        self._log.addHandler(self)
+        return self
+
+    def __exit__(self, *exc):
+        self._log.removeHandler(self)
+        self._log.setLevel(self._level)
+        return False
+
+
 def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     """Set kind/vendor; return candidates [{rec, vendor, sidecar}] in file order."""
     import tifffile
@@ -96,13 +127,22 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     for f in files:
         ext = Path(f["file"]).suffix.lower()
         if ext in TIFF_EXT:
+            msgs = _TifffileMessages()
             try:
-                with tifffile.TiffFile(f["file"]) as tif:
+                with msgs, tifffile.TiffFile(f["file"]) as tif:
                     is_sem = zeiss.CZ_SEM_TAG in tif.pages.first.tags
                     n_pages = len(tif.pages)
             except Exception as err:
                 f["kind"], f["note"] = "tiff_unreadable", f"{type(err).__name__}: {err}"[:200]
                 errors.add(f["file"], f"TIFF could not be opened: {f['note']}", "warning")
+                continue
+            dropped = [m for m in msgs.messages if f"TiffTag {zeiss.CZ_SEM_TAG}" in m]
+            if dropped and not is_sem:
+                # A source file that cannot be read is skipped with a warning; the run does not fail because of it
+                # (maintainer's decision, 1.2.0). Before, this file became tiff_other without a reason.
+                f["kind"], f["vendor"], f["note"] = "zeiss_tag_unreadable", "zeiss", dropped[0][:200]
+                errors.add(f["file"], f"CZ_SEM tag ({zeiss.CZ_SEM_TAG}) present but not readable, so the micrograph "
+                                      f"is skipped: {f['note']}", "warning")
                 continue
             if is_sem and n_pages > 1:
                 f["kind"], f["vendor"], f["note"] = "zeiss_multiframe", "zeiss", f"{n_pages} pages: left to vEmProc"
@@ -112,7 +152,16 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 f["kind"] = "tiff_other"
     sidecars = {}
     for f in files:
-        if Path(f["file"]).suffix.lower() in SIDECAR_EXT and hitachi.sniff_sidecar(f["file"], cfg.get("catalog", "sidecar_encodings")):
+        if Path(f["file"]).suffix.lower() not in SIDECAR_EXT:
+            continue
+        try:
+            is_sidecar = hitachi.sniff_sidecar(f["file"], cfg.get("catalog", "sidecar_encodings"))
+        except OSError as err:              # unreadable: it may be the sidecar of an image in this folder
+            f["kind"], f["note"] = "text_unreadable", f"{type(err).__name__}: {err}"[:200]
+            errors.add(f["file"], f"text file could not be read, so it may be an unrecognised [SemImageFile] "
+                                  f"sidecar: {f['note']}", "warning")
+            continue
+        if is_sidecar:
             try:
                 sc = hitachi.read_sidecar(f["file"], cfg.get("catalog", "sidecar_encodings"))
             except (hitachi.SidecarError, OSError) as err:
@@ -215,7 +264,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         m = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", values.get("DataSize", ""))
         if m and (int(m.group(1)), int(m.group(2))) != (cols, rows):
             notes.append(f"DataSize {values.get('DataSize')!r} differs from the frame {cols} x {rows}")
-    norm, missing = fields.normalise(vendor, values, rows, cols)
+    norm, missing = fields.normalise(vendor, values, rows, cols, tolerance=cfg.get("catalog", "calibration_tolerance"))
     out.update(norm)
     out["meta"], out["missing"], out["values"] = meta, missing, values
     out["n_vendor_keys"] = len(meta)
@@ -263,6 +312,7 @@ def run(cfg) -> int:
             continue
         for k in fields.METADATA_FIELDS + ["serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
+                                           "calibration_tolerance", "pixel_size_scaling",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",
                                            "metadata_parser", "metadata_encoding"]:
             row[k] = info.get(k)

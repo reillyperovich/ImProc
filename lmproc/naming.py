@@ -60,6 +60,18 @@ CONFIGURATION (config section `naming`; every key optional)
         propose_description('2030_01_05_SD_Leaf_Assay', 'Ab') -> 'SD_Leaf_Assay'
         propose_description('2030_02_17_SD_Ab_5X', 'Ab')      -> 'SD_5X'
 
+IMAGE NAMES OF A LEICA .lif  (name_key, resolve_image; used by lmproc.catalog, lmproc.spectral, lmproc.analysis)
+    Bio-Formats names the series of a .lif by the LAS X image path ('Series001', 'Project/Series001'). LAS X keeps
+    leading and trailing spaces in an image name ('R1 '); Bio-Formats reports the name without them. Names are
+    therefore compared with every '/'-separated component stripped of leading and trailing white space.
+    A .lif may hold several images with one name; the k-th Bio-Formats series of a name belongs to the k-th
+    image of that name, counted in file order. A LAS X tile scan is ONE image with a tile dimension ('M' in
+    liffile) that Bio-Formats lists as one series per tile, all with the image's name: given the number of tiles
+    of each image (`spans`), the k-th series is tile t of image j. The tile counts are used only when they add up
+    to the number of Bio-Formats series of that name (`n_series`); otherwise each image counts as one series, as
+    before. An occurrence that does not exist is reported as not found (None), never replaced by another image
+    of the same name.
+
 Not a command-line script; imported by lmproc.catalog, lmproc.combine and the tests.
 Requires: Python standard library only (zoneinfo needs the tzdata package on Windows).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -210,3 +222,54 @@ def lp(path: str) -> str:
     if os.name == "nt" and len(path) >= 240 and not path.startswith("\\\\?\\"):
         return "\\\\?\\" + os.path.abspath(path)
     return path
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# One resolver for the image names of a Leica .lif (module doc, IMAGE NAMES OF A LEICA .lif)
+# ---------------------------------------------------------------------------------------------------------------
+class NotFound(LookupError):
+    """The image named by a Bio-Formats series, or its k-th occurrence, does not exist in the .lif."""
+
+
+def name_key(name) -> str:
+    """Comparison key of a LAS X image path: each '/'-separated component without leading and trailing white
+    space ('R1 /FLIM' and 'R1/FLIM' give the same key). None gives ''."""
+    return "/".join(part.strip() for part in str("" if name is None else name).split("/"))
+
+
+def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | None = None):
+    """(index into `paths`, tile number) of the image to which the `occurrence`-th Bio-Formats series named
+    `name` belongs, or None when that image does not exist.
+
+    paths       LAS X image paths of one .lif in file order (liffile `LifImage.path`).
+    name        the Bio-Formats series name; compared by name_key.
+    occurrence  0 for the first series of that name, 1 for the second, ...
+    spans       optional, one entry per path: the number of Bio-Formats series of that image (the tile count of a
+                tile scan, else 1). Used only when the counts of the images of that name add up to `n_series`
+                (or when `n_series` is None); otherwise every image counts as one series.
+    n_series    the number of Bio-Formats series named `name` in the file, when known.
+    The tile number is 0 for the first (or only) series of an image."""
+    key = name_key(name)
+    idx = [i for i, p in enumerate(paths) if name_key(p) == key]
+    try:
+        k = int(occurrence)
+    except (TypeError, ValueError):
+        return None
+    if not idx or k < 0:
+        return None
+    sizes = [1] * len(idx)
+    if spans is not None:
+        given = [max(1, int(spans[i] or 1)) for i in idx]
+        if n_series is None or int(n_series) == sum(given):
+            sizes = given
+    for i, n in zip(idx, sizes):
+        if k < n:
+            return i, k
+        k -= n
+    return None
+
+
+def not_found_reason(name, occurrence: int, n_images: int, where: str = "") -> str:
+    """Text of the row written for an occurrence that does not exist (analysis_skipped.csv)."""
+    return (f"LIF image '{name}' occurrence {int(occurrence) + 1} not found{(' in ' + where) if where else ''}: "
+            f"the file holds {n_images} image(s) of that name (leading and trailing spaces ignored)")

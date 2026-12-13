@@ -21,6 +21,8 @@ config/emproc/vem/pipeline.example.yaml)
 Checks made here
     * the file is a YAML mapping and holds only known top-level sections (a misspelt section
       would otherwise make its step skip silently);
+    * work_dir is outside the repository and not inside (or equal to) a folder of
+      inventory.roots or versions.roots (outputs are never written into a source folder);
     * every section holds only known keys;
     * required keys are present, have the right type and are not still a "<placeholder>" of the
       template (checked per step by Config.check_step before anything runs).
@@ -43,6 +45,10 @@ class ConfigError(ValueError):
     """The configuration file is missing, malformed, or lacks a key a step needs."""
 
 
+# Values of session_read.controls: `enforce` (default since 1.2.0) ends the step with exit code 1 when a
+# layout control fails; `report` writes the control and keeps the exit code, as 1.1.0 did.
+CONTROL_MODES = ("enforce", "report")
+
 # Type names used in the key tables below -> (python check, wording for the error message).
 _TYPES = {
     "str": (lambda v: isinstance(v, str) and v != "", "a non-empty text value"),
@@ -52,6 +58,8 @@ _TYPES = {
                 "a list of text values"),
     "strmap": (lambda v: isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()),
                "a mapping of text to text"),
+    "bool": (lambda v: isinstance(v, bool), "true or false"),
+    "controls": (lambda v: v in CONTROL_MODES, "one of: " + ", ".join(CONTROL_MODES)),
 }
 
 # Keys of the shared `session` section.
@@ -62,12 +70,13 @@ SESSION_KEYS = {"required": {"path": "str"}, "optional": {"tag": "str"}}
 # the configuration template.
 STEP_KEYS: dict[str, dict] = {
     "inventory": {"required": {"roots": "strlist"}, "optional": {}, "session": False},
-    "mrc": {"required": {}, "optional": {"inventory_csv": "str"}, "session": False},
+    "mrc": {"required": {}, "optional": {"inventory_csv": "str", "crosscheck": "bool"}, "session": False},
     "truez": {"required": {"mrc": "str", "interpolation_xml": "str"},
               "optional": {"inventory_csv": "str", "margin_px": "int", "regime_step": "num"}, "session": False},
     "session_index": {"required": {}, "optional": {}, "session": True},
     "session_read": {"required": {},
-                     "optional": {"label_controls": "int", "export_titles": "strlist", "macro_file": "str"},
+                     "optional": {"label_controls": "int", "export_titles": "strlist", "macro_file": "str",
+                                  "controls": "controls"},
                      "session": True},
     "export_compare": {"required": {"export_dir": "str"}, "optional": {"tag": "str"}, "session": True},
     "morpho": {"required": {"multiroi_title": "str", "class_roi_titles": "strlist",
@@ -136,6 +145,17 @@ class Config:
         if resolved == repo or repo in resolved.parents:
             raise ConfigError(f"{self._where}: 'work_dir' ({work}) is inside the code repository; "
                               "choose a folder outside it so that no data or result can be committed")
+        # Outputs must not land inside a folder that a step reads as a source (inventory.roots, versions.roots).
+        for name in ("inventory", "versions"):
+            sec = self.data.get(name)
+            roots = sec.get("roots") if isinstance(sec, dict) else None
+            for root in roots if isinstance(roots, list) else []:
+                if not (isinstance(root, str) and root.strip()) or is_placeholder(root):
+                    continue
+                rr = Path(root).resolve()
+                if resolved == rr or rr in resolved.parents:
+                    raise ConfigError(f"{self._where}: 'work_dir' ({work}) is inside the source folder {root} "
+                                      f"('{name}.roots'); outputs must not be written into a source folder")
         for name, keys in [("session", SESSION_KEYS), *STEP_KEYS.items()]:
             if name not in self.data:
                 continue
