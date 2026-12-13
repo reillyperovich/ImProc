@@ -396,6 +396,14 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   assembled before it goes to `main`; pull requests into `staging` were already tested.
 
 ### Fixed
+- **LmProc `catalog`: output paths over 250 characters end the run with a message instead of a traceback.** The
+  guard against output paths longer than Windows allows (250 characters; `MAX_PATH` is 260) raised an uncaught
+  `ValueError`, so the run ended with a Python traceback that listed the series but not what to change. It now
+  raises `lmproc.naming.OutputPathTooLong` (a `ValueError`), and the command line ends with exit code 1, as
+  before, and one message in `run.log`: the length of the longest path, the length of `output_root`, by how many
+  characters to shorten it, and the output base names of the series. `catalog_files.csv` and
+  `catalog_series.csv` are not written; `sessions.csv` is, so its descriptions can be shortened instead.
+  `docs/lmproc/WORKFLOW.md` says so. Tests: `tests/lmproc/test_core_failure_reporting.py` (P1, 2 tests).
 - **SEmProc: `ap_pixel_size` is scaled to the stored raster** (known issue 12). SmartSEM defines "Pixel Size"
   (`ap_pixel_size`) for a 1024-pixel raster; when "Image Pixel Size" (`ap_image_pixel_size`) is absent, the
   pixel size of a micrograph is now that value × 1024 / columns, and the new column `pixel_size_scaling` of
