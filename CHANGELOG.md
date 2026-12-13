@@ -10,6 +10,12 @@ the exit code or an output name of a run that worked with 1.1.0, with what you s
 closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ### Added
+- `tests/tools/test_release_metadata.py` (3 tests): `README.md` has no relative link or image; every link of
+  `README.md` and `pyproject.toml` into the repository at a fixed ref names the tag of the version in
+  `pyproject.toml`; that version equals the version of `lmproc`, `lmproc.qc`, `emproc`, `improc` and
+  `CITATION.cff`. Reason: `README.md` is the project description on a package index, where a link relative to the
+  repository does not work. The commit that sets the version of a release therefore changes the tag in every such
+  link with it, or this test fails.
 - README: what a reviewer of the software asks, each under its own heading: "Systems and versions tested"
   (the runner images of continuous integration, Python 3.11, the readers and where the instrument models are
   listed), "Dependencies" (every pinned package of both environments with its version, and the lock files),
@@ -218,6 +224,16 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   3.3; tests in `tests/lmproc/test_display_groups.py`.
 
 ### Changed
+- `README.md`: every link into the repository, and the overview figure, is an absolute address pinned to the tag of
+  the version in `pyproject.toml`, because `README.md` is the project description on a package index. Until the
+  release sets its version, these links name the tag of the last release, under which files added since then
+  (for example `docs/UPGRADING.md`) do not exist yet.
+- `README.md` "Installing" and `docs/INSTALL.md` "Route 2": the line that installs from PyPI,
+  `python -m pip install "improc-microscopy[all]"`, for once a release is published there; no version is on PyPI
+  yet (checked on 2026-12-13), and the tag forms remain. The README no longer says that ImProc is not on a
+  package index; it names the distribution and says that no version is there yet.
+- `pyproject.toml`: the project link "Changelog" named the tag `v1.0.1`; it names the tag of the version, like
+  "Installation".
 - **Documentation: what the three readers of LmProc `convert` share** (package 24 of the 1.2.0 plan). Bio-Formats,
   tifffile and liffile were described as "independent" or "unrelated".
   [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2, "What the three readers share", and the docstring

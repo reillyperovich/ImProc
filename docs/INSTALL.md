@@ -92,6 +92,13 @@ Without git, the same tag as an archive:
 python -m pip install "improc-microscopy[all] @ https://github.com/reillyperovich/ImProc/archive/refs/tags/v1.1.0.zip"
 ```
 
+From PyPI, once the release is published there (the distribution `improc-microscopy`; no version is on PyPI yet,
+checked on 2026-12-13), no git is needed and pip chooses the newest release:
+
+```bat
+python -m pip install "improc-microscopy[all]"
+```
+
 Replace `[all]` with the extras you need, for example `[em]` or `[qc,flim]`, or leave it out for the core only.
 
 The configuration templates, the LmProc analysis and FLIM parameter blocks and the Dragonfly export macro are
