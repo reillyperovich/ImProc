@@ -16,6 +16,7 @@ Purpose
     * A micrograph that occurs again (same SHA-256 in another catalogue, second file of a paired Hitachi twin) is
       listed in the table and counted once in the summary.
     * An earlier output is moved to _superseded/, never overwritten.
+    * --identical-bytes is accepted and changes nothing; an unknown value of IMPROC_IDENTICAL_BYTES is exit code 2.
 Inputs
     synthetic micrographs.csv tables written with the columns of emproc.sem.fields.MICROGRAPH_COLUMNS, and a
     catalogue made by `python -m emproc.sem --steps catalog` from the synthetic files of tests/emproc/sem/synth.py
@@ -263,6 +264,38 @@ class Superseded(Base):
         self.assertEqual(len(kept), 2)
         self.assertTrue(any(n.endswith("__calibration_agreement.csv") for n in kept))
         self.assertEqual((self.out / "calibration_agreement.csv").read_bytes(), first)   # same input, same bytes
+
+
+class IdenticalBytesSwitch(Base):
+    """--identical-bytes is accepted, as on every command line of the toolkit, and changes nothing here; an unknown
+    value of IMPROC_IDENTICAL_BYTES is refused with exit code 2 before anything is written."""
+
+    def setUp(self):
+        super().setUp()
+        import os
+        from improc import provenance as pv
+        self.env, self.name = os.environ, pv.ENV_IDENTICAL_BYTES
+        self.saved = os.environ.pop(self.name, None)
+
+    def tearDown(self):
+        self.env.pop(self.name, None)
+        if self.saved is not None:
+            self.env[self.name] = self.saved
+
+    def test_option_is_accepted_and_changes_nothing(self):
+        cat = self.table("a", [public_case()])
+        self.assertEqual(self.run_tool(cat)[0], 0)
+        first = (self.out / "calibration_agreement.csv").read_bytes()
+        code, out, err = self.run_tool(cat, extra=("--identical-bytes",))
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual((self.out / "calibration_agreement.csv").read_bytes(), first)
+
+    def test_unknown_value_is_refused(self):
+        self.env[self.name] = "yes"
+        code, out, err = self.run_tool(self.table("a", [public_case()]))
+        self.assertEqual(code, 2, out + err)
+        self.assertIn(self.name, err)
+        self.assertFalse(self.out.exists())
 
 
 class CommandLine(unittest.TestCase):
