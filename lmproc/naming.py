@@ -216,6 +216,15 @@ def folder_name(date: dt.date | None, organism: str, description: str) -> str:
     return f"{date:%Y_%m_%d}_{organism}_{safe(description)}"
 
 
+MAX_OUTPUT_PATH = 250   # characters: Windows refuses longer paths (MAX_PATH 260) unless long paths are enabled
+
+
+class OutputPathTooLong(ValueError):
+    """The catalogue would give a series an output path longer than MAX_OUTPUT_PATH characters. The message says
+    how long the longest one is, by how many characters to shorten output_root, and which series; the command line
+    ends the run with it and exit code 1, without a traceback."""
+
+
 def lp(path: str) -> str:
     """Windows long-path form (\\\\?\\) for Python file I/O beyond MAX_PATH."""
     import os

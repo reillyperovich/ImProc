@@ -1434,7 +1434,13 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
         len(os.path.join(r.out_png_dir, r.out_base + "__ch00_" + "x" * 30 + "_magenta__Tmax.png")),
         len(os.path.join(out_root, r.out_folder, "meta", r.out_base + ".original_metadata.json")))
         if r.action == "convert" else 0, axis=1)
-    if (s.max_path_len > 250).any():
-        raise ValueError("output paths > 250 characters; shorten output_root or descriptions:\n"
-                         + "\n".join(s[s.max_path_len > 250].out_base))
+    too_long = s[s.max_path_len > nm.MAX_OUTPUT_PATH]
+    if len(too_long):
+        longest = int(too_long.max_path_len.max())
+        raise nm.OutputPathTooLong(
+            f"{len(too_long)} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
+            f"(Windows allows 260); the longest is {longest} characters, with an output_root of {len(out_root)} "
+            f"characters. Shorten output_root by at least {longest - nm.MAX_OUTPUT_PATH} characters, or shorten the "
+            "descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog step again. "
+            "Output base names of these series:\n" + "\n".join(too_long.out_base))
     return s

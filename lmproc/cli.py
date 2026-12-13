@@ -44,7 +44,9 @@ Exit code: 0 = every requested step ran and no item failed; 1 = at least one ite
 render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
 1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
 report), nothing was selected or there is no series to convert, the run stopped with an exception (counts per
-step in run.log and the step tables), or a run manifest (improc_manifest.json) could not be written (since 1.2.0);
+step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
+the catalogue would give a series an output path longer than 250 characters (since 1.2.0 with a message that says
+by how many characters to shorten output_root, and no traceback);
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
@@ -66,6 +68,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
+from .naming import OutputPathTooLong
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -216,6 +219,13 @@ def main(argv=None):
                                if same_bytes else "off: the record embedded in outputs carries the run id and time"))
     try:
         failed = run_steps(a, cfg, wd, steps, versions, log) or {}
+    except OutputPathTooLong as e:                # a planned stop of the catalogue: the message says what to do
+        log(f"catalog stopped: {e}")
+        log("exit code 1: catalog_files.csv and catalog_series.csv were not written and no later step ran; "
+            "see the line above")
+        logf.close()
+        _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
+        return 1
     except Exception:
         import traceback
         log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc())

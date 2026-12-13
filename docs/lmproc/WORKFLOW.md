@@ -194,7 +194,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    level give `AMBIGUOUS: <a> / <b>`. The annotation never changes pixels, roles or colours.
 8. **Names and paths.** Output base names are unique in a folder: clashes get the cleaned parent-folder name as a
    prefix, then a copy tag. A catalogue whose longest output path would exceed 250 characters (Windows `MAX_PATH` is
-   260) stops with the list of affected series.
+   260) stops with exit code 1 and a message, without a traceback: how long the longest path is, by how many
+   characters to shorten `output_root`, and the output base names of the affected series. Shorten `output_root`
+   (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
 
 Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denied.csv`, `excluded_paths.csv`,
 `duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`,
