@@ -310,12 +310,19 @@ Not done: XSD validation of the OME-XML (no validator in the environment).
 
 ## 3. render
 
-From the OME-TIFF: display range = 0.1 and 99.9 percentiles (numpy linear) of the valid rows,
-recorded in `display_ranges.csv`; `png/<id>__valid.png` = valid rows mapped linearly to 0–255,
-block-mean reduced by the smallest integer factor that brings the longer side to ≤ `max_px`;
+From the OME-TIFF: `png/<id>__valid.png` = the valid rows at their stored grey levels. An 8- or 16-bit
+frame keeps its values and bit depth: there is no display stretch, so brightness and contrast are those
+the instrument stored (since 1.2.0; until then the valid rows were mapped linearly to 0–255 between their
+0.1 and 99.9 percentiles, which also made the noise of a frame with a narrow grey range more visible).
+Only a frame of another dtype (float, for example), which has no stored grey scale a PNG can hold, is
+still mapped linearly to 0–255 between those percentiles (numpy linear). `display_ranges.csv` records per
+PNG the column `mapping` (`stored grey levels` or `linear between display_low and display_high`) and the
+grey values shown as black and white (`display_low`, `display_high`: 0 and the dtype maximum for stored
+grey levels; `p_low` and `p_high` empty). The valid rows are block-mean reduced (means rounded half up)
+by the smallest integer factor that brings the longer side to ≤ `max_px`;
 scale bar = largest `s × 10^k` (s from `series`) not above `scale_bar_fraction[1]` of the displayed
 field width (it is ≥ `scale_bar_fraction[0]` for 1-2-5 and 0.10–0.25); bar length in pixels =
-round(L / displayed pixel size); drawn bottom right, white on a black box, with a built-in 5 × 7
+round(L / displayed pixel size); drawn bottom right, at the dtype maximum on a box at 0, with a built-in 5 × 7
 bitmap font. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
 rounding error. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
 unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only

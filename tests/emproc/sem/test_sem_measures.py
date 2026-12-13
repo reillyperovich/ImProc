@@ -19,6 +19,8 @@ Covered
       exact, stripe index strictly increasing with stripe amplitude, exact histogram, drift sign;
     * PNG: write_png bytes decode to the same pixels (8 and 16 bit) and are identical when rewritten;
     * scale bar: 1-2-5 choice inside [0.10, 0.25] of the field width, label text, drawn bar length.
+    * render_valid: an 8- or 16-bit region keeps its stored grey levels and bit depth (only the scale-bar box
+      differs; block means rounded half up); a float region is mapped linearly between the limits given.
 How to run (repository root)
     python -m unittest discover -s tests/emproc/sem -t tests/emproc -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -274,6 +276,39 @@ class TestPngAndScaleBar(unittest.TestCase):
         self.assertEqual(facts3["downsample"], 4)
         self.assertEqual(img3.shape, (64, 80))
         self.assertEqual(facts3["display_pixel_size_nm"], 50.0)
+
+    def test_render_valid_keeps_stored_grey_levels(self):
+        # 8- and 16-bit regions keep their values and bit depth: no display stretch (since 1.2.0)
+        for dtype in (np.uint8, np.uint16):
+            f = synth.content(dtype=dtype)
+            img, facts = png.render_valid(f, None, None, 12.5, 2048)
+            self.assertEqual(facts["mapping"], png.MAPPING_STORED)
+            self.assertEqual(img.dtype, f.dtype)
+            self.assertEqual(img.shape, f.shape)
+            self.assertTrue(facts["drawn"])
+            changed = img != f                                           # only the scale-bar box differs
+            rows, cols = np.nonzero(changed)
+            self.assertGreaterEqual(rows.min(), f.shape[0] // 2)
+            self.assertGreaterEqual(cols.min(), f.shape[1] // 2)
+            self.assertEqual(int(img.max()), int(np.iinfo(dtype).max))   # bar and label at the dtype maximum
+            # the limits given are not used for a stored dtype
+            img_b, _ = png.render_valid(f, 10, 20, 12.5, 2048)
+            self.assertTrue(np.array_equal(img_b, img))
+        # block-mean reduction: means rounded half up, in the stored dtype
+        f = synth.content()
+        img, facts = png.render_valid(f, None, None, None, 100)
+        self.assertEqual(facts["downsample"], 4)
+        self.assertEqual(img.dtype, np.uint8)
+        self.assertTrue(np.array_equal(img, np.floor(png.block_reduce(f, 4) + 0.5).astype(np.uint8)))
+
+    def test_render_valid_maps_other_dtypes_linearly(self):
+        f = synth.content().astype(np.float32)
+        with self.assertRaises(ValueError):
+            png.render_valid(f, None, None, 12.5, 2048)
+        img, facts = png.render_valid(f, 0.0, 127.5, None, 2048)
+        self.assertEqual(facts["mapping"], png.MAPPING_LINEAR)
+        self.assertEqual(img.dtype, np.uint8)
+        self.assertTrue(np.array_equal(img, png.to_uint8(f, 0.0, 127.5)))
 
 
 if __name__ == "__main__":

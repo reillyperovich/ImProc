@@ -11,14 +11,17 @@ Purpose
     * choose_bar: the scale-bar length L = s x 10^k (s from the series, default 1, 2, 5) that is the
       largest value not above max_fraction x the displayed field width; in_range tells whether it is
       also >= min_fraction (always true for the 1-2-5 series and fractions 0.10-0.25).
-    * render_valid: linear display mapping of the valid region (rows above the data bar) between
-      two recorded grey values, optional integer block-mean reduction so that the longer side is
-      <= max_px, and the scale bar drawn bottom right (white bar and label on a black box) with a
-      built-in 5 x 7 bitmap font (no font files, identical on every machine).
+    * render_valid: the valid region (rows above the data bar) at its stored grey levels (an 8- or
+      16-bit region keeps its values and bit depth: no display stretch), optional integer block-mean
+      reduction so that the longer side is <= max_px (means rounded half up), and the scale bar drawn
+      bottom right (bar and label at the dtype's maximum on a box at 0) with a built-in 5 x 7 bitmap
+      font (no font files, identical on every machine). Only a region of another dtype (float, for
+      example), which has no stored grey scale a PNG can hold, is mapped linearly to 8 bits between
+      two recorded grey values (lo, hi); the facts say which mapping was used.
     The bar length in pixels is round(L / displayed pixel size); the length the drawn bar really
     represents and its relative rounding error are returned for scale_bars.csv.
 Inputs
-    numpy 2-D arrays, pixel size in nm, display limits
+    numpy 2-D arrays, pixel size in nm, display limits (used only for a region that is not 8- or 16-bit)
 Outputs
     PNG files; dict of scale-bar facts
 Parameters
@@ -129,13 +132,34 @@ def to_uint8(a: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return np.clip(np.floor((a.astype(np.float64) - lo) / span * 255.0 + 0.5), 0, 255).astype(np.uint8)
 
 
-def render_valid(region: np.ndarray, lo: float, hi: float, px_nm: float | None, max_px: int,
+STORED_DTYPES = (np.uint8, np.uint16)
+MAPPING_STORED = "stored grey levels"
+MAPPING_LINEAR = "linear between display_low and display_high"
+
+
+def to_stored(a: np.ndarray, dtype) -> np.ndarray:
+    """Values of a (block means) back in an 8- or 16-bit dtype: round half up, clipped to its range."""
+    mx = np.iinfo(dtype).max
+    return np.clip(np.floor(a.astype(np.float64) + 0.5), 0, mx).astype(dtype)
+
+
+def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: float | None, max_px: int,
                  fractions=(0.10, 0.25), series=(1, 2, 5)) -> tuple[np.ndarray, dict]:
-    """8-bit display image of the valid region with a scale bar; returns (image, facts)."""
+    """Image of the valid region with a scale bar; returns (image, facts).
+
+    An 8- or 16-bit region keeps its stored grey levels and bit depth (lo and hi are not used); a region of
+    any other dtype is mapped linearly to 8 bits between lo and hi. facts["mapping"] says which.
+    """
     k = max(1, math.ceil(max(region.shape) / max_px))
-    img = to_uint8(block_reduce(region, k), lo, hi)
+    if region.dtype in STORED_DTYPES:
+        img, mapping = to_stored(block_reduce(region, k), region.dtype), MAPPING_STORED
+    else:
+        if lo is None or hi is None:
+            raise ValueError(f"a {region.dtype} region needs display limits lo and hi")
+        img, mapping = to_uint8(block_reduce(region, k), lo, hi), MAPPING_LINEAR
+    white = int(np.iinfo(img.dtype).max)
     h, w = img.shape
-    facts = {"downsample": k, "display_pixel_size_nm": None, "field_width_display_um": None,
+    facts = {"downsample": k, "mapping": mapping, "display_pixel_size_nm": None, "field_width_display_um": None,
              "bar_length_nm": None, "bar_label": "", "bar_px": None, "bar_fraction": None,
              "bar_drawn_length_nm": None, "bar_rel_error": None, "in_range": None, "drawn": False, "reason": ""}
     if px_nm is None or px_nm <= 0:
@@ -160,9 +184,9 @@ def render_valid(region: np.ndarray, lo: float, hi: float, px_nm: float | None, 
     y0, x0 = h - margin - box_h, w - margin - box_w
     img[y0:y0 + box_h, x0:x0 + box_w] = 0
     ty, tx = y0 + pad, x0 + box_w - pad - label.shape[1]
-    img[ty:ty + label.shape[0], tx:tx + label.shape[1]][label] = 255
+    img[ty:ty + label.shape[0], tx:tx + label.shape[1]][label] = white
     by, bx = ty + label.shape[0] + pad, x0 + box_w - pad - bar_px
-    img[by:by + thick, bx:bx + bar_px] = 255
+    img[by:by + thick, bx:bx + bar_px] = white
     facts["drawn"] = True
     if not in_range:
         facts["reason"] = "no series value inside scale_bar_fraction; the largest value below the maximum is used"

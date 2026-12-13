@@ -34,6 +34,7 @@ compare the two folders with the entries below in hand.
 | 13 | vEmProc | [MRC byte order, voxel modes, `traced`, `.caifz` labels](#13-mrc-files-traced-and-caifz-labels) | 0 → 1 in named cases | | big-endian files read correctly |
 | 14 | SEmProc | [SmartSEM pixel size scaled where `ap_image_pixel_size` is absent](#14-the-smartsem-pixel-size-is-scaled) | 1 → 0 for some runs | | pixel size and scale bar |
 | 15 | SEmProc | [Unreadable source files named; records embedded](#15-unreadable-source-files-and-embedded-records) | | new kinds in the catalogue | |
+| 16 | SEmProc | [The valid-region PNG keeps the stored grey levels](#16-the-valid-region-png-keeps-the-stored-grey-levels) | | one column added | PNG brightness, contrast and bit depth |
 
 ## All arms
 
@@ -300,6 +301,21 @@ processed, as before, and the exit code does not change. SEmProc now embeds the 
 OME-TIFF (a second `MapAnnotation`) and PNG outputs (known issue 17), so their bytes differ from 1.1.0.
 
 **What to do.** Read the warnings in `errors.csv` and replace damaged files where you can.
+
+### 16. The valid-region PNG keeps the stored grey levels
+
+**What changed.** `render/png/<id>__valid.png` of an 8- or 16-bit micrograph holds the stored grey levels at the
+stored bit depth. 1.1.0 stretched the valid rows linearly between their 0.1 and 99.9 percentiles to 8 bits.
+`render/display_ranges.csv` gains the column `mapping`; for stored grey levels `display_low` and `display_high`
+are 0 and the dtype maximum, and `p_low` and `p_high` are empty. A float micrograph is mapped as before.
+
+**What you see.** Valid-region PNGs with the brightness and contrast that the instrument stored: darker or
+flatter than in 1.1.0 where a micrograph uses only part of its grey range, without the stronger grain that the
+stretch gave such micrographs. A 16-bit micrograph gives a 16-bit PNG. The scale bar, `__frame.png`, the
+OME-TIFF and the measures of `analyse` are unchanged.
+
+**What to do.** Nothing for measurements. Re-render figures taken from `__valid.png`, and set display
+brightness and contrast in the program that shows or prints the PNG if a micrograph needs it.
 
 ---
 
