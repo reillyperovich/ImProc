@@ -162,7 +162,9 @@ by its printed lines alone. A micrograph found again (the same SHA-256 in anothe
 of a paired Hitachi twin) is listed but counted once. Exit code 0 every micrograph compared within
 `--tolerance` (default 0.5 %); 1 at least one mismatch, or nothing compared; 2 wrong input (a catalogue that
 cannot be read, lacks a column, was written before the scaling, or holds a number that is not one; a tolerance
-outside 0 < v < 1; `--out` inside the code repository). An earlier output is moved to `_superseded/`.
+outside 0 < v < 1; `--out` inside the code repository; a value of `IMPROC_IDENTICAL_BYTES` other than 1, 0 or
+empty). `--identical-bytes` is accepted, as on every command line, and changes nothing here. An earlier output is
+moved to `_superseded/`.
 
 ### Data-bar algorithm (`emproc/sem/databar.py`, method `row_stats_v2`)
 

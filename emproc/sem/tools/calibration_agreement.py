@@ -49,7 +49,9 @@ Outputs (in --out; an earlier output of the same name is moved to _superseded/<U
     counted once in the summary.
 Exit code 0 = every micrograph compared is within --tolerance; 1 = at least one is not (MISMATCH), or no micrograph
     was compared (NOT VERIFIED: nothing was measured); 2 = wrong command line, a catalogue that cannot be read,
-    lacks a column or holds a number that is not one, or --out inside the code repository.
+    lacks a column or holds a number that is not one, --out inside the code repository, or a value of
+    IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is accepted, as on every command line of the
+    toolkit, and changes nothing here (no record is embedded in the tables).
 Parameters
     DEFAULT_TOLERANCES = (1e-4, 1e-3, 5e-3, 1e-2, 5e-2): reported, never deciding.
     --tolerance defaults to emproc.sem.fields.CALIBRATION_TOLERANCE (0.005 = 0.5 %). TODO: its reason.
@@ -68,6 +70,7 @@ import sys
 from pathlib import Path
 
 from emproc.sem import fields
+from improc import provenance as _prov
 from emproc.sem.config import REPO_ROOT
 from emproc.sem.tables import write_csv
 
@@ -263,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "the default of catalog.calibration_tolerance)")
     ap.add_argument("--tolerances", default=",".join(f"{t:g}" for t in DEFAULT_TOLERANCES),
                     help="comma-separated relative tolerances to report counts for (default %(default)s)")
+    _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     return ap
 
 
@@ -273,6 +277,11 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as e:                              # argparse: 0 for --help, 2 for a wrong command line
         return int(e.code or 0)
     name = "calibration_agreement"
+    try:                                                 # the switch of every command line (docs/PROVENANCE.md)
+        _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"{name}: {e}", file=sys.stderr)
+        return 2
     out = Path(a.out).resolve()
     if _inside(out, REPO_ROOT):                           # the rule SEmProc applies to its work_dir
         print(f"{name}: --out ({a.out}) is inside the code repository; choose a folder outside it", file=sys.stderr)

@@ -286,7 +286,8 @@ is stored, nothing checks the scaled value (known issue 12).
 
 **What to do.** Re-run SEmProc on SmartSEM micrographs without `ap_image_pixel_size` on frames other than 1,024
 pixels wide, and replace measurements and figures taken from them. Check one micrograph per instrument and frame
-width against its data bar. This scaling rests on one public micrograph today (512 columns;
+width against its data bar; `python -m emproc.sem.tools.calibration_agreement` shows, per micrograph, how far the
+header and the field width differ with and without the scaling. This scaling rests on one public micrograph today (512 columns;
 [paper/README.md](../paper/README.md)); the tolerance of 0.5 % is unchanged and its reason is not recorded
 (TODO).
 
