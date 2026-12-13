@@ -181,9 +181,11 @@ pv.verify_manifest("out/improc_manifest.json")   # [] if no listed file is missi
 pv.check_manifest("out/improc_manifest.json")    # every listed file with its class and status (same, changed, missing)
 ```
 
-Without ImProc: the PNG text is visible in any PNG metadata viewer (`PIL.Image.open(p).text`), the
-OME annotation in OMERO, Fiji (Bio-Formats metadata) or any XML viewer, the PDF fields in a PDF
-reader's document properties, and the manifest is plain JSON.
+Without ImProc: the PNG text is visible in any PNG metadata viewer (`PIL.Image.open(p).text`); the
+OME annotation is part of the OME-XML in the first `ImageDescription` tag of the file, which a TIFF tag
+reader returns as text (with tifffile: `tifffile.TiffFile(p).pages.first.tags[270].value`, as
+`improc.provenance.read_tiff` reads it); the PDF fields are in a PDF reader's document properties; and the
+manifest is plain JSON.
 
 ## Checking a folder
 
