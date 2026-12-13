@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-tests/emproc/vem/test_failure_review.py -- vEmProc findings of the failure-path review (package 14, changed after 1.1.0,
+tests/emproc/vem/test_failure_review.py -- vEmProc findings of the failure-path review (changed after 1.1.0,
 planned as 1.2.0; docs/FAILURE_REVIEW.md rows C1, T1 and T2).
 
 Covered

@@ -73,8 +73,8 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
   `ap_pixel_size` by 1024 / columns are tested on synthetic headers only, including the literal numbers of the
   public case in `paper/README.md` (`tests/emproc/sem/test_sem_calibration_scaling.py`, 11 tests). TODO: the reason
   for the 0.5 % default; that the public file lacks `ap_image_pixel_size` (the record names the header value, not
-  the key); false-refusal and false-acceptance rates on public Zeiss and Hitachi micrographs (brief 10, step 4,
-  needs the maintainer's yes for each download). The measurement tool for it is
+  the key); false-refusal and false-acceptance rates on public Zeiss and Hitachi micrographs (needs the
+  maintainer's yes for each download). The measurement tool for it is
   `python -m emproc.sem.tools.calibration_agreement` (WORKFLOW.md, catalog; tested on synthetic catalogues only,
   `tests/emproc/sem/test_sem_calibration_agreement.py`); it has not been run on instrument data (TODO). A
   micrograph without a stored field width is still not checked: a data-bar cross-check needs text recognition,

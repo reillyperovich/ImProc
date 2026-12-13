@@ -51,8 +51,8 @@ Parameters
     CALIBRATION_TOLERANCE = 0.005 (default of catalog.calibration_tolerance). TODO: the reason for 0.5 % is
         not recorded. Rounding of the stored values is far smaller (in the public case of paper/README.md,
         5.825 nm and 5.965 um, the last digit is at most 0.009 % of the value); whether 0.5 % separates sound
-        from faulty micrographs is what brief 10, step 4 of the 1.2.0 plan is to measure, with the tool
-        emproc.sem.tools.calibration_agreement (not yet run on instrument data).
+        from faulty micrographs is to be measured with the tool emproc.sem.tools.calibration_agreement (not yet
+        run on instrument data).
     RASTER_OF_AP_PIXEL_SIZE = 1024 (columns of the raster for which SmartSEM defines ap_pixel_size). The scaling
         rests today on one public micrograph (512 columns, 5.825 nm in the header, a stored field width of
         5.965 um: 11.65 nm after scaling agrees with the field width; paper/README.md). TODO: micrographs of other

@@ -5,7 +5,7 @@ lmproc.tools.pixel_size_agreement -- measure how far the Bio-Formats pixel size 
 
 Purpose
     The measurement behind the tolerance of the independent pixel-size check of `convert`
-    (lmproc.verify.check_pixel_size; change plan 1.2.0, package 1, step 9). For every series of one or more
+    (lmproc.verify.check_pixel_size, since 1.2.0). For every series of one or more
     catalogues, the X and Y pixel size that Bio-Formats gave (columns physical_size_x_um, physical_size_y_um) is
     compared with the vendor value that the catalogue read without Bio-Formats' pixel-size code (enrich column,
     key vendor_pixel_size), with the comparison that `convert` runs. Nothing is converted and no image is read:
