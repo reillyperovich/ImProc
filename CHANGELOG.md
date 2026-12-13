@@ -111,7 +111,7 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   The scaling of `ap_pixel_size` rests on one public micrograph today (`paper/README.md`); the tolerance stays
   0.5 % and its reason TODO until the tool has been run on instrument data. Method:
   [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md), section 1; tests in
-  `tests/emproc/sem/test_sem_calibration_agreement.py` (12).
+  `tests/emproc/sem/test_sem_calibration_agreement.py` (14).
 - **LmProc: new step `verify`**, `python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file>
   --out <folder>` (module `lmproc/verify_cli.py`). It runs the comparison that `convert` runs on its own output
   on an OME-TIFF that already exists, written by any converter, against one series of its vendor source: every

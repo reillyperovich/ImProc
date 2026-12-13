@@ -124,7 +124,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)).
 - Not yet checked: the scaled value rests on one public micrograph today (512 columns, 5.825 nm in the header, a
   stored field width of 5.965 µm, 11.65 nm after scaling; `paper/README.md`). TODO: micrographs of other
-  instruments and frame widths. The reason for the default tolerance of 0.5 % is not recorded (TODO).
+  instruments and frame widths. The reason for the default tolerance of 0.5 % is not recorded (TODO). The
+  measurement for both is `python -m emproc.sem.tools.calibration_agreement` on a catalogue (per micrograph the
+  relative difference with and without the scaling; a summary without file names or values); it has not been run
+  on instrument data yet.
 - Until fixed: for micrographs that read `not_checked`, check the pixel size against the data bar before
   measuring. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
   one micrograph per session against its data bar before choosing either.
