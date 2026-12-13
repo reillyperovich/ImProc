@@ -21,6 +21,15 @@ disable_warnings = module-not-imported, no-data-collected, module-not-measured
 # folder is gone at report time.
 omit =
     */stub/lmproc/*
+    # Tests of the installed layout and of the quick start copy the packages into a temporary folder and run
+    # them from there (tests/lmproc/test_installed_layout.py, tests/emproc/vem/test_installed_macro.py,
+    # tests/improc/test_quickstart.py, tests/tools/test_check_install.py, which runs tools/check_install.py).
+    # The copies are gone at report time, and `coverage report` then stops with "No source for code" after
+    # every test has passed. They are copies of files that are measured in place.
+    */improc_site_*/*
+    */improc_quickstart_*/*
+    */check_install_quickstart_*/*
+    */improc_check_install_*/*
 
 [report]
 precision = 1
