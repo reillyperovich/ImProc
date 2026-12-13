@@ -236,6 +236,19 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   package index; it names the distribution and says that no version is there yet.
 - `pyproject.toml`: the project link "Changelog" named the tag `v1.0.1`; it names the tag of the version, like
   "Installation".
+- **SEmProc `render`: `png/<id>__valid.png` keeps the stored grey levels.** An 8- or 16-bit micrograph is no
+  longer stretched between the 0.1 and 99.9 percentiles of its valid rows: the PNG holds the stored values at the
+  stored bit depth (a 16-bit frame gives a 16-bit PNG), block means rounded half up where the frame is reduced to
+  `render.max_px`, and the scale bar and label are drawn at the dtype maximum on a box at 0. Reason: the stretch
+  changed brightness and contrast from what the instrument stored and, on frames with a narrow grey range, made
+  the noise of the micrograph look like added grain; the scale bar did not depend on it. Only a frame of another
+  dtype (float, for example), which has no stored grey scale a PNG can hold, is still mapped linearly between
+  those percentiles. `render/display_ranges.csv` gains the column `mapping` (`stored grey levels` or
+  `linear between display_low and display_high`); for stored grey levels `display_low` and `display_high` are 0
+  and the dtype maximum and `p_low` and `p_high` are empty. `png/<id>__frame.png`, the OME-TIFF, `analyse` and
+  every pixel measure are unchanged. Upgrading: [docs/UPGRADING.md](docs/UPGRADING.md), entry 16. Tests:
+  `tests/emproc/sem/test_sem_measures.py` (two new tests) and `test_sem_steps.py` (`test_render` now asserts the
+  stored values instead of the percentile range).
 - **Documentation: what the three readers of LmProc `convert` share**. Bio-Formats,
   tifffile and liffile were described as "independent" or "unrelated".
   [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2, "What the three readers share", and the docstring
@@ -398,6 +411,14 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   assembled before it goes to `main`; pull requests into `staging` were already tested.
 
 ### Fixed
+- **LmProc `catalog`: output paths over 250 characters end the run with a message instead of a traceback.** The
+  guard against output paths longer than Windows allows (250 characters; `MAX_PATH` is 260) raised an uncaught
+  `ValueError`, so the run ended with a Python traceback that listed the series but not what to change. It now
+  raises `lmproc.naming.OutputPathTooLong` (a `ValueError`), and the command line ends with exit code 1, as
+  before, and one message in `run.log`: the length of the longest path, the length of `output_root`, by how many
+  characters to shorten it, and the output base names of the series. `catalog_files.csv` and
+  `catalog_series.csv` are not written; `sessions.csv` is, so its descriptions can be shortened instead.
+  `docs/lmproc/WORKFLOW.md` says so. Tests: `tests/lmproc/test_core_failure_reporting.py` (P1, 2 tests).
 - **SEmProc: `ap_pixel_size` is scaled to the stored raster** (known issue 12). SmartSEM defines "Pixel Size"
   (`ap_pixel_size`) for a 1024-pixel raster; when "Image Pixel Size" (`ap_image_pixel_size`) is absent, the
   pixel size of a micrograph is now that value × 1024 / columns, and the new column `pixel_size_scaling` of
