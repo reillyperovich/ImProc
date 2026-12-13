@@ -28,7 +28,10 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (subprocesses included) and reports per package in the job log, the job summary and a notice. No threshold, no
   upload; the data stay under the runner's temporary folder. No environment or lock file changes. Reason: the
   tests start the command lines of the arms as subprocesses, and a report per arm shows which code the tests
-  reach.
+  reach. The report leaves out the temporary copies of the packages that four tests build and run from a
+  temporary folder (`*/improc_site_*/*`, `*/improc_quickstart_*/*`, `*/check_install_quickstart_*/*`,
+  `*/improc_check_install_*/*`): the copies are gone at report time, and the report step otherwise stopped with
+  "No source for code" on Windows after every test had passed.
 - `docs/UPGRADING.md`: the changes after 1.1.0 that alter the result, the exit code or an output name of a run,
   each with what the user sees and what to do. `KNOWN_ISSUES.md` is in two parts, "Open in this release" and
   "Closed in this release" (each closed entry in one or two lines with a link to this file); the numbers stay.
