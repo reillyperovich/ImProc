@@ -215,8 +215,8 @@ class BothReadBacksAfterAConversion(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# One pixel size for the OME-XML, the read-back comparison and the scale bar (known issue 5; change plan 1.2.0,
-# package 1, part a). Before: the value saved for the bar was `enrich.get(...) or info[...]` (vendor value first),
+# One pixel size for the OME-XML, the read-back comparison and the scale bar (known issue 5;
+# since after 1.1.0). Before: the value saved for the bar was `enrich.get(...) or info[...]` (vendor value first),
 # while the OME-XML kept the Bio-Formats value wherever Bio-Formats gave one.
 # ---------------------------------------------------------------------------------------------------------------
 class OnePixelSize(unittest.TestCase):
@@ -413,7 +413,7 @@ class RenderNamesThePixelSizeSource(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# The read-back covers the whole OME-XML (change plan 1.2.0, package 2). Before: the read-backs compared pixels,
+# The read-back covers the whole OME-XML (since after 1.1.0). Before: the read-backs compared pixels,
 # plane count, shape, pixel type, pixel sizes and channel names, and nothing else of the metadata; the Bio-Formats
 # read-back never counted the image file directories; the tifffile read-back passed when every expected channel
 # name was among more names.
@@ -423,7 +423,7 @@ FACT_NAMES = ["DIC", "GFP"]
 
 def write_facts_source(folder):
     """A 2-channel, 2-plane Z stack (uint16, 12 significant bits) whose OME-XML holds every fact compared since
-    package 2: dimension order, Z step, time increment and units, significant bits. Returns path, info, hashes."""
+    after 1.1.0: dimension order, Z step, time increment and units, significant bits. Returns path, info, hashes."""
     import tifffile
     data = np.random.default_rng(8).integers(0, 4095, size=(2, 2, 24, 30), dtype=np.uint16)       # Z C Y X
     path = os.path.join(folder, "facts_source.ome.tif")
@@ -717,7 +717,7 @@ class WholeOmeXmlThroughBioFormats(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Package 1 part b (since after 1.1.0): an independent check of the pixel size
+# Since after 1.1.0: an independent check of the pixel size
 # ---------------------------------------------------------------------------------------------------------------
 def las_x_image(dims):
     """A LAS X image element as liffile gives it (xml_element), with one DimensionDescription per

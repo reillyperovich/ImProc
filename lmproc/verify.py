@@ -213,7 +213,7 @@ def ome_xml_facts(xml: str) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Facts of the Pixels element beyond sizes, pixels and names (since after 1.1.0; change plan 1.2.0, package 2)
+# Facts of the Pixels element beyond sizes, pixels and names (since after 1.1.0)
 # ---------------------------------------------------------------------------------------------------------------
 PIXEL_FACTS = ("dimension_order", "significant_bits", "time_increment_s", "units")
 
@@ -666,7 +666,7 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# A second decoder of the source (since after 1.1.0; change plan 1.2.0, package 5)
+# A second decoder of the source (since after 1.1.0)
 # ---------------------------------------------------------------------------------------------------------------
 # Bio-Formats decodes the source for the conversion and is also one of the two readers of the written file, so a
 # decoding fault of Bio-Formats would pass both read-backs. For Leica .lif sources the source is decoded a second
@@ -819,7 +819,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# A check of the pixel size against the vendor metadata (since after 1.1.0; change plan 1.2.0, package 1 part b)
+# A check of the pixel size against the vendor metadata (since after 1.1.0)
 # ---------------------------------------------------------------------------------------------------------------
 # The pixel size that Bio-Formats gives is compared, per axis, with the value that the catalogue read from the
 # vendor metadata without Bio-Formats' pixel-size code (lmproc.catalog: the LAS X dimension description of a .lif
@@ -830,7 +830,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 # read back and compared with itself.
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
 # Relative tolerance per format, each with its reason (recorded with every check). Measured 2026-12-12 with
-# lmproc.tools.pixel_size_agreement (change plan 1.2.0, package 1, step 9): .lif on public files; .vsi on the
+# lmproc.tools.pixel_size_agreement: .lif on public files; .vsi on the
 # maintainer's own files on a facility PC, because no public .vsi was available (only pass or fail per tolerance and
 # the data type were reported from that run).
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {

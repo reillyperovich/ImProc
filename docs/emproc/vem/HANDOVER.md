@@ -52,7 +52,7 @@ Read this first. Last updated 2026-12-06.
 - MRC reader (after 1.1.0, unreleased): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
   only; no real big-endian or 16-bit volume has been read. The cross-check with `mrcfile` (`mrc.crosscheck`) has not
   been run against the library itself, which is not in the environment files (adding it waits for the maintainer's
-  yes). A public volume as evidence for this arm (brief 9, step 5) is not part of this change.
+  yes). A public volume as evidence for this arm is not part of this change.
 - Surface areas come from marching cubes (Lewiner case table) and are not matched to Dragonfly's estimator: on eight
   real labels they were 0.03 % below to 2.2 % above Dragonfly's printed values (the classic case table reproduces the
   two largest differences), and 18 % above for one label whose printed value excluded an enclosed label. Volumes and

@@ -528,7 +528,7 @@ SHA-256 before and after the run is recorded and must be equal.
    | `significant_bits_unstated` | no `SignificantBits` attribute in the file while the source uses every bit of the pixel type: the attribute is optional in the OME schema (2016-06) and a value equal to the width of the type adds nothing to the pixel type; a smaller source value that the file leaves out still fails |
    | `sub_resolutions` | reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record says so |
 
-   The list began as the five classes of the change plan (compression, tiling, strip layout, plane order on disk,
+   The list began with five classes (compression, tiling, strip layout, plane order on disk,
    creator); the other four were added, each with the reason above, for the layouts of step 2 and for files that
    leave out an optional attribute.
 

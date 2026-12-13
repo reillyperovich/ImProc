@@ -24,7 +24,7 @@ Purpose
     Every value (names, serial numbers, dates, comments) is invented.
 History
     Until 1.2.0 this code lay in the test folder (tests/emproc/sem/synth.py and _helpers.py), so the quick start
-    needed a clone. It is part of the package since 1.2.0 (plan package 20); the tests import it from here, and
+    needed a clone. It is part of the package since 1.2.0; the tests import it from here, and
     the two test files keep their names for code that loads them by path.
 Inputs / outputs
     see each function; files are written into the folder given (a temporary folder in the tests, the quick-start

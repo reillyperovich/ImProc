@@ -1,4 +1,4 @@
-# Review of failure paths (1.2.0, package 14)
+# Review of failure paths (1.2.0)
 
 One question was asked of every line of the modules below: **can a failure end with exit code 0, or with an
 output that looks valid?** In particular: an exception caught and only logged; a fallback value used without a
@@ -6,8 +6,8 @@ row in a table of skipped items; a loop that continues after a failed item witho
 returned for a missing key; an empty table written as if it were a result.
 
 These are the modules that `KNOWN_ISSUES.md` ("Limits of the checks done for this release", 1.1.0) named as read
-for failure reporting but not line by line. The review was made after 1.1.0, on the code of private `main` at
-576b29c with plan packages 7, 9, 10 and 11 applied (planned as 1.2.0). Each finding is either fixed, with a
+for failure reporting but not line by line. The review was made after 1.1.0 (planned as 1.2.0), on the code as it
+stood then, with the earlier changes of that release applied. Each finding is either fixed, with a
 test that fails on the code before the fix, or entered in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md) as a numbered
 entry. Three findings lie in modules outside the list, read because a listed module hands its failure to them;
 they are marked "(outside the list)".
@@ -27,7 +27,7 @@ they are marked "(outside the list)".
 | `lmproc/qc/references.py` | 1,049 | every line (about 470 of them are the records of sources, lifetimes and spectra) | none |
 | `lmproc/qc/averages_summary.py` | 345 | every line | A1 |
 | `lmproc/qc/lifetime.py` | 1,784 | every line | L1, L3, L4, L5 |
-| `lmproc/flim.py` | 2,480 | failure paths only (brief 14, item 4): every `except`, fallback value, skipped channel and early return, and the whole of `analyse_lif_flim`; the fitting itself belongs to package 11 | F1 |
+| `lmproc/flim.py` | 2,480 | failure paths only: every `except`, fallback value, skipped channel and early return, and the whole of `analyse_lif_flim`; the fitting itself is not part of this review | F1 |
 
 Line counts are those of the code that was read, before the fixes.
 
