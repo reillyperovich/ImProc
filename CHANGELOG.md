@@ -10,6 +10,17 @@ the exit code or an output name of a run that worked with 1.1.0, with what you s
 closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ### Added
+- README: what a reviewer of the software asks, each under its own heading: "Systems and versions tested"
+  (the runner images of continuous integration, Python 3.11, the readers and where the instrument models are
+  listed), "Dependencies" (every pinned package of both environments with its version, and the lock files),
+  "Installing" (now with the measured installation time), "A demonstration: the quick start" (the command, its
+  expected last lines and the measured time) and "Running on your own files" (the earlier "Running"). The licence
+  section names the archive identifier. `tests/tools/test_readme_reviewer_sections.py` (6 tests) keeps the
+  headings, keeps the dependency table equal to `environment-lmproc.yml` and `environment-emproc.yml`, and checks
+  that every lock file records each pinned version.
+- `.github/workflows/install-time.yml`: on a pull request that changes an environment file, the quick start or the
+  workflow itself (and by hand), each arm's environment is created on Linux and Windows without any cache, and the
+  quick start is run; both durations are reported as notices. The README states them as measured there.
 - Line and branch coverage of the unit tests in continuous integration: `.coveragerc` (new) and four changes to
   the job `unit-tests` of `.github/workflows/tests.yml`. The job installs coverage.py 7.18.0 (Apache-2.0, test
   only) into the arm's environment before the environment is recorded, runs the three test steps under

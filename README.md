@@ -54,6 +54,70 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](docs/lmproc/FLIM_METHO
   identifiers to Europe PMC) to re-verify the literature tables, and `python -m improc check-update` asks the
   project's public release list whether a newer release exists. Every other command makes no network connection.
 
+## Systems and versions tested
+
+Continuous integration runs the unit tests of every arm, of the provenance package and of the repository tools on
+each pull request and on each change of `main` and `staging`, on runners hosted by GitHub, each arm in its pinned
+environment with Python 3.11.18:
+
+| System | Runner image when this was written (2026-12-13) | What runs there |
+|---|---|---|
+| Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261129.15.1) | the unit tests; the timed installation and quick start |
+| Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261207.335.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
+
+`ubuntu-latest` and `windows-latest` move to newer images over time; the log of each run names the image it used.
+The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04). macOS is not tested. Only
+Python 3.11 is tested.
+
+Readers and vendor software: vendor files are decoded by Bio-Formats 8.0.0 with Java 17.0.18 (LmProc; Leica `.lif`
+is decoded a second time by `liffile`); SEmProc reads Zeiss SmartSEM and Hitachi SU micrographs itself, and vEmProc
+reads Dragonfly sessions itself. The instrument models and software versions whose files were read are listed in
+[docs/INSTRUMENTS.md](docs/INSTRUMENTS.md) and in each arm's handover. TODO: the operating systems and versions
+of the other computers on which the release is tested.
+
+## Dependencies
+
+Each arm has its own conda environment, which pins every package that the arm, its tests and its tools import, at
+an exact version: [environment-lmproc.yml](environment-lmproc.yml) and
+[environment-emproc.yml](environment-emproc.yml). The packages marked pip come from PyPI into the same conda
+environment; all others come from conda-forge (and `bftools` from bioconda).
+
+| Package | lmproc environment | emproc environment |
+|---|---|---|
+| `python` | 3.11.18 | 3.11.18 |
+| `bftools` (Bio-Formats command-line tools; supplies `bioformats_package.jar`) | 8.0.0 | — |
+| `openjdk` | 17.0.18 | — |
+| `jpype1` | 1.7.1 | — |
+| `numpy` | 2.4.6 | 2.4.6 |
+| `pandas` | 3.1.0 | 3.1.1 |
+| `tifffile` | 2026.3.3 | 2026.3.3 |
+| `imagecodecs` | 2026.3.6 | — |
+| `pillow` | 13.0.0 | — |
+| `pyyaml` | 6.0.3 | 6.0.3 |
+| `matplotlib` | 3.11.2 | — |
+| `requests` | 2.34.2 | — |
+| `liffile` | 2026.2.16 (pip) | — |
+| `zarr` | 3.1.6 (pip) | — |
+| `tzdata` | 2026.6 (pip) | — |
+| `scipy` | 1.17.1 (pip) | 1.17.1 |
+| `phasorpy` | 0.7 (pip) | — |
+| `scikit-image` | 0.26.0 (pip) | 0.25.2 |
+| `xarray` | 2026.9.0 (pip) | — |
+| `scikit-learn` | 1.9.1 (pip) | — |
+| `pypdf` | 7.1.0 (pip) | — |
+| `zstandard` | — | 0.25.0 |
+| `matplotlib-base` | — | 3.11.2 |
+
+Every package and build of an environment in which the tests passed is recorded in its lock file:
+[environment-lmproc.lock.txt](environment-lmproc.lock.txt) and [environment-emproc.lock.txt](environment-emproc.lock.txt)
+(Windows, 64-bit), [environment-lmproc.linux-64.lock.txt](environment-lmproc.linux-64.lock.txt) and
+[environment-emproc.linux-64.lock.txt](environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
+pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
+records; [docs/INSTALL.md](docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
+declares lower bounds instead of exact versions (`pyproject.toml`); it is not the tested route. A test
+(`tests/tools/test_readme_reviewer_sections.py`) keeps this table equal to the environment files and checks that
+each lock file holds the pinned versions.
+
 ## Installing
 
 ImProc runs from a clone of this repository, in the pinned conda environment of the arm you use; that is the
@@ -63,19 +127,69 @@ still needs a Java runtime and the Bio-Formats jar, which pip cannot install. Bo
 installation: [docs/INSTALL.md](docs/INSTALL.md). ImProc is not on a package index: `pip install improc`
 installs an unrelated project.
 
+How long an installation takes, measured on the continuous-integration runners (workflow
+[install time](.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
+environment file, without any cache, as on a computer that installs ImProc for the first time; one run on
+2026-12-13, so a sample and not a guarantee, since download speed varies):
+
+| Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
+|---|---|---|
+| lmproc | 38 s | 94 s |
+| emproc | 19 s | 74 s |
+
+Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
+
 Upgrading from 1.1.0: some runs that worked with 1.1.0 now give another result, another exit code or other
 output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](docs/UPGRADING.md).
 
-## Running
+## A demonstration: the quick start
 
-To check an installation first, without microscope data or a download, run the quick start in the arm's
-environment, from a clone or an installed package, naming a new folder outside the code folder:
-`python -m improc quickstart <new folder>`. It builds the synthetic inputs of the unit tests in that folder,
-converts them, and verifies the outputs against their run manifest (SEmProc in the emproc environment; SEmProc and
-LmProc in the lmproc environment). Details: [RUNNING.md](RUNNING.md), "Quick start".
+To see ImProc work, and to check an installation, without microscope data or a download, run the quick start in
+the arm's environment, from a clone or an installed package, naming a new folder outside the code folder:
 
-Each arm has a configuration template under `config/`. Copy it to a folder outside the repository, fill in every
-`<placeholder>`, then run the arm's named steps from the repository root:
+```bat
+python -m improc quickstart <new folder>
+```
+
+It builds the synthetic inputs of the unit tests in that folder, converts them, and verifies the outputs against
+their run manifest (SEmProc in the emproc environment; SEmProc and LmProc in the lmproc environment). In the
+lmproc environment it prints these lines and ends with exit code 0 (the emproc environment prints the `[sem]`
+lines only):
+
+```text
+[sem] python -m emproc.sem --config pipeline.yaml --steps all   (synthetic SEM tree in sem/source)
+[sem]   --- step report: ok; elapsed 0.0 s
+[sem]   summary: catalog ok, convert ok, render ok, analyse ok, report ok
+[sem] python -m improc verify sem/work
+manifest improc_manifest.json: 44 files (43 data, 1 run-record)
+verify: 1 manifest(s), 44 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
+[lm] convert and render a synthetic OME-TIFF (2 time points, 3 z-slices, 2 channels)
+[lm]   convert: ok; planes identical on read-back: tifffile 12/12, Bio-Formats 12/12
+[lm]   render: 10 PNG files
+[lm] python -m improc verify lm/out
+manifest improc_manifest.json: 14 files (13 data, 1 run-record)
+verify: 1 manifest(s), 14 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
+quickstart sem: run exit code 0, verify exit code 0
+quickstart lm: run exit code 0, verify exit code 0
+quickstart: sem, lm in <new folder>: OK
+Next: copy a configuration template with `python -m improc templates --list`, and see RUNNING.md.
+```
+
+Time it took on the continuous-integration runners (the same run as the installation times above):
+
+| Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
+|---|---|---|
+| lmproc (SEmProc and LmProc) | 2.2 s | 3.0 s |
+| emproc (SEmProc) | 0.7 s | 2.0 s |
+
+What it wrote and how to read it: [RUNNING.md](RUNNING.md), "Quick start".
+
+## Running on your own files
+
+Each arm has a configuration template under `config/` (`python -m improc templates --list` lists them, and
+`python -m improc templates <name> --out <folder>` copies one). Copy it to a folder outside the repository, fill in
+every `<placeholder>` (the folders of your files, an output folder, and for LmProc the time zone of the site), then
+run the arm's named steps from the repository root:
 
 ```bat
 python -m lmproc     --config <your pipeline.yaml> --steps catalog,convert,render,analyse,report
@@ -143,7 +257,9 @@ House rules for automated coding agents working in this repository: [agents/READ
 ## Licence
 
 The code is licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE). Material from other parties
-keeps its own terms.
+keeps its own terms. Each release so far is archived on Zenodo under the identifier
+[10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) (all versions; each version's own identifier is
+listed under "How to cite").
 
 ## How to cite
 
