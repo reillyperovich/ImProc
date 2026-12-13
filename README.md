@@ -129,13 +129,13 @@ installs an unrelated project.
 
 How long an installation takes, measured on the continuous-integration runners (workflow
 [install time](.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
-environment file, without any cache, as on a computer that installs ImProc for the first time; one run, so a sample
-and not a guarantee, since download speed varies):
+environment file, without any cache, as on a computer that installs ImProc for the first time; one run on
+2026-12-13, so a sample and not a guarantee, since download speed varies):
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc | TODO | TODO |
-| emproc | TODO | TODO |
+| lmproc | 38 s | 94 s |
+| emproc | 19 s | 74 s |
 
 Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
 
@@ -152,19 +152,35 @@ python -m improc quickstart <new folder>
 ```
 
 It builds the synthetic inputs of the unit tests in that folder, converts them, and verifies the outputs against
-their run manifest (SEmProc in the emproc environment; SEmProc and LmProc in the lmproc environment). It ends with
-exit code 0 and these last lines (in the emproc environment; the lmproc environment adds the same lines for `lm`):
+their run manifest (SEmProc in the emproc environment; SEmProc and LmProc in the lmproc environment). In the
+lmproc environment it prints these lines and ends with exit code 0 (the emproc environment prints the `[sem]`
+lines only):
 
 ```text
-TODO
+[sem] python -m emproc.sem --config pipeline.yaml --steps all   (synthetic SEM tree in sem/source)
+[sem]   --- step report: ok; elapsed 0.0 s
+[sem]   summary: catalog ok, convert ok, render ok, analyse ok, report ok
+[sem] python -m improc verify sem/work
+manifest improc_manifest.json: 44 files (43 data, 1 run-record)
+verify: 1 manifest(s), 44 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
+[lm] convert and render a synthetic OME-TIFF (2 time points, 3 z-slices, 2 channels)
+[lm]   convert: ok; planes identical on read-back: tifffile 12/12, Bio-Formats 12/12
+[lm]   render: 10 PNG files
+[lm] python -m improc verify lm/out
+manifest improc_manifest.json: 14 files (13 data, 1 run-record)
+verify: 1 manifest(s), 14 files; 0 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted): OK
+quickstart sem: run exit code 0, verify exit code 0
+quickstart lm: run exit code 0, verify exit code 0
+quickstart: sem, lm in <new folder>: OK
+Next: copy a configuration template with `python -m improc templates --list`, and see RUNNING.md.
 ```
 
 Time it took on the continuous-integration runners (the same run as the installation times above):
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc (SEmProc and LmProc) | TODO | TODO |
-| emproc (SEmProc) | TODO | TODO |
+| lmproc (SEmProc and LmProc) | 2.2 s | 3.0 s |
+| emproc (SEmProc) | 0.7 s | 2.0 s |
 
 What it wrote and how to read it: [RUNNING.md](RUNNING.md), "Quick start".
 
