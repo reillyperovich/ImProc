@@ -173,9 +173,16 @@ class PipelineCase(unittest.TestCase):
             self.assertEqual(bars[rid]["drawn"], "true")
         z = self.micro["zeiss/zone.tif"]
         frame = tifffile.imread(self.src / "zeiss" / "zone.tif")
-        lo, hi = np.percentile(frame[:200], (0.1, 99.9))
-        self.assertEqual(float(disp[z["id"]]["display_low"]), float(lo))
-        self.assertEqual(float(disp[z["id"]]["display_high"]), float(hi))
+        d = disp[z["id"]]
+        self.assertEqual(d["mapping"], "stored grey levels")          # no display stretch (since 1.2.0)
+        self.assertEqual((d["p_low"], d["p_high"]), ("", ""))
+        self.assertEqual((int(d["display_low"]), int(d["display_high"])), (0, int(np.iinfo(frame.dtype).max)))
+        from PIL import Image
+        with Image.open(self.work / d["png_valid"]) as im:
+            valid = np.asarray(im)
+        self.assertEqual(valid.dtype, frame.dtype)
+        self.assertEqual(valid.shape, frame[:200].shape)
+        self.assertTrue(np.array_equal(valid[:100], frame[:100]))       # above the scale-bar box: the stored values
 
     def test_analyse(self):
         q = {r["id"]: r for r in self.t("analyse", "image_quality.csv")}
