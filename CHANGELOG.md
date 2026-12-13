@@ -221,7 +221,7 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   3.3; tests in `tests/lmproc/test_display_groups.py`.
 
 ### Changed
-- **Documentation: what the three readers of LmProc `convert` share** (package 24 of the 1.2.0 plan). Bio-Formats,
+- **Documentation: what the three readers of LmProc `convert` share**. Bio-Formats,
   tifffile and liffile were described as "independent" or "unrelated".
   [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md), section 3.2, "What the three readers share", and the docstring
   of `lmproc/verify.py` now state what a check of the installed packages found: liffile shares no code or codec with
@@ -351,8 +351,8 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   modelled (Gaussian or EMG fitted to the sample decay), not measured, that no reference dye is used, and that the
   fitted lifetimes are screening estimates that carry a quality flag. The same statement (`lmproc.flim.INTERPRETATION`)
   is written into every fit caption (JSON sidecar and analysis index), into the notes of the fits table and into
-  `<base>__flim_summary.json` (new key `interpretation`). No number changes. The later FLIM items of the 1.2.0 plan
-  are listed as roadmap in `docs/lmproc/HANDOVER.md`.
+  `<base>__flim_summary.json` (new key `interpretation`). No number changes. Later FLIM work
+  is listed as roadmap in `docs/lmproc/HANDOVER.md`.
 
 - **Failure paths: what 1.1.0 skipped, defaulted or ended with exit code 0 is now reported** (review of the
   modules not yet read line by line: [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); unfixed findings are known
