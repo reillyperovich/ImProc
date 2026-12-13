@@ -72,8 +72,8 @@ Python 3.11 is tested.
 Readers and vendor software: vendor files are decoded by Bio-Formats 8.0.0 with Java 17.0.18 (LmProc; Leica `.lif`
 is decoded a second time by `liffile`); SEmProc reads Zeiss SmartSEM and Hitachi SU micrographs itself, and vEmProc
 reads Dragonfly sessions itself. The instrument models and software versions whose files were read are listed in
-[docs/INSTRUMENTS.md](docs/INSTRUMENTS.md) and in each arm's handover. TODO: the operating systems of the
-workstations on which the release candidate is run on instrument data.
+[docs/INSTRUMENTS.md](docs/INSTRUMENTS.md) and in each arm's handover. TODO: the operating systems and versions
+of the other computers on which the release is tested.
 
 ## Dependencies
 
