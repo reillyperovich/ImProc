@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """
 tests/lmproc/test_display_groups.py -- renders of a set of images on one stated display range
-(render.display_groups, render.label_display_range; lmproc/render.py; 1.2.0 package 17).
+(render.display_groups, render.label_display_range; lmproc/render.py; since 1.2.0).
 
 What is tested (offline, no Java: the projections that `convert` would write, meta/<base>.proj.npz, and a
 conversion record with status ok are written here from synthetic arrays)
@@ -21,7 +21,7 @@ conversion record with status ok are written here from synthetic arrays)
     * render.label_display_range: the label is burned into the display copy and named in the text; off, the
       pixels are those without a label;
     * the configuration check refuses malformed groups (exit code 2 through the command line);
-    * the switch of package 18 through `python -m lmproc --steps render`: by default every PNG carries the run keys
+    * the switch --identical-bytes through `python -m lmproc --steps render`: by default every PNG carries the run keys
       of the manifest's run block and run.log says "identical bytes: off"; with --identical-bytes the record holds
       no run key and run.log and the manifest say the switch is on.
 How to run (repository root, environment-lmproc.yml)
@@ -342,9 +342,9 @@ class CommandLine(Base):
         self.assertIn(gone, [r["base"] for r in skipped if r["variant"] == rd.GROUP_SKIP_VARIANT])
 
     def test_the_identical_bytes_switch_of_the_main_command_line(self):
-        # package 18, through `python -m lmproc`: by default every PNG carries the run keys of its run and run.log
-        # says the switch is off; with --identical-bytes the record holds no run key, and run.log and the manifest
-        # say the switch is on
+        # the switch --identical-bytes, through `python -m lmproc`: by default every PNG carries the run keys of its
+        # run and run.log says the switch is off; with --identical-bytes the record holds no run key, and run.log and
+        # the manifest say the switch is on
         for extra, on in (((), False), (("--identical-bytes",), True)):
             with self.subTest(extra=extra):
                 shutil.rmtree(self.out, ignore_errors=True)

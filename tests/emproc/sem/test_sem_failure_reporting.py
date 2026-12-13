@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-Failure reporting of the SEmProc readers (failure-path review of package 14, changed after 1.1.0, planned as 1.2.0;
+Failure reporting of the SEmProc readers (failure-path review, changed after 1.1.0, planned as 1.2.0;
 docs/FAILURE_REVIEW.md rows Z1 and H1).
 
 Purpose

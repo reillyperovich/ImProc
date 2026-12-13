@@ -4,7 +4,7 @@
 tests/emproc/sem/synth.py -- kept for code that loads this file by path; the generator itself is in the package.
 
 Purpose
-    The synthetic SEM micrographs moved into the package in 1.2.0 (emproc/sem/synthetic.py, plan package 20), so
+    The synthetic SEM micrographs moved into the package in 1.2.0 (emproc/sem/synthetic.py), so
     that `python -m improc quickstart` runs from an installed package. The tests import emproc.sem.synthetic; this
     file re-exports its public names for older callers (for example paper/demo scripts run against a clone).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

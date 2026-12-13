@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-tests/improc/test_quickstart.py -- `python -m improc quickstart` (improc/quickstart.py; 1.2.0 package 7, item 6).
+tests/improc/test_quickstart.py -- `python -m improc quickstart` (improc/quickstart.py; since 1.2.0).
 
 What is tested (offline; everything is generated in a temporary folder)
     * the SEM arm: synthetic SEM inputs of the unit tests, `python -m emproc.sem --steps all`, verification of the
       result folder; the command ends with exit code 0 and leaves a run manifest that verifies (skipped where the
       emproc packages cannot be imported);
     * the SEM arm from a copy of the packages alone (improc/ and emproc/ in a new folder, no tests/, no clone), as an
-      installed package has them: exit code 0 and a folder that verifies (1.2.0 plan package 20);
+      installed package has them: exit code 0 and a folder that verifies (since 1.2.0);
     * the builders of the synthetic inputs are in the package: the module names no file of tests/, and the test
       helpers hand out the package's builders;
     * LmProc counts as an arm that can run only where the Bio-Formats jar and a Java runtime are found;

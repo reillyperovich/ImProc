@@ -121,12 +121,12 @@ done outside this repository; only its generic conclusion is recorded here.
 | Port the raw-data integrity manifest tool (`lmproc.tools`) | its tests on a synthetic folder |
 | Continuous integration on Linux as well as Windows | lock files solved for linux-64 |
 | Unit test of `carries_fusion` in `report.build_reports` | none |
-| FLIM: tests with decays simulated under an IRF from another family than the fitted one, with the distance of the recovered lifetimes stated (1.2.0 plan, brief 11, step 1) | none (offline) |
-| FLIM: tests of `select_model`, `quality_flag` and the PicoQuant histogram reader on synthetic files (brief 11, step 2) | none (offline) |
-| FLIM: the per-plane decays that are computed and never fitted: fit them or stop computing them, outputs and documents in agreement (brief 11, step 3) | the maintainer's choice |
-| FLIM: an option for a measured instrument response (brief 11, item 5) | the maintainer's yes |
-| FLIM: comparison with an independent open implementation (candidates FLIMLib, fit2x, FLIMKit) on public reference-dye data (brief 11, item 6) | the maintainer's yes; a test-only dependency and a download; licences not established |
-| FLIM: use of the PicoQuant export among the fetched public files (brief 11, item 7) | the maintainer's yes |
+| FLIM: tests with decays simulated under an IRF from another family than the fitted one, with the distance of the recovered lifetimes stated | none (offline) |
+| FLIM: tests of `select_model`, `quality_flag` and the PicoQuant histogram reader on synthetic files | none (offline) |
+| FLIM: the per-plane decays that are computed and never fitted: fit them or stop computing them, outputs and documents in agreement | the maintainer's choice |
+| FLIM: an option for a measured instrument response | the maintainer's yes |
+| FLIM: comparison with an independent open implementation (candidates FLIMLib, fit2x, FLIMKit) on public reference-dye data | the maintainer's yes; a test-only dependency and a download; licences not established |
+| FLIM: use of the PicoQuant export among the fetched public files | the maintainer's yes |
 | A second decoder in `convert` for formats other than `.lif` (since after 1.1.0 only `.lif` has one, liffile; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile shares: WORKFLOW.md, section 3.2); candidates by their package descriptions, none tried: `oiffile` (`.oif`, `.oib`), `czifile` or `pylibCZIrw` (`.czi`), `nd2` (`.nd2`); no open decoder other than Bio-Formats is known for cellSens `.vsi`/`.ets`. Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

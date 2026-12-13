@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-Tests of the everyday fixes of 1.2.0 (plan package 7, items 1 to 5), on SYNTHETIC data only. Every file, session,
+Tests of the everyday fixes of 1.2.0, on SYNTHETIC data only. Every file, session,
 image and item name is invented; no microscope file and no Java are needed.
 
     python -m unittest discover -s tests/lmproc -p test_everyday_fixes.py -v      (repository root)

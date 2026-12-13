@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-tests/improc/test_check_update.py -- `python -m improc check-update` (improc/check_update.py; 1.2.0 plan package 19).
+tests/improc/test_check_update.py -- `python -m improc check-update` (improc/check_update.py; since 1.2.0).
 
 What is tested (offline: a stand-in answers instead of the release list; no request leaves the machine)
     * exit codes: 0 up to date (also when the installation is newer), 1 a newer release exists, 2 the check could

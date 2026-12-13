@@ -16,8 +16,8 @@ Purpose
            `python -m improc verify`.
     Each arm runs only where it can (LmProc: its packages, Java and the Bio-Formats jar, as in the lmproc
     environment; SEmProc: its packages, as in the emproc environment); `--arm` chooses. Every builder of the
-    synthetic inputs is part of the package (emproc.sem.synthetic, synthetic_lm_source below; since 1.2.0, plan
-    package 20), so the quick start runs from a clone and from an installed package alike.
+    synthetic inputs is part of the package (emproc.sem.synthetic, synthetic_lm_source below; since
+    1.2.0), so the quick start runs from a clone and from an installed package alike.
 Outputs (all inside <folder>)
     sem/source/, sem/pipeline.yaml, sem/work/ (the SEmProc outputs and their run manifest), sem/console.txt;
     lm/source/synthetic_source.ome.tif, lm/out/ (OME-TIFF, PNGs, conversion record, run manifest).
