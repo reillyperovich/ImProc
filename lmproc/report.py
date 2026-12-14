@@ -83,10 +83,21 @@ def duplicates_table(files: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in keep if c in d]]
 
 
+def _is_date(d) -> bool:
+    """True for an acquisition date; False for None and NaN (an undated series)."""
+    return d is not None and d == d
+
+
 def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
-    """(a) dated session folders whose date matches none of their images
+    """(a) dated session folders whose date matches none of their DATED images
     (status FOLDER_DATE_MISMATCH); (b) every undated series that would have
-    been converted (status NODATE) - reported, never given an invented date."""
+    been converted (status NODATE) - reported, never given an invented date.
+
+    With ``undated.action: convert`` undated series keep the action "convert", so a
+    session folder can hold dated and undated series together. Only the dated ones
+    take part in (a): an undated series has no date that could match or contradict
+    the folder name, and it is listed under (b) instead. A folder whose converted
+    series are all undated gives no FOLDER_DATE_MISMATCH row."""
     cols = ["status", "session_folder", "date_in_name", "acquisition_dates", "n_series", "path", "series",
             "name", "date_source", "action"]
     if series.empty:
@@ -95,8 +106,11 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     conv = series[series.action == "convert"]
     for sess, g in conv.groupby("session"):
         named = nm.dates_in_text(sess)
-        acq = sorted(set(g.acq_local_date.astype(str)))
-        if named and not set(map(str, named)) & set(acq):
+        # str() of each dated value; None/NaN (undated) are left out. Not Series.astype(str):
+        # under pandas >= 3 it keeps missing values as float NaN, and sorting NaN with the
+        # date strings raised TypeError when undated series were converted.
+        acq = sorted({str(d) for d in g.acq_local_date if _is_date(d)})
+        if named and acq and not set(map(str, named)) & set(acq):
             fdi.append(dict(status="FOLDER_DATE_MISMATCH", session_folder=sess,
                             date_in_name=";".join(map(str, named)),
                             acquisition_dates=";".join(acq), n_series=len(g)))

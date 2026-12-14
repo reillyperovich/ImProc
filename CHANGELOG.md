@@ -432,6 +432,15 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   subgroup was large enough for the leave-one-out check (`KeyError 'layer'`), or when an expected channel had no
   FLIM detector (`IndexError`). The columns are now written as NA, every row of `flim_shift_vs_baseline.csv` says
   why in `status`, the leave-one-out table is written with its columns and no rows, and the log says why.
+- **LmProc `catalog` with `undated.action: convert` no longer stops with `TypeError`.** With that setting an
+  undated series keeps the action `convert`, so a session folder can hold dated and undated series together.
+  `lmproc.report.folder_date_issues` sorted the acquisition dates of such a folder after `Series.astype(str)`,
+  which under pandas 3 keeps a missing date as a floating-point NaN; sorting it with the date strings raised
+  `TypeError: '<' not supported between instances of 'float' and 'str'`, and `catalog` ended with a traceback.
+  The default `hold` was not affected. Only the dated images of a folder now take part in the
+  `FOLDER_DATE_MISMATCH` check (an undated series can neither match nor contradict the date in a folder name; it
+  is listed with status `NODATE`), and a folder whose converted series are all undated gets no
+  `FOLDER_DATE_MISMATCH` row. Test: `tests/lmproc/test_catalog_rules.py` (1 test, with `convert` and with `hold`).
 
 ## 1.1.0 - 2026-12-07
 
