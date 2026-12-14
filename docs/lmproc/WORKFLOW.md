@@ -175,7 +175,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `FOLDER_DATE_MISMATCH`), never to correct. Undated series: (1) a LIF child takes its parent acquisition's date;
    (2) otherwise, if every dated series of the same container has one local date and
    `undated.inherit_container_date` is true, that date; (3) otherwise `action = hold:NODATE` (not converted), listed
-   with status `NODATE`.
+   with status `NODATE`. With `undated.action: convert` such a series is converted into a `NODATE_` folder instead
+   and is still listed with status `NODATE`; only dated images take part in the `FOLDER_DATE_MISMATCH` check.
 6. **Output folder names** `YYYY_MM_DD_<Org>_<description>`. The organism code is proposed from path tokens with the
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in
    `<config_dir>/sessions.csv` (columns `organism_confirmed`, `description_confirmed`). The description is the session
@@ -423,7 +424,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `missing_pixel_data.csv` | `.vsi` headers without pixel data, unreadable files, and the copy used |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
-| `folder_date_issues.csv` | folder-name dates matching no image (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
+| `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
 | `summary.json` | counts, bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
