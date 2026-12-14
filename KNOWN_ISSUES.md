@@ -97,19 +97,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   code 0. Not fixed here because no offline test runs `analyse_lif_flim` end to end.
 - Until fixed: with `source: ptu`, check `decay_source` of every fits table before using the lifetimes.
 
-#### 24. Leica LAS X XZ scans (XZ, XZT, XZY) fail the second decoding with liffile
-
-- Found after the last release candidate, on the public LAS X XZ example files.
-- What happens: `convert` marks every series of a LAS X XZ scan `FAILED_VERIFICATION`, and the run ends with exit
-  code 1. liffile names the scanned depth axis Z and gives no Y; Bio-Formats gives the same planes with that axis
-  as Y (and, for an XZY scan, the Y steps as Z). `lmproc.verify.second_decode_lif` compares the sizes per axis
-  name before it compares any plane, and reads the two namings as a disagreement (`second_decoder`, status
-  `MISMATCH`, reason "the two decoders disagree" in `conversion.json`).
-- Pixel data: not affected. Every plane of these series, decoded by liffile, has the SHA-256 that Bio-Formats
-  gave (88 of 88 planes of the example files), and the OME-TIFF passes both read-backs.
-- Until fixed: convert XZ scans in a run whose configuration has `second_decoder: enabled: false`; each
-  conversion record of that run then says that the second decoding was not done.
-
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

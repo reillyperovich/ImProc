@@ -162,8 +162,13 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   the same planes (a FLIM histogram; a dimension such as M, the tiles of a tile scan), an image found only by its
   path whose sizes differ, and a file liffile cannot decode are recorded as `not compared` with the reason; that
   neither passes nor fails. New configuration key `second_decoder.enabled` (default `true`; `false` switches the
-  second decode off and each record says so). New functions `lmproc.verify.second_decode_lif`,
-  `second_decoder_check` and `lif_image_for_series`. No new dependency (liffile was already pinned). A `.lif`
+  second decode off and each record says so). Leica LAS X XZ, XZT and XZY scans: liffile gives each frame as Z by X
+  (for XZY the slower step is Y), while Bio-Formats gives the same frames as Y by X and calls liffile's Y its Z;
+  the axis names are mapped to those of Bio-Formats before sizes and planes are compared, and `conversion.json`
+  records the mapping (`second_decoder.axes_renamed`); checked on the public LAS X XZ example file, 88 of 88 planes
+  identical (the release candidates before 1.2.0 failed these series). New functions
+  `lmproc.verify.second_decode_lif`, `second_decoder_check`, `lif_image_for_series` and `lif_axes_as_bioformats`.
+  No new dependency (liffile was already pinned). A `.lif`
   conversion that passed before passes unless the two decoders disagree; other formats convert as before. Later
   work for other formats: `docs/lmproc/HANDOVER.md`, Roadmap.
 - **LmProc `convert`: a check of the pixel size against the vendor metadata** (known issue 5). For every series,
@@ -410,15 +415,6 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   assembled before it goes to `main`; pull requests into `staging` were already tested.
 
 ### Fixed
-- **LmProc `convert`: Leica LAS X XZ scans pass the second decoding with liffile.** liffile gives a frame as the
-  innermost two axes: for an XZ, XZT or XZY scan these are Z and X, and for an XZY scan the slower step is Y.
-  Bio-Formats gives the same frames as planes of Y by X and calls liffile's Y its Z. The comparison of sizes per
-  axis name read the two namings as a disagreement, so every series of such a scan was `FAILED_VERIFICATION`
-  and the run ended with exit code 1, although every plane had the same SHA-256 in both decoders.
-  `lmproc.verify.lif_axes_as_bioformats` now maps liffile's axis names to those of Bio-Formats for such a frame
-  before sizes and planes are compared, and `conversion.json` records the mapping (`second_decoder.axes_renamed`).
-  Checked on the public LAS X XZ example files: 88 of 88 planes identical, in order. Tests:
-  `tests/lmproc/test_second_decoder.py` (1 test, three scan types, one changed pixel in each).
 - **LmProc `catalog`: output paths over 250 characters end the run with a message instead of a traceback.** The
   guard against output paths longer than Windows allows (250 characters; `MAX_PATH` is 260) raised an uncaught
   `ValueError`, so the run ended with a Python traceback that listed the series but not what to change. It now
