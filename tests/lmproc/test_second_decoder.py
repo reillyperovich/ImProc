@@ -46,7 +46,8 @@ def sha(a):
 
 
 class StandInImage:
-    """liffile.LifImage stand-in: planes of `data` with the axes `dims` (frame() returns one plane)."""
+    """liffile.LifImage stand-in: planes of `data` with the axes `dims`. frame() returns one plane: as in liffile,
+    the innermost two axes (and S for RGB), whatever their names."""
 
     def __init__(self, data, dims, path="Series001", uuid=None, flim=False, fail_at=None):
         self._data, self.dims, self.path, self.uuid, self.is_flim = data, tuple(dims), path, uuid, flim
@@ -57,7 +58,8 @@ class StandInImage:
         if self._fail_at is not None and self.frames_read == self._fail_at:
             raise ValueError("compressed memory block")
         self.frames_read += 1
-        sel = tuple(idx.get(d, 0) if d not in ("Y", "X", "S") else slice(None) for d in self.dims)
+        frame_axes = [d for d in self.dims if d != "S"][-2:] + ["S"]
+        sel = tuple(slice(None) if d in frame_axes else idx.get(d, 0) for d in self.dims)
         return self._data[sel]
 
 
@@ -129,6 +131,32 @@ class SecondDecodeLif(unittest.TestCase):
     def test_another_data_type_with_equal_bytes_is_a_disagreement(self):
         rec = self.run_on(StandInImage(self.data.view(np.int16), "ZCYX", uuid="u-1"))
         self.assertEqual(rec["status"], "MISMATCH")
+
+    def test_las_x_xz_scans_compare_with_the_axes_named_as_bioformats_names_them(self):
+        """liffile gives an XZ scan as frames of Z by X (no Y, or Y as the slower step of an XZY scan); Bio-Formats
+        gives the same frames as planes of Y by X, with liffile's Y as its Z (KNOWN_ISSUES 24 of 1.2.0)."""
+        rng = np.random.default_rng(7)
+        cases = {"CZX": (dict(size_z=1, size_c=2, size_t=1), (2, 5, 7), lambda a, z, c, t: a[c]),
+                 "TCZX": (dict(size_z=1, size_c=2, size_t=3), (3, 2, 5, 7), lambda a, z, c, t: a[t, c]),
+                 "YCZX": (dict(size_z=4, size_c=2, size_t=1), (4, 2, 5, 7), lambda a, z, c, t: a[z, c])}
+        for dims, (sizes, shape, plane) in cases.items():
+            with self.subTest(dims=dims):
+                data = rng.integers(0, 255, size=shape, dtype=np.uint8)
+                info = info_of(y=5, x=7, pixel_type="uint8", **sizes)
+                zct = [(z, c, t) for t in range(sizes["size_t"]) for z in range(sizes["size_z"]) for c in range(2)]
+                bf = [sha(plane(data, z, c, t)) for z, c, t in zct]
+                rec = V.second_decode_lif("x.lif", info, zct, bf, "u-1", 0,
+                                          lif=StandInLif([StandInImage(data, dims, uuid="u-1")]))
+                self.assertEqual((rec["status"], rec["passed"], rec["planes"]), ("identical", True, len(zct)), rec)
+                self.assertEqual(rec["axes_renamed"]["Z"], "Y")
+                other = data.copy()
+                other.reshape(-1)[-1] ^= 1                       # the last pixel of the last frame
+                rec = V.second_decode_lif("x.lif", info, zct, bf, "u-1", 0,
+                                          lif=StandInLif([StandInImage(other, dims, uuid="u-1")]))
+                self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 1), rec)
+                self.assertEqual(rec["mismatched_planes"][0]["liffile_sha256"], sha(plane(other, *zct[-1])))
+        self.assertEqual(V.lif_axes_as_bioformats("ZCYX"), {})
+        self.assertEqual(V.lif_axes_as_bioformats("TZCYXS"), {})
 
     def test_images_liffile_cannot_give_as_the_same_planes_are_not_compared(self):
         flim = self.run_on(StandInImage(self.data, "ZCYX", uuid="u-1", flim=True))

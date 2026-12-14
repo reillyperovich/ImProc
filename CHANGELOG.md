@@ -410,6 +410,15 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   assembled before it goes to `main`; pull requests into `staging` were already tested.
 
 ### Fixed
+- **LmProc `convert`: Leica LAS X XZ scans pass the second decoding with liffile.** liffile gives a frame as the
+  innermost two axes: for an XZ, XZT or XZY scan these are Z and X, and for an XZY scan the slower step is Y.
+  Bio-Formats gives the same frames as planes of Y by X and calls liffile's Y its Z. The comparison of sizes per
+  axis name read the two namings as a disagreement, so every series of such a scan was `FAILED_VERIFICATION`
+  and the run ended with exit code 1, although every plane had the same SHA-256 in both decoders.
+  `lmproc.verify.lif_axes_as_bioformats` now maps liffile's axis names to those of Bio-Formats for such a frame
+  before sizes and planes are compared, and `conversion.json` records the mapping (`second_decoder.axes_renamed`).
+  Checked on the public LAS X XZ example files: 88 of 88 planes identical, in order. Tests:
+  `tests/lmproc/test_second_decoder.py` (1 test, three scan types, one changed pixel in each).
 - **LmProc `catalog`: output paths over 250 characters end the run with a message instead of a traceback.** The
   guard against output paths longer than Windows allows (250 characters; `MAX_PATH` is 260) raised an uncaught
   `ValueError`, so the run ended with a Python traceback that listed the series but not what to change. It now
@@ -446,6 +455,15 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   subgroup was large enough for the leave-one-out check (`KeyError 'layer'`), or when an expected channel had no
   FLIM detector (`IndexError`). The columns are now written as NA, every row of `flim_shift_vs_baseline.csv` says
   why in `status`, the leave-one-out table is written with its columns and no rows, and the log says why.
+- **LmProc `catalog` with `undated.action: convert` no longer stops with `TypeError`.** With that setting an
+  undated series keeps the action `convert`, so a session folder can hold dated and undated series together.
+  `lmproc.report.folder_date_issues` sorted the acquisition dates of such a folder after `Series.astype(str)`,
+  which under pandas 3 keeps a missing date as a floating-point NaN; sorting it with the date strings raised
+  `TypeError: '<' not supported between instances of 'float' and 'str'`, and `catalog` ended with a traceback.
+  The default `hold` was not affected. Only the dated images of a folder now take part in the
+  `FOLDER_DATE_MISMATCH` check (an undated series can neither match nor contradict the date in a folder name; it
+  is listed with status `NODATE`), and a folder whose converted series are all undated gets no
+  `FOLDER_DATE_MISMATCH` row. Test: `tests/lmproc/test_catalog_rules.py` (1 test, with `convert` and with `hold`).
 
 ## 1.1.0 - 2026-12-07
 
