@@ -18,9 +18,9 @@ python -m emproc.vem --list-steps
 |---|---|
 | Sources are never modified | Source files are opened read-only; every output is written under `work_dir`, which is refused inside the repository and inside a source folder |
 | A truncated or half-copied volume is not analysed | `mrc` compares the size promised by the header with the size on disk; a truncated volume or an unreadable header makes `mrc` fail (exit code 1) |
-| A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0 (unreleased); 1.1.0 read every header as little-endian |
+| A volume is read in its own byte order and voxel mode, or refused | `mrc` takes the byte order from the machine stamp (bytes 212 to 215) and reads big-endian files as big-endian; a volume whose byte order cannot be found, or whose voxel mode is not read (modes read: 0, 1, 2, 6), makes `mrc` fail (exit code 1) with a line naming the reason. Since 1.2.0; 1.1.0 read every header as little-endian |
 | A session is decoded completely or not at all | `session-read` walks every record to the last byte of the file and checks every run table against the totals stored in the file; any failure is reported and gives a non-zero exit code |
-| The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). With `session_read.controls: enforce` (the default since 1.2.0, unreleased) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
+| The voxel layout is tested, not assumed | Layout controls with swapped axes are run on every session and written to the validation table (see `SESSION_FORMAT.md`, section 4). With `session_read.controls: enforce` (the default since 1.2.0) a failed control ends `session-read` with exit code 1; with `report` it is written to that table and the exit code is not changed, as in 1.1.0: then read the `control` rows |
 | Interpolated labels are not mistaken for annotation | `traced` separates slices drawn by hand from slices filled in by interpolation, and says for each object what kind of evidence it has |
 | Unknowns are stated | Every table that reports a check lists what was not checked; unverified behaviour is labelled in code and documents |
 | Nothing data-specific is in the code | Paths, titles, name patterns and thresholds come from the configuration file, kept outside the repository |
@@ -59,7 +59,7 @@ are printed (measured values).
   carries the `MAP ` stamp of MRC2014 (since 1.1.0; earlier versions left them out); one without the stamp is another format
   that shares the extension, is listed in `mrc_skipped_not_mrc.csv` and is not a failure. Volumes written by the acquisition software hold unsigned 8-bit data under mode 0, have a blank
   map stamp, and carry placeholder minimum, maximum and mean values; statistics must be computed from the voxels.
-  Since 1.2.0 (unreleased) the byte order comes from the machine stamp; where the stamp is blank or not recognised the
+  Since 1.2.0 the byte order comes from the machine stamp; where the stamp is blank or not recognised the
   header is tried in both orders, and `byte_order_source` says how the order was found. Volumes of modes 0, 1, 2 and 6
   are read; any other mode makes the step fail with a line naming the file and its mode. With `mrc.crosscheck: true`
   every complete volume of a mode that is read is opened again with the independent library `mrcfile` and the header
@@ -84,7 +84,7 @@ are printed (measured values).
 - **`session-read`**: decodes image channels, regions and label images; writes an object catalogue (one row per object and
   label: voxels, runs, slice range) and a validation table (hard checks and layout controls). A failed record walk or
   hard check is written to the validation table and gives exit code 1. A failed layout control gives exit code 1 under
-  `session_read.controls: enforce` (the default since 1.2.0, unreleased) and is reported only under `report` (the
+  `session_read.controls: enforce` (the default since 1.2.0) and is reported only under `report` (the
   behaviour of 1.1.0). With `session_read.export_titles` set, the
   named objects are also written as TIFF to `<work_dir>/session_read/export_<tag>/`, in the layout used by the
   Dragonfly export macro.
@@ -105,7 +105,7 @@ are printed (measured values).
   found exactly once (listed in `morphometrics_comparison.csv`), or a configured `compare_session` does not exist.
 - **`traced`**: for objects annotated on sparse slices and then interpolated. Direct evidence is the undo buffer of an
   object, which holds its state before the last edit; where none exists, a slice-shape detector is used and its calls
-  are scored against the objects that do have direct evidence. Since 1.2.0 (unreleased) the step fails (exit code 1)
+  are scored against the objects that do have direct evidence. Since 1.2.0 the step fails (exit code 1)
   when an entry of `traced.object_roi_prefixes` matches no named ROI of the session (1.1.0 wrote empty tables and
   exit code 0, so a mistyped prefix went unnoticed); single-slice multi-ROIs that cannot be placed on the full grid
   (empty, no z origin, or an origin off the grid) are counted and named on the console and in

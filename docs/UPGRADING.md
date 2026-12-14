@@ -1,7 +1,7 @@
 # Upgrading from 1.1.0
 
-This page is for anyone who ran ImProc 1.1.0 and moves to the next release (planned as 1.2.0; until it is
-released, the section "Unreleased" of [CHANGELOG.md](../CHANGELOG.md)). It lists every change after 1.1.0 that
+This page is for anyone who ran ImProc 1.1.0 and moves to 1.2.0 (the section "1.2.0" of
+[CHANGELOG.md](../CHANGELOG.md)). It lists every change after 1.1.0 that
 alters the result, the exit code or an output name of a run that worked before, each with what you see and what
 to do. Additions that leave an existing run as it was (new steps, new tools, new optional settings) are in the
 changelog only. What is still open is in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).

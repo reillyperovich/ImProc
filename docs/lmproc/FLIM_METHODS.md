@@ -16,7 +16,7 @@ itself, and no reference dye is used (section 6, item 1). Every own fit carries 
 `<base>__flim_fits.csv` and in the figure: `ok`, or `poor` with the reasons: too few photons, χ²_red outside
 `fit.chi2_red_range`, not converged); poor fits are reported, not hidden, and every lifetime should be read with its
 flag. The unit tests simulate decays with the same IRF families that the fit assumes (a Gaussian, with or without an
-exponential tail), so they test the fitting code, not the IRF model. Since 1.2.0 (unreleased) this statement is also
+exponential tail), so they test the fitting code, not the IRF model. Since 1.2.0 this statement is also
 written into every fit caption (JSON sidecar and analysis index), into the notes of the fits table and into
 `<base>__flim_summary.json` (key `interpretation`). Calibrated lifetimes need a measured IRF or a reference dye,
 which lmproc does not support yet (see `HANDOVER.md`, roadmap).

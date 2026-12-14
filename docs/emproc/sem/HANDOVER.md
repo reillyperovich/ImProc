@@ -69,7 +69,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
   0.1.0 files, written with `&#181;m`, are read by Bio-Formats 8.0.0 as plain TIFF with a 1 µm
   pixel: re-run convert with fix 1 or later for any OME-TIFF made by the first 0.1.0 build.
 - No calibration-specimen check; image-quality measures are validated on synthetic data only.
-- Calibration (after 1.1.0, unreleased): `catalog.calibration_tolerance` (default 0.5 %) and the scaling of
+- Calibration (since 1.2.0): `catalog.calibration_tolerance` (default 0.5 %) and the scaling of
   `ap_pixel_size` by 1024 / columns are tested on synthetic headers only, including the literal numbers of the
   public case in `paper/README.md` (`tests/emproc/sem/test_sem_calibration_scaling.py`, 11 tests). TODO: the reason
   for the 0.5 % default; that the public file lacks `ap_image_pixel_size` (the record names the header value, not

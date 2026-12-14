@@ -3,7 +3,7 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.2.0 - 2026-12-14
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
 the exit code or an output name of a run that worked with 1.1.0, with what you see and what to do. Open and
@@ -231,9 +231,8 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   the version in `pyproject.toml`, because `README.md` is the project description on a package index. They name
   the tag `v1.2.0`, which resolves once that tag is pushed.
 - `README.md` "Installing" and `docs/INSTALL.md` "Route 2": the line that installs from PyPI,
-  `python -m pip install "improc-microscopy[all]"`, for once a release is published there; no version is on PyPI
-  yet (checked on 2026-12-13), and the tag forms remain. The README no longer says that ImProc is not on a
-  package index; it names the distribution and says that no version is there yet.
+  `python -m pip install "improc-microscopy[all]"`; 1.2.0 is the first release published on PyPI, and the tag
+  forms remain. The README no longer says that ImProc is not on a package index.
 - `pyproject.toml`: the project link "Changelog" named the tag `v1.0.1`; it names the tag of the version, like
   "Installation".
 - **SEmProc `render`: `png/<id>__valid.png` keeps the stored grey levels.** An 8- or 16-bit micrograph is no
