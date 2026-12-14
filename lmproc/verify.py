@@ -703,6 +703,19 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
                           f"{info.get('name')!r} for occurrence {occurrence}")
 
 
+def lif_axes_as_bioformats(dims) -> dict:
+    """{liffile axis name: the name Bio-Formats gives the same axis} where the two differ, else {}.
+
+    A frame of liffile is the innermost two axes (and S for RGB). For a LAS X XZ scan (XZ, XZT, XZY) those are Z
+    and X: liffile names the scanned depth Z, and for an XZY scan names the slower step Y. Bio-Formats gives the
+    same frames as planes of Y by X, so it names the depth Y and the slower step Z. The pixels of each frame are
+    the same; only the names of the axes differ (KNOWN_ISSUES 24 of 1.2.0)."""
+    frame = [d for d in dims if d != "S"][-2:]
+    if frame == ["Z", "X"]:
+        return {"Z": "Y", "Y": "Z"}
+    return {}
+
+
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
                       occurrence: int = 0, lif=None, max_listed: int = 20) -> dict:
     """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the
@@ -711,7 +724,9 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
 
     Returns {"decoder", "status", "passed", "reason", "match", "liffile_path", "liffile_dims", "planes",
     "n_mismatched", "mismatched_planes", "seconds"}:
-      status "identical", passed True: every plane gives the same digest, with the same data type and sizes;
+      status "identical", passed True: every plane gives the same digest, with the same data type and sizes
+          (sizes per axis as Bio-Formats names it: for a LAS X XZ scan liffile's Z is Bio-Formats' Y and its Y is
+          Bio-Formats' Z, lif_axes_as_bioformats; the record then holds "axes_renamed");
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
       status "not compared", passed None, with the reason: no image found; an image found only by name whose
@@ -752,7 +767,12 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         if extra:
             return done(reason=f"liffile dimension(s) {extra} (for example M, the tiles of a tile scan) have no "
                                "counterpart in the planes of one Bio-Formats series")
-        sizes = dict(zip(dims, (int(v) for v in im.shape)))
+        rename = lif_axes_as_bioformats(dims)
+        if rename:
+            rec["axes_renamed"] = {d: rename[d] for d in dims if d in rename}
+        lif_to_bf = {d: rename.get(d, d) for d in dims}
+        bf_to_lif = {b: d for d, b in lif_to_bf.items()}
+        sizes = {lif_to_bf[d]: int(v) for d, v in zip(dims, im.shape)}          # by Bio-Formats' axis names
         rgb = int(info.get("rgb_channel_count", 1) or 1)
         want = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // rgb, "T": int(info["size_t"]),
                 "Y": int(info["size_y"]), "X": int(info["size_x"]), "S": rgb}
@@ -770,7 +790,7 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         n = 0
         try:
             for i, (z, c, t) in enumerate(zct):
-                idx = {d: int(v) for d, v in (("Z", z), ("C", c), ("T", t)) if d in sizes}
+                idx = {bf_to_lif[d]: int(v) for d, v in (("Z", z), ("C", c), ("T", t)) if d in bf_to_lif}
                 fr = np.ascontiguousarray(im.frame(**idx))
                 fr = fr.astype(fr.dtype.newbyteorder("="), copy=False)
                 digest = hashlib.sha256(fr.tobytes()).hexdigest()
