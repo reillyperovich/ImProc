@@ -947,15 +947,20 @@ def check_manifest(path, base=None) -> list[dict]:
     Exception: a manifest archived as `_superseded/<UTC>/improc_manifest.json` lies beside copies of the tables
     of its run (lmproc copies them there before rewriting them); a listed file that has such a copy is checked
     against the copy, which is the file the earlier run wrote.
-    Raises OSError or ValueError (json.JSONDecodeError, KeyError as ValueError) for an unreadable manifest."""
+    Raises OSError or ValueError (json.JSONDecodeError, KeyError as ValueError) for an unreadable manifest, and
+    ValueError for a manifest whose "files" is not a non-empty JSON array (an object, a string, null or []):
+    such a manifest lists nothing that could be checked, and ImProc never writes one (write_run_manifests writes
+    no manifest for a folder without new or changed files). Before this check, `{}`, `""` and `[]` were read as
+    an empty list and `python -m improc verify` reported OK with 0 files checked."""
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
     archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
     doc = json.loads(path.read_text(encoding="utf-8"))
-    try:
-        files = list(doc["files"])
-    except (KeyError, TypeError) as err:
-        raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)") from err
+    files = doc.get("files") if isinstance(doc, dict) else None
+    if not isinstance(files, list):
+        raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)")
+    if not files:
+        raise ValueError(f"{path.name} lists no file: nothing to check (ImProc never writes an empty manifest)")
     out = []
     for e in files:
         p = root / e["path"]

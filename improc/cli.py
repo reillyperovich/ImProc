@@ -36,7 +36,8 @@ Exit code
     provenance, templates: 0 done; 1 reset not confirmed; 2 wrong command line or a template copy refused
     (nothing written).
     verify: 0 every listed file of class "data" matches and no listed file is missing; 1 a data file differs
-    or a listed file is missing; 2 wrong command line, no manifest found, or a manifest that cannot be read.
+    or a listed file is missing; 2 wrong command line, no manifest found, or a manifest that cannot be read or
+    lists no file.
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
@@ -192,7 +193,7 @@ def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], 
 
 def verify(args) -> int:
     """`python -m improc verify`: 0 all data files match and none is missing; 1 a difference; 2 nothing to check
-    or an unreadable manifest. One line per file that differs, then a summary. Paths are printed relative to the
+    (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs, then a summary. Paths are printed relative to the
     folder given (or to the manifest's folder), so the output can be shared without the account name."""
     target = Path(args.target)
     if target.is_dir():

@@ -73,8 +73,10 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   for 64-bit Windows.
 - `python -m improc verify <folder or manifest>`: re-hashes every file listed in the run manifest(s) and prints one
   line per file that differs, with its class, and a summary. Exit code 0 when every data file matches, 1 when a
-  data file differs or any listed file is missing, 2 for a wrong command line, a path without a manifest or an
-  unreadable manifest. Manifests moved to `_superseded/` are checked with `--include-superseded`.
+  data file differs or any listed file is missing, 2 for a wrong command line, a path without a manifest, an
+  unreadable manifest or a manifest whose `files` is not a non-empty list (then nothing would be checked;
+  `improc.provenance.check_manifest` and `verify_manifest` raise `ValueError` for it, where 1.1.0 read such a
+  manifest as listing no file). Manifests moved to `_superseded/` are checked with `--include-superseded`.
 - `python -m lmproc.qc <step>` writes a run manifest into each folder it writes into (known issue 14), and
   `avg-build` one into each `<root>/<session>/analysis_AVG/`; a step that stops with an exception still lists what
   it wrote.

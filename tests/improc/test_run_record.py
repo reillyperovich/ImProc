@@ -26,8 +26,10 @@ installed)
       file is a problem whatever its class;
     * `python -m improc verify`: a clean folder gives exit code 0 and reports no file; one byte changed in one
       output gives 1 and names that file; a changed run record is printed with its class and gives 0; a missing
-      manifest, a folder without one and an unreadable manifest give 2; superseded manifests are left out unless
-      --include-superseded;
+      manifest, a folder without one and an unreadable manifest give 2; a manifest whose "files" is not a
+      non-empty list ([], {}, "", null, a number, absent; also a manifest that is a JSON list) gives 2 and is
+      never reported OK, and check_manifest/verify_manifest raise ValueError for it; superseded manifests are
+      left out unless --include-superseded;
     * a manifest that cannot be written: write_run_manifests returns it in `.failed` (and still writes the
       others).
 How to run (repository root; either environment)
@@ -439,6 +441,36 @@ class TestVerifyCommand(Isolated):
         (self.dir / "bad" / pv.MANIFEST_NAME).write_text('{"record": {}}', encoding="utf-8")
         self.assertEqual(verify_cli(self.dir / "bad")[0], 2)
         self.assertEqual(icli.main(["verify"]), 2)              # wrong command line
+
+    def test_manifest_that_lists_no_file_is_2_never_ok(self):
+        """A manifest whose "files" is not a non-empty JSON array lists nothing that could be checked: exit code 2
+        with "cannot read" on stderr, never "OK" with exit code 0 (as 1.2.0 release candidates did for [], {}, "")."""
+        bad = self.dir / "nofiles"
+        bad.mkdir()
+        for files in ([], {}, "", None, 0, {"path": "a", "size": 1, "sha256": "0" * 64}):
+            with self.subTest(files=files):
+                (bad / pv.MANIFEST_NAME).write_text(json.dumps({"files": files}), encoding="utf-8")
+                code, so, se = verify_cli(bad)
+                self.assertEqual(code, 2, so + se)
+                self.assertIn("cannot read", se)
+                self.assertNotIn("OK", so)
+                with self.assertRaises(ValueError):
+                    pv.check_manifest(bad / pv.MANIFEST_NAME)
+                with self.assertRaises(ValueError):
+                    pv.verify_manifest(bad / pv.MANIFEST_NAME)
+        for doc in ({"record": {}}, [{"path": "a", "size": 1, "sha256": "0" * 64}]):   # no "files"; not an object
+            with self.subTest(doc=doc):
+                (bad / pv.MANIFEST_NAME).write_text(json.dumps(doc), encoding="utf-8")
+                self.assertEqual(verify_cli(bad)[0], 2)
+                with self.assertRaises(ValueError):
+                    pv.check_manifest(bad / pv.MANIFEST_NAME)
+        (bad / pv.MANIFEST_NAME).write_text(json.dumps({"files": []}), encoding="utf-8")
+        _, _, se = verify_cli(bad)
+        self.assertIn("lists no file", se)
+        # a real manifest with files is still read: one file, unchanged -> 0
+        out = self.run_folder({"t.csv": b"1\n"})
+        self.assertEqual(verify_cli(out)[0], 0)
+        self.assertEqual(len(pv.check_manifest(out / pv.MANIFEST_NAME)), 1)
 
     def test_superseded_manifests_only_on_request(self):
         out = self.run_folder({"t.csv": b"1\n"})

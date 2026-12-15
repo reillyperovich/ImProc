@@ -234,6 +234,17 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read exit code 1 with no record in the `--out` folder as "not verified: the pixel data cannot be
   decoded".
 
+#### 35. `lmproc verify`: a single-file OME-TIFF that has been renamed is refused as a multi-file data set
+
+- What happens: the OME-XML that `convert` writes names its own file (the `FileName` of the `UUID` in each
+  `TiffData`). `lmproc verify` takes a `FileName` other than the name of the file it checks as a sign that the
+  planes are in another file, and refuses the layout, even when the UUID is the file's own.
+- What the user sees: exit code 2 and "layout refused: a data set spread over several OME-TIFF files: TiffData
+  refers to <original name>"; nothing is verified.
+- New in 1.2.0 (the command is new).
+- Until fixed: check a copy that has the file's original name (the `FileName` in its OME-XML, which is the name
+  `convert` gave it).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -311,6 +322,9 @@ Each line names what changed; the details are under "1.2.0" in [CHANGELOG.md](CH
 - **20** (added after 1.1.0; decided by the maintainer): a SEmProc source file that cannot be read is skipped with a
   warning in `errors.csv` and does not fail the run (kinds `tiff_unreadable`, `text_unreadable`,
   `zeiss_tag_unreadable`). ([CHANGELOG.md](CHANGELOG.md))
+- **34** (found while preparing this release, closed before it): `python -m improc verify` refuses, with exit code 2,
+  a manifest whose `files` is not a non-empty list; before, `[]`, `{}` and `""` were read as listing no file and
+  reported `OK` with 0 files checked. ([CHANGELOG.md](CHANGELOG.md))
 - In part: **1** (tile scans whose channel counts are equal), **5** (one pixel size for the OME-XML and the scale
   bar), **12** (`ap_pixel_size` scaled to the stored raster). What stays open is under each number above.
 
