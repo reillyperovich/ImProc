@@ -83,6 +83,28 @@ def duplicates_table(files: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in keep if c in d]]
 
 
+# Columns of catalog_files.csv and catalog_series.csv (written by lmproc.catalog) that hold text: names, paths,
+# identifiers and labels. pandas infers the type of a column from its values, so a column in which EVERY value is
+# all digits came back as numbers: session folders all named like 20240315 or 15579371 stopped the report step with
+# TypeError (folder_date_issues), and image names 001, 002, ... lost their leading zeros. read_catalog_csv keeps
+# these columns as text; numeric columns (series, sizes, bytes, ...) are read as before.
+CATALOG_TEXT_COLUMNS = (
+    "root", "path", "rel", "name", "stem", "ext", "session", "session_container", "rel_in_session", "file_class",
+    "reason", "reader", "canonical_copy", "content_sha256", "duplicate_relation", "converted_copy", "duplicate_of",
+    "series_pixel_sha256", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
+    "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
+    "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "out_base", "out_tif",
+    "out_png_dir")
+
+
+def read_catalog_csv(path: str) -> pd.DataFrame:
+    """Read catalog_files.csv or catalog_series.csv with every column of CATALOG_TEXT_COLUMNS as text (str).
+
+    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored.
+    Raises pandas.errors.EmptyDataError for an empty file, like pandas.read_csv."""
+    return pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS})
+
+
 def _is_date(d) -> bool:
     """True for an acquisition date; False for None and NaN (an undated series)."""
     return d is not None and d == d
@@ -105,6 +127,7 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     fdi = []
     conv = series[series.action == "convert"]
     for sess, g in conv.groupby("session"):
+        sess = str(sess)                          # a folder name, even when a caller's frame holds it as a number
         named = nm.dates_in_text(sess)
         # str() of each dated value; None/NaN (undated) are left out. Not Series.astype(str):
         # under pandas >= 3 it keeps missing values as float NaN, and sorting NaN with the
@@ -117,8 +140,8 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
     if "date_status" in series:
         und = series[(series.date_status == "NODATE") & ~series.action.astype(str).str.startswith("skip:")]
         for r in und.itertuples():
-            fdi.append(dict(status="NODATE", session_folder=r.session,
-                            date_in_name=";".join(map(str, nm.dates_in_text(r.session))),
+            fdi.append(dict(status="NODATE", session_folder=str(r.session),
+                            date_in_name=";".join(map(str, nm.dates_in_text(str(r.session)))),
                             acquisition_dates="", n_series=1, path=r.path, series=r.series, name=r.name,
                             date_source=r.date_source, action=r.action))
     return pd.DataFrame(fdi, columns=cols)
@@ -144,8 +167,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     rd = os.path.join(wd, "reports")
     os.makedirs(rd, exist_ok=True)
-    files = pd.read_csv(os.path.join(wd, "catalog_files.csv"))
-    series = pd.read_csv(os.path.join(wd, "catalog_series.csv"))
+    files = read_catalog_csv(os.path.join(wd, "catalog_files.csv"))
+    series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     reps = _load_reports(series)
 
     log_rows, wu, ch_rows, corr, csn = [], [], [], [], []

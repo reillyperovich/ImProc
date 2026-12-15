@@ -480,8 +480,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"TODO: {n_unc} session rows lack organism_confirmed in {cfg['config_dir']}/sessions.csv "
                 "(proposals used; marked TODO in reports)")
 
+    from .report import read_catalog_csv         # text columns stay text (all-digit session or image names)
     try:
-        series = pd.read_csv(os.path.join(wd, "catalog_series.csv"))
+        series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     except pd.errors.EmptyDataError:              # a catalogue without any image series
         series = pd.DataFrame(columns=["action", "path", "out_base"])
     todo = series[series.action == "convert"]
