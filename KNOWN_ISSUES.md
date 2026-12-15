@@ -234,6 +234,17 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read exit code 1 with no record in the `--out` folder as "not verified: the pixel data cannot be
   decoded".
 
+#### 35. `lmproc verify`: a single-file OME-TIFF that has been renamed is refused as a multi-file data set
+
+- What happens: the OME-XML that `convert` writes names its own file (the `FileName` of the `UUID` in each
+  `TiffData`). `lmproc verify` takes a `FileName` other than the name of the file it checks as a sign that the
+  planes are in another file, and refuses the layout, even when the UUID is the file's own.
+- What the user sees: exit code 2 and "layout refused: a data set spread over several OME-TIFF files: TiffData
+  refers to <original name>"; nothing is verified.
+- New in 1.2.0 (the command is new).
+- Until fixed: check a copy that has the file's original name (the `FileName` in its OME-XML, which is the name
+  `convert` gave it).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -282,6 +293,16 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `paper/README.md` for 1.1.0 were made on Linux before the Linux lock files existed, so their exact packages are
   not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
   installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
+
+#### 34. `python -m improc verify`: a manifest whose `files` entry lists nothing passes
+
+- What happens: `improc verify` reads the `files` entry of a run manifest as a list. When it is an empty list, an
+  object (`{}`) or an empty string, the manifest is read as listing no file: nothing is checked, and the summary
+  ends with `OK` and exit code 0. ImProc never writes such a manifest (a run that creates or changes no file in a
+  folder writes no manifest there), so this needs a manifest that was edited or damaged.
+- What the user sees: `manifest <name>: 0 files (0 data, 0 run-record)` and a summary `... 0 files; ...: OK`.
+- The command is new in 1.2.0; `improc.provenance.verify_manifest` of 1.1.0 read the list the same way.
+- Until fixed: read `0 files` in the line of a manifest as "nothing checked", not as a pass.
 
 #### 18. Bio-Formats command-line tools on Windows
 
