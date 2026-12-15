@@ -1,7 +1,7 @@
 # Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in the release after 1.1.0
-(unreleased, planned as 1.2.0; its changes are under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
+This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.2.0
+(its changes are under "1.2.0" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
 changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
@@ -85,7 +85,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - What the user sees: one line in the log (`lif series dedupe: cannot hash ...`); no table names the image and
   the run ends with exit code 0.
 - Until fixed: search the catalogue log for `cannot hash`. The containers whose pixel files could not be hashed
-  are named in `catalog_files.csv` since after 1.1.0 (unreleased, planned as 1.2.0); the LIF images are not.
+  are named in `catalog_files.csv` since 1.2.0; the LIF images are not.
 
 #### 23. `analysis.flim.fit.source: ptu` does not require a PTU export
 
@@ -151,6 +151,24 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: no ImProc setting avoids either. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
 
+#### 28. LmProc: session folders named only by a number can share one output folder
+
+- What happens: `catalog` proposes the description of each output folder from the name of its session folder,
+  without the dates in that name. It removes every run of eight digits that begins with `20` as a date (YYYYMMDD),
+  even when the rest is not a valid month and day (`20453349`), and every run of six digits standing alone. A
+  session folder named only by such a number gets the description `images`. With `undated.action: convert`, the
+  undated series of several such folders therefore go to one output folder, `NODATE_<Org>_images`; dated series of
+  such folders share one output folder per acquisition date.
+- What the user sees: fewer output folders than session folders, and `images` as `description_proposed` of these
+  folders in `<config_dir>/sessions.csv`. Every series is still converted and verified, and output names stay
+  unique inside a folder, so no file is overwritten. A number that is also a valid date, such as `20270909`, is
+  listed in `folder_date_issues.csv` as a date in the folder name; it never dates a series, which takes its date
+  from the metadata.
+- Present in 1.1.0.
+- Until fixed: before `convert`, write a description for each such folder in column `description_confirmed` of
+  `<config_dir>/sessions.csv` (for example the folder's own name) and run `catalog` again; each folder then gets
+  its own output folder.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -159,7 +177,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - What happens: `morpho` measures the ROIs whose titles begin with an entry of `morpho.object_roi_prefixes`. An
   entry that begins no title (for example a typing error) selects nothing.
 - What the user sees: no rows for it, no message, exit code 0. The step `traced` reports the same case with exit
-  code 1 since after 1.1.0 (unreleased, planned as 1.2.0).
+  code 1 since 1.2.0.
 - Until fixed: compare the object ROIs listed by `morpho` with the titles in the session.
 
 ### SEmProc (2D SEM)
@@ -207,7 +225,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 ## Closed in this release
 
-Each line names what changed; the details are under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.1.0 has to do is in
+Each line names what changed; the details are under "1.2.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.1.0 has to do is in
 [docs/UPGRADING.md](docs/UPGRADING.md).
 
 - **2.** Leica LAS X image names with leading or trailing spaces: `catalog` and `analyse` use one name resolver that
@@ -239,7 +257,7 @@ Closed in earlier releases: entry 4 (1.1.0) and entry 16 (1.0.1).
   channel names and pixel sizes. Other content of the OME-TIFF (the rest of the OME-XML text, bytes of the
   TIFF structure that no reader interprets) is not compared by the read-backs. A change there after the run is
   found by re-hashing the file against the run manifest (`python -m improc verify <folder>`), which covers
-  every byte. Changed after 1.1.0 (unreleased; planned for 1.2.0): during the run the whole OME-XML block on disk
+  every byte. Changed in 1.2.0: during the run the whole OME-XML block on disk
   is compared byte for byte with the text the writer was given (`ome_xml_write_check`, a check of the write, not
   a comparison with the source); both read-backs also compare the dimension order, significant bits, time
   increment and the unit of every physical size with the source; the Bio-Formats read-back counts the image file
@@ -256,7 +274,7 @@ Closed in earlier releases: entry 4 (1.1.0) and entry 16 (1.0.1).
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
   models, software versions and acquisition modes are untested.
 - The review of failure reporting before 1.1.0 read every command-line entry point and step for cases where a
-  failure could end with exit code 0. After 1.1.0 (unreleased, planned as 1.2.0), these modules were read line
+  failure could end with exit code 0. For 1.2.0, these modules were read line
   by line for the same question: `lmproc/spectral.py`, `lmproc/csmip.py`, `lmproc/dedupe.py`,
   `lmproc/constructs.py`, `lmproc/qc/references.py`, `lmproc/qc/averages_summary.py`, `lmproc/qc/lifetime.py`,
   `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers (`emproc/sem/zeiss.py`,

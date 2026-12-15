@@ -6,7 +6,7 @@ row in a table of skipped items; a loop that continues after a failed item witho
 returned for a missing key; an empty table written as if it were a result.
 
 These are the modules that `KNOWN_ISSUES.md` ("Limits of the checks done for this release", 1.1.0) named as read
-for failure reporting but not line by line. The review was made after 1.1.0 (planned as 1.2.0), on the code as it
+for failure reporting but not line by line. The review was made after 1.1.0, for 1.2.0, on the code as it
 stood then, with the earlier changes of that release applied. Each finding is either fixed, with a
 test that fails on the code before the fix, or entered in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md) as a numbered
 entry. Three findings lie in modules outside the list, read because a listed module hands its failure to them;

@@ -3,13 +3,19 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
 the exit code or an output name of a run that worked with 1.1.0, with what you see and what to do. Open and
 closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ### Added
+- `tests/tools/test_release_metadata.py` (3 tests): `README.md` has no relative link or image; every link of
+  `README.md` and `pyproject.toml` into the repository at a fixed ref names the tag of the version in
+  `pyproject.toml`; that version equals the version of `lmproc`, `lmproc.qc`, `emproc`, `improc` and
+  `CITATION.cff`. Reason: `README.md` is the project description on a package index, where a link relative to the
+  repository does not work. The commit that sets the version of a release therefore changes the tag in every such
+  link with it, or this test fails.
 - README: what a reviewer of the software asks, each under its own heading: "Systems and versions tested"
   (the runner images of continuous integration, Python 3.11, the readers and where the instrument models are
   listed), "Dependencies" (every pinned package of both environments with its version, and the lock files),
@@ -156,8 +162,13 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   the same planes (a FLIM histogram; a dimension such as M, the tiles of a tile scan), an image found only by its
   path whose sizes differ, and a file liffile cannot decode are recorded as `not compared` with the reason; that
   neither passes nor fails. New configuration key `second_decoder.enabled` (default `true`; `false` switches the
-  second decode off and each record says so). New functions `lmproc.verify.second_decode_lif`,
-  `second_decoder_check` and `lif_image_for_series`. No new dependency (liffile was already pinned). A `.lif`
+  second decode off and each record says so). Leica LAS X XZ, XZT and XZY scans: liffile gives each frame as Z by X
+  (for XZY the slower step is Y), while Bio-Formats gives the same frames as Y by X and calls liffile's Y its Z;
+  the axis names are mapped to those of Bio-Formats before sizes and planes are compared, and `conversion.json`
+  records the mapping (`second_decoder.axes_renamed`); checked on the public LAS X XZ example file, 88 of 88 planes
+  identical (the release candidates before 1.2.0 failed these series). New functions
+  `lmproc.verify.second_decode_lif`, `second_decoder_check`, `lif_image_for_series` and `lif_axes_as_bioformats`.
+  No new dependency (liffile was already pinned). A `.lif`
   conversion that passed before passes unless the two decoders disagree; other formats convert as before. Later
   work for other formats: `docs/lmproc/HANDOVER.md`, Roadmap.
 - **LmProc `convert`: a second decode of Nikon `.nd2` sources** (known issue 25). For every `.nd2` series, the nd2
@@ -239,6 +250,14 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   3.3; tests in `tests/lmproc/test_display_groups.py`.
 
 ### Changed
+- `README.md`: every link into the repository, and the overview figure, is an absolute address pinned to the tag of
+  the version in `pyproject.toml`, because `README.md` is the project description on a package index. They name
+  the tag `v1.2.0`, which resolves once that tag is pushed.
+- `README.md` "Installing" and `docs/INSTALL.md` "Route 2": the line that installs from PyPI,
+  `python -m pip install "improc-microscopy[all]"`; 1.2.0 is the first release published on PyPI, and the tag
+  forms remain. The README no longer says that ImProc is not on a package index.
+- `pyproject.toml`: the project link "Changelog" named the tag `v1.0.1`; it names the tag of the version, like
+  "Installation".
 - **SEmProc `render`: `png/<id>__valid.png` keeps the stored grey levels.** An 8- or 16-bit micrograph is no
   longer stretched between the 0.1 and 99.9 percentiles of its valid rows: the PNG holds the stored values at the
   stored bit depth (a 16-bit frame gives a 16-bit PNG), block means rounded half up where the frame is reduced to
@@ -414,15 +433,6 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   assembled before it goes to `main`; pull requests into `staging` were already tested.
 
 ### Fixed
-- **LmProc `convert`: Leica LAS X XZ scans pass the second decoding with liffile.** liffile gives a frame as the
-  innermost two axes: for an XZ, XZT or XZY scan these are Z and X, and for an XZY scan the slower step is Y.
-  Bio-Formats gives the same frames as planes of Y by X and calls liffile's Y its Z. The comparison of sizes per
-  axis name read the two namings as a disagreement, so every series of such a scan was `FAILED_VERIFICATION`
-  and the run ended with exit code 1, although every plane had the same SHA-256 in both decoders.
-  `lmproc.verify.lif_axes_as_bioformats` now maps liffile's axis names to those of Bio-Formats for such a frame
-  before sizes and planes are compared, and `conversion.json` records the mapping (`second_decoder.axes_renamed`).
-  Checked on the public LAS X XZ example files: 88 of 88 planes identical, in order. Tests:
-  `tests/lmproc/test_second_decoder.py` (1 test, three scan types, one changed pixel in each).
 - **LmProc `catalog`: output paths over 250 characters end the run with a message instead of a traceback.** The
   guard against output paths longer than Windows allows (250 characters; `MAX_PATH` is 260) raised an uncaught
   `ValueError`, so the run ended with a Python traceback that listed the series but not what to change. It now

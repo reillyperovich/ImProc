@@ -1,11 +1,5 @@
 # Installing ImProc 1.2.0
 
-> **Release candidate.** This page is written for ImProc 1.2.0. Until that release is made, the tag `v1.2.0`
-> does not exist: where this page says to clone or to install from that tag, use the commit of the candidate
-> that you were given instead. Clone the branch `staging` and check out that commit (`git checkout <commit>`),
-> or write the commit in place of `v1.2.0` in a `pip install ... @ git+...` line, and run the commands from the
-> clone's folder.
-
 ImProc is distributed as one Python distribution, **`improc-microscopy`**, which provides the import packages
 `lmproc` (with `lmproc.qc` and `lmproc.tools`) and `emproc` (with `emproc.vem` and `emproc.sem`) and three
 commands:
@@ -18,8 +12,8 @@ commands:
 
 `python -m lmproc.qc` (quality control) and `python -m emproc --arms` have no separate console command.
 
-ImProc 1.2.0 is **not on PyPI**. Install it from the GitHub tag `v1.2.0` as shown below. The PyPI name `improc`
-belongs to an unrelated project: `pip install improc` does **not** install this software.
+ImProc 1.2.0 is on PyPI as **`improc-microscopy`**, and can also be installed from the GitHub tag `v1.2.0` as shown
+below. The PyPI name `improc` belongs to an unrelated project: `pip install improc` does **not** install this software.
 
 There are two routes:
 
@@ -96,6 +90,12 @@ Without git, the same tag as an archive:
 
 ```bat
 python -m pip install "improc-microscopy[all] @ https://github.com/reillyperovich/ImProc/archive/refs/tags/v1.2.0.zip"
+```
+
+From PyPI (the distribution `improc-microscopy`), no git is needed and pip chooses the newest release:
+
+```bat
+python -m pip install "improc-microscopy[all]"
 ```
 
 Replace `[all]` with the extras you need, for example `[em]` or `[qc,flim]`, or leave it out for the core only.

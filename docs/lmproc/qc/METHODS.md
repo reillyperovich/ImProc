@@ -133,7 +133,7 @@ from the value the flag was computed from; a geometric layout check is recorded 
 example images, per-image fold over the image's own reference maximum, lifetime references and FLIM flags, open items,
 index of the group documents; every number is computed from the tables at run time. Groups that avg-build did not
 build (status ERROR, or skipped for want of an assessable independent image) are named on page 1 and at the top of the
-index page; since 1.2.0 (unreleased) an ERROR group makes avg-summary end with exit code 1 after the report is written
+index page; since 1.2.0 an ERROR group makes avg-summary end with exit code 1 after the report is written
 (1.1.0 left such groups out of the report without a word and ended with 0).
 
 ## 10. Limits that travel with every result

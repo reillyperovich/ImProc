@@ -74,14 +74,14 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling`; the last two since 1.2.0, unreleased).
+pixel_size_scaling`; the last two since 1.2.0).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: instrument = text before the LAST `-`, serial = text after it (TODO: unconfirmed convention); no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. Since 1.2.0 (unreleased); 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
@@ -133,7 +133,7 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
 bar or a calibration specimen; the choice applies to every mismatching micrograph of the run.
 
-**What the scaling and the tolerance rest on, and how to measure them** (since 1.2.0, unreleased). The scaling
+**What the scaling and the tolerance rest on, and how to measure them** (since 1.2.0). The scaling
 of `ap_pixel_size` by 1024 / columns rests on one public micrograph today: a SmartSEM TIFF of 512 columns whose
 header gives 5.825 nm and whose stored field width is 5.965 µm (`paper/README.md`); scaled, the two agree within
 0.05 %; as stored, they differ by a factor of 2. The 1,024-column public micrograph does not test the scaling
@@ -348,7 +348,7 @@ amplitude. These are descriptive, not calibrated, measures.
 used, WD, detector, vacuum/pressure, probe current, dwell, averaging, noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
 metadata hold no value) and `run_info.json` (versions, configuration SHA-256, steps, code commit
-read from `.git` when available, timestamp; since 1.2.0, unreleased, also `calibration_tolerance` and
+read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
 `on_calibration_mismatch`).
 
 ## Guarantees and limits

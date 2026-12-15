@@ -86,7 +86,7 @@ Validation on real data is done outside this repository; only the generic conclu
 - The lifetime step of `lmproc.qc` (`flim-flags`) and its instrument constants are written for the Leica Stellaris 8
   DIVE only.
 - FLIM fits of `analyse` are screening estimates: the IRF is modelled, not measured, and the unit tests simulate decays
-  with the same IRF families the fit assumes (`FLIM_METHODS.md`, "What the results are"). Since 1.2.0 (unreleased) the
+  with the same IRF families the fit assumes (`FLIM_METHODS.md`, "What the results are"). Since 1.2.0 the
   fit captions, the fits table notes and `<base>__flim_summary.json` (key `interpretation`) say so. TODO: that text has
   not been checked on an output written from a real `.lif` (no FLIM test runs `analyse_lif_flim` end to end).
 - The reference tables in `lmproc/qc/references/` ship verified, but the cache of source pages they were built from is

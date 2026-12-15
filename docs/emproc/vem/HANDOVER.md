@@ -49,7 +49,7 @@ Read this first. Last updated 2026-12-06.
 - The Dragonfly export macro (`macros/emproc`) has been run inside one Dragonfly version (2027.1.0.2243) only.
 - Session reader: image channels other than unsigned 8-bit, rotated objects and time series are not handled; the older
   container type (`ORSZ`) is not read (the steps say so in one line).
-- MRC reader (after 1.1.0, unreleased): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
+- MRC reader (since 1.2.0): big-endian files and modes 1, 2 and 6 are tested on files written by the tests
   only; no real big-endian or 16-bit volume has been read. The cross-check with `mrcfile` (`mrc.crosscheck`) has not
   been run against the library itself, which is not in the environment files (adding it waits for the maintainer's
   yes). A public volume as evidence for this arm is not part of this change.
