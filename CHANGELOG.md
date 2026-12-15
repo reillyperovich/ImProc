@@ -478,6 +478,16 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   `FOLDER_DATE_MISMATCH` check (an undated series can neither match nor contradict the date in a folder name; it
   is listed with status `NODATE`), and a folder whose converted series are all undated gets no
   `FOLDER_DATE_MISMATCH` row. Test: `tests/lmproc/test_catalog_rules.py` (1 test, with `convert` and with `hold`).
+- **LmProc: session folders and image names made only of digits no longer stop a run.** The steps after
+  `catalog` read `catalog_series.csv` (and the report also `catalog_files.csv`) back with pandas, which reads a
+  column whose every value is made of digits as numbers. When every session folder of a run had such a name (a
+  date folder such as `20240315`, or a record number), the report step stopped with `TypeError` in
+  `lmproc.report.folder_date_issues`, after convert, render and analyse had finished; when every image had such a
+  name (`001`, `002`, ...), `convert` stopped with `TypeError` before converting anything. 1.1.0 had both. The
+  catalogue's text columns (names, paths, folders, output names) are now read as text by the new
+  `lmproc.report.read_catalog_csv`, so leading zeros are kept, and `folder_date_issues` also accepts folder names
+  held as numbers. Runs whose names were not all digits are unchanged. Test: `tests/lmproc/test_catalog_rules.py`
+  (1 test).
 
 ## 1.1.0 - 2026-12-07
 
