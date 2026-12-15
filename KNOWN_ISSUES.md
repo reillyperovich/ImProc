@@ -115,7 +115,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Found so far: in the public `.nd2` test files converted for this release, one series, of an 8-bit RGB file
   2,223 pixels wide with 44 Z planes, differed in every plane. Every other series that the second decoder compared
   gave every plane unchanged; the series of one file were not compared, because `nd2` and Bio-Formats cut that file
-  differently (each record gives the reason).
+  differently (each record gives the reason). Compared outside `convert`, whole file against whole file, that file
+  holds the same planes in both readers, placed in other series and dimensions.
 - Until fixed: no ImProc setting avoids it (`second_decoder.enabled: false` only hides it). Convert such a file with
   Bio-Formats 8.3.0 or later outside ImProc (for example `bfconvert`), or read it with the `nd2` package
   (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
