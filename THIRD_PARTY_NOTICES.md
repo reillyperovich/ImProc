@@ -100,6 +100,7 @@ redistributes neither.
 | PyYAML | 6.0.3 / 6.0.3 | configuration files | MIT | P, C |
 | matplotlib | 3.11.2 / 3.11.2 (`matplotlib-base`) | figures; in the emproc environment only for the figure scripts in `docs/` | Matplotlib licence (PSF-based): PSF-2.0 (C) | P, C |
 | liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
+| nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
 | phasorpy | 0.7 / - | FLIM phasor analysis | MIT | P |
 | pypdf | 7.1.0 / - | combined PDF per micrograph | BSD-3-Clause (P metadata; LICENSE text is a three-clause BSD with "The name of the author may not be used") | P |
@@ -115,11 +116,11 @@ redistributes neither.
 
 ## 3. Vendor software and file formats
 
-ImProc reads files written by vendor software: Leica LAS X, Evident cellSens, Zeiss SmartSEM, Hitachi SU-series SEM
-software and Dragonfly. It contains no code, library or documentation from those vendors. The format knowledge in the
-readers comes from the files themselves, from the open readers listed above, and from the sources cited in the
-documentation. Vendor and product names are used only to identify formats and instruments, and remain the trademarks
-of their owners.
+ImProc reads files written by vendor software: Leica LAS X, Evident cellSens, Nikon NIS-Elements, Zeiss SmartSEM,
+Hitachi SU-series SEM software and Dragonfly. It contains no code, library or documentation from those vendors. The
+format knowledge in the readers comes from the files themselves, from the open readers listed above, and from the
+sources cited in the documentation. Vendor and product names are used only to identify formats and instruments, and
+remain the trademarks of their owners.
 
 ## 4. Published data (`lmproc/qc/references/`)
 
@@ -327,6 +328,30 @@ tested venv had a different version, for pip entries), are listed in the tables 
 | xarray | 2026.9.0 | Apache-2.0 | P |
 | zarr | 3.1.6 | MIT | P |
 | tzdata | 2026.6 | Apache-2.0 | P |
+
+Added with nd2 0.12.1 (since 1.2.0), read on 2026-12-15 with `importlib.metadata` in the Linux environment of
+`environment-lmproc.linux-64.lock.txt` (P (Linux)); the Windows lock file records them once the tests have run
+there with nd2:
+
+| Package | Version | Licence | Verified |
+|---|---|---|---|
+| annotated-types | 0.8.0 | MIT | P (Linux) |
+| dask | 2026.11.0 | BSD-3-Clause (its `dask/array/NUMPY_LICENSE.txt`: NumPy's BSD-3-Clause, for code adapted from NumPy) | P (Linux) |
+| fsspec | 2026.9.0 | BSD-3-Clause | P (Linux) |
+| importlib_metadata | 10.2.0 | Apache-2.0 | P (Linux) |
+| lazy-importer | 0.1.0 | Apache-2.0 | P (Linux) |
+| locket | 1.0.0 | BSD-2-Clause | P (Linux) |
+| nd2 | 0.12.1 | BSD-3-Clause | P (Linux) |
+| ome-types | 0.7.0 | MIT | P (Linux) |
+| partd | 1.4.2 | BSD (metadata; three-clause BSD licence text in dist-info) | P (Linux) |
+| pydantic | 2.14.4 | MIT | P (Linux) |
+| pydantic_core | 2.50.5 | MIT | P (Linux) |
+| pydantic-extra-types | 2.11.1 | MIT | P (Linux) |
+| resource-backed-dask-array | 0.1.0 | BSD-3-Clause | P (Linux) |
+| toolz | 1.2.0 | BSD-3-Clause | P (Linux) |
+| typing-inspection | 0.4.5 | MIT | P (Linux) |
+| xsdata | 26.12 | MIT; its distribution also holds `THIRD_PARTY_LICENSES.md` and, for bundled XML schemas, `LICENSE.W3C` | P (Linux) |
+| zipp | 4.1.2 | MIT | P (Linux) |
 
 ## 6. Re-checking this file
 

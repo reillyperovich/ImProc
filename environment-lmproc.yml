@@ -7,7 +7,9 @@
 #           the JVM that JPype starts in-process. Packages under "pip" are not on conda-forge at these versions.
 #           scikit-image is used by one test only (Otsu cross-check); xarray and scikit-learn are phasorpy
 #           requirements; requests is used only by `python -m lmproc.qc references --online`; ptufile (PTU raw FLIM
-#           exports) is optional and not pinned. The full list of packages and builds of the environment in which the
+#           exports) is optional and not pinned. nd2 (since 1.2.0, the second decoder of Nikon .nd2 sources in
+#           convert) is on conda-forge only at 0.12.0; pip installs 0.12.1 with the packages it requires (dask,
+#           ome-types, pydantic and theirs). The full list of packages and builds of the environment in which the
 #           tests were last run (Windows, 64-bit) is environment-lmproc.lock.txt.
 #           This file pins the DIRECT dependencies only. Transitive packages are resolved when the environment is
 #           created, so a new build can get newer ones than the lock file records (at the 1.0.0 release, six
@@ -33,6 +35,7 @@ dependencies:
   - pip
   - pip:
       - liffile==2026.2.16
+      - nd2==0.12.1
       - zarr==3.1.6
       - tzdata==2026.6
       - scipy==1.17.1

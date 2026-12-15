@@ -54,12 +54,15 @@ FUNCTIONS (inputs, outputs, parameters)
     second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True) -> record
     second_decode_lif(path, info, zct, bf_hashes, uid=None, occurrence=0, lif=None) -> record
     lif_image_for_series(images, info, uid=None, occurrence=0) -> (image, how, reason)
-        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, which shares no code or
-        codec with Bio-Formats (see READERS below), decodes every plane again (one at a time) and each must give
-        the SHA-256 that Bio-Formats gave. Record {"decoder", "status" ("identical" | "MISMATCH" |
-        "not compared"), "passed" (True | False | None), "reason", ...}; any
-        other format, an image liffile does not give as the same planes, or enabled=False is "not compared"
-        (passed None). `convert` fails on "MISMATCH"; lmproc.tools.crosscheck_lif runs the same comparison.
+    second_decode_nd2(path, info, zct, bf_hashes, nd=None) -> record
+    nd2_layout(nd, info) -> (layout, reason)
+        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, and for a Nikon .nd2
+        (since 1.2.0), the nd2 package, which share no code with Bio-Formats (see READERS below), decode
+        every plane again (one at a time) and each must give the SHA-256 that Bio-Formats gave. Record
+        {"decoder", "status" ("identical" | "MISMATCH" | "not compared"), "passed" (True | False | None),
+        "reason", ...}; any other format, an image or series that the second decoder does not give as the same
+        planes, or enabled=False is "not compared" (passed None). `convert` fails on "MISMATCH";
+        lmproc.tools.crosscheck_lif runs the same comparison for a .lif.
     check_pixel_size(info, vendor, ext=None, tolerance=None) -> record
         The check of the pixel size against the vendor metadata (since after 1.1.0): per axis, the Bio-Formats
         value against the vendor value that the catalogue read without Bio-Formats' pixel-size code
@@ -85,6 +88,14 @@ READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, L
         zlib 1.3.2 in this environment).
     tifffile 2026.3.3 (writes the file; read-back with tifffile): Python, Christoph Gohlke, BSD-3-Clause; TIFF
         Deflate in both directions with imagecodecs 2026.3.6 (same author) and libdeflate 1.25.
+    nd2 0.12.1 (second decode of a .nd2, since 1.2.0): Python and NumPy, Talley Lambert, BSD-3-Clause; pure
+        Python (no compiled code in the package). Reads the chunk map of the file and each frame's bytes with
+        its own code (uncompressed frames in place, lossless ones inflated with Python's zlib), stepping from row
+        to row by the row length in bytes that the file states (widthBytes); Bio-Formats 8.0.0 computes that
+        padding instead. A frame that the chunk map does not list is given as zeros. No Bio-Formats code. It
+        requires dask, ome-types (pydantic, xsdata) and resource-backed-dask-array, none of which takes part in
+        reading a frame; old (JPEG 2000) .nd2 files need imagecodecs. Shared with Bio-Formats: for lossless
+        frames, the zlib library (Python's zlib module here, java.util.zip there), not traced (TODO).
     liffile 2026.2.16 (second decode of a .lif): Python and NumPy, Christoph Gohlke, BSD-3-Clause; requires NumPy
         only. Reads the pixels of a .lif as raw bytes at the frame's offset and parses the LAS X XML with
         xml.etree. No Bio-Formats code. It carries adapted copies of tifffile helpers (9 of its 27 top-level
@@ -92,8 +103,9 @@ READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, L
         product). It imports imagecodecs when installed but uses it, and tifffile, only for XLIF files; a traced
         frame read of a .lif ran no tifffile or imagecodecs code.
     Shared by every comparison: ImProc's own code (SHA-256 from hashlib over NumPy arrays in C order; the pairing
-    of planes by Z, C and T) and the operating system's file reads. liffile and Bio-Formats interpret the same
-    format as LAS X writes it, so a misreading of the format that both make is not found by the second decode.
+    of planes by Z, C and T) and the operating system's file reads. liffile and Bio-Formats (and nd2 and
+    Bio-Formats) interpret the same format as the vendor writes it, so a misreading of the format that both make
+    is not found by the second decode.
     Details: docs/lmproc/WORKFLOW.md, section 3.2, "What the three readers share".
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -670,11 +682,13 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 # ---------------------------------------------------------------------------------------------------------------
 # Bio-Formats decodes the source for the conversion and is also one of the two readers of the written file, so a
 # decoding fault of Bio-Formats would pass both read-backs. For Leica .lif sources the source is decoded a second
-# time with liffile and every plane must give the same SHA-256. liffile shares no code or codec with Bio-Formats
-# (Python and NumPy; its own parse of the LAS X XML; raw bytes at each frame's offset); it is by the author of
-# tifffile and carries adapted copies of some tifffile helpers. A misreading of the format that both decoders make
-# is not found. What the readers share: the module docstring, READERS.
-SECOND_DECODERS = {".lif": "liffile"}         # file extension -> library; other formats: "not compared"
+# time with liffile, and for Nikon .nd2 sources (since 1.2.0) with the nd2 package, and every plane must give the
+# same SHA-256. Bio-Formats 8.0.0 decodes some .nd2 files wrongly (KNOWN_ISSUES 25), which is why .nd2 has one.
+# liffile shares no code or codec with Bio-Formats (Python and NumPy; its own parse of the LAS X XML; raw bytes at
+# each frame's offset); it is by the author of tifffile and carries adapted copies of some tifffile helpers. nd2 is
+# pure Python as well (its own parse of the chunk map; raw or inflated bytes of each frame). A misreading of the
+# format that both decoders make is not found. What the readers share: the module docstring, READERS.
+SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2"}   # file extension -> library; other formats: "not compared"
 BF_NUMPY_DTYPES = {"uint8": "uint8", "int8": "int8", "uint16": "uint16", "int16": "int16", "uint32": "uint32",
                    "int32": "int32", "float": "float32", "double": "float64"}
 
@@ -821,11 +835,179 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
                 pass
 
 
+def _open_nd2(path: str):
+    """nd2.ND2File(path), opened read-only (a function so that tests can put a stand-in in its place)."""
+    import nd2
+    return nd2.ND2File(path)
+
+
+ND2_LOOP_AXES = ("T", "P", "Z")             # the nd2 package's names of the loops that index frames
+ND2_FRAME_AXES = ("C", "Y", "X", "S")       # ... and of the axes inside one frame
+
+
+def nd2_layout(nd, info: dict) -> tuple:
+    """(layout, reason): where the planes of one Bio-Formats series of a .nd2 lie among the frames of the nd2
+    package, or (None, reason) when the two readers do not cut the file alike.
+
+    `nd`: an open nd2.ND2File (or a stand-in with sizes, attributes, loop_indices, dtype and read_frame). `info`:
+    the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number).
+
+    Bio-Formats gives each XY position of a .nd2 as a series, so series k is position P = k of nd2 (a file
+    without positions holds series 0 only). A frame of nd2 holds every channel of one (T, P, Z), stored as
+    (channels, Y, X, components); components is 3 for RGB. The planes pair:
+      "planes"            Bio-Formats gives the same channels: its channel c is nd2 channel c; for RGB (one
+                          channel of 3 components, Bio-Formats rgb_channel_count 3), the whole (Y, X, 3) plane;
+      "samples_as_channels"  one RGB channel that Bio-Formats gives as three channels of one sample each (its
+                          rgb_channel_count is 1): its channel c is component c of nd2.
+    The sizes of Z, T, Y and X must be equal, every Z and T of the position must have one frame, and the loops
+    must be T, P and Z only; several RGB channels in one file (which Bio-Formats may order otherwise) are not
+    paired. Otherwise the reason says what differs and nothing is compared."""
+    sizes = {str(k): int(v) for k, v in dict(nd.sizes).items()}
+    attrs = nd.attributes
+    n_ch = int(getattr(attrs, "channelCount", None) or 1)
+    comps = int(getattr(attrs, "componentCount", None) or n_ch) // n_ch
+    height, width = int(attrs.heightPx), int(getattr(attrs, "widthPx", None) or -1)
+    extra = [a for a in sizes if a not in ND2_LOOP_AXES + ND2_FRAME_AXES]
+    if extra:
+        return None, f"nd2 axes {extra} have no counterpart in the planes of one Bio-Formats series"
+    if comps not in (1, 3):
+        return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
+    loops = [dict(d) for d in (nd.loop_indices or ())] or [{}]
+    other = sorted({k for d in loops for k, v in d.items() if k not in ND2_LOOP_AXES and int(v)})
+    if other:
+        return None, f"nd2 loop(s) {other} have no counterpart in the planes of one Bio-Formats series"
+    series = int(info.get("series", 0) or 0)
+    positions = sizes.get("P", 1)
+    if series >= positions:
+        return None, (f"Bio-Formats series {series}, but nd2 gives {positions} position(s): the two readers do "
+                      "not cut the file alike")
+    frames = {}
+    for i, d in enumerate(loops):
+        if int(d.get("P", 0)) == series:
+            frames[(int(d.get("Z", 0)), int(d.get("T", 0)))] = i
+    rgb = int(info.get("rgb_channel_count", 1) or 1)
+    size_c = int(info["size_c"])
+    want = {"Z": int(info["size_z"]), "T": int(info["size_t"]), "Y": int(info["size_y"]), "X": int(info["size_x"])}
+    got = {"Z": sizes.get("Z", 1), "T": sizes.get("T", 1), "Y": height, "X": width}
+    if comps == 3 and n_ch > 1:
+        return None, (f"nd2 gives {n_ch} channels of 3 components each; Bio-Formats may order their samples "
+                      "otherwise, so they are not paired")
+    if rgb == comps and size_c // rgb == n_ch:
+        mode = "planes"
+    elif rgb == 1 and comps == 3 and size_c == 3:
+        mode = "samples_as_channels"
+    else:
+        mode = None
+    if got != want or mode is None or len(frames) != want["Z"] * want["T"]:
+        return None, (f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}, "
+                      f"{size_c} channel(s) with {rgb} sample(s) each; nd2 gives sizes {sizes}, {n_ch} channel(s) "
+                      f"with {comps} component(s) each and {len(frames)} frame(s) for this position")
+    return {"position": series, "frames": frames, "mode": mode, "shape": (n_ch, height, width, comps),
+            "nd2_sizes": sizes}, ""
+
+
+def nd2_plane(frame, layout: dict, c: int):
+    """Channel `c` of Bio-Formats (see nd2_layout) out of one frame of the nd2 package: a (Y, X) plane, or (Y, X, 3)
+    for an RGB plane. nd2's read_frame drops axes of size 1; the frame is first given back its stored shape
+    (channels, Y, X, components), which keeps the order of its values."""
+    fr = np.asarray(frame).reshape(layout["shape"])
+    if layout["mode"] == "samples_as_channels":
+        return fr[c // 3, :, :, c % 3]
+    return fr[c] if layout["shape"][3] > 1 else fr[c, :, :, 0]
+
+
+def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20) -> dict:
+    """Decode the planes of one series of a .nd2 with the nd2 package and compare their SHA-256 with `bf_hashes`
+    (the digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the
+    (z, c, t) of each). `nd`: an open nd2.ND2File (else the file is opened here). One frame is in memory at a
+    time.
+
+    Returns {"decoder", "status", "passed", "reason", "match", "nd2_sizes", "channel_pairing", "planes",
+    "n_mismatched", "mismatched_planes", "seconds"}:
+      status "identical", passed True: every plane gives the same digest, with the same data type;
+      status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
+          digests, at most `max_listed`);
+      status "not compared", passed None, with the reason: the two readers do not cut the file alike
+          (nd2_layout), they give other data types, or nd2 cannot open or decode the file ("exception" holds its
+          text). A disagreement found before such an exception still fails."""
+    import time
+    t0 = time.time()
+    try:
+        import nd2 as _nd2
+        version = getattr(_nd2, "__version__", "unknown version")
+    except ImportError:
+        version = "not installed"
+    rec = {"decoder": f"nd2 {version}", "status": "not compared", "passed": None, "reason": "",
+           "match": "none", "planes": 0, "n_mismatched": 0, "mismatched_planes": []}
+
+    def done(**kw):
+        rec.update(kw)
+        rec["seconds"] = round(time.time() - t0, 3)
+        return rec
+    own = nd is None
+    try:
+        f = _open_nd2(path) if own else nd
+    except ImportError:
+        return done(reason="the nd2 package is not installed (environment-lmproc.yml pins it; pip install nd2)")
+    except Exception as err:
+        return done(reason=f"nd2 cannot open the file: {type(err).__name__}: {err}"[:300],
+                    exception=f"{type(err).__name__}: {err}"[:300])
+    try:
+        layout, why = nd2_layout(f, info)
+        if layout is None:
+            return done(reason=why)
+        rec.update(match="position", nd2_sizes=layout["nd2_sizes"], channel_pairing=layout["mode"])
+        want_dtype = np.dtype(BF_NUMPY_DTYPES.get(info.get("pixel_type"), str(info.get("pixel_type"))))
+        got_dtype = np.dtype(f.dtype).newbyteorder("=")
+        if len(zct) != len(bf_hashes):
+            return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
+        if got_dtype != want_dtype:
+            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, nd2 "
+                                f"{got_dtype}), so the planes are not paired"))
+        bad = []
+        n = 0
+        cached = (None, None)                    # (frame index, frame): the channels of one frame are read once
+        try:
+            for i, (z, c, t) in enumerate(zct):
+                idx = layout["frames"][(int(z), int(t))]
+                if cached[0] != idx:
+                    cached = (idx, f.read_frame(idx))
+                pl = np.ascontiguousarray(nd2_plane(cached[1], layout, int(c)))
+                pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
+                digest = hashlib.sha256(pl.tobytes()).hexdigest()
+                n += 1
+                if digest != bf_hashes[i]:
+                    bad.append({"plane": i, "zct": [int(z), int(c), int(t)], "bioformats_sha256": bf_hashes[i],
+                                "nd2_sha256": digest})
+        except Exception as err:
+            text = f"{type(err).__name__}: {err}"[:300]
+            if bad:                               # a disagreement already found stands
+                return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                            mismatched_planes=bad[:max_listed], exception=text,
+                            reason=f"{len(bad)} plane(s) differ before nd2 stopped: {text}")
+            return done(reason=f"nd2 cannot decode this series: {text}", exception=text, planes=n)
+        if bad:
+            return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                        mismatched_planes=bad[:max_listed],
+                        reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and nd2")
+        return done(status="identical", passed=True, planes=n)
+    except Exception as err:
+        text = f"{type(err).__name__}: {err}"[:300]
+        return done(reason=f"nd2 cannot decode this series: {text}", exception=text)
+    finally:
+        if own:
+            try:
+                f.close()
+            except Exception:
+                pass
+
+
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True) -> dict:
-    """The second decode of `convert` for one series: second_decode_lif() for a .lif source; for any other
-    format, or when switched off by the configuration (second_decoder.enabled: false), a record with status
-    "not compared" and the reason. Never "passed" without a comparison (passed None)."""
+    """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
+    for a .nd2 source (since 1.2.0); for any other format, or when switched off by the configuration
+    (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
+    comparison (passed None)."""
     ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
     lib = SECOND_DECODERS.get(ext)
     if lib is None:
@@ -835,6 +1017,8 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
     if not enabled:
         return {"decoder": lib, "status": "not compared", "passed": None,
                 "reason": "switched off by the configuration (second_decoder.enabled: false)"}
+    if ext == ".nd2":
+        return second_decode_nd2(path, info, zct, bf_hashes)
     return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence)
 
 

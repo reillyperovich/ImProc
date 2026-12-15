@@ -97,6 +97,60 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   code 0. Not fixed here because no offline test runs `analyse_lif_flim` end to end.
 - Until fixed: with `source: ptu`, check `decay_source` of every fits table before using the lifetimes.
 
+#### 25. Nikon `.nd2`: Bio-Formats 8.0.0 decodes some 8-bit and 32-bit multichannel files wrongly, and `convert` refuses them
+
+- A fault of Bio-Formats 8.0.0, the decoder that this release pins, and outside ImProc's control: ImProc cannot
+  decode such a file correctly in its place. Fixed in Bio-Formats 8.3.0 (pull request 4309 of `ome/bioformats`).
+  Found after the third release candidate, by comparing LmProc's OME-TIFFs with readers that share no code with
+  Bio-Formats 8.0.0.
+- What happens: the ND2 reader of Bio-Formats 8.0.0 takes the padding at the end of each row of uncompressed,
+  interleaved multichannel planes to be one sample when the width and the channel count are both odd, and none
+  otherwise; the file pads each row to a multiple of 4 bytes, which is how Bio-Formats reads it from 8.3.0. The two
+  readings agree for 16-bit data and can differ for 8-bit and 32-bit data. Where they differ, the samples move
+  between channels from row to row.
+- What the user sees (since 1.2.0): `convert` decodes every `.nd2` series a second time with the `nd2` package and
+  compares every plane (CHANGELOG.md, "Added"). Such a series is written as `<base>.FAILED.ome.tif` with status
+  `FAILED_VERIFICATION`; `verification.second_decoder` has status `MISMATCH` and lists the planes with both
+  digests; the run ends with exit code 1. 1.1.0 converted the same series with status `ok`.
+- Found so far: in the public `.nd2` test files converted for this release, one series, of an 8-bit RGB file
+  2,223 pixels wide with 44 Z planes, differed in every plane. Every other series that the second decoder compared
+  gave every plane unchanged; the series of one file were not compared, because `nd2` and Bio-Formats cut that file
+  differently (each record gives the reason). Compared outside `convert`, whole file against whole file, that file
+  holds the same planes in both readers, placed in other series and dimensions.
+- Until fixed: no ImProc setting avoids it (`second_decoder.enabled: false` only hides it). Convert such a file with
+  Bio-Formats 8.3.0 or later outside ImProc (for example `bfconvert`), or read it with the `nd2` package
+  (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
+  recorded as `not compared` rests on Bio-Formats 8.0.0 alone: take particular care with 8-bit and 32-bit
+  multichannel ones, RGB included.
+
+#### 26. Zeiss `.czi`: for some files Bio-Formats 8.0.0 builds OME-XML that the OME schema rejects, and `convert` refuses them
+
+- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.3.0 (pull request 4331 of
+  `ome/bioformats`).
+- What happens: Bio-Formats 8.0.0 gives some dichroics of a `.czi` file an ID without the `Dichroic:` prefix that the
+  OME schema requires. `convert` builds the OME-XML of the output with Bio-Formats, checks it against the OME schema
+  with Bio-Formats' validator before writing, and does not verify a conversion whose OME-XML is not valid.
+- What the user sees: `<base>.FAILED.ome.tif` with status `FAILED_VERIFICATION`,
+  `verification.ome_xml_schema_valid: false` and exit code 1. The pixels are written and both read-backs find every
+  plane unchanged; only the metadata is refused. Found in two public `.czi` files so far.
+- Until fixed: the planes of such a `.FAILED.ome.tif` are verified, but its OME-XML is not valid OME, and software
+  that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
+
+#### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
+
+- Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds were found in public files:
+  - Datasets compressed with LZ4 (HDF5 filter 32004): `catalog` lists the file as `unreadable`, with
+    `RuntimeException('Unknown filter type=32004')`, and the run ends with exit code 1. Bio-Formats reads LZ4 from
+    8.1.0 (pull request 4249 of `ome/bioformats`).
+  - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
+    sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
+    the first series can be given a size larger than its stored data. Reading its first plane then fails
+    (`InvalidRangeException`); `convert` lists the series with status `ERROR`, writes no OME-TIFF for it, and the
+    run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it
+    was found upstream.
+- Until fixed: no ImProc setting avoids either. Read such a file with an HDF5 reader such as `h5py`, or export it
+  from Imaris in another format.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -191,6 +245,12 @@ Closed in earlier releases: entry 4 (1.1.0) and entry 16 (1.0.1).
   increment and the unit of every physical size with the source; the Bio-Formats read-back counts the image file
   directories; the tifffile read-back fails on a different number of channel names. A change of the OME-XML
   after the run that alters none of the compared facts is still found only by the manifest.
+- Both read-backs compare the output with the source as Bio-Formats 8.0.0 decodes it, so a fault of that decoding
+  is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
+  decoded a second time, by `liffile` and `nd2`; for every other format the pixels rest on Bio-Formats alone.
+- Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
+  control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
+  series, but it cannot decode the file correctly in its place.
 - A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument

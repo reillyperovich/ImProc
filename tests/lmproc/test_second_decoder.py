@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-Tests of the second, independent decode of the source (lmproc.verify.second_decode_lif, second_decoder_check;
-used by `convert` for every Leica .lif series and by lmproc.tools.crosscheck_lif).
+Tests of the second, independent decode of the source (lmproc.verify.second_decode_lif, second_decode_nd2,
+nd2_layout, second_decoder_check; used by `convert` for every Leica .lif and Nikon .nd2 series, and by
+lmproc.tools.crosscheck_lif).
 
 Purpose
     For a .lif source, liffile decodes every plane a second time and each plane must give the SHA-256 that
@@ -10,11 +11,15 @@ Purpose
     conversion (FAILED file name, status FAILED_VERIFICATION, exit code 1 of `python -m lmproc`) and names the
     plane with both digests; that a non-LIF source, an image that liffile cannot give as the same planes, and a
     switched-off second decode are recorded as "not compared" (never as passed); and that the image is paired
-    with its series by UniqueID, else by path and occurrence.
+    with its series by UniqueID, else by path and occurrence. For a .nd2 source (since 1.2.0), the nd2 package
+    does the same: series k is position k; an RGB channel that Bio-Formats gives as three channels is compared
+    sample by sample; a file that the two readers cut into other series or sizes is "not compared"; and the
+    misreading of KNOWN_ISSUES 25 (rows read with one byte of padding where the file pads to 4 bytes) fails.
 Inputs
-    no Leica file: liffile is replaced by a stand-in that serves planes from a numpy array (the same array as the
-    synthetic source, or one with a changed pixel, to simulate a disagreement). The Bio-Formats side is real
-    where Java is available: a synthetic OME-TIFF source written here with tifffile, catalogued as ".lif".
+    no Leica or Nikon file: liffile and nd2 are replaced by stand-ins that serve planes from a numpy array (the
+    same array as the synthetic source, or one with a changed pixel, to simulate a disagreement). The
+    Bio-Formats side is real where Java is available: a synthetic OME-TIFF source written here with tifffile,
+    catalogued as ".lif" or ".nd2".
 How to run
     python -m unittest discover -s tests/lmproc -p test_second_decoder.py -v    (repository root, environment
     lmproc; the classes that need Java skip themselves without it)
@@ -206,6 +211,222 @@ class SecondDecodeLif(unittest.TestCase):
             self.assertIs(yaml.safe_load(fh)["second_decoder"]["enabled"], True)
 
 
+class StandInNd2Attributes:
+    """The attributes of nd2.ND2File that lmproc reads."""
+
+    def __init__(self, n_ch, comps, y, x):
+        self.channelCount, self.componentCount, self.heightPx, self.widthPx = n_ch, n_ch * comps, y, x
+
+
+class StandInNd2:
+    """nd2.ND2File stand-in. `frames`: an array (frame, channel, Y, X, component) in the file's frame order;
+    `loops`: loop_indices, one dict per frame. read_frame() gives a frame as nd2 0.12 does: (channel, Y, X,
+    component) with the axes of size 1 dropped. sizes are built as nd2 builds them (loops and channels of size 1
+    left out; S for three components)."""
+
+    def __init__(self, frames, loops, sizes=None, fail_at=None):
+        self._frames, self.loop_indices = frames, tuple(loops)
+        _, n_ch, y, x, comps = frames.shape
+        self.attributes = StandInNd2Attributes(n_ch, comps, y, x)
+        self.dtype = frames.dtype
+        if sizes is None:
+            counts = {}
+            for d in loops:
+                for k, v in d.items():
+                    counts[k] = max(counts.get(k, 0), v + 1)
+            sizes = {k: v for k, v in counts.items() if v > 1}
+            sizes.update({"C": n_ch, "Y": y, "X": x, "S": comps})
+            sizes = {k: v for k, v in sizes.items() if v > 1 or k in ("Y", "X")}
+        self.sizes = sizes
+        self._fail_at, self.frames_read, self.closed = fail_at, 0, False
+
+    def read_frame(self, i):
+        if self._fail_at is not None and self.frames_read == self._fail_at:
+            raise ValueError("chunk map damaged")
+        self.frames_read += 1
+        return self._frames[i].squeeze()
+
+    def close(self):
+        self.closed = True
+
+
+def nd2_frames(planes_zc, n_z, n_c):
+    """(frames, loops) of a Z stack of n_c channels: planes_zc[z][c] is a (Y, X) plane."""
+    frames = np.stack([np.stack([planes_zc[z][c] for c in range(n_c)])[..., None] for z in range(n_z)])
+    return frames, [{"Z": z} for z in range(n_z)]
+
+
+class SecondDecodeNd2(unittest.TestCase):
+    """second_decode_nd2 and nd2_layout on stand-ins (no Java, no Nikon file)."""
+
+    def setUp(self):
+        self.data = np.random.default_rng(15).integers(0, 4095, size=(3, 2, 6, 7), dtype=np.uint16)   # Z C Y X
+        self.info = dict(info_of(size_z=3, size_c=2), series=0)
+        self.zct = [(z, c, 0) for z in range(3) for c in range(2)]
+        self.bf = [sha(self.data[z, c]) for z, c, _ in self.zct]
+
+    def nd(self, data=None, **kw):
+        frames, loops = nd2_frames(self.data if data is None else data, 3, 2)
+        return StandInNd2(frames, loops, **kw)
+
+    def test_agreement_passes_and_reads_each_frame_once(self):
+        nd = self.nd()
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=nd)
+        self.assertEqual((rec["status"], rec["passed"], rec["planes"], rec["match"]),
+                         ("identical", True, 6, "position"), rec)
+        self.assertEqual((rec["channel_pairing"], rec["nd2_sizes"]), ("planes", {"Z": 3, "C": 2, "Y": 6, "X": 7}))
+        self.assertTrue(rec["decoder"].startswith("nd2"))
+        self.assertEqual(nd.frames_read, 3)                      # one frame holds both channels of a Z
+        self.assertIn("seconds", rec)
+
+    def test_one_pixel_disagreeing_fails_and_names_the_plane_with_both_digests(self):
+        other = self.data.copy()
+        other[1, 1, 2, 3] ^= 1                                   # plane (z 1, c 1, t 0): index 3
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(other))
+        self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("MISMATCH", False, 1))
+        bad = rec["mismatched_planes"][0]
+        self.assertEqual((bad["plane"], bad["zct"]), (3, [1, 1, 0]))
+        self.assertEqual((bad["bioformats_sha256"], bad["nd2_sha256"]), (self.bf[3], sha(other[1, 1])))
+
+    def test_byte_order_does_not_matter_and_another_data_type_is_not_paired(self):
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.astype(">u2")))
+        self.assertEqual(rec["status"], "identical")
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.view(np.int16)))
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("data types", rec["reason"])
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf[:-1], nd=self.nd())
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("5 Bio-Formats digest(s)", rec["reason"])
+
+    def rgb_file(self, y=5, x=7):
+        rgb = np.random.default_rng(16).integers(0, 255, size=(y, x, 3), dtype=np.uint8)
+        return rgb, StandInNd2(rgb[None, None], [{}])
+
+    def test_rgb_planes_compare_with_interleaved_samples(self):
+        rgb, nd = self.rgb_file()
+        info = dict(info_of(size_c=3, rgb=3, y=5, x=7, pixel_type="uint8"), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(0, 0, 0)], [sha(rgb)], nd=nd)
+        self.assertEqual((rec["status"], rec["channel_pairing"], rec["nd2_sizes"]["S"]), ("identical", "planes", 3))
+
+    def test_rgb_samples_that_bioformats_gives_as_channels_are_compared_one_by_one(self):
+        rgb, nd = self.rgb_file()
+        info = dict(info_of(size_c=3, rgb=1, y=5, x=7, pixel_type="uint8"), series=0)
+        zct = [(0, c, 0) for c in range(3)]
+        rec = V.second_decode_nd2("x.nd2", info, zct, [sha(rgb[..., c]) for c in range(3)], nd=nd)
+        self.assertEqual((rec["status"], rec["planes"], rec["channel_pairing"]),
+                         ("identical", 3, "samples_as_channels"), rec)
+
+    def test_rows_read_with_one_sample_of_padding_where_the_file_pads_to_four_bytes_fail(self):
+        """KNOWN_ISSUES 25. 8-bit rows of 7 pixels: RGB is 21 bytes and a single channel 7, each stored padded to
+        a multiple of 4 bytes (24 and 8). A reader that adds one sample of padding when the width and the channel
+        count are both odd steps 22 and 7 bytes per row: the first row is right, the samples of every later row
+        are moved, and the second decode finds it in every plane. 16-bit rows of an odd width (14 bytes, stored
+        16) are read alike by both rules, which the stand-in of the agreement test covers."""
+        rgb, _ = self.rgb_file(y=5, x=7)
+        mono = rgb[..., 0].copy()
+        for comps, plane, step in ((3, rgb, 22), (1, mono, 7)):
+            with self.subTest(components=comps):
+                row = 7 * comps
+                stored = np.zeros((5, -(-row // 4) * 4), np.uint8)
+                stored[:, :row] = plane.reshape(5, row)
+                flat = stored.reshape(-1)
+                misread = np.stack([flat[r * step:r * step + row] for r in range(5)]).reshape(plane.shape)
+                self.assertTrue(np.array_equal(misread[0], plane[0]))
+                self.assertFalse(np.array_equal(misread[1], plane[1]))
+                if comps == 3:
+                    nd = StandInNd2(rgb[None, None], [{}])
+                    info = dict(info_of(size_c=3, rgb=1, y=5, x=7, pixel_type="uint8"), series=0)
+                    zct = [(0, c, 0) for c in range(3)]
+                    good = [sha(rgb[..., c]) for c in range(3)]
+                    bad = [sha(misread[..., c]) for c in range(3)]
+                else:
+                    nd = StandInNd2(mono[None, None, :, :, None], [{}])
+                    info = dict(info_of(size_c=1, y=5, x=7, pixel_type="uint8"), series=0)
+                    zct, good, bad = [(0, 0, 0)], [sha(mono)], [sha(misread)]
+                rec = V.second_decode_nd2("x.nd2", info, zct, bad, nd=nd)
+                self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]),
+                                 ("MISMATCH", False, len(zct)), rec)
+                rec = V.second_decode_nd2("x.nd2", info, zct, good, nd=nd)
+                self.assertEqual(rec["status"], "identical", rec)
+
+    def test_series_k_is_position_k(self):
+        rng = np.random.default_rng(17)
+        data = rng.integers(0, 4095, size=(3, 2, 2, 6, 7), dtype=np.uint16)          # P Z C Y X
+        loops = [{"P": p, "Z": z} for p in range(3) for z in range(2)]
+        frames = np.stack([data[p, z][..., None] for p in range(3) for z in range(2)])
+        zct = [(z, c, 0) for z in range(2) for c in range(2)]
+        for series in range(3):
+            with self.subTest(series=series):
+                info = dict(info_of(size_z=2, size_c=2), series=series)
+                bf = [sha(data[series, z, c]) for z, c, _ in zct]
+                rec = V.second_decode_nd2("x.nd2", info, zct, bf, nd=StandInNd2(frames, loops))
+                self.assertEqual((rec["status"], rec["planes"]), ("identical", 4), rec)
+        info = dict(info_of(size_z=2, size_c=2), series=3)
+        rec = V.second_decode_nd2("x.nd2", info, zct, bf, nd=StandInNd2(frames, loops))
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("3 position(s)", rec["reason"])
+
+    def test_files_the_two_readers_cut_differently_are_not_compared(self):
+        """For example a file that nd2 gives as T 11 and Z 7 with no positions and Bio-Formats as 7 series of
+        Z 11; or loops or axes that have no counterpart in one series."""
+        rng = np.random.default_rng(18)
+        frames = rng.integers(0, 4095, size=(77, 1, 4, 5, 1), dtype=np.uint16)
+        loops = [{"T": t, "P": 0, "Z": z} for t in range(11) for z in range(7)]
+        zct = [(z, 0, 0) for z in range(11)]
+        for series in (0, 1):
+            with self.subTest(series=series):
+                info = dict(info_of(size_z=11, size_c=1, y=4, x=5), series=series)
+                rec = V.second_decode_nd2("x.nd2", info, zct, ["0"] * 11, nd=StandInNd2(frames, loops))
+                self.assertEqual((rec["status"], rec["passed"], rec["match"]), ("not compared", None, "none"))
+                self.assertIn("do not cut the file alike", rec["reason"])
+        odd = self.nd(sizes={"U": 2, "Z": 3, "C": 2, "Y": 6, "X": 7})
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=odd)
+        self.assertIn("'U'", rec["reason"])
+        frames, loops = nd2_frames(self.data, 3, 2)
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf,
+                                  nd=StandInNd2(frames, [dict(d, U=1) for d in loops],
+                                                sizes={"Z": 3, "C": 2, "Y": 6, "X": 7}))
+        self.assertEqual(rec["status"], "not compared")
+        self.assertIn("loop", rec["reason"])
+        two_rgb = np.zeros((1, 2, 5, 7, 3), np.uint8)              # two channels of 3 components each
+        info = dict(info_of(size_c=6, rgb=3, y=5, x=7, pixel_type="uint8"), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(0, 0, 0), (0, 1, 0)], ["0", "0"],
+                                  nd=StandInNd2(two_rgb, [{}]))
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("2 channels of 3 components", rec["reason"])
+
+    def test_a_decode_error_is_not_compared_but_a_disagreement_found_before_it_stands(self):
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(fail_at=1))
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("chunk map damaged", rec["exception"])
+        other = self.data.copy()
+        other[0, 1, 0, 0] ^= 1
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(other, fail_at=1))
+        self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("MISMATCH", False, 1))
+
+    def test_a_file_nd2_cannot_open_is_not_compared_and_the_file_is_closed_after_use(self):
+        with mock.patch.object(V, "_open_nd2", side_effect=OSError("not an nd2 file")):
+            rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("cannot open", rec["reason"])
+        with mock.patch.dict(sys.modules, {"nd2": None}):        # import nd2 raises ImportError
+            rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf)
+        self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2 not installed"))
+        self.assertIn("not installed", rec["reason"])
+        nd = self.nd()
+        with mock.patch.object(V, "_open_nd2", return_value=nd):
+            rec = V.second_decoder_check("x.nd2", ".nd2", self.info, self.zct, self.bf)
+        self.assertEqual(rec["status"], "identical")
+        self.assertTrue(nd.closed)
+
+    def test_second_decoder_check_sends_nd2_to_nd2_and_can_be_switched_off(self):
+        self.assertEqual(V.SECOND_DECODERS[".nd2"], "nd2")
+        rec = V.second_decoder_check("x.nd2", ".nd2", self.info, self.zct, self.bf, enabled=False)
+        self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2"))
+        rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
+        self.assertIn(".nd2: nd2", rec["reason"])
+
+
 class ConvertRunsTheSecondDecoder(unittest.TestCase):
     """convert_series and `python -m lmproc --steps convert` through Bio-Formats, with liffile replaced by a
     stand-in that serves the source's own planes (agreement) or the same planes with one pixel changed (a
@@ -231,11 +452,16 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
     def lif(self, data):
         return lambda path: StandInLif([StandInImage(data, "ZCYX", path="other name", uuid="u-1")])
 
+    def nd2(self, data):
+        frames, loops = nd2_frames(data, data.shape[0], data.shape[1])
+        return lambda path: StandInNd2(frames, loops)
+
     def convert(self, base, data, ext=".lif", cfg=None):
         from lmproc import channels as ch
         from lmproc.bf import Source
         from lmproc.convert import convert_series
-        with Source(self.src_path) as src, mock.patch.object(V, "_open_lif", self.lif(data)):
+        with Source(self.src_path) as src, mock.patch.object(V, "_open_lif", self.lif(data)), \
+                mock.patch.object(V, "_open_nd2", self.nd2(data)):
             info = src.series_info(0)
             row = series_row(os.path.join(self.tmp, "out", base), base=base)
             row.update(channels=json.dumps(ch.classify_generic(info)), enrich=json.dumps({}), path=self.src_path,
@@ -264,6 +490,20 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         self.assertEqual(bad["bioformats_sha256"], rep["plane_sha256"][bad["plane"]])
         self.assertNotEqual(bad["liffile_sha256"], bad["bioformats_sha256"])
         # both read-backs of the written file passed: only the second decode found the difference
+        self.assertTrue(rep["verification"]["bioformats_readback"]["passed"])
+
+    def test_an_nd2_source_is_decoded_again_by_nd2(self):
+        rep = self.convert("nd2_agree", self.data, ext=".nd2")
+        self.assertEqual(rep["status"], "ok", json.dumps(rep["verification"], indent=1)[:3000])
+        sd = rep["verification"]["second_decoder"]
+        self.assertEqual((sd["status"], sd["planes"], sd["match"]), ("identical", 4, "position"))
+        other = self.data.copy()
+        other[0, 1, 7, 8] += 1                                    # plane (z 0, c 1, t 0)
+        rep = self.convert("nd2_disagree", other, ext=".nd2")
+        self.assertEqual(rep["status"], "FAILED_VERIFICATION")
+        sd = rep["verification"]["second_decoder"]
+        self.assertEqual((sd["status"], sd["n_mismatched"], sd["mismatched_planes"][0]["zct"]),
+                         ("MISMATCH", 1, [0, 1, 0]))
         self.assertTrue(rep["verification"]["bioformats_readback"]["passed"])
 
     def test_a_non_lif_source_is_not_compared_and_converts_as_before(self):

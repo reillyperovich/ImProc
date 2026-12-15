@@ -8,7 +8,7 @@ changelog only. What is still open is in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
 No setting of 1.1.0 was removed or renamed, and every new setting has a default, so a configuration file of
 1.1.0 is accepted as it is, unless it places an output folder inside a source folder (entry 5). The defaults are
-stricter than 1.1.0 in three places (a pixel-size mismatch, the second decode of `.lif` sources and the
+stricter than 1.1.0 in three places (a pixel-size mismatch, the second decode of `.lif` and `.nd2` sources and the
 `session-read` controls); each section below names the setting that restores the earlier behaviour where one
 exists.
 
@@ -25,7 +25,7 @@ compare the two folders with the entries below in hand.
 | 4 | LmProc | [Output folder names for files directly in a source folder](#4-files-directly-in-a-source-folder) | | changed | |
 | 5 | LmProc, vEmProc | [Output folders inside a source folder refused](#5-output-folders-inside-a-source-folder) | 0 → 2 | | |
 | 6 | LmProc | [A pixel-size mismatch refused by default](#6-a-pixel-size-mismatch-is-refused) | 0 → 1 | `.FAILED.ome.tif` | |
-| 7 | LmProc | [Second decode of `.lif` sources on by default](#7-the-second-decode-of-lif-sources) | 0 → 1 on a disagreement | | longer run (TODO) |
+| 7 | LmProc | [Second decode of `.lif` and `.nd2` sources on by default](#7-the-second-decode-of-lif-and-nd2-sources) | 0 → 1 on a disagreement | | longer run (TODO) |
 | 8 | LmProc | [The read-back covers the whole OME-XML](#8-the-read-back-covers-the-whole-ome-xml) | 0 → 1 on a difference | | |
 | 9 | LmProc | [One pixel size for the scale bar and the OME-XML](#9-one-pixel-size-for-the-scale-bar-and-the-ome-xml) | | | two corner cases |
 | 10 | LmProc | [Tile scans, image names, missing images](#10-tile-scans-image-names-and-missing-images) | | | channel metadata, analysis tracks |
@@ -154,17 +154,22 @@ catalogue written by 1.1.0 holds no vendor value, so its series read `not_checke
 no longer refuses the series. Run
 `catalog` again for a work folder catalogued by 1.1.0.
 
-### 7. The second decode of `.lif` sources
+### 7. The second decode of `.lif` and `.nd2` sources
 
 **What changed.** For every `.lif` series, `convert` decodes each plane a second time with liffile, a decoder
 written separately from Bio-Formats, and compares it with the Bio-Formats plane by SHA-256, data type and sizes.
-The setting `second_decoder.enabled` is `true` by default.
+Since 1.2.0 it does the same for every `.nd2` series with the nd2 package (a new dependency, pinned in
+`environment-lmproc.yml`). The setting `second_decoder.enabled` is `true` by default.
 
 **What you see.** A new block `verification.second_decoder` in `conversion.json` (`identical`, `MISMATCH` or
 `not compared` with the reason). Where the two decoders disagree: `<base>.FAILED.ome.tif` and exit code 1. Images
 liffile does not give as the same planes (FLIM histograms, a dimension such as M, the tiles of a tile scan) are
-`not compared`, which neither passes nor fails. Every `.lif` series is read once more from disk, so `convert`
-takes longer on `.lif` sources. TODO: the cost in time has not been measured; it is to be stated here once it is.
+`not compared`, which neither passes nor fails; for `.nd2`, so are series that nd2 does not cut as Bio-Formats
+does (other sizes, loops other than T, position and Z, several RGB channels in one file, another data type).
+A `.nd2` file that 1.1.0 converted and verified can now fail where Bio-Formats 8.0.0 decodes it differently from
+nd2 (known issue 25: 8-bit and 32-bit multichannel files, RGB included). Every `.lif` and `.nd2` series is read
+once more from disk, so `convert` takes longer on those sources. TODO: the cost in time has not been measured; it
+is to be stated here once it is.
 
 **What to do.** Nothing, for a run that passes. A `MISMATCH` names the planes and both digests: keep the file and
 report it. `second_decoder.enabled: false` switches the second decode off (each record says so), for example
