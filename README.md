@@ -15,7 +15,7 @@ step is a named command; configuration lives outside the repository; sources are
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.2.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 441 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.2.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 453 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.2.0/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.2.0/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 113 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/emproc/sem/HANDOVER.md)) |
@@ -32,11 +32,12 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the X and Y pixel
   size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files and, by default, does not verify a
   conversion whose two values differ.
-- Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`
-  sources, a second decoder that shares no code with Bio-Formats (liffile) must also give every source plane
-  unchanged. For every other format the check compares with Bio-Formats' own decoding of the source, which can be
-  wrong: see entry 25 of [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/KNOWN_ISSUES.md)
-  (Nikon `.nd2`).
+- Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif` and
+  Nikon `.nd2` sources, a second decoder independent of Bio-Formats (liffile, nd2) must also give every source
+  plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
+  of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 25 to 27 of
+  [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/KNOWN_ISSUES.md), and `convert` refuses
+  or reports each of them.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
@@ -99,6 +100,7 @@ environment; all others come from conda-forge (and `bftools` from bioconda).
 | `matplotlib` | 3.11.2 | — |
 | `requests` | 2.34.2 | — |
 | `liffile` | 2026.2.16 (pip) | — |
+| `nd2` | 0.12.1 (pip) | — |
 | `zarr` | 3.1.6 (pip) | — |
 | `tzdata` | 2026.6 (pip) | — |
 | `scipy` | 1.17.1 (pip) | 1.17.1 |

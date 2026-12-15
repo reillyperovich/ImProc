@@ -43,12 +43,14 @@ For every series with action == 'convert' in catalog_series.csv:
     directories; the tifffile read-back fails on a different number of
     channel names.
     e. (since after 1.1.0) the second decode of the source: for a Leica
-       .lif, liffile (no code in common with Bio-Formats) decodes every
-       plane again and each must give the SHA-256 that Bio-Formats gave; a
+       .lif, liffile, and for a Nikon .nd2 (since 1.2.0), the nd2 package
+       (neither has code in common with Bio-Formats) decodes every plane
+       again and each must give the SHA-256 that Bio-Formats gave; a
        difference fails ("second_decoder", status MISMATCH, planes and both
-       digests listed). Other formats, an image liffile does not decode, or the
-       key second_decoder.enabled: false are recorded as "not compared"
-       with the reason, which neither passes nor fails.
+       digests listed). Other formats, an image or series the second decoder
+       does not give as the same planes, or the key
+       second_decoder.enabled: false are recorded as "not compared" with the
+       reason, which neither passes nor fails.
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
@@ -473,7 +475,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     ver["bioformats_readback"] = ver_bf
     ver["ome_xml_schema_valid"] = xml_valid
     ver["ome_xml_write_check"] = write_check
-    # second decode of the source (Leica .lif: liffile; lmproc/verify.py): every plane must give the
+    # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give the
     # digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded
     # as "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
     uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None

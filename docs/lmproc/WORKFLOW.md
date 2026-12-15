@@ -253,7 +253,18 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    digests (`status` `MISMATCH`). Recorded as `not compared`, with the reason, and neither passed nor failed: every
    other format; an image that liffile does not give as the same planes (a FLIM histogram, a dimension such as M,
    the tiles of a tile scan); an image found only by its path whose sizes differ (the pairing may be wrong); and a
-   file or image that liffile cannot decode. The key `second_decoder.enabled: false` switches the second decode off;
+   file or image that liffile cannot decode. For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
+   Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. Bio-Formats
+   series k is nd2 position k (a file without positions has series 0 only). A frame of nd2 holds every channel of
+   one T, position and Z; Bio-Formats channel c is nd2 channel c (an RGB channel as one plane of three interleaved
+   samples), or, for one RGB channel that Bio-Formats gives as three channels of one sample, component c. nd2
+   reads each frame where the file's chunk map places it and steps along the rows by the row length that the file
+   records (`widthBytes`); Bio-Formats 8.0.0 computes that padding instead, which is where known issue 25 comes
+   from. Recorded as `not compared`, with the reason: a series that the two readers do not cut alike (other Z, T,
+   Y or X sizes; a loop other than T, position and Z; several RGB channels in one file, whose samples Bio-Formats
+   may order otherwise; another data type) and a file that nd2 cannot open or decode. The record names the pairing
+   (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
+   `nd2_sha256`. The key `second_decoder.enabled: false` switches the second decode off;
    each record then says so. Before this, the decode of the source was checked only by the separate tool
    `crosscheck_lif`, and a decoding fault of Bio-Formats passed both read-backs, because Bio-Formats both decoded the
    source and was one of the two readers.
@@ -314,6 +325,18 @@ yet part of this repository (TODO).
 | Reads the pixels of a `.lif` | raw bytes at the offset of the plane (`LIFReader.openBytes`; no codec) | – | raw bytes at the offset of the frame; no tifffile or imagecodecs code runs |
 | Deflate of the written OME-TIFF | `java.util.zip` (through `ome.codecs.ZlibCodec`), linked to zlib 1.3.2 | imagecodecs with libdeflate 1.25, for writing and for reading back | – |
 | Code in common | none with the other two | adapted copies of some of its helpers are in liffile (right) | of its 27 top-level definitions, 9 have a namesake in tifffile, none identical |
+
+**The second decoder of `.nd2`** (since 1.2.0): nd2 0.12.1, by Talley Lambert, BSD-3-Clause, Python. From its
+installed sources (read on 2026-12-15, Linux): for the files that Nikon NIS-Elements writes today it parses the
+chunk map and the metadata itself and reads each frame in place (uncompressed) or inflates it with `zlib` of the
+Python standard library (lossless frames), stepping along the rows by the recorded `widthBytes`; it imports no
+Bio-Formats, tifffile or liffile code to read pixels (tifffile only in its export to TIFF, which `convert` does
+not use). Files of the older JPEG 2000 format are decoded with imagecodecs, the codec library of the tifffile
+read-back, so for those files the second decoder and read-back (a) share a codec. It requires dask, ome-types
+(pydantic, xsdata) and resource-backed-dask-array, none of which decodes pixels. For lossless frames, nd2
+(Python's `zlib`) and Bio-Formats (`java.util.zip`) both inflate with the zlib library, so a fault of zlib would be
+in both. A frame that the chunk map does not list is returned as zeros, so a plane that Bio-Formats decodes from
+such a file differs and fails. Not traced function by function as liffile was (TODO).
 
 What follows from this:
 
@@ -567,9 +590,10 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
 - PNGs and MIP panels are auto-scaled per image and are not comparable in brightness between images; for
   side-by-side figures use fixed ranges or the OME-TIFFs. Maximum projections hide depth; the OME-TIFF has every plane.
 - Bio-Formats is the only open decoder of cellSens `.vsi`/`.ets`; its decode of those files cannot be checked by a
-  second decoder. For `.lif`, `convert` compares Bio-Formats with liffile plane by plane (section 3.2,
-  step 3 (e)); the two share no code but interpret the same format, so a misreading that both make is not found
-  (section 3.2, "What the three readers share"); every other format is recorded as `not compared`. The second
+  second decoder. For `.lif` and `.nd2`, `convert` compares Bio-Formats with liffile and with nd2 plane by plane
+  (section 3.2, step 3 (e)); each pair shares no code but interprets the same format, so a misreading that both
+  make is not found (section 3.2, "What the three readers share"); every other format is recorded as
+  `not compared`. The second
   decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not

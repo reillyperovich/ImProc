@@ -82,12 +82,14 @@ dependencies = [
 [project.optional-dependencies]
 # Vendor-file conversion with Bio-Formats (lmproc convert/catalog and the `lmproc` command, which starts
 # the JVM for every run). jpype1 is the Python-Java bridge; imagecodecs is the codec library recorded in
-# the run report; zarr reads very large tiled planes in bands during the tifffile read-back check.
+# the run report; zarr reads very large tiled planes in bands during the tifffile read-back check; nd2
+# decodes Nikon .nd2 sources a second time in convert (since 1.2.0; it brings dask, ome-types, pydantic).
 # STILL NEEDED and NOT installable with pip: a JVM and bioformats_package.jar (conda: openjdk, bftools).
 bioformats = [
     "JPype1>=1.7",
     "imagecodecs>=2026.3",
     "zarr>=3.1",
+    "nd2>=0.12.1",
 ]
 # Fluorescence-lifetime analysis in lmproc.flim (fits and phasors). phasorpy itself pulls in xarray and
 # scikit-learn. PTU raw exports additionally need `ptufile`, which is optional, untested on real

@@ -171,6 +171,24 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   No new dependency (liffile was already pinned). A `.lif`
   conversion that passed before passes unless the two decoders disagree; other formats convert as before. Later
   work for other formats: `docs/lmproc/HANDOVER.md`, Roadmap.
+- **LmProc `convert`: a second decode of Nikon `.nd2` sources** (known issue 25). For every `.nd2` series, the nd2
+  package (Python, no code in common with Bio-Formats; it reads each frame where the file's chunk map places it
+  and steps along the rows by the row length that the file records) decodes each plane again, and each must give
+  the SHA-256 that Bio-Formats gave, as for `.lif`: a difference fails the conversion (`<base>.FAILED.ome.tif`,
+  exit code 1) and `verification.second_decoder` lists each differing plane with both digests (`nd2_sha256`).
+  Bio-Formats series k is nd2 position k; the record names the pairing (`match` `position`; `channel_pairing`
+  `planes`, or `samples_as_channels` for one RGB channel that Bio-Formats gives as three channels) and the sizes
+  nd2 gives (`nd2_sizes`). A series that the two readers do not cut alike (other sizes, loops other than T,
+  position and Z, several RGB channels in one file, another data type) and a file that nd2 cannot open or decode
+  are recorded as `not compared` with the reason. New functions `lmproc.verify.second_decode_nd2`, `nd2_layout`
+  and `nd2_plane`. **New dependency** nd2 0.12.1 (pip, BSD-3-Clause), which brings dask, ome-types and pydantic
+  (THIRD_PARTY_NOTICES.md); `environment-lmproc.yml`, the extra `bioformats` of `pyproject.toml` and the lock
+  files list it, and the run report records its version. A `.nd2` conversion that verified before can now fail:
+  docs/UPGRADING.md, entry 7.
+- `KNOWN_ISSUES.md` entries 25 to 27: three faults of Bio-Formats 8.0.0 found in public `.nd2`, `.czi` and `.ims`
+  files (rows of some multichannel `.nd2` planes read with the wrong padding; OME-XML of some `.czi` files that the
+  OME schema rejects; `.ims` files that it cannot read), what `convert` and `catalog` do with each, and the
+  Bio-Formats version that fixes it where one does. They are outside ImProc's control.
 - **LmProc `convert`: a check of the pixel size against the vendor metadata** (known issue 5). For every series,
   the X and Y pixel
   size that Bio-Formats gives is compared with the value that the catalogue reads from the vendor metadata without
