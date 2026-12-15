@@ -174,6 +174,10 @@ closed known issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (THIRD_PARTY_NOTICES.md); `environment-lmproc.yml`, the extra `bioformats` of `pyproject.toml` and the lock
   files list it, and the run report records its version. A `.nd2` conversion that verified before can now fail:
   docs/UPGRADING.md, entry 7.
+- `KNOWN_ISSUES.md` entries 25 to 27: three faults of Bio-Formats 8.0.0 found in public `.nd2`, `.czi` and `.ims`
+  files (rows of some multichannel `.nd2` planes read with the wrong padding; OME-XML of some `.czi` files that the
+  OME schema rejects; `.ims` files that it cannot read), what `convert` and `catalog` do with each, and the
+  Bio-Formats version that fixes it where one does. They are outside ImProc's control.
 - **LmProc `convert`: a check of the pixel size against the vendor metadata** (known issue 5). For every series,
   the X and Y pixel
   size that Bio-Formats gives is compared with the value that the catalogue reads from the vendor metadata without

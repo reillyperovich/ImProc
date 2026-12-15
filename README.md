@@ -34,7 +34,9 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](docs/lmproc/FLIM_METHO
   conversion whose two values differ.
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif` and
   Nikon `.nd2` sources, a second decoder that shares no code with Bio-Formats (liffile, nd2) must also give every
-  source plane unchanged.
+  source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source.
+  Faults of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 25 to
+  27 of [KNOWN_ISSUES.md](KNOWN_ISSUES.md), and `convert` refuses or reports each of them.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
