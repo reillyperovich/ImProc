@@ -102,7 +102,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Found after the third release candidate, by comparing LmProc's own OME-TIFFs with readers that share no code
   with Bio-Formats 8.0.0.
 - What happens: LmProc decodes every vendor file with Bio-Formats 8.0.0, and both read-backs of `convert` compare
-  the written OME-TIFF with that same decoding. In the one file found so far, a public 8-bit RGB `.nd2` (2,223
+  the written OME-TIFF with that same decoding. In the one file found, a public 8-bit RGB `.nd2` (2,223
   pixels wide, 44 Z planes), the `nd2` Python package (0.12.1) and Bio-Formats 8.5.0 give the same planes,
   while Bio-Formats 8.0.0 gives other planes: none of its 132 single-channel planes equals a channel of the `nd2`
   decoding. LmProc's OME-TIFF holds the Bio-Formats 8.0.0 decoding.
@@ -115,8 +115,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   is padded to a multiple of 4 bytes. The two readings agree for 16-bit data and can differ for 8-bit and 32-bit
   data. In the file above they differ by 2 bytes per row, which moves the samples between channels from row to
   row.
-- Not yet known: which other `.nd2` files are affected (TODO: the other public `.nd2` test files, compared with
-  the `nd2` package).
+- Other `.nd2` files: every public `.nd2` test file converted for this release was compared, whole file, with the
+  `nd2` package. Only the file above differs. In every other file the two readers give the same pixels: in some
+  RGB files `nd2` gives each plane as one plane of three samples where Bio-Formats gives three single-channel
+  planes, and in one file the two readers place the same planes in other series and dimensions.
 - Until fixed: before analysing a converted `.nd2`, compare it with a reader other than Bio-Formats 8.0.0, for
   example `nd2.imread` of the `nd2` package, or `showinf` or `bfconvert` of Bio-Formats 8.3.0 or later. Take
   particular care with 8-bit and 32-bit multichannel `.nd2` files, RGB included. A fix needs a newer Bio-Formats
