@@ -76,8 +76,8 @@ def collect_versions(repo_dir: str) -> dict:
     from .bf import bf_version
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
-                      ("PIL", "pillow"), ("liffile", "liffile"), ("jpype", "jpype"), ("pandas", "pandas"),
-                      ("zarr", "zarr")):
+                      ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("jpype", "jpype"),
+                      ("pandas", "pandas"), ("zarr", "zarr")):
         try:
             m = __import__(mod)
             v[name] = getattr(m, "__version__", "?")
