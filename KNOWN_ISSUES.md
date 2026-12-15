@@ -151,6 +151,24 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: no ImProc setting avoids either. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
 
+#### 28. LmProc: session folders named only by a number can share one output folder
+
+- What happens: `catalog` proposes the description of each output folder from the name of its session folder,
+  without the dates in that name. It removes every run of eight digits that begins with `20` as a date (YYYYMMDD),
+  even when the rest is not a valid month and day (`20453349`), and every run of six digits standing alone. A
+  session folder named only by such a number gets the description `images`. With `undated.action: convert`, the
+  undated series of several such folders therefore go to one output folder, `NODATE_<Org>_images`; dated series of
+  such folders share one output folder per acquisition date.
+- What the user sees: fewer output folders than session folders, and `images` as `description_proposed` of these
+  folders in `<config_dir>/sessions.csv`. Every series is still converted and verified, and output names stay
+  unique inside a folder, so no file is overwritten. A number that is also a valid date, such as `20270909`, is
+  listed in `folder_date_issues.csv` as a date in the folder name; it never dates a series, which takes its date
+  from the metadata.
+- Present in 1.1.0.
+- Until fixed: before `convert`, write a description for each such folder in column `description_confirmed` of
+  `<config_dir>/sessions.csv` (for example the folder's own name) and run `catalog` again; each folder then gets
+  its own output folder.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
