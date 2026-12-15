@@ -294,16 +294,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
   installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
 
-#### 34. `python -m improc verify`: a manifest whose `files` entry lists nothing passes
-
-- What happens: `improc verify` reads the `files` entry of a run manifest as a list. When it is an empty list, an
-  object (`{}`) or an empty string, the manifest is read as listing no file: nothing is checked, and the summary
-  ends with `OK` and exit code 0. ImProc never writes such a manifest (a run that creates or changes no file in a
-  folder writes no manifest there), so this needs a manifest that was edited or damaged.
-- What the user sees: `manifest <name>: 0 files (0 data, 0 run-record)` and a summary `... 0 files; ...: OK`.
-- The command is new in 1.2.0; `improc.provenance.verify_manifest` of 1.1.0 read the list the same way.
-- Until fixed: read `0 files` in the line of a manifest as "nothing checked", not as a pass.
-
 #### 18. Bio-Formats command-line tools on Windows
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
@@ -332,6 +322,9 @@ Each line names what changed; the details are under "1.2.0" in [CHANGELOG.md](CH
 - **20** (added after 1.1.0; decided by the maintainer): a SEmProc source file that cannot be read is skipped with a
   warning in `errors.csv` and does not fail the run (kinds `tiff_unreadable`, `text_unreadable`,
   `zeiss_tag_unreadable`). ([CHANGELOG.md](CHANGELOG.md))
+- **34** (found while preparing this release, closed before it): `python -m improc verify` refuses, with exit code 2,
+  a manifest whose `files` is not a non-empty list; before, `[]`, `{}` and `""` were read as listing no file and
+  reported `OK` with 0 files checked. ([CHANGELOG.md](CHANGELOG.md))
 - In part: **1** (tile scans whose channel counts are equal), **5** (one pixel size for the OME-XML and the scale
   bar), **12** (`ap_pixel_size` scaled to the stored raster). What stays open is under each number above.
 
