@@ -169,6 +169,71 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `<config_dir>/sessions.csv` (for example the folder's own name) and run `catalog` again; each folder then gets
   its own output folder.
 
+#### 29. LmProc `convert`: the conversion identifier can leave out a companion file whose name repeats in another folder
+
+- What happens: `convert` computes the conversion identifier (`conversion_id`, and the OME UUID made from it) and
+  the `source_sha256` of the record embedded in the OME-TIFF from the SHA-256 of every file that Bio-Formats reads
+  for the source, keyed by file name. When two of these files have the same name in different folders, such as the
+  `frame_t_0.ets` files in the `stack*` folders of an Olympus cellSens `.vsi` with several stacks, only one of their
+  digests enters. A change in the other file then leaves the identifier and the OME UUID unchanged.
+- What the user sees: nothing in the run. The pixels are verified as for any other source.
+  `meta/<base>.conversion.json` lists every file with its full path and digest under `source_used_files_sha256`;
+  the embedded `source_sha256` has one entry per file name.
+- The embedded `source_sha256` was keyed the same way in 1.1.0; the conversion identifier is new in 1.2.0.
+- Until fixed: to check that such a source has not changed, compare the digests under `source_used_files_sha256`
+  in `meta/<base>.conversion.json`, not the conversion identifier alone.
+
+#### 30. LmProc `render`: in a display group, two channels with the same name and role get one range
+
+- What happens: for a display group with a `reference`, `render` keeps the range of each channel of the reference
+  by its name and role (fluorescence or transmitted light). When two channels of the reference have the same name
+  and role, the range of the later one is used for both, in the reference and in every member.
+- What the user sees: `display_ranges.csv` gives the same two grey values for both channels.
+- New in 1.2.0 (display groups are new).
+- Until fixed: leave such a series out of display groups (each image is then rendered on its own range), or give
+  that channel name fixed grey values in the group (`fixed`), which then apply to both channels as stated.
+
+#### 31. LmProc `render`: a display-group member that cannot use the group's range keeps its earlier PNGs
+
+- What happens: when a series in a display group cannot be rendered on the group's range (for example, it lacks a
+  channel of the reference), `render` writes no PNG for it and lists it in `png_skipped.csv` with the variant
+  `all (display group)`. PNGs of that series from an earlier run, rendered on its own range before the group was
+  set, are left in its PNG folder. Its rows in `display_ranges.csv` are removed.
+- What the user sees: the run ends with exit code 1 and counts these members as failed in the render step, and
+  the log says how many members of display groups were not rendered. The PNG folder still holds the earlier PNGs of that series, which look like current
+  outputs.
+- New in 1.2.0 (display groups are new).
+- Until fixed: for each series listed in `png_skipped.csv` with the variant `all (display group)`, move its earlier
+  PNGs (`<base>__*.png`) out of the PNG folder, or correct the group and run `render` again.
+
+#### 32. LmProc `convert`: the second decode of a `.lif` can pair a tile with a later image of the same name
+
+- What happens: the second decode of a Leica `.lif` series (liffile) finds the image by its LAS X UniqueID, or
+  else by its name and its occurrence among the Bio-Formats series of that name. Bio-Formats gives each tile of a
+  tile scan as a series with the scan's name, and liffile gives the scan as one image. When the file holds a tile
+  scan and, after it, another image with the same name, a tile from the second on can be paired with that later
+  image. If the sizes and data type are the same, pixels of different images are compared.
+- What the user sees: that tile is reported `FAILED_VERIFICATION`, with the second decoder `MISMATCH`, and is
+  written as `<base>.FAILED.ome.tif`, although the read-backs with tifffile and Bio-Formats pass. In
+  `meta/<base>.conversion.json`, `second_decoder` names the liffile image (`liffile_path`) and the pairing
+  (`match`: `name+occurrence`). If the sizes differ, the tile is recorded as `not compared`. This pairing never
+  lets a wrong conversion pass.
+- New in 1.2.0 (the second decode is new).
+- Until fixed: when `liffile_path` names an image other than the tile scan, convert that file with
+  `second_decoder: enabled: false`; the second decode is then recorded as `not compared`, and every other check
+  runs as before.
+
+#### 33. `lmproc verify`: a TIFF whose pixel data cannot be decoded stops the run without a record
+
+- What happens: `python -m lmproc verify` refuses a file that tifffile cannot open (exit code 2, with a record). A
+  file whose header tifffile reads but whose compressed pixel data are damaged raises an error during the
+  read-back, outside that refusal.
+- What the user sees: a Python traceback and exit code 1, with no verification record and no run manifest in the
+  `--out` folder. The file is never reported as verified.
+- New in 1.2.0 (the command is new).
+- Until fixed: read exit code 1 with no record in the `--out` folder as "not verified: the pixel data cannot be
+  decoded".
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
