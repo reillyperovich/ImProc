@@ -102,24 +102,26 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Found after the third release candidate, by comparing LmProc's own OME-TIFFs with readers that share no code
   with Bio-Formats 8.0.0.
 - What happens: LmProc decodes every vendor file with Bio-Formats 8.0.0, and both read-backs of `convert` compare
-  the written OME-TIFF with that same decoding. For one public 8-bit RGB `.nd2` file (2,223 pixels wide, 44 Z
-  planes), the `nd2` Python package (0.12.1) and Bio-Formats 8.5.0 give the same planes, while Bio-Formats 8.0.0
-  gives other planes: none of its 132 single-channel planes equals a channel of the `nd2` decoding. LmProc's
-  OME-TIFF holds the Bio-Formats 8.0.0 decoding.
+  the written OME-TIFF with that same decoding. In the one file found so far, a public 8-bit RGB `.nd2` (2,223
+  pixels wide, 44 Z planes), the `nd2` Python package (0.12.1) and Bio-Formats 8.5.0 give the same planes,
+  while Bio-Formats 8.0.0 gives other planes: none of its 132 single-channel planes equals a channel of the `nd2`
+  decoding. LmProc's OME-TIFF holds the Bio-Formats 8.0.0 decoding.
 - What the user sees: nothing. The series is converted with status `ok` and exit code 0, because the decoding
   that the read-backs compare with is the one that was written. In that file, the three channels of each plane
   have almost the same total and hold values of 0 that neither the `nd2` package nor Bio-Formats 8.5.0 gives.
-- Likely cause, from a reading of the Bio-Formats source, not confirmed by a run: for interleaved multichannel
-  data whose width and channel count are both odd, the ND2 reader of Bio-Formats 8.0.0 steps from row to row by
-  the row's bytes plus one, while the file pads each row to a multiple of 4 bytes. From Bio-Formats 8.3.0 the
-  reader pads rows to 4 bytes. A drift of 2 bytes per row moves the samples between channels from row to row.
+- Likely cause, from a reading of the Bio-Formats source, not confirmed by a run: the padding at the end of each
+  row of uncompressed, interleaved multichannel planes. The ND2 reader of Bio-Formats 8.0.0 assumes one sample of
+  padding when the width and the channel count are both odd, and none otherwise; from Bio-Formats 8.3.0, each row
+  is padded to a multiple of 4 bytes. The two readings agree for 16-bit data and can differ for 8-bit and 32-bit
+  data. In the file above they differ by 2 bytes per row, which moves the samples between channels from row to
+  row.
 - Not yet known: which other `.nd2` files are affected (TODO: the other public `.nd2` test files, compared with
   the `nd2` package).
 - Until fixed: before analysing a converted `.nd2`, compare it with a reader other than Bio-Formats 8.0.0, for
   example `nd2.imread` of the `nd2` package, or `showinf` or `bfconvert` of Bio-Formats 8.3.0 or later. Take
-  particular care with RGB `.nd2` files of odd width. A fix needs a newer Bio-Formats in the lmproc environment,
-  or a second decoder for `.nd2` (see [docs/lmproc/HANDOVER.md](docs/lmproc/HANDOVER.md)); either belongs in a
-  later release.
+  particular care with 8-bit and 32-bit multichannel `.nd2` files, RGB included. A fix needs a newer Bio-Formats
+  in the lmproc environment, or a second decoder for `.nd2` (see [docs/lmproc/HANDOVER.md](docs/lmproc/HANDOVER.md));
+  either belongs in a later release.
 
 ### vEmProc (volume EM)
 
