@@ -187,6 +187,38 @@ class TestUndated(unittest.TestCase):
                          sorted(s.path[undated].tolist()))
         self.assertEqual(fdi_hold[fdi_hold.status == "FOLDER_DATE_MISMATCH"].session_folder.tolist(), [wrong])
 
+    def test_all_digit_session_and_image_names_read_back_as_text(self):
+        """Session folders and image names that are all digits (a date folder such as 20301026, a record number,
+        images 001 and 002) stay text when the report and the conversion read the catalogue back. pandas reads a
+        column whose every value is all digits as numbers; before read_catalog_csv the report step stopped with
+        TypeError in folder_date_issues and leading zeros were lost."""
+        from lmproc.report import folder_date_issues, read_catalog_csv
+        dated, undated = "20301026", "15579371"
+
+        def row(sess, stem, **kw):
+            return series_row(name=stem, path=os.path.join("R", sess, stem + ".vsi"),
+                              rel=os.path.join(sess, stem + ".vsi"), session=sess, stem=stem, **kw)
+        rows = [row(dated, "001", acquisition_date="2030-10-15T20:00:00"),   # dated; the folder says 26 Oct
+                row(undated, "002")]                                         # undated
+        cfg = dict(self.cfg, undated={"inherit_container_date": True, "action": "convert"})
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), cfg, all_sessions=[dated, undated])
+        os.makedirs(self.cfg["work_dir"], exist_ok=True)
+        csv_path = os.path.join(self.cfg["work_dir"], "catalog_series.csv")
+        s.to_csv(csv_path, index=False)                                      # as lmproc.catalog writes it
+        self.assertEqual(pd.read_csv(csv_path).session.dtype.kind, "i")      # the case: pandas alone gives numbers
+        back = read_catalog_csv(csv_path)
+        self.assertEqual(back.session.tolist(), [dated, undated])
+        self.assertEqual(back.stem.tolist(), ["001", "002"])                 # leading zeros kept
+        self.assertEqual(back.out_base.tolist(), s.out_base.tolist())
+        self.assertEqual(back.series.dtype.kind, "i")                        # numeric columns stay numeric
+        fdi = folder_date_issues(back)                                       # raised TypeError before the fix
+        self.assertEqual(fdi[fdi.status == "FOLDER_DATE_MISMATCH"].session_folder.tolist(), [dated])
+        self.assertEqual(fdi[fdi.status == "FOLDER_DATE_MISMATCH"].date_in_name.tolist(), ["2030-10-26"])
+        self.assertEqual(fdi[fdi.status == "NODATE"].session_folder.tolist(), [undated])
+        # a frame that already holds the folder names as numbers (read by another tool) is accepted too
+        fdi_int = folder_date_issues(back.assign(session=[int(dated), int(undated)]))
+        self.assertEqual(fdi_int.session_folder.tolist(), fdi.session_folder.tolist())
+
 
 # --------------------------------------------------------------------------
 LIF_XML = """
