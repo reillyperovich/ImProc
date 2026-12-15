@@ -3,7 +3,7 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.2.0 - 2026-12-14
+## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
 the exit code or an output name of a run that worked with 1.1.0, with what you see and what to do. Open and
