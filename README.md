@@ -1,7 +1,6 @@
 # ImProc
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24947971.svg)](https://doi.org/10.5281/zenodo.24947971)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24947972.svg)](https://doi.org/10.5281/zenodo.24947972)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25260313.svg)](https://doi.org/10.5281/zenodo.25260313)
 
 ImProc is a toolkit for checked, repeatable processing of light- and electron-microscopy files. It reads the
 files that microscope vendors' software writes, converts them losslessly to open formats (OME-TIFF), renders

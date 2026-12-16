@@ -10,6 +10,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`. `NOTICE` now gives version 1.2.0 in its citation
   (it still named 1.1.0).
 
+### Changed
+- `README.md` shows one DOI badge, that of the latest version (1.2.0,
+  [10.5281/zenodo.25260313](https://doi.org/10.5281/zenodo.25260313)), in place of the two badges of the all-versions
+  DOI and of version 1.0.0. The all-versions DOI is still the one to cite ("How to cite", `NOTICE`, `CITATION.cff`).
+
 ## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
