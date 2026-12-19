@@ -135,10 +135,22 @@ and pypdf. That is enough to import every package, print the help of every comma
 
 ### Java and Bio-Formats for a pip installation
 
-LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`): the environment variables
-`LMPROC_BF_JAR` (path to `bioformats_package.jar`) and `LMPROC_JVM` (path to the JVM library, `jvm.dll`,
-`libjvm.so` or `libjvm.dylib`); then the active conda prefix and the Python installation prefix; then JPype's
-default JVM. The simplest way to provide both is to install them into the same conda environment:
+LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
+
+1. The environment variables `LMPROC_BF_JAR` (path to `bioformats_package.jar`) and `LMPROC_JVM` (path to the JVM
+   library, `jvm.dll`, `libjvm.so` or `libjvm.dylib`). A variable that is set but names no file stops the command
+   with an error (exit code 2, nothing run); it is never passed over.
+2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else: for the jar
+   `bin/bioformats_package.jar`, `Library/bin/bioformats_package.jar` and `share/bftools*/bioformats_package.jar`;
+   for the JVM `Library/lib/jvm/bin/server/jvm.dll` (Windows), `lib/jvm/lib/server/libjvm.so` (Linux) and
+   `lib/jvm/lib/server/libjvm.dylib` (macOS). The first that exists is used.
+3. For the JVM only: JPype's default JVM (`JAVA_HOME`, then the system's Java).
+
+The activated conda environment (`CONDA_PREFIX`), the installation a virtual environment was made from, and the
+folders around the interpreter are not searched, so the jar of another environment is never taken
+([KNOWN_ISSUES.md](../KNOWN_ISSUES.md), entry 36; ImProc up to 1.2.0 searched them). The jar actually used, and its
+Bio-Formats version, are recorded under `versions` in `run_config.used.yaml` of each run (`bioformats_jar`,
+`bioformats`). The simplest way to provide both is to install them into the same conda environment as ImProc:
 
 ```bat
 conda install -c conda-forge -c bioconda openjdk=17 bftools=8.0.0
@@ -256,7 +268,9 @@ Notes:
   `test_every_module_compiles`, writes bytecode and fails without it).
 - In batch jobs, call the environment's own programs (`<env>/bin/python`, `<env>/bin/lmproc`) rather than
   `micromamba run` or `conda run`: these lock a file in the home cache folder, which fails where home is read-only.
-  Setting `CONDA_PREFIX` to the environment, as above, is how LmProc finds the JVM and the Bio-Formats jar.
+  LmProc takes the JVM and the Bio-Formats jar from the environment whose Python runs (`$ENV/bin/python`, or
+  `$ENV/bin/lmproc`, which starts it); `CONDA_PREFIX` is not searched. Setting it as above does no harm, and
+  ImProc 1.2.0 and earlier also looked there.
 - Size memory from the data: a vEmProc `session-read` of a session with about 0.66 billion label voxels needed
   about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc 1.1 uses no GPU.
 - Python environments that keep pip packages outside `site-packages` (on a separate path added only to the

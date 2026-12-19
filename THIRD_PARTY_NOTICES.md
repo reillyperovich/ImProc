@@ -41,9 +41,9 @@ established from these sources is marked **not verified**.
   components, per the Maven POMs inside the jar. The package archive examined had sha256 `a774743df5b3127c482b446d388a1ad689d5318d9df11c1fd177e1144067e2ca`.
 * **Not bundled, not redistributed.** ImProc contains no Bio-Formats code and no jar. The user installs bftools
   separately: it is pinned in `environment-lmproc.yml` and conda downloads it from bioconda. `lmproc/bf.py` locates
-  the jar at run time (environment variable `LMPROC_BF_JAR`, else the active conda environment). It calls Bio-Formats
-  in-process through JPype (`lmproc/bf.py`, `lmproc/convert.py`, `lmproc/cli.py`; the `java.*`, `loci.*` and `ome.*`
-  imports in those files are JPype views of the Java classes, not Python packages).
+  the jar at run time (environment variable `LMPROC_BF_JAR`, else a fixed place in the environment whose Python
+  runs). It calls Bio-Formats in-process through JPype (`lmproc/bf.py`, `lmproc/convert.py`, `lmproc/cli.py`; the
+  `java.*`, `loci.*` and `ome.*` imports in those files are JPype views of the Java classes, not Python packages).
 * **Which features need it.**
   * The light-microscopy pipeline command `python -m lmproc` needs it. Every run starts the Java virtual machine
     with Bio-Formats (`lmproc/cli.py`) and records the Bio-Formats version. Bio-Formats is used directly by the
