@@ -102,8 +102,9 @@ class LocateCase(unittest.TestCase):
         def default_jvm():
             home = os.environ.get("JAVA_HOME")
             for rel in JDK_JVM if home else ():
-                if os.path.isfile(os.path.join(home, rel)):
-                    return os.path.join(home, rel)
+                path = os.path.join(home, *rel.split("/"))      # native separators, as JPype returns the path
+                if os.path.isfile(path):
+                    return path
             return self.system_jvm
 
         fake = types.ModuleType("jpype")
