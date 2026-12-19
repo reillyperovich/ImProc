@@ -245,6 +245,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: check a copy that has the file's original name (the `FileName` in its OME-XML, which is the name
   `convert` gave it).
 
+#### 36. LmProc: on Windows, the search for the Bio-Formats jar can take the jar of another conda environment
+
+- What happens: unless `LMPROC_BF_JAR` is set, `lmproc/bf.py` searches `CONDA_PREFIX`, `sys.prefix`,
+  `sys.base_prefix`, the interpreter's folder and the folder above it, and in each tries the recursive pattern
+  `**/bioformats_package.jar` after a few fixed places. In a conda environment on Windows, `python.exe` sits at the
+  root of the environment, so the folder above it holds the other environments or is the root of a drive, and the
+  jar of another environment can be taken. `CONDA_PREFIX` (the activated environment, which is not the one running
+  when Python is started by its path) and `sys.base_prefix` (for a virtual environment, the installation it was made
+  from) can also point outside the environment that runs ImProc.
+- What the user sees: in an environment without `bftools` (a pip installation, for example), `python -m lmproc` and
+  the LmProc part of `python -m improc quickstart` run, instead of reporting that Java and Bio-Formats are missing,
+  with a jar whose Bio-Formats version can differ from the pinned 8.0.0. Nothing warns. The jar used and its version
+  are recorded under `versions` in `run_config.used.yaml` of each run (`bioformats_jar`, `bioformats`). On a large
+  drive the search itself can take a long time.
+- Present since 1.0.0; found in 1.2.0 ([issue 30](https://github.com/reillyperovich/ImProc/issues/30)).
+- Until fixed: set `LMPROC_BF_JAR` (and `LMPROC_JVM`, the JVM library `jvm.dll`, `libjvm.so` or `libjvm.dylib`) to
+  the files you mean, or run ImProc in a conda environment created from `environment-lmproc.yml` and activated, so
+  that its own jar is found first. To check a run, read `bioformats_jar` in its `run_config.used.yaml`.
+- Fixed for the next release: only fixed places inside the environment that runs Python are searched, and a variable
+  that names no file is an error (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

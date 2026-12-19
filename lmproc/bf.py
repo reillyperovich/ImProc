@@ -21,7 +21,23 @@ WHAT IS GUARANTEED
 
 VERSION
     The Bio-Formats version actually used is returned by `bf_version()` and is
-    written into every conversion report and the run manifest.
+    written into every conversion report and the run manifest, with the path
+    of the jar (`bioformats_jar`).
+
+WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
+    1. The environment variables LMPROC_BF_JAR (bioformats_package.jar) and
+       LMPROC_JVM (jvm.dll, libjvm.so or libjvm.dylib). A variable that is set
+       but names no file is an error (FileNotFoundError), never passed over.
+    2. Otherwise only fixed places inside the environment that runs this
+       Python (sys.prefix), listed in _JAR_PATHS and _JVM_PATHS, in that
+       order. Nothing outside that environment is searched and no pattern is
+       recursive, so the jar or JVM of another environment is never taken.
+    3. For the JVM only: JPype's default (JAVA_HOME, then the system's Java).
+    Up to 1.2.0 the search also covered CONDA_PREFIX, sys.base_prefix, the
+    interpreter's folder and the folder above it, with a recursive pattern for
+    the jar. On Windows conda the folder above python.exe holds the other
+    environments, or is a drive root, so the jar of another environment could
+    be taken (public issue 30).
 """
 from __future__ import annotations
 
@@ -40,45 +56,107 @@ _PIXEL_TYPES = {
 }
 
 
-def _candidate_prefixes():
-    """Conda prefixes to search for the bioformats jar and the JVM."""
-    out = []
-    for p in (os.environ.get("CONDA_PREFIX"), sys.prefix, sys.base_prefix,
-              os.path.dirname(os.path.dirname(sys.executable)),
-              os.path.dirname(sys.executable)):
-        if p and p not in out:
-            out.append(p)
-    return out
+# Places of the Bio-Formats jar and of the JVM library inside a conda environment, relative to its prefix, tried in
+# this order; the first that exists is used. Each is a fixed path or a wildcard within one folder name; none is
+# recursive ('**' is never used). bioconda's `bftools` (noarch, pinned in environment-lmproc.yml) installs
+# bin/bioformats_package.jar on every platform, Windows included; older builds used share/bftools-<version>/.
+# conda-forge's `openjdk` installs Library/lib/jvm/... on Windows and lib/jvm/... on Linux and macOS.
+_JAR_PATHS = ("bin/bioformats_package.jar",
+              "Library/bin/bioformats_package.jar",
+              "share/bftools*/bioformats_package.jar")
+_JVM_PATHS = ("Library/lib/jvm/bin/server/jvm.dll",
+              "lib/jvm/lib/server/libjvm.so",
+              "lib/jvm/lib/server/libjvm.dylib",
+              "lib/server/libjvm.so")
+
+
+def _candidate_prefixes() -> list:
+    """The prefixes searched for the jar and the JVM when no environment variable names them: the prefix of the
+    environment that runs this Python (sys.prefix), and nothing else.
+
+    Not searched since the fix of KNOWN_ISSUES 36 (all were searched up to 1.2.0):
+      * the folder above the interpreter's folder: on Windows conda, python.exe sits at the root of the environment,
+        so that folder holds the other environments or is the root of a drive;
+      * the interpreter's folder itself (sys.prefix on Windows conda; <prefix>/bin on Linux and macOS);
+      * CONDA_PREFIX: the activated environment, which is not the one running when Python is started by its path;
+      * sys.base_prefix: for a virtual environment, the installation it was made from.
+    A jar or JVM anywhere else is named with LMPROC_BF_JAR / LMPROC_JVM."""
+    return [sys.prefix] if sys.prefix else []
+
+
+def _named_by_env(var: str, what: str):
+    """The file named by environment variable `var`; None if the variable is unset or empty. A variable that names no
+    file raises FileNotFoundError: that file was asked for, and taking another one instead would be silent."""
+    value = os.environ.get(var)
+    if not value:
+        return None
+    if not os.path.isfile(value):
+        raise FileNotFoundError(f"{var} is set to {value!r}, which is not a file. Set it to the path of {what}, or "
+                                f"unset it to use the one in the environment that runs Python ({sys.prefix}).")
+    return value
+
+
+def _first_in(prefix: str, patterns) -> str | None:
+    """The first existing file among `patterns` (relative paths, each a fixed path or a wildcard within one folder
+    name) under `prefix`, normalised; None if there is none. The prefix is escaped, so that a folder name holding
+    '[', '*' or '?' is taken literally, and the matches of one wildcard are taken in sorted order, so that the
+    choice does not depend on the order in which the file system lists them. Never recursive."""
+    for pat in patterns:
+        for hit in sorted(glob.glob(os.path.join(glob.escape(prefix), pat))):
+            if os.path.isfile(hit):
+                return os.path.normpath(hit)
+    return None
+
+
+def _first_in_prefixes(patterns) -> str | None:
+    """The first existing file among `patterns` in the candidate prefixes (_candidate_prefixes)."""
+    for pre in _candidate_prefixes():
+        hit = _first_in(pre, patterns)
+        if hit:
+            return hit
+    return None
+
+
+def _same_folder(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _not_taken_hint(patterns, var: str) -> str:
+    """For the error text only: a sentence naming a match in the activated conda environment (CONDA_PREFIX) when
+    that is not the environment that runs Python, else ''. Such a file is never used."""
+    other = os.environ.get("CONDA_PREFIX")
+    if not other or not sys.prefix or _same_folder(other, sys.prefix):
+        return ""
+    hit = _first_in(other, patterns)
+    if not hit:
+        return ""
+    return (f" The activated conda environment ({other}) has one ({hit}), but it is not the environment that runs "
+            f"Python and is not used: set {var} to it, or run the Python of that environment.")
 
 
 def find_bioformats_jar() -> str:
-    """Locate bioformats_package.jar (env var LMPROC_BF_JAR wins)."""
-    env = os.environ.get("LMPROC_BF_JAR")
-    if env and os.path.isfile(env):
+    """Locate bioformats_package.jar: LMPROC_BF_JAR if set, else a fixed place inside sys.prefix (_JAR_PATHS)."""
+    env = _named_by_env("LMPROC_BF_JAR", "bioformats_package.jar")
+    if env:
         return env
-    for pre in _candidate_prefixes():
-        for pat in ("bin/bioformats_package.jar", "Library/bin/bioformats_package.jar",
-                    "share/bftools*/bioformats_package.jar", "**/bioformats_package.jar"):
-            hits = glob.glob(os.path.join(pre, pat), recursive=True)
-            if hits:
-                return hits[0]
+    hit = _first_in_prefixes(_JAR_PATHS)
+    if hit:
+        return hit
     raise FileNotFoundError(
-        "bioformats_package.jar not found. Install bftools (conda env file "
-        "environment-lmproc.yml) or set LMPROC_BF_JAR to the jar path.")
+        f"bioformats_package.jar not found in the environment that runs Python ({sys.prefix}; looked in "
+        f"{', '.join(_JAR_PATHS)}). Install bftools into this environment (conda env file environment-lmproc.yml) "
+        "or set LMPROC_BF_JAR to the jar path." + _not_taken_hint(_JAR_PATHS, "LMPROC_BF_JAR"))
 
 
 def find_jvm() -> str:
-    """Locate the JVM shared library (conda openjdk first, then JPype default)."""
-    env = os.environ.get("LMPROC_JVM")
-    if env and os.path.isfile(env):
+    """Locate the JVM shared library: LMPROC_JVM if set, else a fixed place inside sys.prefix (_JVM_PATHS, conda's
+    openjdk), else JPype's default (JAVA_HOME, then the system's Java)."""
+    env = _named_by_env("LMPROC_JVM", "the JVM library (jvm.dll, libjvm.so or libjvm.dylib)")
+    if env:
         return env
-    pats = ["Library/lib/jvm/bin/server/jvm.dll", "lib/jvm/lib/server/libjvm.so",
-            "lib/jvm/lib/server/libjvm.dylib", "lib/server/libjvm.so"]
-    for pre in _candidate_prefixes():
-        for pat in pats:
-            p = os.path.join(pre, pat)
-            if os.path.isfile(p):
-                return p
+    hit = _first_in_prefixes(_JVM_PATHS)
+    if hit:
+        return hit
     import jpype
     return jpype.getDefaultJVMPath()
 

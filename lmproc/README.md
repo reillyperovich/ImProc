@@ -85,8 +85,10 @@ python -m unittest discover -s tests/lmproc
 
 All commands are run from the repository root. The tests (267: 201 for the core package, 66 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
-Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both in the conda
-environment; the environment variables `LMPROC_BF_JAR` and `LMPROC_JVM` point it elsewhere.
+Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
+fixed places in the conda environment whose Python runs (never in another environment); the environment variables
+`LMPROC_BF_JAR` and `LMPROC_JVM` point it elsewhere (`docs/INSTALL.md`, "Java and Bio-Formats for a pip
+installation").
 
 If Python is started in safe-path mode (environment variable `PYTHONSAFEPATH` set, or option `-P`), the current folder
 is not searched for packages and `python -m lmproc` reports "No module named lmproc". Set `PYTHONPATH` to the

@@ -91,7 +91,8 @@ the conversion time) differ by design. The OME-TIFF's `UUID` is derived from the
 version (since 1.2.0; random before).
 
 Environment variables: `LMPROC_BF_JAR` (path of `bioformats_package.jar`) and `LMPROC_JVM` (path of the JVM library)
-override the search in the conda environment (`lmproc/bf.py`).
+override the search, which looks only at fixed places in the environment whose Python runs (`lmproc/bf.py`; order in
+`docs/INSTALL.md`, "Java and Bio-Formats for a pip installation"). A variable that names no file is an error.
 
 ## 3. Steps
 
