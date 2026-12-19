@@ -3,6 +3,18 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- Zenodo DOI of version 1.2.0, [10.5281/zenodo.25260313](https://doi.org/10.5281/zenodo.25260313), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`. `NOTICE` now gives version 1.2.0 in its citation
+  (it still named 1.1.0).
+
+### Changed
+- `README.md` shows one DOI badge, that of the all-versions DOI
+  [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971), which always opens the latest version; the
+  second badge, of version 1.0.0, is removed.
+
 ## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
