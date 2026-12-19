@@ -24,30 +24,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   environment without `bftools` (a pip installation, for example) then ran with the jar of another environment,
   whose Bio-Formats version can differ from the pinned 8.0.0, and a large drive could take long to search. Now,
   unless `LMPROC_BF_JAR` and `LMPROC_JVM` name the files, only fixed places inside `sys.prefix` are tried, in this
-  order: for the jar `bin/`, `Library/bin/` and `share/bftools*/`; for the JVM the places of conda's `openjdk`
-  (`Library/lib/jvm/bin/server/jvm.dll`, `lib/jvm/lib/server/libjvm.so`, `lib/jvm/lib/server/libjvm.dylib`,
-  `lib/server/libjvm.so`); then, for the JVM only, JPype's default (`JAVA_HOME`, then the system's Java). No
-  pattern is recursive, the prefix is matched literally even when its name holds `[`, `*` or `?`, and the matches
-  of `share/bftools*/` are taken in sorted order. What changes for a run:
+  order: for the jar `bin/` (where every bioconda build of `bftools` puts it), `Library/bin/` and
+  `share/bftools*/`; for the JVM the places of conda-forge's `openjdk` (`Library/lib/jvm/bin/server/jvm.dll`,
+  `lib/jvm/lib/server/libjvm.so`, `lib/jvm/lib/server/libjvm.dylib`), then those of `openjdk` builds made before
+  July 2022, which put the JDK into the environment itself (`Library/bin/server/jvm.dll`, `lib/server/libjvm.so`,
+  `lib/server/libjvm.dylib`). Then, for the JVM only, JPype's default (`JAVA_HOME`, then the system's Java), unless
+  it lies inside another conda environment: activating a conda environment that has `openjdk` sets `JAVA_HOME` to
+  that environment's Java, which is now refused, with a message that names it, when ImProc runs from a different
+  environment. No pattern is recursive, the prefix is matched literally even when its name holds `[`, `*` or `?`,
+  and the matches of `share/bftools*/` are taken in sorted order. What changes for a run:
   - In an environment created from `environment-lmproc.yml` and run with its own Python: nothing; its own jar and
     JVM are used, as before.
   - In an environment without `bftools`: `python -m lmproc` and `python -m lmproc verify` stop with exit code 2
     ("could not start", nothing run), and `python -m improc quickstart --arm lm` reports LmProc as not run in this
     environment, where they ran with the jar of another environment. If the activated conda environment has a jar,
     the message names it and says that it is not used.
+  - In an environment without `openjdk`, while another conda environment that has it is activated: the same, where
+    they ran with the Java of the activated environment. A system Java (outside every conda environment) is still
+    used.
   - An `LMPROC_BF_JAR` or `LMPROC_JVM` that names no file (or a folder) stops with exit code 2; before, it was
     passed over and the search went on.
-  - A virtual environment made from a conda environment no longer takes that environment's jar: set
-    `LMPROC_BF_JAR`.
+  - A virtual environment made from a conda environment no longer takes that environment's jar or Java: set
+    `LMPROC_BF_JAR` and `LMPROC_JVM`.
 
-  The jar used and its Bio-Formats version stay recorded under `versions` in `run_config.used.yaml`
-  (`bioformats_jar`, `bioformats`); the path is now written normalised. Documented in `docs/INSTALL.md` ("Java and
-  Bio-Formats for a pip installation", lookup order; note on `CONDA_PREFIX` for Linux and Slurm clusters),
-  `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` and `THIRD_PARTY_NOTICES.md`. Tests:
-  `tests/lmproc/test_bf_locate.py` (15 tests: Windows conda and POSIX layouts, another environment's jar under the
-  folder above the interpreter, under a drive-like root, in `CONDA_PREFIX` and in `sys.base_prefix`, the order of the
-  places, no recursive pattern and no recursive glob, a prefix with glob characters, the environment variables); 11
-  of them fail with the search of 1.2.0.
+  What a run used is recorded under `versions` in `run_config.used.yaml` and in `<name>.verify.json` of
+  `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype)
+  and `java_home` (the home folder of the Java that ran), beside `java` (its version; until now only in
+  `run_config.used.yaml`). A path found inside `sys.prefix` is written normalised; one named by `LMPROC_BF_JAR` or
+  `LMPROC_JVM`, or given by JPype, is written as it comes.
+  Documented in `docs/INSTALL.md` ("Java and Bio-Formats for a pip installation", lookup order; note on
+  `CONDA_PREFIX` for Linux and Slurm clusters), `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` and
+  `THIRD_PARTY_NOTICES.md`. Tests: `tests/lmproc/test_bf_locate.py` (24 tests: Windows conda and POSIX layouts,
+  another environment's jar under the folder above the interpreter, under a drive-like root, in `CONDA_PREFIX` and
+  in `sys.base_prefix`; the `JAVA_HOME` of an activated other environment or of the base of a virtual environment,
+  refused, and used when `LMPROC_JVM` names it; a `JAVA_HOME` inside the running environment and a system Java,
+  used; the order of the jar places and of all six JVM places; no recursive pattern and no recursive glob; a prefix
+  with glob characters; the environment variables, a folder among them; exit code 2 of `python -m lmproc` and of
+  `python -m lmproc verify` when a variable names no file). On Linux, 18 of the 24 fail with the code of 1.2.0.
 
 ## 1.2.0 - 2026-12-15
 

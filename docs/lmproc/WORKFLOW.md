@@ -92,7 +92,9 @@ version (since 1.2.0; random before).
 
 Environment variables: `LMPROC_BF_JAR` (path of `bioformats_package.jar`) and `LMPROC_JVM` (path of the JVM library)
 override the search, which looks only at fixed places in the environment whose Python runs (`lmproc/bf.py`; order in
-`docs/INSTALL.md`, "Java and Bio-Formats for a pip installation"). A variable that names no file is an error.
+`docs/INSTALL.md`, "Java and Bio-Formats for a pip installation"), then, for the JVM only, at JPype's default
+(`JAVA_HOME`, then the system's Java) unless that Java lies inside another conda environment. A variable that names
+no file is an error.
 
 ## 3. Steps
 

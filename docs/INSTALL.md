@@ -140,17 +140,26 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
 1. The environment variables `LMPROC_BF_JAR` (path to `bioformats_package.jar`) and `LMPROC_JVM` (path to the JVM
    library, `jvm.dll`, `libjvm.so` or `libjvm.dylib`). A variable that is set but names no file stops the command
    with an error (exit code 2, nothing run); it is never passed over.
-2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else: for the jar
-   `bin/bioformats_package.jar`, `Library/bin/bioformats_package.jar` and `share/bftools*/bioformats_package.jar`;
-   for the JVM `Library/lib/jvm/bin/server/jvm.dll` (Windows), `lib/jvm/lib/server/libjvm.so` (Linux) and
-   `lib/jvm/lib/server/libjvm.dylib` (macOS). The first that exists is used.
-3. For the JVM only: JPype's default JVM (`JAVA_HOME`, then the system's Java).
+2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else, in this
+   order; the first that exists is used.
+   - Jar: `bin/bioformats_package.jar` (where every bioconda build of `bftools` puts it, on Windows too), then
+     `Library/bin/bioformats_package.jar` and `share/bftools*/bioformats_package.jar`.
+   - JVM, as conda-forge's `openjdk` installs it: `Library/lib/jvm/bin/server/jvm.dll` (Windows),
+     `lib/jvm/lib/server/libjvm.so` (Linux) and `lib/jvm/lib/server/libjvm.dylib` (macOS); then the places of
+     `openjdk` builds made before July 2022, which put the JDK into the environment itself:
+     `Library/bin/server/jvm.dll`, `lib/server/libjvm.so` and `lib/server/libjvm.dylib`.
+3. For the JVM only: JPype's default JVM (`JAVA_HOME`, then the system's Java), unless it lies inside another conda
+   environment. Activating a conda environment that has `openjdk` sets `JAVA_HOME` to that environment's Java, so
+   that Java is refused, with a message that names it, when ImProc runs from a different environment; set
+   `LMPROC_JVM` to use it anyway. A Java outside every conda environment (a system Java) is used.
 
 The activated conda environment (`CONDA_PREFIX`), the installation a virtual environment was made from, and the
-folders around the interpreter are not searched, so the jar of another environment is never taken
-([KNOWN_ISSUES.md](../KNOWN_ISSUES.md), entry 36; ImProc up to 1.2.0 searched them). The jar actually used, and its
-Bio-Formats version, are recorded under `versions` in `run_config.used.yaml` of each run (`bioformats_jar`,
-`bioformats`). The simplest way to provide both is to install them into the same conda environment as ImProc:
+folders around the interpreter are not searched, so the jar or JVM of another environment is used only when
+`LMPROC_BF_JAR` or `LMPROC_JVM` names it ([KNOWN_ISSUES.md](../KNOWN_ISSUES.md), entry 36; ImProc up to 1.2.0
+searched them). What a run used is recorded under `versions` in its `run_config.used.yaml`: `bioformats_jar` and
+`bioformats` (the jar and its Bio-Formats version), `jvm` (the JVM library given to JPype), and `java` and
+`java_home` (the version and home folder of the Java that ran). The simplest way to provide both is to install them
+into the same conda environment as ImProc:
 
 ```bat
 conda install -c conda-forge -c bioconda openjdk=17 bftools=8.0.0

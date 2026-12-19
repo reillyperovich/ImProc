@@ -22,7 +22,8 @@ WHAT IS GUARANTEED
 VERSION
     The Bio-Formats version actually used is returned by `bf_version()` and is
     written into every conversion report and the run manifest, with the path
-    of the jar (`bioformats_jar`).
+    of the jar (`bioformats_jar`), the JVM library given to JPype (`jvm`) and
+    the home folder of the Java that runs (`java_home`).
 
 WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
     1. The environment variables LMPROC_BF_JAR (bioformats_package.jar) and
@@ -31,8 +32,15 @@ WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
     2. Otherwise only fixed places inside the environment that runs this
        Python (sys.prefix), listed in _JAR_PATHS and _JVM_PATHS, in that
        order. Nothing outside that environment is searched and no pattern is
-       recursive, so the jar or JVM of another environment is never taken.
-    3. For the JVM only: JPype's default (JAVA_HOME, then the system's Java).
+       recursive.
+    3. For the JVM only: JPype's default (JAVA_HOME, then the system's Java),
+       unless that JVM lies inside another conda environment (the nearest
+       folder above it that holds `conda-meta` is not sys.prefix), which is
+       refused (FileNotFoundError). An activated conda environment with
+       openjdk sets JAVA_HOME to its own JVM, so without this check running
+       another environment by its path would use that environment's Java.
+    So the jar or JVM of another conda environment is taken only when an
+    environment variable of step 1 names it.
     Up to 1.2.0 the search also covered CONDA_PREFIX, sys.base_prefix, the
     interpreter's folder and the folder above it, with a recursive pattern for
     the jar. On Windows conda the folder above python.exe holds the other
@@ -58,16 +66,24 @@ _PIXEL_TYPES = {
 
 # Places of the Bio-Formats jar and of the JVM library inside a conda environment, relative to its prefix, tried in
 # this order; the first that exists is used. Each is a fixed path or a wildcard within one folder name; none is
-# recursive ('**' is never used). bioconda's `bftools` (noarch, pinned in environment-lmproc.yml) installs
-# bin/bioformats_package.jar on every platform, Windows included; older builds used share/bftools-<version>/.
-# conda-forge's `openjdk` installs Library/lib/jvm/... on Windows and lib/jvm/... on Linux and macOS.
+# recursive ('**' is never used).
+# Jar: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0; 8.0.0 is pinned in environment-lmproc.yml)
+# installs bin/bioformats_package.jar, on Windows too. Library/bin/ and share/bftools*/ are kept from the search of
+# 1.2.0 for a jar placed there by hand; no bioconda build uses them.
+# JVM: conda-forge's `openjdk` installs the JDK under Library/lib/jvm (Windows) or lib/jvm (Linux, macOS), and its
+# activation sets JAVA_HOME there; builds made before 2022-07 (openjdk 11 and 17 included) installed it into the
+# prefix itself (JAVA_HOME = <prefix>\Library on Windows, <prefix> on Linux and macOS), hence the last three places.
 _JAR_PATHS = ("bin/bioformats_package.jar",
               "Library/bin/bioformats_package.jar",
               "share/bftools*/bioformats_package.jar")
 _JVM_PATHS = ("Library/lib/jvm/bin/server/jvm.dll",
               "lib/jvm/lib/server/libjvm.so",
               "lib/jvm/lib/server/libjvm.dylib",
-              "lib/server/libjvm.so")
+              "Library/bin/server/jvm.dll",
+              "lib/server/libjvm.so",
+              "lib/server/libjvm.dylib")
+_JVM_PATH = None       # the JVM library and jar that start_jvm gave to JPype; None until it starts the JVM
+_JAR_PATH = None
 
 
 def _candidate_prefixes() -> list:
@@ -148,9 +164,23 @@ def find_bioformats_jar() -> str:
         "or set LMPROC_BF_JAR to the jar path." + _not_taken_hint(_JAR_PATHS, "LMPROC_BF_JAR"))
 
 
+def _conda_env_of(path: str) -> str | None:
+    """The conda environment that holds `path`: the nearest folder above it that has a `conda-meta` folder (every
+    conda, mamba or micromamba environment has one, the base installation included); None if there is none."""
+    folder = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.isdir(os.path.join(folder, "conda-meta")):
+            return folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return None
+        folder = parent
+
+
 def find_jvm() -> str:
     """Locate the JVM shared library: LMPROC_JVM if set, else a fixed place inside sys.prefix (_JVM_PATHS, conda's
-    openjdk), else JPype's default (JAVA_HOME, then the system's Java)."""
+    openjdk), else JPype's default (JAVA_HOME, then the system's Java) unless that one lies inside another conda
+    environment, which raises FileNotFoundError."""
     env = _named_by_env("LMPROC_JVM", "the JVM library (jvm.dll, libjvm.so or libjvm.dylib)")
     if env:
         return env
@@ -158,7 +188,15 @@ def find_jvm() -> str:
     if hit:
         return hit
     import jpype
-    return jpype.getDefaultJVMPath()
+    default = jpype.getDefaultJVMPath()
+    owner = _conda_env_of(default) if default else None
+    if owner and not (sys.prefix and _same_folder(owner, sys.prefix)):
+        raise FileNotFoundError(
+            f"No JVM in the environment that runs Python ({sys.prefix}; looked in {', '.join(_JVM_PATHS)}), and the "
+            f"one JPype would use ({default}; JAVA_HOME={os.environ.get('JAVA_HOME')!r}) belongs to another conda "
+            f"environment ({owner}), so it is not used. Install openjdk into this environment (conda env file "
+            "environment-lmproc.yml) or set LMPROC_JVM to the JVM library.")
+    return default
 
 
 def start_jvm(max_heap: str = "1g") -> None:
@@ -169,19 +207,28 @@ def start_jvm(max_heap: str = "1g") -> None:
     if jpype.isJVMStarted():
         _JVM_STARTED = True
         return
-    jpype.startJVM(find_jvm(), f"-Xmx{max_heap}", "-Djava.awt.headless=true",
-                   classpath=[find_bioformats_jar()])
+    global _JVM_PATH, _JAR_PATH
+    jvm, jar = find_jvm(), find_bioformats_jar()
+    jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    _JVM_PATH, _JAR_PATH = jvm, jar
     from loci.common import DebugTools
     DebugTools.setRootLevel("ERROR")      # Bio-Formats log noise off
     _JVM_STARTED = True
 
 
 def bf_version() -> dict:
+    """Bio-Formats version and revision, the jar and the JVM library given to JPype (`jvm`: None if the JVM was
+    started outside start_jvm; the jar is then the one the search finds now) and the running Java's version and home
+    folder (system properties java.version and java.home)."""
     start_jvm()
     from loci.formats import FormatTools
+    from java.lang import System
     return {"bioformats": str(FormatTools.VERSION),
             "bioformats_revision": str(FormatTools.VCS_REVISION),
-            "bioformats_jar": find_bioformats_jar()}
+            "bioformats_jar": _JAR_PATH or find_bioformats_jar(),
+            "jvm": _JVM_PATH,
+            "java": str(System.getProperty("java.version")),
+            "java_home": str(System.getProperty("java.home"))}
 
 
 def jstr(x):
