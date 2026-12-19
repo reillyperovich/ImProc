@@ -5,21 +5,30 @@ tests/lmproc/test_bf_locate.py -- where lmproc/bf.py takes the Bio-Formats jar a
 
 What is tested (offline; no Java is started; every folder and file is an empty file made in a temporary folder)
     find_bioformats_jar() and find_jvm() take a file named by LMPROC_BF_JAR / LMPROC_JVM, else only a fixed place
-    inside the environment that runs Python (sys.prefix), else (JVM only) JPype's default:
+    inside the environment that runs Python (sys.prefix), else (JVM only) JPype's default unless it lies inside
+    another conda environment:
     * Windows conda layout (<root>/envs/<env>/python.exe): the jar of ANOTHER environment under the folder above
       the interpreter, under a drive-like root, in CONDA_PREFIX or in sys.base_prefix is never taken; with no jar
       in the running environment the search fails and its message names the activated environment's jar as not used;
     * POSIX layout (<prefix>/bin/python): bin/ is found; a jar deeper in the prefix is not (no recursive search);
-    * the order of _JAR_PATHS (bin/, Library/bin/, share/bftools*/), sorted matches of the wildcard, a prefix whose
-      name holds glob characters;
+      a virtual environment does not take the jar of its base installation;
+    * the order of _JAR_PATHS (bin/, Library/bin/, share/bftools*/) and of _JVM_PATHS (current and pre-2022 openjdk
+      layouts), sorted matches of the wildcard, a prefix whose name holds glob characters;
+    * JPype's default JVM (JAVA_HOME, emulated by a fake jpype module): refused when it lies inside another conda
+      environment (an activated one, or the base installation of a virtual environment), used when it lies inside
+      the running environment or outside every conda environment (a system Java);
     * no pattern holds '**' and glob.glob is never called with recursive=True;
-    * an environment variable that names no file is an error, an empty one counts as unset, one that names a file
-      wins over the running environment.
-How to run (repository root, environment-lmproc.yml; needs only numpy, which lmproc/bf.py imports)
+    * an environment variable that names no file (or a folder) is an error, an empty one counts as unset, one that
+      names a file wins over the running environment;
+    * `python -m lmproc` and `python -m lmproc verify` end with exit code 2 ("could not start") when LMPROC_BF_JAR
+      or LMPROC_JVM names no file (needs JPype; the JVM is not started: JPype's start is replaced).
+How to run (repository root, environment-lmproc.yml; lmproc/bf.py needs only numpy, the command-line tests JPype)
     python -m unittest discover -s tests/lmproc -p test_bf_locate.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import glob
+import io
 import os
 import shutil
 import sys
@@ -28,6 +37,8 @@ import types
 import unittest
 from unittest import mock
 
+import yaml
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
@@ -35,7 +46,10 @@ sys.path.insert(0, REPO)
 from lmproc import bf  # noqa: E402
 
 JAR = "bioformats_package.jar"
-VARS = ("LMPROC_BF_JAR", "LMPROC_JVM", "CONDA_PREFIX")
+VARS = ("LMPROC_BF_JAR", "LMPROC_JVM", "CONDA_PREFIX", "JAVA_HOME")
+# Where a JDK keeps its JVM library, relative to its home folder (JAVA_HOME): JDK 9 and later on Windows, Linux and
+# macOS, and JDK 8 on Linux x86-64. The fake jpype below returns the first that exists, as JPype does with JAVA_HOME.
+JDK_JVM = ("bin/server/jvm.dll", "lib/server/libjvm.so", "lib/server/libjvm.dylib", "jre/lib/amd64/server/libjvm.so")
 
 
 def touch(*parts) -> str:
@@ -51,6 +65,24 @@ def norm(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
 
 
+def inside_conda_env(path: str) -> bool:
+    """True if `path` or a folder above it holds conda-meta (then the JAVA_HOME tests cannot tell environments apart)."""
+    path = os.path.abspath(path)
+    while True:
+        if os.path.isdir(os.path.join(path, "conda-meta")):
+            return True
+        if os.path.dirname(path) == path:
+            return False
+        path = os.path.dirname(path)
+
+
+def conda_env(*parts) -> str:
+    """Create a folder that conda would recognise as an environment (it holds conda-meta) and return its path."""
+    path = os.path.join(*parts)
+    os.makedirs(os.path.join(path, "conda-meta"), exist_ok=True)
+    return path
+
+
 class LocateCase(unittest.TestCase):
     """A temporary root standing for the root of a drive on Windows and an interpreter whose prefix is set per test."""
 
@@ -61,9 +93,22 @@ class LocateCase(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
-        # A fake jpype whose default JVM path is a sentinel, so that find_jvm() never needs JPype or Java.
+        if inside_conda_env(self.root):
+            self.skipTest("the temporary folder lies inside a conda environment")
+        # A system Java outside every conda environment, and a fake jpype whose default JVM is the one under
+        # JAVA_HOME if there is one (as JPype looks there first), else that system Java. No JPype or Java is needed.
+        self.system_jvm = touch(self.root, "usr", "lib", "jvm", "java-17", "lib", "server", "libjvm.so")
+
+        def default_jvm():
+            home = os.environ.get("JAVA_HOME")
+            for rel in JDK_JVM if home else ():
+                path = os.path.join(home, *rel.split("/"))      # native separators, as JPype returns the path
+                if os.path.isfile(path):
+                    return path
+            return self.system_jvm
+
         fake = types.ModuleType("jpype")
-        fake.getDefaultJVMPath = lambda: "JPYPE-DEFAULT"
+        fake.getDefaultJVMPath = default_jvm
         patcher = mock.patch.dict(sys.modules, {"jpype": fake})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -78,7 +123,7 @@ class LocateCase(unittest.TestCase):
 
     def windows_env(self, name: str) -> str:
         """<root>/envs/<name> with python.exe at its root, as conda lays out an environment on Windows."""
-        prefix = os.path.join(self.root, "envs", name)
+        prefix = conda_env(self.root, "envs", name)
         self.run_as(prefix, touch(prefix, "python.exe"))
         return prefix
 
@@ -87,17 +132,16 @@ class WindowsCondaLayout(LocateCase):
 
     def test_jar_of_another_environment_is_not_taken(self):
         """The case of public issue 30: a pip-only environment next to one that has bftools."""
-        other = touch(self.root, "envs", "other", "bin", JAR)
+        other = touch(conda_env(self.root, "envs", "other"), "bin", JAR)
         touch(self.root, "envs", "other", "Library", "lib", "jvm", "bin", "server", "jvm.dll")
-        touch(self.root, "deep", "under", "the", "drive", JAR)       # found by '**' from the drive root up to 1.2.0
         self.windows_env("pip-only")
         with self.assertRaises(FileNotFoundError) as cm:
             bf.find_bioformats_jar()
         self.assertNotIn(norm(other), norm(str(cm.exception)))     # no CONDA_PREFIX: the other env is not named
-        self.assertEqual(bf.find_jvm(), "JPYPE-DEFAULT")            # the other env's JVM is not taken either
+        self.assertEqual(bf.find_jvm(), self.system_jvm)            # the other env's JVM is not taken either
 
     def test_activated_other_environment_is_named_but_not_used(self):
-        other_prefix = os.path.join(self.root, "envs", "other")
+        other_prefix = conda_env(self.root, "envs", "other")
         other = touch(other_prefix, "bin", JAR)
         touch(other_prefix, "Library", "lib", "jvm", "bin", "server", "jvm.dll")
         self.windows_env("pip-only")
@@ -108,15 +152,40 @@ class WindowsCondaLayout(LocateCase):
         self.assertIn("not used", msg)
         self.assertIn(os.path.normpath(other), msg)
         self.assertIn("LMPROC_BF_JAR", msg)
-        self.assertEqual(bf.find_jvm(), "JPYPE-DEFAULT")
+        self.assertEqual(bf.find_jvm(), self.system_jvm)            # JAVA_HOME unset: the system Java
+
+    def test_java_home_of_the_activated_other_environment_is_refused(self):
+        """conda-forge's openjdk sets JAVA_HOME=%CONDA_PREFIX%\\Library\\lib\\jvm when its environment is activated."""
+        other_prefix = conda_env(self.root, "envs", "other")
+        other_jvm = touch(other_prefix, "Library", "lib", "jvm", "bin", "server", "jvm.dll")
+        self.windows_env("pip-only")
+        os.environ["CONDA_PREFIX"] = other_prefix
+        os.environ["JAVA_HOME"] = os.path.join(other_prefix, "Library", "lib", "jvm")
+        with self.assertRaises(FileNotFoundError) as cm:
+            bf.find_jvm()
+        msg = str(cm.exception)
+        self.assertIn(other_jvm, msg)
+        self.assertIn("not used", msg)
+        self.assertIn("LMPROC_JVM", msg)
+        os.environ["LMPROC_JVM"] = other_jvm                         # named on purpose: used
+        self.assertEqual(bf.find_jvm(), other_jvm)
 
     def test_base_prefix_is_not_searched(self):
-        base = os.path.join(self.root, "base")
+        base = conda_env(self.root, "base")
         touch(base, "bin", JAR)
         prefix = os.path.join(self.root, "venv")
         self.run_as(prefix, touch(prefix, "Scripts", "python.exe"), base_prefix=base)
         with self.assertRaises(FileNotFoundError):
             bf.find_bioformats_jar()
+
+    def test_java_home_in_the_base_of_a_virtual_environment_is_refused(self):
+        base = conda_env(self.root, "base")
+        touch(base, "Library", "lib", "jvm", "bin", "server", "jvm.dll")
+        prefix = os.path.join(self.root, "venv")                     # a venv has no conda-meta
+        self.run_as(prefix, touch(prefix, "Scripts", "python.exe"), base_prefix=base)
+        os.environ["JAVA_HOME"] = os.path.join(base, "Library", "lib", "jvm")
+        with self.assertRaises(FileNotFoundError):
+            bf.find_jvm()
 
     def test_own_environment_wins_over_every_other(self):
         touch(self.root, "envs", "other", "bin", JAR)
@@ -139,7 +208,7 @@ class PosixLayout(LocateCase):
 
     def setUp(self):
         super().setUp()
-        self.prefix = os.path.join(self.root, "envs", "lmproc")
+        self.prefix = conda_env(self.root, "envs", "lmproc")
         self.run_as(self.prefix, touch(self.prefix, "bin", "python"))
 
     def test_bin_is_found(self):
@@ -168,6 +237,47 @@ class PosixLayout(LocateCase):
         os.makedirs(os.path.join(self.prefix, "bin", JAR))
         with self.assertRaises(FileNotFoundError):
             bf.find_bioformats_jar()
+
+    def test_order_of_jvm_places(self):
+        """Current openjdk layouts first, then the pre-2022 layouts (JDK in the prefix itself); each one is found."""
+        made = [touch(self.prefix, *rel.split("/")) for rel in bf._JVM_PATHS]
+        for path in made:
+            self.assertEqual(norm(bf.find_jvm()), norm(path))
+            os.remove(path)
+        self.assertEqual(bf.find_jvm(), self.system_jvm)
+
+    def test_java_home_of_the_activated_other_environment_is_refused(self):
+        """conda-forge's openjdk sets JAVA_HOME=$CONDA_PREFIX/lib/jvm when its environment is activated."""
+        other_prefix = conda_env(self.root, "envs", "other")
+        touch(other_prefix, "lib", "jvm", "lib", "server", "libjvm.so")
+        os.environ["CONDA_PREFIX"] = other_prefix
+        os.environ["JAVA_HOME"] = os.path.join(other_prefix, "lib", "jvm")
+        with self.assertRaises(FileNotFoundError) as cm:
+            bf.find_jvm()
+        self.assertIn(other_prefix, str(cm.exception))
+
+    def test_java_home_inside_the_running_environment_is_used(self):
+        """A JDK layout that _JVM_PATHS does not list (JDK 8), inside the running environment: JPype's default."""
+        own = touch(self.prefix, "jre", "lib", "amd64", "server", "libjvm.so")
+        os.environ["JAVA_HOME"] = self.prefix
+        self.assertEqual(norm(bf.find_jvm()), norm(own))
+
+    def test_system_java_is_used(self):
+        """A JAVA_HOME outside every conda environment (a system Java, set on purpose) is used."""
+        jdk = os.path.join(self.root, "opt", "jdk-17")
+        jvm = touch(jdk, "lib", "server", "libjvm.so")
+        os.environ["JAVA_HOME"] = jdk
+        self.assertEqual(norm(bf.find_jvm()), norm(jvm))
+
+    def test_virtual_environment_does_not_take_the_jar_of_its_base(self):
+        base = conda_env(self.root, "base")
+        touch(base, "bin", JAR)
+        touch(base, "lib", "jvm", "lib", "server", "libjvm.so")
+        venv = os.path.join(self.root, "venv")
+        self.run_as(venv, touch(venv, "bin", "python"), base_prefix=base)
+        with self.assertRaises(FileNotFoundError):
+            bf.find_bioformats_jar()
+        self.assertEqual(bf.find_jvm(), self.system_jvm)
 
 
 class GlobSafety(LocateCase):
@@ -234,12 +344,76 @@ class EnvironmentVariables(LocateCase):
         with self.assertRaises(FileNotFoundError) as cm:
             bf.find_jvm()
         self.assertIn("LMPROC_JVM", str(cm.exception))
+        os.environ["LMPROC_JVM"] = os.path.dirname(self.own_jvm)       # a folder is not a JVM library either
+        with self.assertRaises(FileNotFoundError):
+            bf.find_jvm()
 
     def test_empty_variable_counts_as_unset(self):
         os.environ["LMPROC_BF_JAR"] = ""
         os.environ["LMPROC_JVM"] = ""
         self.assertEqual(norm(bf.find_bioformats_jar()), norm(self.own))
         self.assertEqual(norm(bf.find_jvm()), norm(self.own_jvm))
+
+
+def _jpype_missing() -> str:
+    try:
+        import jpype  # noqa: F401
+        import jpype.imports  # noqa: F401
+        return ""
+    except Exception as e:  # noqa: BLE001 - any failure to import JPype = skip
+        return f"JPype unavailable: {e}"
+
+
+@unittest.skipIf(_jpype_missing(), _jpype_missing())
+class CommandLineExitCode(unittest.TestCase):
+    """A variable that names no file stops `python -m lmproc` and `python -m lmproc verify` with exit code 2 before
+    the JVM starts. JPype's own start is replaced (it must never be reached), and JPype is told no JVM runs yet, so
+    that the search runs even when an earlier test of this process started the JVM."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="bf_cli_")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        env = {k: v for k, v in os.environ.items() if k not in VARS}
+        for patcher in (mock.patch.dict(os.environ, env, clear=True),
+                        mock.patch("jpype.isJVMStarted", return_value=False),
+                        mock.patch("jpype.startJVM", side_effect=AssertionError("the JVM must not start"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_main(self, main, argv):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = main(argv)
+        return code, err.getvalue()
+
+    def test_lmproc_run_with_lmproc_bf_jar_naming_no_file(self):
+        from lmproc import cli
+        with open(os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml"), encoding="utf8") as fh:
+            cfg = yaml.safe_load(fh)
+        os.makedirs(os.path.join(self.tmp, "src"))
+        cfg.update(sources=[os.path.join(self.tmp, "src")], output_root=os.path.join(self.tmp, "out"),
+                   work_dir=os.path.join(self.tmp, "out", "_pipeline"), config_dir=os.path.join(self.tmp, "sessions"),
+                   timezone="Etc/GMT+8")
+        config = os.path.join(self.tmp, "pipeline.yaml")
+        with open(config, "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+        os.environ["LMPROC_JVM"] = os.path.abspath(__file__)          # an existing file: the jar is what fails
+        os.environ["LMPROC_BF_JAR"] = os.path.join(self.tmp, "nowhere", JAR)
+        code, err = self.run_main(cli.main, ["--config", config, "--steps", "catalog"])
+        self.assertEqual(code, 2, err)
+        self.assertIn("could not start", err)
+        self.assertIn("LMPROC_BF_JAR", err)
+
+    def test_lmproc_verify_with_lmproc_jvm_naming_no_file(self):
+        from lmproc import cli
+        src = touch(self.tmp, "src", "a.lif")
+        tif = touch(self.tmp, "converted", "a.ome.tif")
+        os.environ["LMPROC_JVM"] = os.path.join(self.tmp, "nowhere", "jvm.dll")
+        code, err = self.run_main(cli.main, ["verify", "--source", src, "--series", "0", "--ome-tiff", tif,
+                                             "--out", os.path.join(self.tmp, "out")])
+        self.assertEqual(code, 2, err)
+        self.assertIn("could not start", err)
+        self.assertIn("LMPROC_JVM", err)
 
 
 if __name__ == "__main__":
