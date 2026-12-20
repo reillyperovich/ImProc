@@ -98,6 +98,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import time
 
 import numpy as np
@@ -277,6 +278,35 @@ class Projector:
         savez(path, **d, meta=np.bytes_(json.dumps(meta, default=str)))
 
 
+class BackgroundSave:
+    """Projector.save(path, meta) in a thread of its own, so that the checks of the OME-TIFF run meanwhile.
+
+    The file is the one a direct call writes: the same function with the same arrays, which nothing changes
+    once the last plane is read. result() waits for the thread and raises what the save raised, so a file that
+    could not be written stops the series as it did when it was written in line."""
+
+    def __init__(self, proj: "Projector", path: str, meta: dict):
+        self.path, self._error = path, None
+        self._thread = threading.Thread(target=self._run, args=(proj, path, meta), name="lmproc-proj-save")
+        self._thread.start()
+
+    def _run(self, proj, path, meta):
+        try:
+            proj.save(path, meta)
+        except BaseException as e:   # handed to the thread that calls result(); nothing is dropped
+            self._error = e
+
+    def wait(self):
+        """Wait for the thread without raising (for the path on which another error is already on its way)."""
+        self._thread.join()
+
+    def result(self) -> str:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+        return self.path
+
+
 # ---------------------------------------------------------------------------
 # verification: the comparison functions live in lmproc/verify.py (moved there unchanged after 1.1.0). They are
 # imported under their old names, so that `from lmproc.convert import verify_with_tifffile` and the like keep
@@ -356,7 +386,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     stage = os.path.join(os.path.dirname(out_tif), "_staging")
     os.makedirs(stage, exist_ok=True)
     tmp = os.path.join(stage, os.path.basename(out_tif))
-    for p in (tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
+    proj_tmp = os.path.join(stage, base + ".proj.npz")
+    for p in (tmp, proj_tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
         move_aside(p)                       # never delete
 
     # Conversion identifier: the same source files, series and version give the same id, in any run and
@@ -464,38 +495,55 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # One value per axis for the OME-XML, the read-back comparison and the scale bar (lmproc/verify.py), with the
     # source of each value: what enrich_metadata() actually filled decides where the vendor value was written.
     written_px = pixel_sizes_written(info, enrich, filled)
-    want_px = {ax: v["um"] for ax, v in written_px.items()}
-    # dimension order, significant bits, time increment and units of the source, as the file must hold them
-    # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
-    want_facts = expected_pixel_facts(src.pixel_facts(s) if hasattr(src, "pixel_facts") else None, written_px)
-    # check of the write: the OME-XML block on disk is, byte for byte, the text given to the writer
-    write_check = ome_xml_write_check(tmp, xml)
-    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
-                               pixel_facts=want_facts)
-    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
-                                    pixel_facts=want_facts)
-    ver["bioformats_readback"] = ver_bf
-    ver["ome_xml_schema_valid"] = xml_valid
-    ver["ome_xml_write_check"] = write_check
-    # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give the
-    # digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded
-    # as "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
-    uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
-    ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
-    occurrence, n_named = 0, None
-    if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
-        # without a UniqueID, the image is found by the series name and its occurrence among every series of the
-        # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
-        occurrence, n_named = lif_series_occurrence(src, s)
-    second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                  enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)),
-                                  n_series=n_named)
-    ver["second_decoder"] = second
-    # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
-    px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
-    ver["pixel_size_check"] = px_check
-    ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid and write_check["passed"]
-                         and second["passed"] is not False and not px_check["refused"])
+    # proj.npz is written while the file is checked: every plane has been read, so the projections are final,
+    # and compressing them took a large part of the time of a series when it was done after the checks. It goes
+    # to the staging folder and is moved into place below, after the checks and only when it was written.
+    proj_save = BackgroundSave(proj, proj_tmp, {
+        "channels": chans, "bin": proj.f, "size_t": info["size_t"], "size_z": info["size_z"],
+        # pixel sizes exactly as written into the OME-XML, and their source (bioformats,
+        # vendor or none); used for the PNG scale bars and named in their text
+        "physical_size_x_um": written_px["x"]["um"],
+        "physical_size_y_um": written_px["y"]["um"],
+        "physical_size_x_source": written_px["x"]["source"],
+        "physical_size_y_source": written_px["y"]["source"]})
+    try:
+        want_px = {ax: v["um"] for ax, v in written_px.items()}
+        # dimension order, significant bits, time increment and units of the source, as the file must hold them
+        # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
+        want_facts = expected_pixel_facts(src.pixel_facts(s) if hasattr(src, "pixel_facts") else None, written_px)
+        # check of the write: the OME-XML block on disk is, byte for byte, the text given to the writer
+        write_check = ome_xml_write_check(tmp, xml)
+        ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                                   pixel_facts=want_facts)
+        ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                                        pixel_facts=want_facts)
+        ver["bioformats_readback"] = ver_bf
+        ver["ome_xml_schema_valid"] = xml_valid
+        ver["ome_xml_write_check"] = write_check
+        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give
+        # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
+        # recorded as "not compared" with the reason; that neither passes nor fails. A disagreement fails the
+        # conversion.
+        uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
+        ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
+        occurrence, n_named = 0, None
+        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+            # without a UniqueID, the image is found by the series name and its occurrence among every series of the
+            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
+            occurrence, n_named = lif_series_occurrence(src, s)
+        second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
+                                      enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)),
+                                      n_series=n_named)
+        ver["second_decoder"] = second
+        # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
+        px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
+        ver["pixel_size_check"] = px_check
+        ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid and write_check["passed"]
+                             and second["passed"] is not False and not px_check["refused"])
+    except BaseException:
+        proj_save.wait()                    # no thread is left writing when the error of a check leaves here
+        raise
+    proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
     final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
     move_aside(final)                       # an older version is kept, not overwritten
     if not ver["passed"]:
@@ -506,14 +554,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     proj_path = os.path.join(meta_dir, base + ".proj.npz")
     for old in (proj_path, report_path, os.path.join(meta_dir, base + ".original_metadata.json")):
         move_aside(old)                     # --force re-runs keep the previous sidecars
-    proj.save(proj_path, {"channels": chans, "bin": proj.f, "size_t": info["size_t"],
-                          "size_z": info["size_z"],
-                          # pixel sizes exactly as written into the OME-XML, and their source (bioformats,
-                          # vendor or none); used for the PNG scale bars and named in their text
-                          "physical_size_x_um": written_px["x"]["um"],
-                          "physical_size_y_um": written_px["y"]["um"],
-                          "physical_size_x_source": written_px["x"]["source"],
-                          "physical_size_y_source": written_px["y"]["source"]})
+    os.replace(proj_tmp, proj_path)
     om = {"global": src.global_metadata(), "series": src.series_metadata(s)}
     with open(os.path.join(meta_dir, base + ".original_metadata.json"), "w", encoding="utf8") as fh:
         json.dump(om, fh, indent=1, sort_keys=True)

@@ -49,6 +49,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   available; and how to check an installation. "Systems and versions tested" names the second decode of Nikon
   `.nd2` files by `nd2`; "Running on your own files" says how the commands run after a pip installation; "Layout"
   lists `pyproject.toml`, `docs/INSTALL.md`, the workflows and the Linux lock files.
+- LmProc `convert` writes `meta/<base>.proj.npz` while the OME-TIFF is checked, in a thread of its own
+  (`lmproc.convert.BackgroundSave`), and no longer after the checks; compressing the projections took a large part
+  of the time of a large series. No check is removed or changed. The file is the one that was written before: the
+  same call with the same arrays, which nothing changes once the last plane is read. It is written to
+  `tif/_staging/` and moved to `meta/` after the checks, at the place where it was written before. A `proj.npz`
+  that cannot be written stops the series with the same error as before; the difference is that the error now
+  comes before the OME-TIFF is moved out of `_staging`, so no OME-TIFF without a record is left under its final
+  name and an earlier conversion of the series stays as it was. The time saved is at most the time of the checks
+  of the same series; the next series does not start before the file is written. Tests:
+  `tests/lmproc/test_core_failure_reporting.py` (`TestProjectionWrittenDuringTheChecks`, 4 tests).
 
 ### Fixed
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**

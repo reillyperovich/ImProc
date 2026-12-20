@@ -42,6 +42,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import warnings
@@ -700,6 +701,113 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
         self.assertEqual(len(said), 1, logs)
         self.assertIn("no SHA-256", said[0])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestProjectionWrittenDuringTheChecks(unittest.TestCase):
+    """proj.npz is written in a thread of its own while the OME-TIFF is checked. The file is the one a direct
+    call writes, and a save that fails still stops the series."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.meta = os.path.join(self.tmp, self.row["out_folder"], "meta")
+        self.proj = os.path.join(self.meta, "img.proj.npz")
+
+    def test_same_bytes_as_a_direct_save_and_written_before_the_checks_end(self):
+        import threading
+        from lmproc import convert as cv
+        real, seen, saved = cv.Projector.save, {}, threading.Event()
+
+        def save(proj, path, meta):
+            seen.update(proj=proj, meta=meta, thread=threading.current_thread())
+            real(proj, path, meta)
+            saved.set()
+
+        def check(*a, **k):                         # the first check waits for the file: it is being written
+            seen["in_time"] = saved.wait(30)        # while the checks run, not after them
+            seen["final_then"] = os.path.exists(self.proj)
+            return {"passed": True, "checks": {}}
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save), \
+                mock.patch.object(cvp, "verify_with_tifffile", side_effect=check):
+            rep = cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertEqual(rep["status"], "ok")
+        self.assertTrue(seen["in_time"])
+        self.assertFalse(seen["final_then"])                             # in place only after the checks
+        self.assertIsNot(seen["thread"], threading.main_thread())
+        self.assertFalse(seen["thread"].is_alive())
+        direct = os.path.join(self.tmp, "direct.npz")
+        real(seen["proj"], direct, seen["meta"])
+        self.assertEqual(read_bytes(self.proj), read_bytes(direct))
+        self.assertEqual(rep["projection"]["file"], self.proj)
+        stage = os.path.join(os.path.dirname(self.row["out_tif"]), "_staging")
+        self.assertEqual(os.listdir(stage), [])
+        with np.load(self.proj) as z:
+            np.testing.assert_array_equal(z["t0"], FakeVendorSource.DATA.astype(np.float32))
+            self.assertEqual(json.loads(bytes(z["meta"]))["physical_size_x_um"], 0.5)
+
+    def test_failed_save_stops_the_series(self):
+        from lmproc import convert as cv
+
+        def save(proj, path, meta):
+            raise OSError("no space left on device")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save):
+            with self.assertRaisesRegex(OSError, "no space left"):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertFalse(os.path.exists(self.proj))
+        self.assertFalse(os.path.exists(os.path.join(self.meta, "img.conversion.json")))
+        self.assertFalse(os.path.exists(self.row["out_tif"]))            # nothing under the good name
+        self.assertFalse(cv.already_done(self.row))
+
+    def test_failed_save_leaves_an_earlier_conversion_as_it_was(self):
+        from lmproc import convert as cv
+        fake_convert(self.row)
+        record = os.path.join(self.meta, "img.conversion.json")
+        before = {p: read_bytes(p) for p in (self.row["out_tif"], self.proj, record)}
+
+        def save(proj, path, meta):
+            with open(path, "wb") as fh:
+                fh.write(b"half a file")
+            raise OSError("no space left on device")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save):
+            with self.assertRaises(OSError):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertEqual({p: read_bytes(p) for p in before}, before)
+        self.assertTrue(cv.already_done(self.row))
+        rep = fake_convert(self.row)                                     # the next conversion is not in the way of
+        self.assertEqual(rep["status"], "ok")                            # the half-written file, which is kept
+        sup = os.path.join(os.path.dirname(self.row["out_tif"]), "_staging", "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("img.proj.npz")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [b"half a file"])
+
+    def test_error_of_a_check_leaves_no_thread_writing(self):
+        import threading
+        from lmproc import convert as cv
+        real, seen, go = cv.Projector.save, {}, threading.Event()
+
+        def save(proj, path, meta):
+            seen["thread"] = threading.current_thread()
+            go.wait(30)
+            time.sleep(0.2)
+            real(proj, path, meta)
+            seen["done"] = True
+
+        def check(*a, **k):
+            go.set()
+            raise RuntimeError("the check stopped")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save), \
+                mock.patch.object(cvp, "verify_with_tifffile", side_effect=check):
+            with self.assertRaisesRegex(RuntimeError, "the check stopped"):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+            self.assertTrue(seen.get("done"))                            # waited for, not left behind
+            self.assertFalse(seen["thread"].is_alive())
+        self.assertFalse(os.path.exists(self.proj))
 
 
 # ---------------------------------------------------------------------------------------------------------------
