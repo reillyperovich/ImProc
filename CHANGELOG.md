@@ -6,6 +6,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
+- **LmProc `convert` can run source files in separate worker processes** (`--jobs N`, or `convert.jobs: N` in the
+  configuration; default 1). With the default nothing changes: no process is started and the outputs, the records and
+  `run.log` are as before. With N above 1, up to N source files are converted at a time, each in a worker process
+  that has its own Java virtual machine and runs every check of the conversion (new module `lmproc/jobs.py`; the
+  run with one job goes through the same function, `convert_file`). Only the process that was started writes
+  `run.log`, `source_hashes.csv` and the manifests; it applies what the workers send in the order of the catalogue,
+  so the counts, the rows and the order of the log lines do not depend on which worker finishes first. Every line of
+  a file carries `[file i/n]` in `run.log`; the lines of a later file appear when the files before it are finished.
+  A source file that reads the outputs of another one (a projection made by the acquisition software) waits for it.
+  A worker process that ends without reporting fails the unreported series of its own file only: `run.log` names
+  the process, its exit code and the file, the other files go on, the exit code is 1, and the next run converts what
+  is missing (resume by `output_sha256` as before). A `--jobs` or `convert.jobs` below 1 is refused with exit
+  code 2. The SHA-256 that a worker computed of an output it wrote is handed to the process that writes the
+  manifest (`improc.provenance.hand_over_digests`, `take_digests`) and used there only for the same run and only
+  while the file still has the size, the times and the file identity it had when it was hashed; otherwise the
+  manifest reads the file, as before. Each job costs about the memory of one run with one job; measured times and
+  memory, and the limits (known issue 42), are in section 3.2 of `docs/lmproc/WORKFLOW.md`. Tests:
+  `tests/lmproc/test_convert_jobs.py` (15 tests) and `tests/improc/test_provenance.py` (6 tests).
 - **`python -m lmproc.tools.qa_full_run` takes `--match`, `--match-base` and `--limit`** (known issue 37), which select
   series exactly as on `python -m lmproc` (the same function, `lmproc.cli.select_todo`, then the first N, on the same catalogue).
   Up to 1.2.0 it always checked every series that the catalogue had to convert, so after a run limited with these

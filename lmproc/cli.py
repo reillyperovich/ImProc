@@ -12,6 +12,7 @@ lmproc.cli - run the pipeline.
     python -m lmproc ... --match-base "<regex>$"   # only series whose output base name matches (regex)
     python -m lmproc ... --limit 3              # first N series (smoke test)
     python -m lmproc ... --force                # redo series already verified
+    python -m lmproc ... --jobs 2               # convert: 2 source files at a time, each in its own process
     python -m lmproc ... --steps analyse        # per-micrograph analysis figures (lmproc/analysis.py,
                                                 # spectral.py, flim.py; config/lmproc/blocks/analysis.yaml)
                                                 # + one combined PDF per micrograph (lmproc/combine.py)
@@ -165,6 +166,10 @@ def main(argv=None):
                          "selects single series inside a multi-series file such as a .lif")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--jobs", type=int, default=None,
+                    help="convert: number of worker processes, one source file each at a time (default: "
+                         "convert.jobs of the configuration, else 1 = no worker process); outputs, records and "
+                         "tables are the same for every value")
     ap.add_argument("--combine", action="store_true",
                     help="with --steps analyse: only (re)build the combined per-micrograph PDFs "
                          "<base>__analysis_ALL.pdf (no re-analysis); they are also built after every analyse run")
@@ -201,8 +206,8 @@ def main(argv=None):
         print(f"lmproc: cannot write run.log into work_dir: {e}", file=sys.stderr)
         return 2
 
-    def log(*x):
-        msg = f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] " + " ".join(str(i) for i in x)
+    def log(*x, at=None):                         # at: the time of a line made earlier in a worker process
+        msg = f"[{at or dt.datetime.now():%Y-%m-%d %H:%M:%S}] " + " ".join(str(i) for i in x)
         print(msg, flush=True)
         logf.write(msg + "\n")
         logf.flush()
@@ -285,6 +290,14 @@ def check_selection(a) -> None:
                 raise ConfigError(f"{opt} {rx!r} is not a valid regular expression: {e}") from None
     if getattr(a, "limit", None) is not None and a.limit < 0:
         raise ConfigError(f"--limit {a.limit}: must be 0 (no limit) or a positive number of series")
+    if getattr(a, "jobs", None) is not None and a.jobs < 1:
+        raise ConfigError(f"--jobs {a.jobs}: must be 1 (no worker process) or a larger whole number")
+
+
+def convert_jobs(a, cfg: dict) -> int:
+    """Number of worker processes for convert: --jobs, else convert.jobs of the configuration, else 1."""
+    n = getattr(a, "jobs", None)
+    return int(n if n is not None else (cfg.get("convert") or {}).get("jobs", 1))
 
 
 # A template placeholder is a value that BEGINS with '<name>' ('<data-root>', '<output-root>/_pipeline').
@@ -333,6 +346,9 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     for key in ("work_dir", "output_root", "config_dir"):
         if not isinstance(cfg.get(key), str) or not cfg[key].strip():
             problems.append(f"'{key}' is missing")
+    jobs = (cfg.get("convert") or {}).get("jobs", 1) if isinstance(cfg.get("convert"), (dict, type(None))) else 1
+    if isinstance(jobs, bool) or not isinstance(jobs, int) or jobs < 1:
+        problems.append(f"'convert.jobs' is {jobs!r}; it must be 1 (no worker process) or a larger whole number")
     policy = (cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse") \
         if isinstance(cfg.get("convert") or {}, dict) else None
     if policy not in PIXEL_SIZE_POLICIES:
@@ -520,63 +536,64 @@ def run_steps(a, cfg, wd, steps, versions, log):
         todo = attach_parents(todo, series)
 
     if "convert" in steps:
-        from .bf import Source
-        from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
-                              recorded_second_decode, resume_state, second_decode_counts, second_decode_status)
+        from . import jobs as _jobs
+        from .convert import second_decode_counts
+        from .jobs import convert_file, run_jobs
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
             columns=["path", "bytes", "mtime", "sha256"])
         hcache = {(r.path, int(r.bytes), float(r.mtime)): r.sha256 for r in hashes.itertuples()}
-        n_ok = n_fail = n_skip = 0
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
-        for path, g in todo.groupby("path", sort=False):
-            rows = []
-            for r in g.to_dict("records"):
-                done, why = (False, "") if a.force else resume_state(r, cfg.get("output_root"))
-                if done and why.startswith(RESUME_ADOPTED):
-                    log(f"ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; "
-                        "the SHA-256 is now in conversion.json")
-                if done:
-                    second.append(recorded_second_decode(r))
-                else:
-                    rows.append(r)
-                    if why.startswith((RESUME_CHANGED, RESUME_NO_HASH)):
-                        # an output with an "ok" record that is not taken as done is named, never passed over
-                        log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, "
-                            "the present file is moved to _superseded/")
-            n_skip += len(g) - len(rows)
-            if not rows:
-                continue
-            try:
-                with Source(path) as src:
-                    used = src.used_files()
-                    sh = {}
-                    for f in used:
-                        st = os.stat(f)
-                        k = (f, st.st_size, st.st_mtime)
-                        if k not in hcache:
-                            hcache[k] = file_sha256(f)
-                            pd.DataFrame([dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k])]).to_csv(
-                                hpath, mode="a", header=not os.path.exists(hpath), index=False)
-                        sh[f] = hcache[k]
-                    for r in rows:
-                        try:
-                            rep = convert_series(src, r, cfg, sh, versions)
-                            ok = rep["status"] == "ok"
-                            n_ok += ok
-                            n_fail += not ok
-                            if ok:
-                                second.append(second_decode_status(rep))
-                            log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
-                                f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
-                                f"{rep['seconds']['total']:.0f}s")
-                        except Exception as e:
-                            n_fail += 1
-                            log(f"ERROR {r['out_base']}: {e!r}"[:500])
-            except Exception as e:
-                n_fail += len(rows)
-                log(f"ERROR opening {path}: {e!r}"[:500])
+        files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
+        counts = dict(ok=0, fail=0, skip=0)
+        hash_rows = set(hcache)                   # the rows that source_hashes.csv holds
+
+        def apply(i, event, tag=""):
+            """The effect of one event of source file i (lmproc/jobs.py); only this process writes shared files."""
+            kind = event[0]
+            if kind == "log":
+                log(tag + event[2], **({"at": event[1]} if tag else {}))
+            elif kind == "second":
+                second.append(event[1])
+            elif kind == "hash":
+                row = event[1]
+                k = (row["path"], row["bytes"], row["mtime"])
+                if k in hash_rows:
+                    return                        # two workers hashed the same file: one row, as with one job
+                hash_rows.add(k)
+                hcache[k] = row["sha256"]
+                pd.DataFrame([row]).to_csv(hpath, mode="a", header=not os.path.exists(hpath), index=False)
+            elif kind == "ok":
+                counts["ok"] += 1
+            else:
+                counts[kind] += event[1]
+
+        n_jobs = min(convert_jobs(a, cfg), len(files))
+        if n_jobs <= 1:
+            for i, (path, records) in enumerate(files):
+                convert_file(path, records, a.force, cfg, versions, hcache, lambda *e, _i=i: apply(_i, e))
+        else:
+            threads = int((cfg.get("tiff") or {}).get("threads", 8))
+            cores = os.cpu_count() or 1
+            log(f"convert: {len(files)} source files in {n_jobs} worker processes, each with its own Java virtual "
+                f"machine (heap {cfg.get('jvm_heap', '1g')}); the lines of a file carry [file n/{len(files)}] and "
+                "are written in the order of the catalogue, a file's lines when every file before it is finished")
+            if n_jobs * threads > cores:
+                log(f"convert: note: {n_jobs} jobs x tiff.threads {threads} is more than the {cores} logical "
+                    "processors of this computer; the outputs do not depend on it, a lower tiff.threads may be "
+                    "as fast")
+            announced = set()
+
+            def apply_tagged(i, event):
+                tag = f"[file {i + 1}/{len(files)}] "
+                if i not in announced:
+                    announced.add(i)
+                    log(tag + f"{files[i][0]}: {len(files[i][1])} series")
+                apply(i, event, tag)
+
+            run_jobs(files, n_jobs, a.force, cfg, versions, hcache, apply_tagged, init=_jobs.worker_init)
+        n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
         log(f"convert: ok {n_ok}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
