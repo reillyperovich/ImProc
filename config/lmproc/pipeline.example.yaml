@@ -16,7 +16,8 @@ sources:
   - '<data-root>'
 
 # Never scanned. Matching is on WHOLE path components (lmproc/dedupe.py): '<x>/_temp' prunes
-# '<x>/_temp/a' but not '<x>/_temp2'. output_root is always excluded as well.
+# '<x>/_temp/a' but not '<x>/_temp2'. output_root does not belong here: it must lie outside every
+# source folder (below), and the scan never enters it.
 exclude_paths: []
 # Folder names pruned wherever they occur (whole component, case-insensitive), e.g. ['_temp'].
 exclude_dir_names: []
@@ -32,7 +33,10 @@ exclude_reasons: {}
 # EXAMPLE: ['(?i)^backup_']
 session_containers: []
 
-# --- where results go (all outside the repository) ----------------------------------------------
+# --- where results go (all outside the repository and outside every source folder) ---------------
+# The command line refuses output_root, work_dir, config_dir or analysis.output_root inside the
+# repository or inside (or equal to) a folder of `sources`, with exit code 2 ("outputs must not be
+# written into a source folder"); nothing is run. Excluding the folder does not lift this.
 # Converted data:
 #   <output_root>/<YYYY_MM_DD_Org_description>/tif/<base>.ome.tif
 #   <output_root>/<YYYY_MM_DD_Org_description>/png/<base>__<variant>.png

@@ -26,7 +26,7 @@ document what was done and what was not. Each task is a named step.
 
 | Tool | What it does | Output |
 |---|---|---|
-| `python -m lmproc.tools.qa_full_run --config <pipeline.yaml>` | After a run: every series converted and analysed, every PNG and image panel with a scale bar, FLIM fit summary | `reports/qa_series_status.csv`, `qa_scale_bars.csv`, `flim_fit_summary.csv`, `qa_summary.json` |
+| `python -m lmproc.tools.qa_full_run --config <pipeline.yaml>` | After a run: every series converted and analysed, every PNG and image panel with a scale bar, FLIM fit summary; with the run's `--match`, `--match-base` or `--limit`, only the series it selected | `reports/qa_series_status.csv`, `qa_scale_bars.csv`, `flim_fit_summary.csv`, `qa_summary.json` |
 | `python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>` | Checks an OME-TIFF that already exists, written by any converter, against one series of its vendor source with the comparison of `convert`; the file is only read | `<name>.verify.json`, `<name>.verify.csv` in `--out` |
 | `python -m lmproc.tools.crosscheck_lif --catalog <work_dir>/catalog_series.csv --out <csv>` | Decodes every plane of every `.lif` series to convert with Bio-Formats and with liffile and compares SHA-256 | the `--out` table |
 | `python -m lmproc.tools.pixel_size_agreement --catalog <work_dir>/catalog_series.csv --out <folder>` | Measures, per series of a catalogue, the relative difference of the Bio-Formats and the vendor pixel size (no Java); the printed summary names no file and no value | `pixel_size_agreement.csv`, `pixel_size_agreement_summary.json` in `--out` |
@@ -106,6 +106,15 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    ```
    Open `<config_dir>/sessions.csv`, fill in `organism_confirmed` (and `description_confirmed` where the proposal is
    wrong) and run `catalog` again; confirmed rows are kept on every re-run.
+   `organism_confirmed` takes the organism code of the session, which becomes the `<Org>` part of the output folder
+   name `YYYY_MM_DD_<Org>_<description>`: two letters, the first a capital, such as a code of `naming.organisms`
+   in your configuration (`Ab`, for example), `Xx` for no organism or an unknown one, or `Mx` for more than one.
+   The column `organism_proposed` holds the proposal (`Xx` while `naming.organisms` is empty); copy it when it is
+   right. Any text other than an empty cell confirms the row (status `CONFIRMED`) and is used as written: unlike
+   the description, the code is not cleaned before it becomes part of a folder name, so use letters only (no
+   space, `/`, `\` or `:`); the cover page of the combined PDF names the organism only for a code of two letters
+   (its display text is taken from `naming.organism_names`). An empty cell keeps the proposal and leaves the row
+   marked `TODO: organism not confirmed by owner` in the reports.
 3. Convert, render, analyse and report:
    ```bat
    python -m lmproc --config <your pipeline.yaml> --steps convert,render,analyse,report
@@ -115,10 +124,21 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    `--match-base "<regex>"` (series whose output base name matches, for single series of a multi-series `.lif`),
    `--force` (redo series already verified or analysed), `--combine` (with `--steps analyse`: only rebuild the
    combined PDFs). Without `--steps` all five steps run.
+   `qa_full_run` checks every series that the catalogue has to convert. After a run limited with `--match`,
+   `--match-base` or `--limit`, give it the same options (for example
+   `python -m lmproc.tools.qa_full_run --config <your pipeline.yaml> --match "<regex>"`) to check only the series
+   that the run selected; without them, the series the run did not select are counted as not ok, named as not run
+   (no conversion record), and the exit code is 1.
 4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series
    failed; 1 = at least one series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
    and `analysis_skipped.csv`) or an exception stopped the run; 2 = wrong command line or configuration (unknown step
-   name, misspelt or unknown key, placeholder, output folder inside the repository), nothing started.
+   name, misspelt or unknown key, placeholder, output folder inside the repository or inside a source folder),
+   nothing started.
+5. Check the outputs, then or after copying them: `python -m improc verify <output_root>`. A run writes one
+   `improc_manifest.json` into `work_dir`, `output_root` and `analysis.output_root`, and `verify` checks every
+   manifest below the folder it is given, so with `work_dir` inside `output_root` (as in the template,
+   `<output-root>/_pipeline`) this one command checks both. Give `verify` each of these folders that lies outside
+   `output_root` as well; `config_dir` has no manifest of its own.
 
 ### Configuration notes
 

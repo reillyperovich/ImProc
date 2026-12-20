@@ -11,6 +11,14 @@ Purpose
 
 How to run (repository root, conda env lmproc)
     python -m lmproc.tools.qa_full_run --config <pipeline.yaml>
+    python -m lmproc.tools.qa_full_run --config <pipeline.yaml> --match "<regex>" [--match-base "<regex>"] [--limit N]
+
+Scope
+    Without --match, --match-base or --limit every series that the catalogue has to convert is checked, so after a
+    run limited with these options the series it did not select are counted as not ok ("not run": no conversion
+    record) and the exit code is 1. Give qa_full_run the same --match, --match-base and --limit as the run to check
+    only the series the run selected: they choose the same series in the same way (lmproc.cli.select_todo, then the
+    first N), from the same catalogue. The scope is written into qa_summary.json.
 
 Inputs (from the configuration: work_dir)
     <work_dir>/catalog_series.csv, <work_dir>/scale_bars.csv, <work_dir>/scale_bar_missing.csv (optional),
@@ -29,13 +37,18 @@ Writes
                                  any FLIM acquisition gives the header only and FLIM counts of 0.
   reports/qa_scale_bars.csv      every PNG on disk under each converted series' png/ folder and
                                  every analysis figure (PNG/PDF): has_bar, reason if none.
-  reports/qa_series_status.csv   every catalogue series to convert: conversion status, analysis
+  reports/qa_series_status.csv   every catalogue series to convert (in the scope given): conversion status
+                                 (NOT_CONVERTED = no conversion record, the series was not run), analysis
                                  status, reason for anything not 'ok'.
-  reports/qa_summary.json        the counts above.
-Parameters: --config; --identical-bytes is accepted, as on every command line of the toolkit, and changes
-    nothing here (no record is embedded in the tables). Requires pandas, pyyaml.
-Exit code 0 every series converted and analysed; 1 at least one is not; 2 work_dir inside the code
-    repository, a wrong command line, or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty.
+  reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
+                                 series_to_convert (in the scope), series_in_catalogue_to_convert and
+                                 conversion_not_run.
+Parameters: --config; --match, --match-base and --limit as on `python -m lmproc` (above, "Scope");
+    --identical-bytes is accepted, as on every command line of the toolkit, and changes nothing here (no record is
+    embedded in the tables). Requires pandas, pyyaml.
+Exit code 0 every series in the scope converted and analysed; 1 at least one is not, or the scope holds no series
+    (nothing was checked); 2 work_dir inside the code repository, a wrong command line (an invalid --match or
+    --match-base, a negative --limit), or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
@@ -62,6 +75,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.qa_full_run",
                                  description="Post-run QA tables of an lmproc run (writes <work_dir>/reports only).")
     ap.add_argument("--config", required=True, help="run configuration used for the run (key work_dir is read)")
+    ap.add_argument("--match", default=None,
+                    help="the --match of the run: check only the series whose source path matches (regex)")
+    ap.add_argument("--match-base", default=None,
+                    help="the --match-base of the run: check only the series whose output base name matches (regex)")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="the --limit of the run: check only the first N series selected (0 = no limit)")
     _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
     try:                                                 # the switch of every command line (docs/PROVENANCE.md)
@@ -69,18 +88,35 @@ def main(argv=None):
     except ValueError as e:
         print(f"qa_full_run: {e}", file=sys.stderr)
         return 2
+    # the selection of the main command: the same checks (exit code 2) and the same rows
+    from lmproc.cli import ConfigError, _inside, check_selection, select_todo
+    try:
+        check_selection(a)
+    except ConfigError as e:
+        print(f"qa_full_run: {e}", file=sys.stderr)
+        return 2
     cfg = yaml.safe_load(open(a.config, encoding="utf8"))
     wd = cfg["work_dir"]
-    from lmproc.cli import _inside                       # the test the main command applies to its output folders
     if _inside(wd, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
         print(f"qa_full_run: work_dir ({wd}) is inside the code repository; nothing is written there",
               file=sys.stderr)
         return 2
+    from lmproc.report import read_catalog_csv           # text columns stay text (all-digit names), as in the run
     rd = os.path.join(wd, "reports")
-    S = pd.read_csv(os.path.join(wd, "catalog_series.csv"), low_memory=False)
-    T = S[S.action == "convert"]
-    AI = pd.read_csv(os.path.join(rd, "analysis_index.csv"))
-    ASk = pd.read_csv(os.path.join(rd, "analysis_skipped.csv")) if os.path.exists(os.path.join(rd, "analysis_skipped.csv")) else pd.DataFrame()
+    S = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+    T_all = S[S.action == "convert"]
+    T = select_todo(T_all, a.match, a.match_base)
+    if a.limit:                                          # --limit 0 (or none) = no limit, as in the run
+        T = T.head(a.limit)
+    scope = {"match": a.match, "match_base": a.match_base, "limit": a.limit or None}
+    scoped = any(scope.values())
+    AI = pd.read_csv(os.path.join(rd, "analysis_index.csv"), dtype={"series": str})
+    ASk = pd.read_csv(os.path.join(rd, "analysis_skipped.csv"), dtype={"series": str}) \
+        if os.path.exists(os.path.join(rd, "analysis_skipped.csv")) else pd.DataFrame()
+    if scoped:                                           # the analysis outputs of the series in the scope only
+        in_scope = set(T.out_base.astype(str))
+        AI = AI[AI.series.isin(in_scope)]
+        ASk = ASk[ASk.series.isin(in_scope)] if len(ASk) else ASk
     SB = pd.read_csv(os.path.join(wd, "scale_bars.csv"))
     SBM_p = os.path.join(wd, "scale_bar_missing.csv")
     SBM = pd.read_csv(SBM_p) if os.path.exists(SBM_p) and os.path.getsize(SBM_p) > 2 else pd.DataFrame(columns=["png", "reason"])
@@ -152,7 +188,7 @@ def main(argv=None):
         qa.append(dict(kind="analysis:" + r.kind, series=r.series, file=r.file, has_bar=bool(has),
                        reason="" if has else ("plot (no image panel): " + str(r.notes)[:120] if plot
                                               else "IMAGE PANEL WITHOUT SCALE BAR")))
-    QA = pd.DataFrame(qa)
+    QA = pd.DataFrame(qa, columns=["kind", "series", "file", "has_bar", "reason"])
     QA.to_csv(os.path.join(rd, "qa_scale_bars.csv"), index=False)
 
     # ---- series status ----------------------------------------------------------
@@ -171,10 +207,14 @@ def main(argv=None):
                        n_analysis_outputs=int((AI.series == r.out_base).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
                        reason="" if cs == "ok" and ast == "ok" else f"conversion={cs}; analysis={ast}"))
-    ST = pd.DataFrame(st)
+    ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",
+                                   "n_analysis_outputs", "skipped_items", "reason"])
     ST.to_csv(os.path.join(rd, "qa_series_status.csv"), index=False)
 
-    summ = dict(series_to_convert=len(T), conversion_ok=int((ST.conversion == "ok").sum()),
+    n_not_run = int((ST.conversion == "NOT_CONVERTED").sum())
+    summ = dict(scope=scope, series_in_catalogue_to_convert=len(T_all),
+                series_to_convert=len(T), conversion_ok=int((ST.conversion == "ok").sum()),
+                conversion_not_run=n_not_run,
                 conversion_not_ok=ST[ST.conversion != "ok"][["series", "conversion"]].to_dict("records"),
                 analysis_ok=int((ST.analysis == "ok").sum()),
                 analysis_not_ok=ST[ST.analysis != "ok"][["series", "analysis"]].to_dict("records"),
@@ -196,12 +236,24 @@ def main(argv=None):
                     float(FS[FS.fit_type == "tail"].chi2_red.median()) if len(FS) else None))
     json.dump(summ, open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8"), indent=1, default=str)
     print(json.dumps({k: (v if not isinstance(v, list) else len(v)) for k, v in summ.items()}, default=str))
-    # Exit code, as for the pipeline: 0 = every series converted and analysed with status ok,
-    # 1 = at least one series is not (listed in qa_series_status.csv with the reason).
-    n_bad = int(((ST.conversion != "ok") | (ST.analysis != "ok")).sum()) if len(ST) else 0
+    # Exit code, as for the pipeline: 0 = every series in the scope converted and analysed with status ok,
+    # 1 = at least one series is not (listed in qa_series_status.csv with the reason), or the scope holds no series
+    # ('nothing to check' is not a success, as for `python -m lmproc`).
+    status_csv = os.path.join(rd, "qa_series_status.csv")
+    if ST.empty:
+        print("qa_full_run: NOT VERIFIED: " + (
+            f"--match/--match-base/--limit selected none of the {len(T_all)} series to convert" if scoped and len(T_all)
+            else "the catalogue has no series to convert") + "; nothing was checked", file=sys.stderr)
+        return 1
+    n_bad = int(((ST.conversion != "ok") | (ST.analysis != "ok")).sum())
     if n_bad:
-        print(f"qa_full_run: {n_bad} of {len(ST)} series NOT ok (conversion or analysis); "
-              f"see {os.path.join(rd, 'qa_series_status.csv')}", file=sys.stderr)
+        where = ("among the series selected by --match/--match-base/--limit" if scoped
+                 else "among the catalogue's series to convert")
+        hint = ("" if scoped or not n_not_run else
+                "; after a run limited with --match, --match-base or --limit, give qa_full_run the same options "
+                "to check only the series the run selected")
+        print(f"qa_full_run: {n_bad} of {len(ST)} series NOT ok (conversion or analysis) {where}, "
+              f"{n_not_run} of them not run (no conversion record){hint}; see {status_csv}", file=sys.stderr)
     return 1 if n_bad else 0
 
 

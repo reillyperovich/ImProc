@@ -92,9 +92,23 @@ python -m lmproc --config <your pipeline.yaml> --steps catalog
 :: 4. convert, render, analyse, report; then check the run
 python -m lmproc --config <your pipeline.yaml> --steps convert,render,analyse,report
 python -m lmproc.tools.qa_full_run --config <your pipeline.yaml>
+
+:: 5. later, or after copying: check the outputs against the run's manifests
+python -m improc verify <output_root>
 ```
 
+- `organism_confirmed` in `sessions.csv`: the two-letter organism code of the output folder name, first letter a
+  capital (a code of `naming.organisms`, `Xx` for none or unknown, `Mx` for more than one); see
+  [lmproc/README.md](lmproc/README.md), "Run", step 2.
+- `output_root`, `work_dir`, `config_dir` and `analysis.output_root` must lie outside the repository and outside
+  every source folder; the command line refuses them otherwise (exit code 2) and nothing runs.
 - Trial and partial runs: `--limit N`, `--match "<regex>"`, `--match-base "<regex>"`. Redo finished series with `--force`.
+  `qa_full_run` takes the same three options: give it those of the run to check only the series the run selected.
+  Without them it checks every series the catalogue has to convert, counts those the run did not select as not ok
+  (named as not run: no conversion record) and ends with exit code 1.
+- `python -m improc verify <output_root>` checks every manifest below `output_root`, so it also covers `work_dir`
+  when `work_dir` lies inside it, as in the template (`<output-root>/_pipeline`). Give it a `work_dir` or an
+  `analysis.output_root` that lies elsewhere as well.
 - Results: `<work_dir>/run.log` and `<work_dir>/reports/`; failed series are listed in `conversion_log.csv` and
   `analysis_skipped.csv`.
 - Check an OME-TIFF that another converter wrote (or an earlier conversion) against one series of its vendor

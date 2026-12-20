@@ -88,8 +88,8 @@ the term list are kept with the term list, not here: a list of the lines that ho
 ### emproc (electron microscopy)
 
 - Two sub-arms: vEmProc (`emproc/vem/`, `python -m emproc.vem`) and SEmProc (`emproc/sem/`, `python -m emproc.sem`).
-  `emproc/__init__.py` holds only `__version__` and imports no sub-arm. `python -m emproc --arms` lists them;
-  `python -m emproc <options>` is a deprecated alias of `python -m emproc.vem`. Each sub-arm keeps its own
+  `emproc/__init__.py` holds only the version (`__version__`, also as `version`) and imports no sub-arm.
+  `python -m emproc --arms` lists them; `python -m emproc <options>` is a deprecated alias of `python -m emproc.vem`. Each sub-arm keeps its own
   `config/emproc/<arm>/`, `docs/emproc/<arm>/` and `tests/emproc/<arm>/` (with an `__init__.py`, so that test modules
   of the two arms never share a dotted name).
 - vEmProc: `python -m unittest discover -s tests/emproc/vem -t .` and `python -m emproc.vem --list-steps`. The

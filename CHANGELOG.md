@@ -6,11 +6,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
+- **`python -m lmproc.tools.qa_full_run` takes `--match`, `--match-base` and `--limit`** (known issue 37), which select
+  series exactly as on `python -m lmproc` (the same function, `lmproc.cli.select_todo`, then the first N, on the same catalogue).
+  Up to 1.2.0 it always checked every series that the catalogue had to convert, so after a run limited with these
+  options it ended with exit code 1 and called the series the run had not selected "NOT ok". Given the run's
+  options it now checks only the series the run selected, and limits the scale-bar and FLIM tables to them; without
+  them it checks every series, as before, and its message now says how many of the series not ok were not run (no
+  conversion record) and that the run's options can be given. `qa_summary.json` gains `scope` (the three options),
+  `series_in_catalogue_to_convert` and `conversion_not_run`; `series_to_convert` counts the series in the scope.
+  An invalid expression or a negative `--limit` is refused with exit code 2, as on `python -m lmproc`, and a scope
+  that holds no series ends with exit code 1 and "NOT VERIFIED: ... nothing was checked" (a catalogue without series
+  to convert stopped it with a traceback before). It reads the catalogue as the run does, with text columns as text. Tests:
+  `tests/lmproc/test_failed_conversions.py` (`TestQaScope`, 5 tests; 4 fail with the code of 1.2.0, the fifth
+  passed there only because the options did not exist).
+- `improc.version`, `lmproc.version` and `emproc.version`, the same text as `__version__`:
+  `python -c "import improc; print(improc.version)"` now prints the version instead of stopping with
+  `AttributeError`. The line of `docs/INSTALL.md` ("Check the installation"), which prints `__version__` of the
+  three packages, is unchanged. Test: `tests/improc/test_version.py`.
 - Zenodo DOI of version 1.2.0, [10.5281/zenodo.25260313](https://doi.org/10.5281/zenodo.25260313), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`. `NOTICE` now gives version 1.2.0 in its citation
   (it still named 1.1.0).
 
 ### Changed
+- LmProc documents: `lmproc/README.md` ("Run", step 2) states the values that `organism_confirmed` in
+  `sessions.csv` takes (a two-letter organism code, the first letter a capital: a code of `naming.organisms`, `Xx`
+  for none or an unknown organism, `Mx` for more than one; any text other than an empty cell confirms the row and
+  is used in the folder name as written, so letters only), and a new step 5 says which folder to give
+  `python -m improc verify` after a run: `output_root`, which also covers `work_dir` when it lies inside
+  `output_root` as in the template, and each of `work_dir` and `analysis.output_root` that lies elsewhere. The
+  template `config/lmproc/pipeline.example.yaml` no longer says that "output_root is always excluded as well",
+  which read as if the output could be placed inside a source folder; it now says that `output_root` must lie
+  outside every source folder, that the command line refuses it there with exit code 2 ("outputs must not be
+  written into a source folder"), and that the scan never enters it. The same points are in `RUNNING.md` and
+  `docs/lmproc/WORKFLOW.md` (sections 3.1, 3.6 and "Output folder names"). `emproc/README.md` no longer gives the
+  version as 1.1.0.
 - `README.md` shows one DOI badge, that of the all-versions DOI
   [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971), which always opens the latest version; the
   second badge, of version 1.0.0, is removed.
@@ -22,6 +51,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lists `pyproject.toml`, `docs/INSTALL.md`, the workflows and the Linux lock files.
 
 ### Fixed
+- **`--match` or `--match-base` with a group in the expression** (such as `"(a|b)"`) no longer prints the pandas
+  warning "This pattern is interpreted as a regular expression, and has match groups". The selection now uses
+  Python's `re.search` on each path or base name instead of `Series.str.contains`, which gave that warning for every
+  expression with a group; the rows selected are the same (case-insensitive, as before). Test:
+  `tests/lmproc/test_analysis.py` (`TestSelectTodo.test_group_in_regex_gives_no_warning`, fails with the code of
+  1.2.0).
 - **LmProc takes the Bio-Formats jar and the JVM only from the environment that runs Python** (known issue 36;
   [issue 30](https://github.com/reillyperovich/ImProc/issues/30)). Up to 1.2.0, `lmproc/bf.py` also searched
   `CONDA_PREFIX`, `sys.base_prefix`, the interpreter's folder and the folder above it, and for the jar tried the
