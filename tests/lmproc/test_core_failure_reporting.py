@@ -811,6 +811,109 @@ class TestProjectionWrittenDuringTheChecks(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+class _Pixels:
+    def __init__(self):
+        self.metadata_only, self.bindata = "MetadataOnly", ["b0"]
+
+    def setMetadataOnly(self, v):
+        self.metadata_only = v
+
+    def copyBinDataList(self):
+        return list(self.bindata)
+
+    def removeBinData(self, b):
+        self.bindata.remove(b)
+
+
+class _Image:
+    def __init__(self, name):
+        self.name, self.pixels = name, _Pixels()
+
+    def getPixels(self):
+        return self.pixels
+
+
+class _Root:
+    def __init__(self, names):
+        self.images = [_Image(n) for n in names]
+
+    def copyImageList(self):
+        return list(self.images)
+
+    def removeImage(self, img):
+        self.images.remove(img)
+
+    def getImage(self, i):
+        return self.images[i]
+
+
+class _ParsedXml:
+    def __init__(self, xml):
+        self.xml, self.root = xml, _Root(xml.split(","))
+
+    def getRoot(self):
+        return self.root
+
+    def setRoot(self, root):
+        self.root = root
+
+
+class _OmeXmlService:
+    """OMEXMLService stand-in: the 'XML' of a store is the comma-joined names of its images."""
+
+    def __init__(self):
+        self.serialised, self.parsed = [], []
+
+    def getOMEXML(self, store):
+        self.serialised.append(store)
+        return ",".join(store)
+
+    def createOMEXMLMetadata(self, xml):
+        self.parsed.append(_ParsedXml(xml))
+        return self.parsed[-1]
+
+
+class TestSourceOmeXmlSerialisedOnce(unittest.TestCase):
+    """The OME-XML of the reader is serialised once per open file; every series still gets a copy of its own."""
+
+    def setUp(self):
+        self.service = service = _OmeXmlService()
+        factory = types.SimpleNamespace(getInstance=lambda cls: service)
+        mods = {"loci": types.ModuleType("loci"), "loci.common": types.ModuleType("loci.common"),
+                "loci.formats": types.ModuleType("loci.formats"),
+                "loci.common.services": types.SimpleNamespace(ServiceFactory=lambda: factory),
+                "loci.formats.services": types.SimpleNamespace(OMEXMLService=object)}
+        patcher = mock.patch.dict(sys.modules, mods)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_serialisation_for_all_series_and_one_copy_each(self):
+        from lmproc.convert import single_image_metadata
+        src = types.SimpleNamespace(meta=["i0", "i1", "i2"])
+        metas = [single_image_metadata(src, s)[1] for s in (0, 1, 2, 1)]
+        self.assertEqual(len(self.service.serialised), 1)
+        self.assertEqual(len(self.service.parsed), 4)                    # a fresh copy for every call
+        self.assertEqual(len({id(m) for m in metas}), 4)
+        self.assertEqual({m.xml for m in metas}, {"i0,i1,i2"})           # all from the same text
+        self.assertEqual([[i.name for i in m.getRoot().images] for m in metas], [["i0"], ["i1"], ["i2"], ["i1"]])
+        for m in metas:                                                  # as before: no MetadataOnly, no BinData
+            pix = m.getRoot().getImage(0).getPixels()
+            self.assertIsNone(pix.metadata_only)
+            self.assertEqual(pix.bindata, [])
+
+    def test_another_file_and_another_store_are_serialised_again(self):
+        from lmproc.convert import single_image_metadata
+        a, b = types.SimpleNamespace(meta=["a0", "a1"]), types.SimpleNamespace(meta=["b0"])
+        self.assertEqual(single_image_metadata(a, 1)[1].xml, "a0,a1")
+        self.assertEqual(single_image_metadata(b, 0)[1].xml, "b0")
+        self.assertEqual(single_image_metadata(a, 0)[1].xml, "a0,a1")
+        self.assertEqual(len(self.service.serialised), 2)                # one per open file
+        a.meta = ["c0"]                                                  # the kept text belongs to one store
+        self.assertEqual(single_image_metadata(a, 0)[1].xml, "c0")
+        self.assertEqual(len(self.service.serialised), 3)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 class TestRenderMissingFile(unittest.TestCase):
     """B4. A converted series (record 'ok') without its projection is a render failure."""
 

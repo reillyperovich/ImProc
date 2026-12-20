@@ -143,12 +143,27 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
 # ---------------------------------------------------------------------------
 # metadata
 # ---------------------------------------------------------------------------
+def source_ome_xml(src: Source, service):
+    """The reader's OME-XML as text, serialised once per open file and kept on the source.
+
+    The reader fills the store when the file is opened and nothing in lmproc writes to it afterwards, so every
+    series of a file gets the same text (the store holds all images of the file, and serialising it again for
+    each series took as long as the first time). The text is kept together with the store it was made from and
+    is used only for that store. Each series still parses its own copy: single_image_metadata() changes it."""
+    kept = getattr(src, "_ome_xml", None)
+    if kept is not None and kept[0] is src.meta:
+        return kept[1]
+    xml = service.getOMEXML(src.meta)
+    src._ome_xml = (src.meta, xml)
+    return xml
+
+
 def single_image_metadata(src: Source, s: int):
     """Copy of the reader's OME-XML holding only Image `s` (as Image 0)."""
     from loci.common.services import ServiceFactory
     from loci.formats.services import OMEXMLService
     service = ServiceFactory().getInstance(OMEXMLService)
-    xml = service.getOMEXML(src.meta)
+    xml = source_ome_xml(src, service)
     meta = service.createOMEXMLMetadata(xml)
     root = meta.getRoot()
     images = list(root.copyImageList())

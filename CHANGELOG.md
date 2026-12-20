@@ -59,6 +59,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name and an earlier conversion of the series stays as it was. The time saved is at most the time of the checks
   of the same series; the next series does not start before the file is written. Tests:
   `tests/lmproc/test_core_failure_reporting.py` (`TestProjectionWrittenDuringTheChecks`, 4 tests).
+- LmProc `convert` serialises the OME-XML of the reader once per source file (`lmproc.convert.source_ome_xml`)
+  and no longer once per series. The reader fills its metadata store when the file is opened and nothing writes to
+  it afterwards; on 12 public sample files the text was the same for the series of a file (the first six series
+  of each file were compared, after planes and metadata had been read in between). Each series still parses a
+  copy of its own, so the OME-XML written into each OME-TIFF is unchanged. **The two schema validations
+  per series are both kept**, because they are of two different documents: the first is of the OME-XML with its
+  TiffData entries, the second of the same document after the provenance annotation is added, which is the text
+  that the file holds. Tests: `tests/lmproc/test_core_failure_reporting.py` (`TestSourceOmeXmlSerialisedOnce`,
+  2 tests).
 
 ### Fixed
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**
