@@ -343,6 +343,20 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   counts apart; which series pass and the exit code are unchanged (under "Unreleased" in
   [CHANGELOG.md](CHANGELOG.md)).
 
+#### 41. LmProc `catalog`: the decoded-hash pass can run out of Java heap on large planes
+
+- What happens: with `duplicates.decoded_series: true` the catalogue reads every plane of the candidate series
+  and hashes it, `duplicates.decode_threads` series at a time (8 in the template). Each thread holds a whole
+  plane in the Java heap. With `jvm_heap: 1g` and planes of 215 to 696 MB the heap is exhausted
+  (`java.lang.OutOfMemoryError: Java heap space`).
+- What the user sees: `decoded series dedupe: cannot read <file>#<series>` in `run.log`; the series is kept
+  and the run goes on with exit code 0, but a duplicate among the series that failed is not found.
+- Present since the decoded-hash pass was added; found after 1.2.0.
+- Until fixed: set `duplicates.decode_threads: 1`, or raise `jvm_heap`.
+- Fixed for the next release: the planes read at one moment are kept within a quarter of the heap, and a
+  series that still runs out of heap is read again alone (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  What remains: a plane that does not fit the heap when read alone cannot be read; raise `jvm_heap`.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

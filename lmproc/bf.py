@@ -279,6 +279,19 @@ def start_jvm(max_heap: str = "1g") -> None:
     _JVM_STARTED = True
 
 
+def jvm_max_heap() -> int:
+    """Largest heap the running JVM may use, in bytes (Runtime.maxMemory, set by -Xmx); 0 if no JVM runs in this
+    process, so that the caller knows of no limit."""
+    try:
+        import jpype
+        if not jpype.isJVMStarted():
+            return 0
+        from java.lang import Runtime
+        return int(Runtime.getRuntime().maxMemory())
+    except Exception:
+        return 0
+
+
 def bf_version() -> dict:
     """Bio-Formats version and revision, the jar and the JVM library given to JPype (`jvm`: None if the JVM was
     started outside start_jvm; the jar is then the one the search finds now), which step of the lookup found that

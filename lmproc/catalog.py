@@ -147,7 +147,7 @@ from . import channels as ch
 from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
-from .bf import Source, start_jvm
+from .bf import Source, jvm_max_heap, start_jvm
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # loose exported images: classified by extension only, never probed
@@ -939,16 +939,74 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     return s
 
 
+# bytes of one sample per Bio-Formats pixel type; an unknown type counts as the largest
+_SAMPLE_BYTES = {"bit": 1, "int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "int32": 4, "uint32": 4, "float": 4,
+                 "double": 8, "complex": 8, "double-complex": 16}
+# share of the Java heap that the planes read at one moment by the decoded-hash pass may fill together
+PLANE_HEAP_SHARE = 0.25
+
+
+def plane_bytes(info: dict) -> int:
+    """Bytes of one whole decoded plane of a series (Source.series_info)."""
+    return (int(info["size_x"]) * int(info["size_y"]) * max(1, int(info.get("rgb_channel_count") or 1))
+            * _SAMPLE_BYTES.get(str(info.get("pixel_type")), 16))
+
+
+class PlaneGate:
+    """Lets threads read planes at the same moment only while their bytes together stay within `budget`.
+    A plane larger than the whole budget is read alone. budget <= 0: no limit. The gate decides only WHEN a
+    plane is read, never what is read, so a digest does not depend on it."""
+
+    def __init__(self, budget: int):
+        import threading
+        self.budget = int(budget)
+        self.used = 0
+        self._cond = threading.Condition()
+
+    def hold(self, n: int):
+        import contextlib
+
+        @contextlib.contextmanager
+        def held():
+            if self.budget <= 0:
+                yield
+                return
+            k = min(max(int(n), 1), self.budget)
+            with self._cond:
+                while self.used + k > self.budget:
+                    self._cond.wait()
+                self.used += k
+            try:
+                yield
+            finally:
+                with self._cond:
+                    self.used -= k
+                    self._cond.notify_all()
+        return held()
+
+
+_NO_GATE = PlaneGate(0)
+_plane_gate = _NO_GATE                 # set by decoded_series_duplicates for the time of its pass
+
+
 def decoded_series_sha256(path: str, series: int) -> str:
     """SHA-256 over every DECODED plane (Bio-Formats, native order, exact
-    dtype) of one series - format-independent pixel identity."""
+    dtype) of one series - format-independent pixel identity. Each plane is
+    read under the PlaneGate of the running pass (none outside a pass)."""
     import hashlib
     h = hashlib.sha256()
+    gate = _plane_gate
     with Source(path) as src:
         info = src.series_info(series)
+        n = plane_bytes(info)
         for i in range(info["image_count"]):
-            h.update(src.read_plane(series, i).tobytes())
+            with gate.hold(n):
+                h.update(src.read_plane(series, i).tobytes())
     return h.hexdigest()
+
+
+def _out_of_java_heap(err: str) -> bool:
+    return "OutOfMemoryError" in err
 
 
 def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:
@@ -963,6 +1021,12 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
     'skip:duplicate-series' and duplicate_of '<canonical>::s<series>';
     different -> kept, duplicate_of 'DIFFERENT-PIXELS: ...'. Series without
     an acquisition time are never matched (no candidate key).
+
+    Java heap: every thread holds one whole plane. The planes read at one
+    moment are kept within PLANE_HEAP_SHARE of the heap the JVM may use
+    (PlaneGate; a larger plane is read alone), and a series that still ends
+    in java.lang.OutOfMemoryError is read once more after the others, with
+    nothing else running. The digests are those of a pass with one thread.
     """
     s = series.copy()
     for c in ("duplicate_of", "series_pixel_sha256"):
@@ -985,6 +1049,10 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
         f"({int(dc.get('decode_threads', 8))} threads)")
     all_h = {}
     from concurrent.futures import ThreadPoolExecutor
+    global _plane_gate
+    heap = jvm_max_heap() if todo else 0
+    _plane_gate = PlaneGate(int(heap * PLANE_HEAP_SHARE))
+    again = []
 
     def job(t_):
         i, p, k_ = t_
@@ -992,12 +1060,27 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
             return i, decoded_series_sha256(p, k_), ""
         except Exception as e:                     # cannot prove identity -> keep
             return i, None, repr(e)[:200]
-    with ThreadPoolExecutor(int(dc.get("decode_threads", 8))) as ex:
-        for i, hsh, err in ex.map(job, todo):
+    def cannot_read(i, err):
+        log(f"  decoded series dedupe: cannot read {s.at[i, 'path']} s{s.at[i, 'series']}: {err}")
+    try:
+        with ThreadPoolExecutor(int(dc.get("decode_threads", 8))) as ex:
+            for t_, (i, hsh, err) in zip(todo, ex.map(job, todo)):
+                if hsh is not None:
+                    all_h[i] = hsh
+                elif _out_of_java_heap(err):
+                    again.append(t_)
+                else:
+                    cannot_read(i, err)
+        for t_ in again:                               # the pool has ended: nothing else reads now
+            i, hsh, err = job(t_)
             if hsh is None:
-                log(f"  decoded series dedupe: cannot read {s.at[i, 'path']} s{s.at[i, 'series']}: {err}")
+                cannot_read(i, err)
             else:
                 all_h[i] = hsh
+                log(f"  decoded series dedupe: {s.at[i, 'path']} s{s.at[i, 'series']} ran out of Java heap "
+                    f"beside other series and was read again alone")
+    finally:
+        _plane_gate = _NO_GATE
     n_h = len(all_h)
     for g in groups:
         hashes = {i: all_h[i] for i in g.index if i in all_h}

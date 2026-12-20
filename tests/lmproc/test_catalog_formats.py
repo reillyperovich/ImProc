@@ -437,6 +437,235 @@ class TestDedupeE(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
+class FakePlaneSource:
+    """Stands for lmproc.bf.Source: planes of invented bytes per path, and a count of the plane bytes that are
+    being read at one moment (class-wide, as the Java heap is one per process)."""
+    planes = {}            # path -> list of bytes objects
+    declared = {}          # path -> size_x given to the catalogue (plane bytes = size_x, uint8, 1 sample)
+    lock = None
+    now = 0
+    peak = 0
+    alone_broken = []      # planes larger than the budget that were read beside another plane
+    budget = 0
+
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def series_info(self, s):
+        return {"size_x": self.declared[self.path], "size_y": 1, "rgb_channel_count": 1, "pixel_type": "uint8",
+                "image_count": len(self.planes[self.path])}
+
+    def read_plane(self, s, i):
+        import time
+
+        import numpy as np
+        cls, n = FakePlaneSource, self.declared[self.path]
+        with cls.lock:
+            cls.now += n
+            cls.peak = max(cls.peak, cls.now)
+            if cls.budget and n > cls.budget and cls.now != n:
+                cls.alone_broken.append(self.path)
+        time.sleep(0.002)
+        with cls.lock:
+            if cls.budget and n > cls.budget and cls.now != n:
+                cls.alone_broken.append(self.path)
+            cls.now -= n
+        return np.frombuffer(self.planes[self.path][i], dtype="uint8")
+
+
+class TestDecodedHashWithinTheJavaHeap(unittest.TestCase):
+    """The decoded-hash pass of the catalogue holds one whole plane per thread. With 8 threads and a 1 GB heap it
+    ran out of Java heap on planes of 227 to 499 MB; the error was caught, the series kept, and a duplicate was
+    then not found. The planes read at one moment now stay within a share of the heap, and a series that still
+    runs out is read again alone."""
+
+    def setUp(self):
+        import threading
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = load_run_cfg()
+        F = FakePlaneSource
+        F.planes, F.declared, F.lock, F.now, F.peak, F.alone_broken, F.budget = {}, {}, threading.Lock(), 0, 0, [], 0
+        self.logged = []
+        self._source, self._heap = cat.Source, cat.jvm_max_heap
+        cat.Source = FakePlaneSource
+
+    def tearDown(self):
+        import shutil
+        cat.Source, cat.jvm_max_heap = self._source, self._heap
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def tables(self, n_pairs, size):
+        """n_pairs acquisitions, each in two containers with the same decoded planes; planes of `size` bytes."""
+        rows, paths = [], []
+        for k in range(n_pairs):
+            data = [bytes([k + 1]) * 16, bytes([k + 101]) * 16, bytes([k + 51]) * 16]
+            for folder in ("main", "backup_1"):
+                p = os.path.join(self.tmp, "site", folder, f"c_{k:02d}.vsi")
+                FakePlaneSource.planes[p], FakePlaneSource.declared[p] = data, size
+                paths.append(p)
+                rows.append(dict(name="Cy5", ext=".vsi", file_class="raw", action="convert", series=0, size_x=size,
+                                 size_y=1, size_z=1, size_c=3, size_t=1, pixel_type="uint8", path=p,
+                                 acquisition_date=f"2029-09-22T19:{k:02d}:00"))
+        files = pd.DataFrame(dict(path=paths, root_priority=0, file_class="raw", reason="",
+                                  duplicate_relation="", canonical_copy=""))
+        return pd.DataFrame(rows), files
+
+    def expected(self, path):
+        h = hashlib.sha256()
+        for b in FakePlaneSource.planes[path]:
+            h.update(b)
+        return "decoded:" + h.hexdigest()
+
+    def run_pass(self, s, files, heap):
+        cat.jvm_max_heap = lambda: heap
+        FakePlaneSource.budget = int(heap * cat.PLANE_HEAP_SHARE)
+        return cat.decoded_series_duplicates(s, files, self.cfg, log=self.logged.append)
+
+    def test_plane_bytes(self):
+        self.assertEqual(cat.plane_bytes({"size_x": 10, "size_y": 20, "rgb_channel_count": 3,
+                                          "pixel_type": "uint16"}), 1200)
+        self.assertEqual(cat.plane_bytes({"size_x": 10, "size_y": 20, "rgb_channel_count": 1,
+                                          "pixel_type": "float"}), 800)
+        # a pixel type that is not known is counted as the largest, never as smaller
+        self.assertEqual(cat.plane_bytes({"size_x": 10, "size_y": 20, "pixel_type": "?"}), 3200)
+
+    def test_without_a_known_heap_all_threads_read_at_once(self):
+        s, files = self.tables(8, 100)
+        out = self.run_pass(s, files, 0)
+        self.assertGreater(FakePlaneSource.peak, 100)
+        self.assertEqual(sorted(out.series_pixel_sha256), sorted(self.expected(p) for p in out.path))
+
+    def test_planes_read_at_one_moment_stay_within_the_share_of_the_heap(self):
+        s, files = self.tables(8, 100)                    # 16 series, 8 threads, planes of 100 bytes
+        out = self.run_pass(s, files, 1000)               # share 0.25 -> 250 bytes: two planes at most
+        self.assertLessEqual(FakePlaneSource.peak, 250)
+        self.assertEqual(FakePlaneSource.peak, 200)       # and the pass still reads more than one at a time
+        for p, got, act in zip(out.path, out.series_pixel_sha256, out.action):
+            self.assertEqual(got, self.expected(p))       # the digest of a pass with one thread
+            self.assertEqual(act, "skip:duplicate-series" if "backup_1" in p else "convert")
+        self.assertEqual([m for m in self.logged if "cannot read" in m], [])
+
+    def test_a_plane_larger_than_the_share_is_read_alone(self):
+        s, files = self.tables(6, 600)                    # share of 1000 is 250: every plane is larger
+        out = self.run_pass(s, files, 1000)
+        self.assertEqual(FakePlaneSource.alone_broken, [])
+        self.assertEqual(FakePlaneSource.peak, 600)
+        self.assertEqual(list(out.series_pixel_sha256), [self.expected(p) for p in out.path])
+        self.assertEqual(int((out.action == "skip:duplicate-series").sum()), 6)
+
+    def test_small_and_large_planes_together(self):
+        s, files = self.tables(6, 100)
+        big = [p for p in files.path if "c_00" in p or "c_03" in p]
+        for p in big:
+            FakePlaneSource.declared[p] = 900
+            s.loc[s.path == p, "size_x"] = 900
+        out = self.run_pass(s, files, 1000)
+        self.assertEqual(FakePlaneSource.alone_broken, [])
+        self.assertEqual(list(out.series_pixel_sha256), [self.expected(p) for p in out.path])
+        self.assertEqual(int((out.action == "skip:duplicate-series").sum()), 6)
+
+    def test_a_series_out_of_java_heap_is_read_again_alone_and_the_duplicate_is_found(self):
+        s, files = self.tables(3, 100)
+        hit = files.path[3]
+        real, calls = cat.decoded_series_sha256, []
+
+        def once_out_of_heap(p, k):
+            calls.append(p)
+            if p == hit and calls.count(p) == 1:
+                raise RuntimeError("java.lang.OutOfMemoryError: Java heap space")
+            return real(p, k)
+        cat.decoded_series_sha256 = once_out_of_heap
+        try:
+            out = self.run_pass(s, files, 1000)
+        finally:
+            cat.decoded_series_sha256 = real
+        self.assertEqual(calls.count(hit), 2)
+        self.assertEqual(calls[-1], hit)                  # after every other series
+        self.assertEqual(list(out.series_pixel_sha256), [self.expected(p) for p in out.path])
+        self.assertEqual(out.action[out.path == hit].item(), "skip:duplicate-series")
+        self.assertEqual(len([m for m in self.logged if "read again alone" in m and hit in m]), 1)
+        self.assertEqual([m for m in self.logged if "cannot read" in m], [])
+
+    def test_a_series_that_runs_out_of_heap_alone_too_is_reported_and_kept(self):
+        s, files = self.tables(2, 100)
+        hit = files.path[1]
+        real, calls = cat.decoded_series_sha256, []
+
+        def always_out_of_heap(p, k):
+            calls.append(p)
+            if p == hit:
+                raise RuntimeError("java.lang.OutOfMemoryError: Java heap space")
+            return real(p, k)
+        cat.decoded_series_sha256 = always_out_of_heap
+        try:
+            out = self.run_pass(s, files, 1000)
+        finally:
+            cat.decoded_series_sha256 = real
+        self.assertEqual(calls.count(hit), 2)             # once more, not for ever
+        self.assertEqual(out.action[out.path == hit].item(), "convert")
+        self.assertEqual(out.series_pixel_sha256[out.path == hit].item(), "")
+        msgs = [m for m in self.logged if "cannot read" in m]
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("OutOfMemoryError", msgs[0])
+
+    def test_another_error_is_not_read_again(self):
+        s, files = self.tables(2, 100)
+        hit = files.path[1]
+        real, calls = cat.decoded_series_sha256, []
+
+        def broken(p, k):
+            calls.append(p)
+            if p == hit:
+                raise ValueError("broken container")
+            return real(p, k)
+        cat.decoded_series_sha256 = broken
+        try:
+            out = self.run_pass(s, files, 1000)
+        finally:
+            cat.decoded_series_sha256 = real
+        self.assertEqual(calls.count(hit), 1)
+        self.assertEqual(out.action[out.path == hit].item(), "convert")
+        self.assertEqual(len([m for m in self.logged if "cannot read" in m and "broken container" in m]), 1)
+
+    def test_the_limit_ends_with_the_pass(self):
+        s, files = self.tables(2, 100)
+        self.run_pass(s, files, 1000)
+        self.assertLessEqual(cat._plane_gate.budget, 0)
+        cat.Source = None                                 # the pass now fails outside the per-series handling
+
+        def boom():
+            raise RuntimeError("no heap figure")
+        cat.jvm_max_heap = boom
+        with self.assertRaises(RuntimeError):
+            cat.decoded_series_duplicates(s, files, self.cfg, log=self.logged.append)
+        self.assertLessEqual(cat._plane_gate.budget, 0)
+
+    def test_gate_alone(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        gate, lock, seen = cat.PlaneGate(10), threading.Lock(), {"now": 0, "peak": 0}
+
+        def work(n):
+            import time
+            with gate.hold(n):
+                with lock:
+                    seen["now"] += min(n, 10)
+                    seen["peak"] = max(seen["peak"], seen["now"])
+                time.sleep(0.001)
+                with lock:
+                    seen["now"] -= min(n, 10)
+        with ThreadPoolExecutor(8) as ex:
+            list(ex.map(work, [3, 4, 50, 1, 9, 2, 5, 10, 7, 3] * 10))
+        self.assertLessEqual(seen["peak"], 10)
+        self.assertEqual(gate.used, 0)
+
+
 class TestSessionsAndConstructs(unittest.TestCase):
     def test_split_session(self):
         cont = load_run_cfg()["session_containers"]

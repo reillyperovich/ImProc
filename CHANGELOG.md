@@ -243,6 +243,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unchanged; the text `tolerance_reason` in each new `conversion.json` is the new one. Same correction in
   `KNOWN_ISSUES.md` (entry on the pixel size) and `docs/lmproc/WORKFLOW.md`. Test:
   `tests/lmproc/test_readback_metadata.py`.
+- LmProc `catalog`, decoded-hash pass (`duplicates.decoded_series`): with `decode_threads: 8` and `jvm_heap: 1g`,
+  series with planes of 215 to 696 MB (three `.vsi` files, 14 series) ran out of Java heap
+  (`java.lang.OutOfMemoryError: Java heap space`) when several were read at the same moment; 7 of 14 series
+  failed in one measurement. Such a series was logged as "cannot read" and kept, so the run went on, but a
+  duplicate among these series was not found. Now (a) the planes that are in the JVM at one moment are kept
+  within a quarter of the heap the JVM may use (`Runtime.maxMemory()`); a plane larger than that is read alone;
+  and (b) a series that still runs out of heap is read again alone after the other series have ended, with a
+  line in `run.log`. The limit (a) lowers the number of failures but did not remove them in every run (in two
+  of four passes of 8 threads, 2 and 1 of 14 series still failed; the cause was not established), which is why
+  (b) exists. The digests are those of a pass with one thread (14 of 14 equal in two passes through the whole
+  function, in one of which a series was read again alone). A plane that does not fit the heap when it is read alone still cannot be read; raise `jvm_heap`.
+  Measured on the 14 series: one thread 386 to 448 s, 8 threads 292 to 387 s. No setting was added and no
+  default changed. Tests: `tests/lmproc/test_catalog_formats.py` (`TestDecodedHashWithinTheJavaHeap`).
 
 ## 1.2.0 - 2026-12-15
 
