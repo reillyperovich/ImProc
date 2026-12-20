@@ -365,9 +365,9 @@ files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
   counts, the rows of `source_hashes.csv` and the order of the lines in `run.log` are those of a run with one job.
   Every `.ome.tif` and `proj.npz` has the same bytes as with one job (with `--identical-bytes`; without it the
   embedded run record differs between any two runs). The fields that differ are those that differ between any two
-  runs: the times (`converted_utc`, `seconds` and the timings of a record, the time stamps of `run.log`, `hashed_utc`
-  of `source_hashes.csv`), the run id and creation time of a manifest and its SHA-256 of the files that hold such
-  times, and the command line in `run_config.used.yaml`.
+  runs: the times (`converted_utc`, `seconds` and the timings of a record, the time stamps of `run.log`), the run
+  id and creation time of a manifest and its size and SHA-256 of the files that hold such times, and the command
+  line in `run_config.used.yaml`.
 * *Order where it matters.* A source file that reads the outputs of another source file (a projection made by the
   acquisition software, which takes channel names from its parent series, section 3.1) starts only when the other
   file is finished.
@@ -391,6 +391,25 @@ files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
   on it); when jobs x `tiff.threads` is more than the logical processors, `run.log` says so, and a lower
   `tiff.threads` may then serve as well. Sources on one slow disk or a network share may gain little from more
   jobs. Other steps (`catalog`, `render`, `analyse`, `report`) do not use this setting.
+
+Measured on 2026-12-20 on one computer (Windows, 6 cores / 12 logical processors, 16 GB of memory, sources and
+outputs on one NVMe solid-state disk): 12 public sample files (`.lif`, `.czi`, `.nd2`, `.vsi`; 28 series),
+`--steps catalog,convert --identical-bytes`, `jvm_heap: 1g`, `tiff.threads: 8`, two runs per setting. The time is
+that of the whole command. The memory is the largest sum of the resident memory of all processes of the run, read
+every 0.5 s; memory shared between processes is counted once per process, so the sum is an upper estimate.
+
+| jobs | processes | time, run 1 (s) | time, run 2 (s) | peak memory, run 1 (MiB) | peak memory, run 2 (MiB) |
+|---|---|---|---|---|---|
+| 1 | 1 | 1430 | 1283 | 1405 | 1416 |
+| 2 | 3 | 1042 | 906 | 2146 | 1937 |
+| 4 | 5 | 522 | 541 | 2841 | 3422 |
+
+All six runs ended with exit code 0 and 28 series converted, and all 56 `.ome.tif` and `proj.npz` files had the
+same SHA-256 in every run. The peaks with 2 and 4 jobs were below 2 and 4 times that of one job, because the
+files did not need their largest memory at the same time; do not plan on that. Two runs per setting do not give a spread: the two runs with one job differ by 10 %.
+The files differ much in size, so the gain depends on the folder: with one file much larger than the others, the
+run is as long as that file. Not measured: other computers, Linux and macOS, more than 4 jobs, larger files, a
+slow disk or a network share, and 4 jobs with a lower `tiff.threads`.
 
 **What the three readers share** (since 1.2.0). Checked on 2026-12-13 in the pinned LmProc environment on Linux
 x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of
