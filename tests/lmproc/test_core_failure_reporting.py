@@ -747,6 +747,95 @@ class TestResumeChecksTheOutput(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+class TestSecondDecodeCounted(unittest.TestCase):
+    """A series with no independent second decode ("not compared") passes when every other check passes. The
+    convert step and the report count such series apart from those that a second decoder compared and found
+    equal; which series pass, and the exit code, are as before."""
+
+    run_convert_step = TestResumeChecksTheOutput.run_convert_step
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)                             # a .vsi: no second decoder
+        self.rep = fake_convert(self.row)
+        self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
+
+    def counts(self, logs):
+        said = [x for x in logs if x.startswith("convert: second decode")]
+        self.assertEqual(len(said), 1, logs)
+        return said[0]
+
+    def set_second_decoder(self, value):
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        if value is None:
+            del rec["verification"]["second_decoder"]
+        else:
+            rec["verification"]["second_decoder"]["status"] = value
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+
+    def test_status_and_counts(self):
+        from lmproc import convert as cv
+        self.assertEqual(self.rep["status"], "ok")                       # passes, as before
+        self.assertEqual(cv.second_decode_status(self.rep), "not compared")
+        self.assertEqual(cv.recorded_second_decode(self.row), "not compared")
+        for rec in ({}, None, {"verification": {}}, {"verification": {"second_decoder": {"status": "other"}}}):
+            self.assertEqual(cv.second_decode_status(rec), cv.SECOND_DECODE_NOT_RECORDED)
+        self.assertEqual(cv.second_decode_counts(["identical", "not compared", "identical"]),
+                         "compared and equal 2, not compared 1")
+        self.assertEqual(cv.second_decode_counts([cv.SECOND_DECODE_NOT_RECORDED, "not compared"]),
+                         "compared and equal 0, not compared 1, not recorded 1")
+        self.assertEqual(cv.second_decode_counts([]), "compared and equal 0, not compared 0")
+
+    def test_converted_series_without_a_second_decode_is_counted_as_not_compared(self):
+        failed, logs, calls = self.run_convert_step(force=True)
+        self.assertEqual(calls, ["img"])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 1, failed 0, already done 0")], logs)
+        self.assertEqual(self.counts(logs), "convert: second decode of the 1 series ok or already done: "
+                                            "compared and equal 0, not compared 1")
+
+    def test_series_already_done_is_counted_from_its_record(self):
+        for status, want in (("not compared", "compared and equal 0, not compared 1"),
+                             ("identical", "compared and equal 1, not compared 0"),
+                             (None, "compared and equal 0, not compared 0, not recorded 1")):
+            with self.subTest(status=status):
+                self.set_second_decoder(status)
+                failed, logs, calls = self.run_convert_step()
+                self.assertEqual(calls, [])
+                self.assertEqual(failed["convert"], 0)
+                self.assertTrue([x for x in logs if "already done 1" in x], logs)
+                self.assertTrue(self.counts(logs).endswith(": " + want), logs)
+
+    def test_failed_series_is_in_neither_count(self):
+        wd = os.path.join(self.tmp, "_pipeline")
+        write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])
+
+        class Src(FakeVendorSource):
+            def __init__(self, path):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def used_files(self):
+                return []
+
+        logs = []
+        with bioformats_replaced(False), mock.patch("lmproc.bf.Source", Src):
+            failed = cli.run_steps(ns(force=True), CONVERT_CFG, wd, ["convert"], VERSIONS, logs.append)
+        self.assertEqual(failed["convert"], 1)
+        self.assertTrue(self.counts(logs).endswith("of the 0 series ok or already done: "
+                                                   "compared and equal 0, not compared 0"), logs)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
     """A record of 1.2.0 (no output_sha256) is taken as done only on the evidence of the manifest of the run that
     converted the series: the manifest lists the record as it is now and the OME-TIFF with the size and SHA-256
@@ -1370,7 +1459,8 @@ class TestReport(unittest.TestCase):
                          construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1,
                          size_t=1, pixel_type="uint16", ext=".vsi", series_class="raw")
                 rows.append(r)
-            write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200)
+            write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
+                         verification={"second_decoder": {"status": "not compared"}})
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=rows[1]["out_tif"].replace(".ome.tif", ".FAILED.ome.tif"))
             write_catalog(wd, rows)
@@ -1380,6 +1470,15 @@ class TestReport(unittest.TestCase):
             s = rp.build_reports(cfg, VERSIONS, log=lambda *x: None)
             self.assertEqual((s["series_failed"], s["series_not_run"]), (1, 1))
             rd = os.path.join(wd, "reports")
+            # the series that passed had no second decode: counted apart from "compared and equal"
+            self.assertEqual(s["series_converted_ok"], 1)
+            self.assertEqual(s["second_decode_of_series_converted_ok"],
+                             {"identical": 0, "not_compared": 1, "not_recorded": 0})
+            with open(os.path.join(rd, "summary.json"), encoding="utf8") as fh:
+                self.assertEqual(json.load(fh)["second_decode_of_series_converted_ok"]["not_compared"], 1)
+            log_csv = pd.read_csv(os.path.join(rd, "conversion_log.csv"), keep_default_na=False)
+            self.assertEqual(dict(zip(log_csv.image, log_csv.second_decoder)),
+                             {"ok_img": "not compared", "failed_img": "not recorded", "not_run_img": ""})
             wu = pd.read_csv(os.path.join(rd, "worked_up_images.csv"))
             other = pd.read_csv(os.path.join(rd, "worked_up_images_not_ok.csv"))
             self.assertEqual(wu.image.tolist(), ["ok_img"])

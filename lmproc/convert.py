@@ -789,6 +789,41 @@ RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
 
+# what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
+# is "not compared" passes when every other check passes: the second decode exists for .lif and .nd2 only, and
+# can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
+SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
+SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
+
+
+def second_decode_status(record) -> str:
+    """One of SECOND_DECODE_STATUSES as the conversion record holds it, else SECOND_DECODE_NOT_RECORDED."""
+    try:
+        status = record["verification"]["second_decoder"]["status"]
+    except (KeyError, TypeError):
+        return SECOND_DECODE_NOT_RECORDED
+    return status if status in SECOND_DECODE_STATUSES else SECOND_DECODE_NOT_RECORDED
+
+
+def recorded_second_decode(row: dict) -> str:
+    """second_decode_status of the conversion record of this series on disk (no record or unreadable: not recorded)."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
+    try:
+        with open(os.path.join(meta_dir, row["out_base"] + ".conversion.json"), encoding="utf8") as fh:
+            return second_decode_status(json.load(fh))
+    except (OSError, ValueError):
+        return SECOND_DECODE_NOT_RECORDED
+
+
+def second_decode_counts(statuses) -> str:
+    """The counts for run.log: 'compared and equal N, not compared N', then 'not recorded N' if there is any."""
+    statuses = list(statuses)
+    text = (f"compared and equal {statuses.count('identical')}, "
+            f"not compared {statuses.count('not compared')}")
+    n = statuses.count(SECOND_DECODE_NOT_RECORDED)
+    return text + (f", not recorded {n}" if n else "")
+
+
 def already_done(row: dict) -> bool:
     """Idempotent re-runs: skip a series whose verified output exists unchanged (resume_state)."""
     return resume_state(row)[0]

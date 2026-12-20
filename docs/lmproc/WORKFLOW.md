@@ -280,7 +280,11 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    may order otherwise; another data type) and a file that nd2 cannot open or decode. The record names the pairing
    (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
    `nd2_sha256`. The key `second_decoder.enabled: false` switches the second decode off;
-   each record then says so. Before this, the decode of the source was checked only by the separate tool
+   each record then says so. A series that no second decoder compared (any other format, the second decode
+   switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log` counts these
+   apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"), and so
+   do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
+   Before this, the decode of the source was checked only by the separate tool
    `crosscheck_lif`, and a decoding fault of Bio-Formats passed both read-backs, because Bio-Formats both decoded the
    source and was one of the two readers.
    Since after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X
@@ -470,7 +474,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification, size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, instrument, dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -482,7 +486,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
-| `summary.json` | counts, bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
+| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
 | `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions |
 
 ### 3.6 Tools (`lmproc/tools/`)

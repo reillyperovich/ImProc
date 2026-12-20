@@ -130,7 +130,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    that the run selected; without them, the series the run did not select are counted as not ok, named as not run
    (no conversion record), and the exit code is 1.
 4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series
-   failed; 1 = at least one series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
+   failed (a series that no second decoder compared passes; `run.log` counts those apart); 1 = at least one
+   series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
    and `analysis_skipped.csv`) or an exception stopped the run; 2 = wrong command line or configuration (unknown step
    name, misspelt or unknown key, placeholder, output folder inside the repository or inside a source folder),
    nothing started.

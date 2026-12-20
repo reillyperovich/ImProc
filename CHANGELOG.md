@@ -28,6 +28,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (it still named 1.1.0).
 
 ### Changed
+- **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
+  decoder independent of Bio-Formats exists for `.lif` and `.nd2` only, and `second_decoder.enabled: false`
+  switches it off; a series of any other kind is recorded with `second_decoder.status` "not compared" and passes
+  when every other check passes. That is unchanged, and so are the series that pass and the exit code. Up to
+  1.2.0 the counts did not tell the two apart: `convert: ok N` and `series_converted_ok` held both. Now
+  `run.log` has a second line after `convert: ok ..., failed ..., already done ...`:
+  `convert: second decode of the N series ok or already done: compared and equal A, not compared B` (and
+  `not recorded C` for records that hold no second-decode entry; a series already done is counted from its
+  `conversion.json`); `reports/summary.json` and the `summary:` line of `run.log` gain
+  `second_decode_of_series_converted_ok` (`identical`, `not_compared`, `not_recorded`); and
+  `reports/conversion_log.csv` gains the column `second_decoder` (`identical`, `MISMATCH`, `not compared`,
+  `not recorded`; empty for a series not run). Tests: `tests/lmproc/test_core_failure_reporting.py`
+  (`TestSecondDecodeCounted`, 4 tests, and `TestReport`).
 - LmProc documents: `lmproc/README.md` ("Run", step 2) states the values that `organism_confirmed` in
   `sessions.csv` takes (a two-letter organism code, the first letter a capital: a code of `naming.organisms`, `Xx`
   for none or an unknown organism, `Mx` for more than one; any text other than an empty cell confirms the row and

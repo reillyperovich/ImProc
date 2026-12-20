@@ -522,12 +522,13 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from .bf import Source
         from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
-                              resume_state)
+                              recorded_second_decode, resume_state, second_decode_counts, second_decode_status)
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
             columns=["path", "bytes", "mtime", "sha256"])
         hcache = {(r.path, int(r.bytes), float(r.mtime)): r.sha256 for r in hashes.itertuples()}
         n_ok = n_fail = n_skip = 0
+        second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         for path, g in todo.groupby("path", sort=False):
             rows = []
@@ -536,7 +537,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 if done and why.startswith(RESUME_ADOPTED):
                     log(f"ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; "
                         "the SHA-256 is now in conversion.json")
-                if not done:
+                if done:
+                    second.append(recorded_second_decode(r))
+                else:
                     rows.append(r)
                     if why.startswith((RESUME_CHANGED, RESUME_NO_HASH)):
                         # an output with an "ok" record that is not taken as done is named, never passed over
@@ -563,6 +566,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                             ok = rep["status"] == "ok"
                             n_ok += ok
                             n_fail += not ok
+                            if ok:
+                                second.append(second_decode_status(rep))
                             log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
                                 f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
                                 f"{rep['seconds']['total']:.0f}s")
@@ -573,6 +578,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 n_fail += len(rows)
                 log(f"ERROR opening {path}: {e!r}"[:500])
         log(f"convert: ok {n_ok}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
+        # "ok" and "already done" include series with no independent second decode; they are counted here
+        log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         failed["convert"] = n_fail
 
     if "render" in steps:
@@ -650,8 +657,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "report" in steps:
         from .report import build_reports
         s = build_reports(cfg, versions, log=log)
-        log("summary:", json.dumps({k: s[k] for k in ("series_converted_ok", "series_failed", "series_not_run",
-                                                      "ome_tiff_GB", "png_files")}))
+        log("summary:", json.dumps({k: s[k] for k in ("series_converted_ok", "second_decode_of_series_converted_ok",
+                                                      "series_failed", "series_not_run", "ome_tiff_GB", "png_files")
+                                    if k in s}))
         failed["report"] = int(s.get("series_failed") or 0)    # the report itself counts failed series
     return failed
 

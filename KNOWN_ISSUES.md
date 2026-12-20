@@ -326,6 +326,21 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   record is moved to `_superseded/` before the new file takes its name, so a run that stops leaves the series
   without a record and a re-run converts it again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
+**40. The counts of `convert` do not say how many series no second decoder compared**
+
+- What happens: a second decoder independent of Bio-Formats exists for `.lif` and `.nd2` only. A series of any
+  other format, a series whose second decode is switched off (`second_decoder.enabled: false`) and a series that
+  the second decoder cannot pair is recorded with `second_decoder.status` "not compared", and passes when every
+  other check passes. This is as designed and documented (`docs/lmproc/WORKFLOW.md`, section 3.2 (e)).
+- What the user sees: `convert: ok N` in `run.log` and `series_converted_ok` in `reports/summary.json` count
+  these series together with those that a second decoder compared and found equal. Which kind a series is can be
+  read only in its `conversion.json`.
+- Present since the second decode was added (after 1.1.0); found after 1.2.0.
+- Until fixed: read `verification.second_decoder.status` in each `<name>.conversion.json`.
+- Fixed for the next release: `run.log`, `reports/summary.json` and `reports/conversion_log.csv` give the two
+  counts apart; which series pass and the exit code are unchanged (under "Unreleased" in
+  [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
