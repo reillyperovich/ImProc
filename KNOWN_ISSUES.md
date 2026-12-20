@@ -222,6 +222,11 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: when `liffile_path` names an image other than the tile scan, convert that file with
   `second_decoder: enabled: false`; the second decode is then recorded as `not compared`, and every other check
   runs as before.
+- Fixed for the next release: a tile scan takes one occurrence per tile, as in the catalogue, so every tile is
+  paired with its tile scan and an image of the same name after the scan with the first occurrence after the
+  tiles. A tile is then recorded as `not compared` (liffile gives the scan as one image with the tile dimension
+  M), and the later image is compared with itself (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Shown
+  with synthetic stand-ins of liffile; not yet run on a Leica file of this kind.
 
 #### 33. `lmproc verify`: a TIFF whose pixel data cannot be decoded stops the run without a record
 

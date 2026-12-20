@@ -402,6 +402,7 @@ class FakeLifFile:
 
 class FakeSource:
     """lmproc.bf.Source stand-in: one series per catalogue row; 'mismatch.lif' decodes plane 1 differently."""
+    series_count = 1                         # lmproc.verify.lif_series_occurrence counts the series of a name
 
     def __init__(self, path):
         self.path = path

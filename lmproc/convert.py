@@ -282,7 +282,7 @@ class Projector:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     second_decoder_check, verify_with_bioformats, verify_with_tifffile)
+                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 
 
@@ -480,13 +480,14 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # as "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
     uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
     ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
-    occurrence = 0
+    occurrence, n_named = 0, None
     if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
-        # without a UniqueID, the k-th series of a name is paired with the k-th liffile image of that path,
-        # counted over every series of the file, as the catalogue pairs them (lmproc.catalog.lif_structure)
-        occurrence = sum(1 for j in range(s) if src.series_info(j)["name"] == info["name"])
+        # without a UniqueID, the image is found by the series name and its occurrence among every series of the
+        # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
+        occurrence, n_named = lif_series_occurrence(src, s)
     second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                  enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)))
+                                  enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)),
+                                  n_series=n_named)
     ver["second_decoder"] = second
     # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
     px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"

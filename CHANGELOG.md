@@ -114,6 +114,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   errors), and with the current code 32 pass and one is skipped (the symbolic-link test, where the account may not
   create links).
 
+- **LmProc `convert` and `lmproc.tools.crosscheck_lif`: the second decode of a `.lif` no longer pairs a tile with
+  a later image of the same name (known issue 32).** Without a LAS X UniqueID, the liffile image of a series is
+  found by the series name and its occurrence among the series of that name. Bio-Formats gives each tile of a
+  tile scan as a series with the scan's name, and liffile gives the scan as one image; up to 1.2.0 every image
+  took one occurrence, so in a file with a tile scan and, after it, another image of the same name, the second
+  tile was paired with that image. With equal sizes and data type the pixels of two different images were
+  compared: the tile was reported `FAILED_VERIFICATION` (second decoder `MISMATCH`) and written as
+  `<base>.FAILED.ome.tif`, although nothing was wrong with it. Now a tile scan takes one occurrence per tile
+  (`lmproc.naming.resolve_image`, the resolver of the catalogue, with the same rule: the tiles are counted only
+  when the counts add up to the number of series of that name; names are compared without leading and trailing
+  spaces of each path component). A tile is paired with its tile scan and recorded as `not compared`
+  (dimension M), as the first tile already was; the image after the scan is compared with itself. No wrong
+  conversion passed because of this, before or now. `lmproc/verify.py`: `lif_image_for_series`,
+  `second_decode_lif` and `second_decoder_check` take `n_series`; new `lif_series_occurrence(src, series)`,
+  which both callers use and which reads the series names once per source. Tests:
+  `tests/lmproc/test_second_decoder.py` (4 new, with stand-ins of liffile; none passes with the code of 1.2.0:
+  with its arguments, the second tile gives `MISMATCH` against the later image). Not run on a Leica file with
+  a tile scan and a later image of the same name.
+
 ## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
