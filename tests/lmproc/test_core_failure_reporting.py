@@ -704,6 +704,64 @@ class TestResumeChecksTheOutput(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+class TestRecordWrittenWhole(unittest.TestCase):
+    """conversion.json is whole or absent, and the record of an earlier conversion never describes a newer
+    OME-TIFF: it is moved aside before the new file takes the name."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.meta = os.path.join(self.tmp, self.row["out_folder"], "meta")
+        self.record_path = os.path.join(self.meta, "img.conversion.json")
+
+    def test_a_write_that_stops_half_way_leaves_no_part_of_a_record(self):
+        from lmproc import convert as cv
+        real = json.dump
+
+        def half(obj, fh, **kw):
+            if isinstance(obj, dict) and "conversion_id" in obj:        # the conversion record
+                fh.write('{"status": "ok", "output_bytes": 1')          # a part, then the write stops
+                fh.flush()
+                raise OSError("disk full")
+            return real(obj, fh, **kw)
+
+        with mock.patch.object(cv.json, "dump", half), self.assertRaises(OSError):
+            fake_convert(self.row)
+        self.assertFalse(os.path.exists(self.record_path))              # no truncated record under the name
+        self.assertEqual([f for f in os.listdir(self.meta) if f.endswith(".tmp")], [])
+        from lmproc.convert import resume_state
+        self.assertEqual(resume_state(self.row), (False, "no conversion record"))
+
+    def test_record_bytes_are_those_of_a_plain_dump(self):
+        rep = fake_convert(self.row)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(fh.read(), json.dumps(rep, indent=1, default=str))
+        self.assertEqual([f for f in os.listdir(self.meta) if f.endswith(".tmp")], [])
+
+    def test_a_stop_after_the_new_file_took_its_name_leaves_no_old_record_beside_it(self):
+        from lmproc import convert as cv
+        from lmproc.convert import resume_state
+        fake_convert(self.row)
+        self.assertTrue(resume_state(self.row)[0])
+        real = os.replace
+
+        def stop_after(src, dst):
+            real(src, dst)
+            if os.path.normcase(dst) == os.path.normcase(self.row["out_tif"]):
+                raise KeyboardInterrupt("stopped here")
+
+        with mock.patch.object(cv.os, "replace", stop_after), self.assertRaises(KeyboardInterrupt):
+            fake_convert(self.row)                                       # a --force re-conversion that is stopped
+        self.assertTrue(os.path.exists(self.row["out_tif"]))            # the new file has the name
+        self.assertFalse(os.path.exists(self.record_path))              # and the old record does not describe it
+        self.assertEqual(resume_state(self.row), (False, "no conversion record"))
+        kept = [f for f in os.listdir(os.path.join(self.meta, "_superseded")) if f.endswith("__img.conversion.json")]
+        self.assertEqual(len(kept), 1)                                   # moved aside, never deleted
+
+
+# ---------------------------------------------------------------------------------------------------------------
 class TestProjectionWrittenDuringTheChecks(unittest.TestCase):
     """proj.npz is written in a thread of its own while the OME-TIFF is checked. The file is the one a direct
     call writes, and a save that fails still stops the series."""

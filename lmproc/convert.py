@@ -93,6 +93,7 @@ listed in <work_dir>/source_hashes.csv.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -100,6 +101,7 @@ import math
 import os
 import threading
 import time
+import uuid
 
 import numpy as np
 
@@ -130,6 +132,23 @@ def move_aside(path: str):
     dst = os.path.join(d, dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "__" + os.path.basename(path))
     os.replace(path, dst)
     return dst
+
+
+def write_json_atomic(path: str, obj, **dump_args) -> None:
+    """Write obj as JSON to path so that path never holds a part of it: the text goes to a temporary file in the
+    same folder (.<name>.<random>.tmp, a name that run manifests do not list), is flushed to disk, and takes the
+    name in one step. An error or a stop of the process during the write leaves no file under the name (or the
+    earlier one, when the caller did not move it aside); the temporary file is removed when the write fails."""
+    tmp = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf8") as fh:
+            json.dump(obj, fh, **dump_args)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
 
 
 def file_sha256(path: str, chunk: int = 16 << 20) -> str:
@@ -560,6 +579,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         raise
     proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
     final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
+    # The record of an earlier conversion is moved aside BEFORE the new file takes its name: from here until the
+    # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
+    # converts again ("no conversion record"), never a new file described by the old record.
+    move_aside(report_path)
     move_aside(final)                       # an older version is kept, not overwritten
     if not ver["passed"]:
         # A file left under the good name by an earlier conversion must not sit next to this FAILED record:
@@ -567,12 +590,11 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         move_aside(out_tif)
     os.replace(tmp, final)
     proj_path = os.path.join(meta_dir, base + ".proj.npz")
-    for old in (proj_path, report_path, os.path.join(meta_dir, base + ".original_metadata.json")):
+    for old in (proj_path, os.path.join(meta_dir, base + ".original_metadata.json")):
         move_aside(old)                     # --force re-runs keep the previous sidecars
     os.replace(proj_tmp, proj_path)
     om = {"global": src.global_metadata(), "series": src.series_metadata(s)}
-    with open(os.path.join(meta_dir, base + ".original_metadata.json"), "w", encoding="utf8") as fh:
-        json.dump(om, fh, indent=1, sort_keys=True)
+    write_json_atomic(os.path.join(meta_dir, base + ".original_metadata.json"), om, indent=1, sort_keys=True)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
         "conversion_id": conv_id, "converted_utc": converted_utc,
@@ -595,8 +617,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
-    with open(report_path, "w", encoding="utf8") as fh:
-        json.dump(report, fh, indent=1, default=str)
+    write_json_atomic(report_path, report, indent=1, default=str)    # whole, or not there (never a part)
     return report
 
 

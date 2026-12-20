@@ -87,6 +87,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Documents: `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` ("Re-run"), `KNOWN_ISSUES.md`, the help text of
   `python -m lmproc`. Tests: `tests/lmproc/test_core_failure_reporting.py` (`TestResumeChecksTheOutput`, 9 tests;
   7 fail with the code of 1.2.0, the other two are the unchanged skip and the failed record).
+- **LmProc `convert` writes `conversion.json` whole, and an earlier record never describes a newer OME-TIFF**
+  (known issue 39). Up to 1.2.0 the record was written straight to its name, so a run that stopped during the
+  write (a full disk, a stop of the process) left a part of a record there; and when a series was converted again
+  (`--force`, or an output that a re-run did not accept), the new OME-TIFF took its name while the record of the
+  earlier conversion was still in place, so a run that stopped between the two steps left a new file beside a
+  record of status `ok` that described the old one. Now `conversion.json` and `original_metadata.json` are
+  written to a temporary file in the same folder (`.<name>.<random>.tmp`, which run manifests do not list),
+  flushed to disk and renamed in one step (`lmproc.convert.write_json_atomic`), and the earlier record is moved
+  to `meta/_superseded/` before the new OME-TIFF takes its name. A run that stops in between leaves an OME-TIFF
+  without a record, which a re-run converts again ("no conversion record"), as it did for a first conversion that
+  stopped there. The bytes of the two files are unchanged. Tests: `tests/lmproc/test_core_failure_reporting.py`
+  (`TestRecordWrittenWhole`, 3 tests; 2 fail with the code before, the third states that the bytes are those
+  of a plain `json.dump`).
 - **`--match` or `--match-base` with a group in the expression** (such as `"(a|b)"`) no longer prints the pandas
   warning "This pattern is interpreted as a regular expression, and has match groups". The selection now uses
   Python's `re.search` on each path or base name instead of `Series.str.contains`, which gave that warning for every

@@ -308,6 +308,22 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   series as done only when the file has that size and that SHA-256; a record without it is not taken as done
   (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
+#### 39. LmProc `convert`: a run that stops while a series is finished can leave a wrong or partial `conversion.json`
+
+- What happens: `conversion.json` is written straight to its name, and when a series is converted again
+  (`--force`) the new OME-TIFF takes its name before the record of the earlier conversion is moved aside.
+- What the user sees: after a run that stopped at that moment (a full disk, a stop of the process, a power
+  failure), either a `conversion.json` that is not complete JSON, which a re-run treats as no record and converts
+  again, or, for a series converted again, the new OME-TIFF beside the earlier record of status `ok`. If the new
+  file has the size of the earlier one, a re-run of 1.2.0 counts the series under "already done" although the
+  checks of the new file were never recorded.
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: after a run that did not end by itself, convert the series it was working on again with `--force`
+  and `--match-base` (it is the series after the last one that `run.log` in `work_dir` reports as `OK` or `FAIL`).
+- Fixed for the next release: the record is written to a temporary file and renamed in one step, and the earlier
+  record is moved to `_superseded/` before the new file takes its name, so a run that stops leaves the series
+  without a record and a re-run converts it again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
