@@ -478,7 +478,8 @@ class RealJPypeJavaHome(unittest.TestCase):
     then be said about the refusal."""
 
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="bf_javahome_")
+        # the message names the folder as it resolves; a temp folder can be given under a short (8.3) name
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix="bf_javahome_"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         if inside_conda_env(self.root):
             self.skipTest("the temporary folder lies inside a conda environment")
