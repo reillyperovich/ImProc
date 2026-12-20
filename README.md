@@ -72,8 +72,9 @@ The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04
 Python 3.11 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 8.0.0 with Java 17.0.18 (LmProc; Leica `.lif`
-is decoded a second time by `liffile`); SEmProc reads Zeiss SmartSEM and Hitachi SU micrographs itself, and vEmProc
-reads Dragonfly sessions itself. The instrument models and software versions whose files were read are listed in
+and Nikon `.nd2` files are decoded a second time, by `liffile` and `nd2`); SEmProc reads Zeiss SmartSEM and Hitachi
+SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
+whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.2.0 were
 run on 64-bit Windows 11 workstations.
 
@@ -123,20 +124,67 @@ each lock file holds the pinned versions.
 
 ## Installing
 
-ImProc runs from a clone of this repository, in the pinned conda environment of the arm you use; that is the
-supported route and the one the release was tested with. A pip installation gives the library, the command names
-and the configuration templates (`python -m improc templates --list`); LmProc then still needs a Java runtime and
-the Bio-Formats jar, which pip cannot install. Both routes, and how to check an installation:
-[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md).
-
 On a package index the distribution is named **`improc-microscopy`**; `pip install improc` installs an unrelated
-project. From PyPI, this installs the newest release with every optional dependency:
+project. ImProc can be installed in three ways, which give the same packages and configuration templates
+(`python -m improc templates --list`) and differ in what else they install:
+
+| Route | Package versions | Java and Bio-Formats (LmProc needs them to read vendor files) | Available |
+|---|---|---|---|
+| pip, from PyPI | lower bounds (`pyproject.toml`) | not included | yes, version 1.2.0 |
+| conda, from a clone of this repository, with the pinned environment of each arm | exact, as tested | included | yes; the route this release was tested with |
+| conda, from conda-forge | lower bounds | not included | not yet: submitted, under review |
+
+Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md).
+
+### From PyPI, with pip
+
+Requires Python 3.11 or newer (only 3.11 is tested). In a new virtual environment or conda environment, this
+installs the newest release with every optional dependency:
 
 ```bat
 python -m pip install "improc-microscopy[all]"
 ```
 
-To install exactly this release with pip from its tag instead, see
+To install exactly this release, name its version:
+
+```bat
+python -m pip install "improc-microscopy[all]==1.2.0"
+```
+
+Replace `[all]` with the extras you need (`bioformats`, `flim`, `qc`, `em`), or leave it out for the core only;
+what each extra adds is listed in [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md#extras). The installation also gives the commands
+`lmproc`, `vemproc` and `semproc`, the same as `python -m lmproc`, `python -m emproc.vem` and
+`python -m emproc.sem`.
+
+A pip installation is enough for SEmProc, vEmProc and `python -m lmproc.qc`. Pip cannot install the Java runtime
+and the Bio-Formats jar that LmProc needs to read vendor files; in a conda environment, this adds both:
+
+```bat
+conda install -c conda-forge -c bioconda openjdk=17 bftools=8.0.0
+```
+
+Other ways to provide them, and the limits of a pip installation:
+[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md#java-and-bio-formats-for-a-pip-installation).
+
+### From a clone, with the pinned conda environments (tested)
+
+Requires git and conda (Miniforge, Mambaforge or Anaconda). This is the route for converting vendor files with
+LmProc and for reproducing a run exactly; each environment brings every package at the tested version, and the
+lmproc environment also brings Java and Bio-Formats:
+
+```bat
+git clone --branch v1.2.0 --depth 1 https://github.com/reillyperovich/ImProc.git
+cd ImProc
+conda env create -f environment-lmproc.yml
+conda env create -f environment-emproc.yml
+conda activate lmproc
+```
+
+The commands then run from the repository root as `python -m ...` (see "Running on your own files" below). In the
+activated environment, `python -m pip install --no-deps -e .` also registers the commands `lmproc`, `vemproc` and
+`semproc` without changing any conda package. On Windows with long paths disabled (the default), keep conda and the
+clone on a short path: package extraction under deep folders exceeds the 260-character path limit and
+`conda env create` fails. How to reproduce a locked environment exactly:
 [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md).
 
 How long an installation takes, measured on the continuous-integration runners (workflow
@@ -150,6 +198,19 @@ environment file, without any cache, as on a computer that installs ImProc for t
 | emproc | 19 s | 74 s |
 
 Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
+
+### From conda-forge (not yet available)
+
+A conda-forge package of `improc-microscopy` has been submitted and is under review. It is not available yet, and
+this section will give the command once it is. As submitted, it installs the same core packages as
+`pip install improc-microscopy`, without Java and Bio-Formats. Until then, use one of the two routes above.
+
+### Checking an installation
+
+The quick start below checks any installation without microscope data. After a pip installation without Java and
+Bio-Formats, it runs the SEmProc part and says why the LmProc part was not run. A fuller check of a pip
+installation, `tools/check_install.py`, is described in
+[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/INSTALL.md#check-the-installation).
 
 Upgrading from 1.1.0: some runs that worked with 1.1.0 now give another result, another exit code or other
 output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/docs/UPGRADING.md).
@@ -198,10 +259,12 @@ What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich
 
 ## Running on your own files
 
-Each arm has a configuration template under `config/` (`python -m improc templates --list` lists them, and
-`python -m improc templates <name> --out <folder>` copies one). Copy it to a folder outside the repository, fill in
-every `<placeholder>` (the folders of your files, an output folder, and for LmProc the time zone of the site), then
-run the arm's named steps from the repository root:
+Each arm has a configuration template, under `config/` in a clone and inside the installed package
+(`python -m improc templates --list` lists them, and `python -m improc templates <name> --out <folder>` copies one).
+Copy it to a folder outside the code folder, fill in every `<placeholder>` (the folders of your files, an output
+folder, and for LmProc the time zone of the site), then run the arm's named steps, from the repository root in a
+clone or from any folder after a pip installation (where `lmproc`, `vemproc` and `semproc` also work in place of
+`python -m lmproc`, `python -m emproc.vem` and `python -m emproc.sem`):
 
 ```bat
 python -m lmproc     --config <your pipeline.yaml> --steps catalog,convert,render,analyse,report
@@ -221,9 +284,10 @@ python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to 
 ```
 
 Step-by-step instructions for each arm, the test commands and the output folders: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.2.0/RUNNING.md).
-Tests, from the repository root, each arm in its own environment: `python -m unittest discover -s tests/lmproc`
-(lmproc environment), `python -m unittest discover -s tests/emproc -t .` (emproc environment), and in either
-environment `python -m unittest discover -s tests/improc -t .` and `python -m unittest discover -s tests/tools -t .`.
+Tests, from the repository root of a clone (they are not installed with the package), each arm in its own
+environment: `python -m unittest discover -s tests/lmproc` (lmproc environment),
+`python -m unittest discover -s tests/emproc -t .` (emproc environment), and in either environment
+`python -m unittest discover -s tests/improc -t .` and `python -m unittest discover -s tests/tools -t .`.
 A single `discover -s tests` does not collect `tests/lmproc`, which is not a package.
 
 ## Rules for contributions
@@ -239,7 +303,9 @@ House rules for automated coding agents working in this repository: [agents/READ
 
 ```
 .
-├── README.md, RUNNING.md, CHANGELOG.md, KNOWN_ISSUES.md, CITATION.cff, LICENSE
+├── README.md, RUNNING.md, CHANGELOG.md, KNOWN_ISSUES.md, CITATION.cff, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
+├── pyproject.toml          the Python distribution `improc-microscopy` (the package on PyPI)
+├── docs/INSTALL.md         every way to install, and how to check an installation
 ├── docs/INSTRUMENTS.md     instruments, vendor software and file formats the readers expect
 ├── docs/figures/           overview figure (drawn by docs/make_overview_figure.py)
 ├── docs/PROVENANCE.md      what every run records, and how to inspect or switch it off
@@ -262,8 +328,11 @@ House rules for automated coding agents working in this repository: [agents/READ
 ├── tools/, tests/tools/    repository checks (term scan before a pull request) and their tests
 ├── paper/                  scripts and results of the evaluation on public vendor files (manuscript); not imported by the packages
 ├── agents/                 house rules for automated coding agents
-├── environment-lmproc.yml, environment-lmproc.lock.txt   pinned environment of the lmproc arm
-└── environment-emproc.yml, environment-emproc.lock.txt   pinned environment of emproc
+├── .github/workflows/      continuous integration, the installation-time measurement and publishing to PyPI
+├── environment-lmproc.yml  pinned environment of the lmproc arm; lock files environment-lmproc.lock.txt (Windows)
+│                           and environment-lmproc.linux-64.lock.txt (Linux)
+└── environment-emproc.yml  pinned environment of emproc; lock files environment-emproc.lock.txt (Windows)
+                            and environment-emproc.linux-64.lock.txt (Linux)
 ```
 
 ## Licence
