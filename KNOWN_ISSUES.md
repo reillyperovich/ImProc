@@ -328,7 +328,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   record is moved to `_superseded/` before the new file takes its name, so a run that stops leaves the series
   without a record and a re-run converts it again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
-**40. The counts of `convert` do not say how many series no second decoder compared**
+#### 40. LmProc `convert`: the counts do not say how many series no second decoder compared
 
 - What happens: a second decoder independent of Bio-Formats exists for `.lif` and `.nd2` only. A series of any
   other format, a series whose second decode is switched off (`second_decoder.enabled: false`) and a series that

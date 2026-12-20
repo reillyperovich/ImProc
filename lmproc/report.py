@@ -4,7 +4,8 @@
 lmproc.report - STEP 4. Tables that document exactly what happened.
 
 Written to <work_dir>/reports/:
-    conversion_log.csv        one row per series: status, verification, size, time, pixel-size check
+    conversion_log.csv        one row per series: status, verification, second decoder, size, time,
+                              pixel-size check
     worked_up_images.csv      the final list of processed images (e.g. for a
                               results appendix): folder, image, source, instrument,
                               dimensions, channels, pixel size, date, files; only
