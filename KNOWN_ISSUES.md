@@ -268,8 +268,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   the files you mean, or run ImProc in a conda environment created from `environment-lmproc.yml` and activated, so
   that its own jar is found first. To check a run, read `bioformats_jar` in its `run_config.used.yaml`.
 - Fixed for the next release: only fixed places inside the environment that runs Python are searched, a JVM that
-  JPype finds inside another conda environment is refused, a variable that names no file is an error, and the run
-  records the JVM library and the Java home folder (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  JPype finds inside another conda environment is refused (also when `JAVA_HOME` is a symbolic link into it), a
+  Java outside every conda environment (a system Java) is used only with a line on standard error that names it, a
+  variable that names no file is an error, and the run records the JVM library, the step of the lookup that found
+  it (`jvm_found_by`) and the Java home folder (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
 #### 37. `qa_full_run` checks every series to convert, also those a limited run did not select
 

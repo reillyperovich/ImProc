@@ -151,14 +151,20 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
 3. For the JVM only: JPype's default JVM (`JAVA_HOME`, then the system's Java), unless it lies inside another conda
    environment. Activating a conda environment that has `openjdk` sets `JAVA_HOME` to that environment's Java, so
    that Java is refused, with a message that names it, when ImProc runs from a different environment; set
-   `LMPROC_JVM` to use it anyway. A Java outside every conda environment (a system Java) is used.
+   `LMPROC_JVM` to use it anyway. The same holds when `JAVA_HOME` is a symbolic link into another environment.
+   A Java outside every conda environment (a system Java, or a `JAVA_HOME` outside every environment) is used, so
+   that an installation with pip and the system's Java runs without further settings, but not silently: when the
+   JVM starts, one line on standard error ("lmproc: note: no JVM in the environment that runs Python ...") names
+   the JVM library and `JAVA_HOME`, and the run records `jvm_found_by: jpype default`. Set `LMPROC_JVM` to that
+   library to choose it yourself; the line is then not printed.
 
 The activated conda environment (`CONDA_PREFIX`), the installation a virtual environment was made from, and the
 folders around the interpreter are not searched, so the jar or JVM of another environment is used only when
 `LMPROC_BF_JAR` or `LMPROC_JVM` names it ([KNOWN_ISSUES.md](../KNOWN_ISSUES.md), entry 36; ImProc up to 1.2.0
 searched them). What a run used is recorded under `versions` in its `run_config.used.yaml`: `bioformats_jar` and
-`bioformats` (the jar and its Bio-Formats version), `jvm` (the JVM library given to JPype), and `java` and
-`java_home` (the version and home folder of the Java that ran). The simplest way to provide both is to install them
+`bioformats` (the jar and its Bio-Formats version), `jvm` (the JVM library given to JPype), `jvm_found_by` (the
+step above that found it: `LMPROC_JVM`, `sys.prefix` or `jpype default`), and `java` and `java_home` (the version
+and home folder of the Java that ran). The simplest way to provide both is to install them
 into the same conda environment as ImProc:
 
 ```bat

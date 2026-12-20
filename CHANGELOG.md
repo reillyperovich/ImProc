@@ -72,7 +72,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `lib/server/libjvm.dylib`). Then, for the JVM only, JPype's default (`JAVA_HOME`, then the system's Java), unless
   it lies inside another conda environment: activating a conda environment that has `openjdk` sets `JAVA_HOME` to
   that environment's Java, which is now refused, with a message that names it, when ImProc runs from a different
-  environment. No pattern is recursive, the prefix is matched literally even when its name holds `[`, `*` or `?`,
+  environment (also when `JAVA_HOME` is a symbolic link into that environment). No pattern is recursive, the prefix is matched literally even when its name holds `[`, `*` or `?`,
   and the matches of `share/bftools*/` are taken in sorted order. What changes for a run:
   - In an environment created from `environment-lmproc.yml` and run with its own Python: nothing; its own jar and
     JVM are used, as before.
@@ -81,8 +81,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     environment, where they ran with the jar of another environment. If the activated conda environment has a jar,
     the message names it and says that it is not used.
   - In an environment without `openjdk`, while another conda environment that has it is activated: the same, where
-    they ran with the Java of the activated environment. A system Java (outside every conda environment) is still
-    used.
+    they ran with the Java of the activated environment.
+  - In an environment without `openjdk` and with a Java outside every conda environment (a system Java, or a
+    `JAVA_HOME` outside every environment): that Java is still used, so that an installation with pip and the
+    system's Java keeps running, but no longer silently. When the JVM starts, one line on standard error
+    ("lmproc: note: no JVM in the environment that runs Python ...") names the JVM library and `JAVA_HOME`, and the
+    run records `jvm_found_by: jpype default`. With `LMPROC_JVM` set to that library the line is not printed.
   - An `LMPROC_BF_JAR` or `LMPROC_JVM` that names no file (or a folder) stops with exit code 2; before, it was
     passed over and the search went on.
   - A virtual environment made from a conda environment no longer takes that environment's jar or Java: set
@@ -90,18 +94,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   What a run used is recorded under `versions` in `run_config.used.yaml` and in `<name>.verify.json` of
   `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype)
-  and `java_home` (the home folder of the Java that ran), beside `java` (its version; until now only in
+  `jvm_found_by` (the step of the lookup that found it: `LMPROC_JVM`, `sys.prefix` or `jpype default`) and
+  `java_home` (the home folder of the Java that ran), beside `java` (its version; until now only in
   `run_config.used.yaml`). A path found inside `sys.prefix` is written normalised; one named by `LMPROC_BF_JAR` or
   `LMPROC_JVM`, or given by JPype, is written as it comes.
   Documented in `docs/INSTALL.md` ("Java and Bio-Formats for a pip installation", lookup order; note on
   `CONDA_PREFIX` for Linux and Slurm clusters), `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` and
-  `THIRD_PARTY_NOTICES.md`. Tests: `tests/lmproc/test_bf_locate.py` (24 tests: Windows conda and POSIX layouts,
+  `THIRD_PARTY_NOTICES.md`. Tests: `tests/lmproc/test_bf_locate.py` (33 tests: Windows conda and POSIX layouts,
   another environment's jar under the folder above the interpreter, under a drive-like root, in `CONDA_PREFIX` and
   in `sys.base_prefix`; the `JAVA_HOME` of an activated other environment or of the base of a virtual environment,
   refused, and used when `LMPROC_JVM` names it; a `JAVA_HOME` inside the running environment and a system Java,
   used; the order of the jar places and of all six JVM places; no recursive pattern and no recursive glob; a prefix
   with glob characters; the environment variables, a folder among them; exit code 2 of `python -m lmproc` and of
-  `python -m lmproc verify` when a variable names no file). On Linux, 18 of the 24 fail with the code of 1.2.0.
+  `python -m lmproc verify` when a variable names no file; the line on standard error for a Java outside the
+  environment, and its absence with `LMPROC_JVM`, with a Java of the running environment and with a refused one;
+  three tests with the real `jpype.getDefaultJVMPath()` and a stand-in JDK under `JAVA_HOME`: in another
+  environment, linked into another environment, and outside every environment). On Windows, in the environment of
+  `environment-lmproc.lock.txt`, 26 of the 33 do not pass with the `lmproc/bf.py` of 1.2.0 (15 failures and 11
+  errors), and with the current code 32 pass and one is skipped (the symbolic-link test, where the account may not
+  create links).
 
 ## 1.2.0 - 2026-12-15
 

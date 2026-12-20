@@ -22,8 +22,9 @@ WHAT IS GUARANTEED
 VERSION
     The Bio-Formats version actually used is returned by `bf_version()` and is
     written into every conversion report and the run manifest, with the path
-    of the jar (`bioformats_jar`), the JVM library given to JPype (`jvm`) and
-    the home folder of the Java that runs (`java_home`).
+    of the jar (`bioformats_jar`), the JVM library given to JPype (`jvm`),
+    which step of the lookup below found it (`jvm_found_by`) and the home
+    folder of the Java that runs (`java_home`).
 
 WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
     1. The environment variables LMPROC_BF_JAR (bioformats_package.jar) and
@@ -39,8 +40,14 @@ WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
        refused (FileNotFoundError). An activated conda environment with
        openjdk sets JAVA_HOME to its own JVM, so without this check running
        another environment by its path would use that environment's Java.
+       The check is made on the path as JPype gives it and on the path with
+       symbolic links resolved. A JVM outside every conda environment (a
+       system Java; the usual case of a pip installation) is used, but not
+       silently: start_jvm() prints one line to stderr that names it and
+       LMPROC_JVM, and the run records `jvm_found_by: jpype default`.
     So the jar or JVM of another conda environment is taken only when an
-    environment variable of step 1 names it.
+    environment variable of step 1 names it, and a JVM outside sys.prefix
+    is never taken without a message unless LMPROC_JVM names it.
     Up to 1.2.0 the search also covered CONDA_PREFIX, sys.base_prefix, the
     interpreter's folder and the folder above it, with a recursive pattern for
     the jar. On Windows conda the folder above python.exe holds the other
@@ -84,6 +91,8 @@ _JVM_PATHS = ("Library/lib/jvm/bin/server/jvm.dll",
               "lib/server/libjvm.dylib")
 _JVM_PATH = None       # the JVM library and jar that start_jvm gave to JPype; None until it starts the JVM
 _JAR_PATH = None
+_JVM_FOUND_BY = None   # which step of the lookup gave _JVM_PATH: one of the three values below
+FOUND_BY_VARIABLE, FOUND_IN_PREFIX, FOUND_BY_JPYPE = "LMPROC_JVM", "sys.prefix", "jpype default"
 
 
 def _candidate_prefixes() -> list:
@@ -177,26 +186,77 @@ def _conda_env_of(path: str) -> str | None:
         folder = parent
 
 
-def find_jvm() -> str:
-    """Locate the JVM shared library: LMPROC_JVM if set, else a fixed place inside sys.prefix (_JVM_PATHS, conda's
-    openjdk), else JPype's default (JAVA_HOME, then the system's Java) unless that one lies inside another conda
-    environment, which raises FileNotFoundError."""
+def _conda_envs_of(path: str) -> list:
+    """The conda environments that hold `path`: the one of the path as written and the one of the path with symbolic
+    links resolved (a JAVA_HOME that is a link into another environment belongs to that environment)."""
+    owners = []
+    for p in (path, os.path.realpath(path)):
+        owner = _conda_env_of(p)
+        if owner and owner not in owners:
+            owners.append(owner)
+    return owners
+
+
+def _is_running_env(folder: str) -> bool:
+    """True if `folder` is sys.prefix, as written or with symbolic links resolved."""
+    if not sys.prefix:
+        return False
+    return _same_folder(folder, sys.prefix) or _same_folder(os.path.realpath(folder), os.path.realpath(sys.prefix))
+
+
+def _inside_running_env(path: str) -> bool:
+    """True if `path` lies under sys.prefix (as written or with symbolic links resolved)."""
+    if not sys.prefix:
+        return False
+    for p, pre in ((os.path.abspath(path), os.path.abspath(sys.prefix)),
+                   (os.path.realpath(path), os.path.realpath(sys.prefix))):
+        p, pre = os.path.normcase(p), os.path.normcase(pre)
+        try:
+            if os.path.commonpath([p, pre]) == pre:
+                return True
+        except ValueError:                # other drives on Windows
+            pass
+    return False
+
+
+def locate_jvm() -> tuple:
+    """(path of the JVM shared library, which step found it): LMPROC_JVM if set (FOUND_BY_VARIABLE), else a fixed
+    place inside sys.prefix (_JVM_PATHS, conda's openjdk; FOUND_IN_PREFIX), else JPype's default (JAVA_HOME, then
+    the system's Java; FOUND_BY_JPYPE) unless that one lies inside another conda environment, which raises
+    FileNotFoundError."""
     env = _named_by_env("LMPROC_JVM", "the JVM library (jvm.dll, libjvm.so or libjvm.dylib)")
     if env:
-        return env
+        return env, FOUND_BY_VARIABLE
     hit = _first_in_prefixes(_JVM_PATHS)
     if hit:
-        return hit
+        return hit, FOUND_IN_PREFIX
     import jpype
     default = jpype.getDefaultJVMPath()
-    owner = _conda_env_of(default) if default else None
-    if owner and not (sys.prefix and _same_folder(owner, sys.prefix)):
+    others = [o for o in (_conda_envs_of(default) if default else []) if not _is_running_env(o)]
+    if others:
         raise FileNotFoundError(
             f"No JVM in the environment that runs Python ({sys.prefix}; looked in {', '.join(_JVM_PATHS)}), and the "
             f"one JPype would use ({default}; JAVA_HOME={os.environ.get('JAVA_HOME')!r}) belongs to another conda "
-            f"environment ({owner}), so it is not used. Install openjdk into this environment (conda env file "
+            f"environment ({others[0]}), so it is not used. Install openjdk into this environment (conda env file "
             "environment-lmproc.yml) or set LMPROC_JVM to the JVM library.")
-    return default
+    return default, FOUND_BY_JPYPE
+
+
+def find_jvm() -> str:
+    """Locate the JVM shared library (the path of locate_jvm())."""
+    return locate_jvm()[0]
+
+
+def outside_jvm_notice(jvm: str, found_by: str) -> str:
+    """The line that start_jvm() prints when the JVM comes from JPype's default and lies outside the environment
+    that runs Python (a system Java, or a JAVA_HOME outside every conda environment); '' otherwise. A JVM outside
+    sys.prefix is used without this line only when LMPROC_JVM names it."""
+    if found_by != FOUND_BY_JPYPE or not jvm or _inside_running_env(jvm):
+        return ""
+    return (f"lmproc: note: no JVM in the environment that runs Python ({sys.prefix}); using the one JPype finds "
+            f"outside it ({jvm}; JAVA_HOME={os.environ.get('JAVA_HOME')!r}). To choose the JVM yourself and to stop "
+            "this note, set LMPROC_JVM to the JVM library. The run records it as jvm, with jvm_found_by: "
+            f"{FOUND_BY_JPYPE}.")
 
 
 def start_jvm(max_heap: str = "1g") -> None:
@@ -207,10 +267,13 @@ def start_jvm(max_heap: str = "1g") -> None:
     if jpype.isJVMStarted():
         _JVM_STARTED = True
         return
-    global _JVM_PATH, _JAR_PATH
-    jvm, jar = find_jvm(), find_bioformats_jar()
+    global _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY
+    (jvm, found_by), jar = locate_jvm(), find_bioformats_jar()
+    notice = outside_jvm_notice(jvm, found_by)
+    if notice:                            # once per process: the JVM starts once
+        print(notice, file=sys.stderr, flush=True)
     jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
-    _JVM_PATH, _JAR_PATH = jvm, jar
+    _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
     from loci.common import DebugTools
     DebugTools.setRootLevel("ERROR")      # Bio-Formats log noise off
     _JVM_STARTED = True
@@ -218,8 +281,9 @@ def start_jvm(max_heap: str = "1g") -> None:
 
 def bf_version() -> dict:
     """Bio-Formats version and revision, the jar and the JVM library given to JPype (`jvm`: None if the JVM was
-    started outside start_jvm; the jar is then the one the search finds now) and the running Java's version and home
-    folder (system properties java.version and java.home)."""
+    started outside start_jvm; the jar is then the one the search finds now), which step of the lookup found that
+    JVM (`jvm_found_by`: "LMPROC_JVM", "sys.prefix" or "jpype default"; None with `jvm`) and the running Java's
+    version and home folder (system properties java.version and java.home)."""
     start_jvm()
     from loci.formats import FormatTools
     from java.lang import System
@@ -227,6 +291,7 @@ def bf_version() -> dict:
             "bioformats_revision": str(FormatTools.VCS_REVISION),
             "bioformats_jar": _JAR_PATH or find_bioformats_jar(),
             "jvm": _JVM_PATH,
+            "jvm_found_by": _JVM_FOUND_BY,
             "java": str(System.getProperty("java.version")),
             "java_home": str(System.getProperty("java.home"))}
 
