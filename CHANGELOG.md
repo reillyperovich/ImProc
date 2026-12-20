@@ -14,6 +14,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `README.md` shows one DOI badge, that of the all-versions DOI
   [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971), which always opens the latest version; the
   second badge, of version 1.0.0, is removed.
+- `README.md` "Installing" gives each way to install, side by side: from PyPI with pip (`improc-microscopy`, with
+  the line that installs exactly one version, and the conda line that adds Java and Bio-Formats for LmProc), from a
+  clone with the pinned conda environments, and from conda-forge, which is marked as submitted and not yet
+  available; and how to check an installation. "Systems and versions tested" names the second decode of Nikon
+  `.nd2` files by `nd2`; "Running on your own files" says how the commands run after a pip installation; "Layout"
+  lists `pyproject.toml`, `docs/INSTALL.md`, the workflows and the Linux lock files.
 
 ## 1.2.0 - 2026-12-15
 
