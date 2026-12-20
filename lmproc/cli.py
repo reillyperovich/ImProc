@@ -24,8 +24,12 @@ lmproc.cli - run the pipeline.
                                                 # vendor source (lmproc/verify_cli.py; exit code 0 verified,
                                                 # 1 not verified, 2 wrong input or refused layout)
 
-Re-running is safe and resumes: a series whose verified OME-TIFF exists (same
-size as recorded in its conversion.json) is skipped unless --force; 'analyse'
+Re-running is safe and resumes: a series whose verified OME-TIFF exists unchanged
+(same size and same SHA-256 as recorded in its conversion.json; the file is read
+once for this) is skipped unless --force. An output that differs from its record,
+or whose record holds no SHA-256 (written by 1.2.0 or earlier), is named in the
+log ("NOT ACCEPTED AS DONE") and converted again; the present file is moved to
+_superseded/. 'analyse'
 skips a series whose <base>__analysis.json records status ok for the same
 OME-TIFF (bytes + plane SHA-256 digest) unless --force.
 Everything printed is also appended to <work_dir>/run.log.
@@ -514,7 +518,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "convert" in steps:
         from .bf import Source
-        from .convert import already_done, convert_series, file_sha256
+        from .convert import RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256, resume_state
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
             columns=["path", "bytes", "mtime", "sha256"])
@@ -522,7 +526,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
         n_ok = n_fail = n_skip = 0
         t0 = time.time()
         for path, g in todo.groupby("path", sort=False):
-            rows = [r for r in g.to_dict("records") if a.force or not already_done(r)]
+            rows = []
+            for r in g.to_dict("records"):
+                done, why = (False, "") if a.force else resume_state(r)
+                if not done:
+                    rows.append(r)
+                    if why.startswith((RESUME_CHANGED, RESUME_NO_HASH)):
+                        # an output with an "ok" record that is not taken as done is named, never passed over
+                        log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, "
+                            "the present file is moved to _superseded/")
             n_skip += len(g) - len(rows)
             if not rows:
                 continue

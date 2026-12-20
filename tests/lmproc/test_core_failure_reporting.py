@@ -34,6 +34,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -192,7 +193,8 @@ class TestOutputNames(unittest.TestCase):
             row = converted_row(tmp, path="a.vsi")
             with open(row["out_tif"], "wb") as fh:
                 fh.write(b"x" * 10)
-            write_record(row, status="ok", output_bytes=10, source="a.vsi", source_series=0)
+            write_record(row, status="ok", output_bytes=10, output_sha256=hashlib.sha256(b"x" * 10).hexdigest(),
+                         source="a.vsi", source_series=0)
             self.assertTrue(already_done(row))
             self.assertTrue(already_done(dict(row, series=np.int64(0))))
             self.assertFalse(already_done(dict(row, path="b.vsi")))           # another file's record
@@ -512,22 +514,42 @@ class FakeVendorSource:
         return {}
 
 
+CONVERT_CFG = {"tiff": {"zlib_level": 6, "threads": 1, "tile": 512, "tile_above": 2048, "bigtiff_above_gb": 3.5},
+               "render": {"max_png_px": 8192}}
+
+
+@contextlib.contextmanager
+def bioformats_replaced(bf_passes=True):
+    """lmproc.convert with its Bio-Formats parts replaced, so convert_series runs without Java."""
+    from lmproc import convert as cv
+    prov = types.SimpleNamespace(embed_ome_xml=lambda xml, rec, validate=None: xml, record=lambda *a, **k: {})
+    with mock.patch.object(cv, "single_image_metadata", return_value=(None, None)), \
+            mock.patch.object(cv, "enrich_metadata", return_value={}), \
+            mock.patch.object(cv, "ome_xml_with_tiffdata", return_value=(b"<OME/>", True)), \
+            mock.patch.object(cv, "_prov", prov), mock.patch.object(cv, "final_names", return_value=["a", "b"]), \
+            mock.patch.object(cv, "verify_with_tifffile", return_value={"passed": True, "checks": {}}), \
+            mock.patch.object(cv, "verify_with_bioformats", return_value={"passed": bf_passes, "checks": {}}), \
+            mock.patch("lmproc.csmip.inherit_names", side_effect=lambda row, info, fn, chans, cfg: (chans, None)):
+        yield cv
+
+
+def fake_convert(row, bf_passes=True):
+    """convert_series on FakeVendorSource, without Java."""
+    with bioformats_replaced(bf_passes) as cv:
+        return cv.convert_series(FakeVendorSource(), row, CONVERT_CFG, {}, VERSIONS)
+
+
+def two_channel_row(tmp, base="img"):
+    row = converted_row(tmp, base=base)
+    row.update(channels=json.dumps([dict(index=0, name="a"), dict(index=1, name="b")]), enrich="{}")
+    return row
+
+
 class TestFailedReconversion(unittest.TestCase):
     """B3. After a --force re-conversion that fails verification, the good name holds no file."""
 
     def convert(self, row, bf_passes):
-        from lmproc import convert as cv
-        cfg = {"tiff": {"zlib_level": 6, "threads": 1, "tile": 512, "tile_above": 2048, "bigtiff_above_gb": 3.5},
-               "render": {"max_png_px": 8192}}
-        prov = types.SimpleNamespace(embed_ome_xml=lambda xml, rec, validate=None: xml, record=lambda *a, **k: {})
-        with mock.patch.object(cv, "single_image_metadata", return_value=(None, None)), \
-                mock.patch.object(cv, "enrich_metadata", return_value={}), \
-                mock.patch.object(cv, "ome_xml_with_tiffdata", return_value=(b"<OME/>", True)), \
-                mock.patch.object(cv, "_prov", prov), mock.patch.object(cv, "final_names", return_value=["a", "b"]), \
-                mock.patch.object(cv, "verify_with_tifffile", return_value={"passed": True, "checks": {}}), \
-                mock.patch.object(cv, "verify_with_bioformats", return_value={"passed": bf_passes, "checks": {}}), \
-                mock.patch("lmproc.csmip.inherit_names", side_effect=lambda row, info, fn, chans, cfg: (chans, None)):
-            return cv.convert_series(FakeVendorSource(), row, cfg, {}, VERSIONS)
+        return fake_convert(row, bf_passes)
 
     def test_failed_reconversion_moves_the_good_file_aside(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -544,6 +566,140 @@ class TestFailedReconversion(unittest.TestCase):
             kept = [f for f in os.listdir(sup) if f.endswith("__img.ome.tif")]
             self.assertEqual(len(kept), 1)                               # moved aside, never deleted
             self.assertEqual(read_bytes(os.path.join(sup, kept[0])), good)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestResumeChecksTheOutput(unittest.TestCase):
+    """A re-run takes a series as done only while its output is the file that was verified: same size AND same
+    SHA-256 as the conversion record holds. A record without the digest is not taken as done."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.rep = fake_convert(self.row)
+        self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
+
+    def flip_one_byte(self):
+        data = bytearray(read_bytes(self.row["out_tif"]))
+        data[len(data) // 2] ^= 0x01
+        with open(self.row["out_tif"], "wb") as fh:
+            fh.write(data)
+        return bytes(data)
+
+    def test_record_holds_the_digest_of_the_output(self):
+        want = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        self.assertEqual(self.rep["output_sha256"], want)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(json.load(fh)["output_sha256"], want)
+
+    def test_unchanged_output_is_done(self):
+        from lmproc.convert import already_done, resume_state
+        self.assertTrue(already_done(self.row))
+        self.assertEqual(resume_state(self.row)[0], True)
+
+    def test_one_changed_byte_of_the_same_size_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED, already_done, resume_state
+        size = os.path.getsize(self.row["out_tif"])
+        self.flip_one_byte()
+        self.assertEqual(os.path.getsize(self.row["out_tif"]), size)
+        self.assertFalse(already_done(self.row))
+        done, why = resume_state(self.row)
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+        self.assertIn("SHA-256", why)
+
+    def test_another_size_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED, resume_state
+        with open(self.row["out_tif"], "ab") as fh:
+            fh.write(b"\0")
+        done, why = resume_state(self.row)
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+
+    def test_record_without_a_digest_is_not_done(self):
+        from lmproc.convert import RESUME_NO_HASH, already_done, resume_state
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        for bad in ("absent", None, "", "abc", 12):
+            with self.subTest(output_sha256=bad):
+                old = {k: v for k, v in rec.items() if k != "output_sha256"}
+                if bad != "absent":
+                    old["output_sha256"] = bad
+                with open(self.record_path, "w", encoding="utf8") as fh:
+                    json.dump(old, fh)
+                self.assertFalse(already_done(self.row))            # the file itself is untouched
+                self.assertEqual(resume_state(self.row), (False, RESUME_NO_HASH))
+
+    def test_failed_record_is_not_done(self):
+        from lmproc.convert import already_done
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        rec["status"] = "FAILED_VERIFICATION"
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        self.assertFalse(already_done(self.row))
+
+    def run_convert_step(self, force=False):
+        """The convert step of the command line on this one row; convert_series is the real one (fake source)."""
+        wd = os.path.join(self.tmp, "_pipeline")
+        write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])
+
+        class Src(FakeVendorSource):
+            def __init__(self, path):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def used_files(self):
+                return []
+
+        logs = []
+        with bioformats_replaced() as cv, mock.patch("lmproc.bf.Source", Src), \
+                mock.patch.object(cv, "convert_series", wraps=cv.convert_series) as conv:
+            failed = cli.run_steps(ns(force=force), CONVERT_CFG, wd, ["convert"], VERSIONS, logs.append)
+        return failed, logs, [c.args[1]["out_base"] for c in conv.call_args_list]
+
+    def test_rerun_skips_an_unchanged_output_without_a_message(self):
+        before = read_bytes(self.row["out_tif"])
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, [])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if "already done 1" in x], logs)
+        self.assertFalse([x for x in logs if "NOT ACCEPTED" in x], logs)
+        self.assertEqual(read_bytes(self.row["out_tif"]), before)
+
+    def test_rerun_converts_a_changed_output_again_and_says_so(self):
+        good = read_bytes(self.row["out_tif"])
+        changed = self.flip_one_byte()
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, ["img"])
+        self.assertTrue([x for x in logs if "already done 0" in x and "ok 1" in x], logs)
+        said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("img", said[0])
+        self.assertIn("not the file that was verified", said[0])
+        self.assertEqual(read_bytes(self.row["out_tif"]), good)          # converted again: the verified bytes
+        sup = os.path.join(os.path.dirname(self.row["out_tif"]), "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("__img.ome.tif")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [changed])   # moved aside, not deleted
+
+    def test_rerun_converts_a_record_without_a_digest_again_and_says_so(self):
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["output_sha256"]
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, ["img"])
+        said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("no SHA-256", said[0])
 
 
 # ---------------------------------------------------------------------------------------------------------------

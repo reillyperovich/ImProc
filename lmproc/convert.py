@@ -73,7 +73,9 @@ For every series with action == 'convert' in catalog_series.csv:
 
 Sidecars per series in <out_folder>/meta/:
     <base>.conversion.json        everything above + conversion time, timings, versions (a run record:
-                                  it differs between runs; docs/PROVENANCE.md)
+                                  it differs between runs; docs/PROVENANCE.md), and the size and SHA-256
+                                  of the OME-TIFF as it was left, which a re-run checks before it takes
+                                  the series as done (resume_state)
     <base>.original_metadata.json the vendor key/values (also in the TIFF)
     <base>.proj.npz               the projections of step 4 (written by improc.provenance.savez: the
                                   same bytes on Windows and on other systems)
@@ -518,7 +520,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
         "conversion_id": conv_id, "converted_utc": converted_utc,
-        "output": final, "output_bytes": os.path.getsize(final),
+        # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
+        # still has both (already_done)
+        "output": final, "output_bytes": os.path.getsize(final), "output_sha256": file_sha256(final),
         "source": row["path"], "source_series": s, "source_used_files_sha256": source_hashes,
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
@@ -554,20 +558,51 @@ def _same_source(recorded, row: dict) -> bool:
     return rec == norm(row.get("path"))
 
 
-def already_done(row: dict) -> bool:
-    """Idempotent re-runs: skip series whose verified output exists. The conversion record must be the record
-    of THIS series (same source file, see _same_source, and same source series), so a series can never be
-    counted as done because another series once wrote a file under the same output name."""
+def resume_state(row: dict) -> tuple:
+    """(done, reason) for a re-run. Done only when the verified output of THIS series is still the file that was
+    verified: the conversion record is the record of this series (same source file, see _same_source, and same
+    source series, so a series is never counted as done because another series once wrote a file under the same
+    output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
+    ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run.
+
+    A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
+    series is not done and is converted again. The reason names what was found; the command line logs it whenever
+    an output with an "ok" record is not accepted."""
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     rp = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
-    if not (os.path.exists(rp) and os.path.exists(row["out_tif"])):
-        return False
+    if not os.path.exists(rp):
+        return False, "no conversion record"
+    if not os.path.exists(row["out_tif"]):
+        return False, "no output file"
     try:
-        r = json.load(open(rp, encoding="utf8"))
+        with open(rp, encoding="utf8") as fh:
+            r = json.load(fh)
         if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
-            return False                    # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            return False, "converted before the channel-name rule of cellSens projections"
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
-            return False                    # the record belongs to a different source or series
-        return r.get("status") == "ok" and os.path.getsize(row["out_tif"]) == r.get("output_bytes")
-    except Exception:
-        return False
+            return False, "the record belongs to a different source or series"
+        if r.get("status") != "ok":
+            return False, f"the record has status {r.get('status')!r}"
+        size = os.path.getsize(row["out_tif"])
+        if size != r.get("output_bytes"):
+            return False, f"{RESUME_CHANGED}: {size} bytes, the record has {r.get('output_bytes')}"
+        want = r.get("output_sha256")
+        if not (isinstance(want, str) and len(want) == 64):
+            return False, RESUME_NO_HASH
+        got = file_sha256(row["out_tif"])
+        if got != want.lower():
+            return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
+        return True, "verified output unchanged (size and SHA-256 as recorded)"
+    except Exception as e:
+        return False, f"the record or the output could not be read ({e!r})"
+
+
+# reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
+RESUME_CHANGED = "the output is not the file that was verified"
+RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
+
+
+def already_done(row: dict) -> bool:
+    """Idempotent re-runs: skip a series whose verified output exists unchanged (resume_state)."""
+    return resume_state(row)[0]

@@ -318,12 +318,20 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    an integer factor (for the PNGs only).
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
-verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
+`output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
 size in the OME-XML in micrometres and its source: `bioformats`, `vendor` for a vendor value that filled an empty
 field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
 `convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
 once per run and appended to `<work_dir>/source_hashes.csv`. Needs Java and the Bio-Formats jar.
+
+Re-run: a series is skipped ("already done") only when its record is the record of this series, has status `ok`, and
+the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
+output that differs from its record, or whose record holds no `output_sha256` (records written by 1.2.0 or
+earlier), is not taken as done: the log names it ("NOT ACCEPTED AS DONE", with the reason), the series is converted
+and verified again, and the present file and its sidecars are moved to `_superseded/`. The first re-run over a
+folder converted with 1.2.0 or earlier therefore converts every series again. `--force` converts every selected
+series again without this check.
 
 **What the three readers share** (since 1.2.0). Checked on 2026-12-13 in the pinned LmProc environment on Linux
 x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of

@@ -51,6 +51,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lists `pyproject.toml`, `docs/INSTALL.md`, the workflows and the Linux lock files.
 
 ### Fixed
+- **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**
+  (known issue 38). Up to 1.2.0 a re-run compared only the size of the output with `output_bytes` in
+  `conversion.json`: an OME-TIFF in which one byte had changed without a change of size was counted under
+  "already done" and the run ended with exit code 0. `conversion.json` now holds `output_sha256`, the SHA-256 of
+  the output as the conversion left it (also for a `.FAILED.ome.tif`), and a re-run reads the file and compares
+  size and SHA-256 (`lmproc.convert.resume_state`). An output that differs from its record is named in the log
+  ("NOT ACCEPTED AS DONE <folder>/<base>: the output is not the file that was verified: ..."), converted and
+  verified again, and the changed file and its sidecars are moved to `_superseded/`. **A record written by 1.2.0
+  or earlier holds no SHA-256, so its output is not taken as done**: the log says so for each series and the
+  series is converted again, the present file moved to `_superseded/`. There is no digest of that file from the
+  time of its verification to compare with, so accepting it would repeat the fault. The cost: the first re-run
+  over a folder converted with 1.2.0 or earlier converts every series again (and needs the disk space for the
+  files moved aside); every later re-run reads each output once; each conversion reads its output once more to
+  record the digest. The converted files are unchanged. `--force` converts without the check, as before.
+  Documents: `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` ("Re-run"), `KNOWN_ISSUES.md`, the help text of
+  `python -m lmproc`. Tests: `tests/lmproc/test_core_failure_reporting.py` (`TestResumeChecksTheOutput`, 9 tests;
+  7 fail with the code of 1.2.0, the other two are the unchanged skip and the failed record).
 - **`--match` or `--match-base` with a group in the expression** (such as `"(a|b)"`) no longer prints the pandas
   warning "This pattern is interpreted as a regular expression, and has match groups". The selection now uses
   Python's `re.search` on each path or base name instead of `Series.str.contains`, which gave that warning for every

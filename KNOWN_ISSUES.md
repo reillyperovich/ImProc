@@ -292,6 +292,22 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   select; without them, its message says how many of the series not ok were not run (under "Unreleased" in
   [CHANGELOG.md](CHANGELOG.md)).
 
+#### 38. LmProc `convert`: a re-run accepts an OME-TIFF that was changed after verification, if its size is the same
+
+- What happens: a re-run takes a series as done when its `conversion.json` has status `ok` and the OME-TIFF has the
+  size recorded in it (`output_bytes`). The content of the file is not compared, and the record holds no digest of
+  the output.
+- What the user sees: nothing. An OME-TIFF in which bytes changed after the conversion without a change of size
+  (a storage fault, an incomplete copy, an edit in place) is counted under "already done", and the run ends with
+  exit code 0. The record of the series still says that the file was verified.
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: do not take "already done" as a statement about the content of the files. Check the outputs against
+  the run manifest with `python -m improc verify <output_root>`, which compares the SHA-256 of every listed file,
+  or convert again with `--force`.
+- Fixed for the next release: the record holds the SHA-256 of the output (`output_sha256`) and a re-run takes a
+  series as done only when the file has that size and that SHA-256; a record without it is not taken as done
+  (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
