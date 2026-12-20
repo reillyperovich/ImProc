@@ -34,6 +34,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import contextlib
+import datetime as dt
 import hashlib
 import io
 import json
@@ -642,7 +643,7 @@ class TestResumeChecksTheOutput(unittest.TestCase):
             json.dump(rec, fh)
         self.assertFalse(already_done(self.row))
 
-    def run_convert_step(self, force=False):
+    def run_convert_step(self, force=False, cfg=CONVERT_CFG):
         """The convert step of the command line on this one row; convert_series is the real one (fake source)."""
         wd = os.path.join(self.tmp, "_pipeline")
         write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])
@@ -663,7 +664,7 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         logs = []
         with bioformats_replaced() as cv, mock.patch("lmproc.bf.Source", Src), \
                 mock.patch.object(cv, "convert_series", wraps=cv.convert_series) as conv:
-            failed = cli.run_steps(ns(force=force), CONVERT_CFG, wd, ["convert"], VERSIONS, logs.append)
+            failed = cli.run_steps(ns(force=force), cfg, wd, ["convert"], VERSIONS, logs.append)
         return failed, logs, [c.args[1]["out_base"] for c in conv.call_args_list]
 
     def test_rerun_skips_an_unchanged_output_without_a_message(self):
@@ -701,6 +702,155 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
         self.assertEqual(len(said), 1, logs)
         self.assertIn("no SHA-256", said[0])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
+    """A record of 1.2.0 (no output_sha256) is taken as done only on the evidence of the manifest of the run that
+    converted the series: the manifest lists the record as it is now and the OME-TIFF with the size and SHA-256
+    that the file has now. Size alone is never enough, and the manifest of a later run is no evidence."""
+
+    def setUp(self):
+        super().setUp()
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["output_sha256"]                                         # as 1.2.0 wrote it
+        self.converted = dt.datetime.fromisoformat(rec["converted_utc"])
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh, indent=1)
+        self.old_record = read_bytes(self.record_path)
+        self.tif_sha = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+
+    def entry(self, path, sha=None):
+        data = read_bytes(path)
+        return dict(path=os.path.relpath(path, self.tmp).replace(os.sep, "/"), size=len(data),
+                    sha256=sha or hashlib.sha256(data).hexdigest(), embedded=None)
+
+    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1"):
+        start = self.converted + dt.timedelta(seconds=-5 if started_before_conversion else 5)
+        m = dict(manifest_schema="improc-manifest/2", hash_algorithm="sha256",
+                 run=dict(run_id=run_id, created_utc=start.isoformat(timespec="seconds")),
+                 files=[self.entry(self.record_path), self.entry(self.row["out_tif"])] if files is None else files)
+        p = os.path.join(self.tmp, where)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf8") as fh:
+            json.dump(m, fh)
+        return p
+
+    def state(self):
+        from lmproc.convert import resume_state
+        return resume_state(self.row, self.tmp)
+
+    # the tests of the base class use the record with its digest; here it has none, so they are not repeated
+    test_record_holds_the_digest_of_the_output = test_unchanged_output_is_done = None
+    test_one_changed_byte_of_the_same_size_is_not_done = test_another_size_is_not_done = None
+    test_record_without_a_digest_is_not_done = test_failed_record_is_not_done = None
+    test_rerun_skips_an_unchanged_output_without_a_message = None
+    test_rerun_converts_a_changed_output_again_and_says_so = None
+    test_rerun_converts_a_record_without_a_digest_again_and_says_so = None
+
+    def test_unchanged_output_listed_by_the_manifest_of_its_run_is_done_and_the_digest_recorded(self):
+        from lmproc.convert import RESUME_ADOPTED, resume_state
+        self.write_manifest()
+        done, why = self.state()
+        self.assertTrue(done, why)
+        self.assertTrue(why.startswith(RESUME_ADOPTED), why)
+        self.assertIn("improc_manifest.json", why)
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        self.assertEqual(rec["output_sha256"], self.tif_sha)
+        self.assertEqual(list(rec)[list(rec).index("output_bytes") + 1], "output_sha256")
+        self.assertEqual(rec["output_sha256_from"]["manifest"], "improc_manifest.json")
+        self.assertEqual(rec["output_sha256_from"]["run_id"], "run-1")
+        was = json.loads(self.old_record)                               # nothing else of the record changed
+        self.assertEqual({k: v for k, v in rec.items() if not k.startswith("output_sha256")}, was)
+        sup = os.path.join(os.path.dirname(self.record_path), "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("__img.conversion.json")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [self.old_record])   # kept as written
+        # from now on the record itself is the evidence, with or without the manifest
+        self.assertEqual(resume_state(self.row)[0], True)
+        self.assertFalse(resume_state(self.row)[1].startswith(RESUME_ADOPTED))
+
+    def test_without_the_output_root_or_without_a_manifest_it_is_not_done(self):
+        from lmproc.convert import RESUME_NO_HASH, resume_state
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))          # no manifest
+        self.write_manifest()
+        self.assertEqual(resume_state(self.row), (False, RESUME_NO_HASH))   # the root is not given
+        self.assertEqual(read_bytes(self.record_path), self.old_record)
+
+    def test_one_changed_byte_is_not_done_although_the_size_is_the_same(self):
+        from lmproc.convert import RESUME_CHANGED
+        self.write_manifest()
+        self.flip_one_byte()
+        done, why = self.state()
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+        self.assertIn("run manifest", why)
+        self.assertEqual(read_bytes(self.record_path), self.old_record)  # nothing is written into the record
+
+    def test_manifest_of_a_later_run_is_no_evidence(self):
+        """1.2.0 took a series as done by size, so the manifest of a later run can list a file that had changed."""
+        from lmproc.convert import RESUME_NO_HASH
+        self.flip_one_byte()
+        self.write_manifest(started_before_conversion=False)             # lists the changed file: it would match
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+
+    def test_the_manifest_of_the_converting_run_is_found_in_superseded(self):
+        from lmproc.convert import RESUME_ADOPTED
+        first = self.write_manifest(where=os.path.join("_superseded", "20300101T000000Z_abcdef__improc_manifest.json"))
+        self.write_manifest(started_before_conversion=False, run_id="run-2")
+        done, why = self.state()
+        self.assertTrue(done and why.startswith(RESUME_ADOPTED), why)
+        self.assertIn("_superseded/20300101T000000Z_abcdef__improc_manifest.json", why)
+        self.assertTrue(os.path.exists(first))
+
+    def test_a_file_changed_before_the_later_run_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED
+        self.write_manifest(where=os.path.join("_superseded", "20300101T000000Z", "improc_manifest.json"))
+        self.flip_one_byte()
+        self.write_manifest(started_before_conversion=False, run_id="run-2")     # the later run lists the changed file
+        done, why = self.state()
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+
+    def test_a_manifest_that_lists_another_record_or_no_digest_is_no_evidence(self):
+        from lmproc.convert import RESUME_NO_HASH
+        tif, rec = self.entry(self.row["out_tif"]), self.entry(self.record_path)
+        cases = dict(record_changed=[dict(rec, sha256="0" * 64), tif], record_absent=[tif], output_absent=[rec],
+                     no_digest=[rec, dict(tif, sha256=None)], short_digest=[rec, dict(tif, sha256="abc")],
+                     no_size=[rec, {k: v for k, v in tif.items() if k != "size"}])
+        for name, files in cases.items():
+            with self.subTest(name):
+                self.write_manifest(files=files)
+                self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        with open(os.path.join(self.tmp, "improc_manifest.json"), "w", encoding="utf8") as fh:
+            fh.write("{ not json")
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        self.assertEqual(read_bytes(self.record_path), self.old_record)
+
+    def test_rerun_takes_it_as_done_and_says_so(self):
+        self.write_manifest()
+        before = read_bytes(self.row["out_tif"])
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, [])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if "already done 1" in x], logs)
+        said = [x for x in logs if "ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertNotIn("NOT ACCEPTED", said[0])
+        self.assertIn("img", said[0])
+        self.assertIn("run manifest", said[0])
+        self.assertEqual(read_bytes(self.row["out_tif"]), before)
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, [])
+        self.assertFalse([x for x in logs if "ACCEPTED AS DONE" in x], logs)     # said once, when it was recorded
+
+    def test_rerun_converts_a_changed_output_again(self):
+        self.write_manifest()
+        self.flip_one_byte()
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, ["img"])
+        self.assertEqual(len([x for x in logs if "NOT ACCEPTED AS DONE" in x]), 1, logs)
 
 
 # ---------------------------------------------------------------------------------------------------------------

@@ -78,15 +78,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   size and SHA-256 (`lmproc.convert.resume_state`). An output that differs from its record is named in the log
   ("NOT ACCEPTED AS DONE <folder>/<base>: the output is not the file that was verified: ..."), converted and
   verified again, and the changed file and its sidecars are moved to `_superseded/`. **A record written by 1.2.0
-  or earlier holds no SHA-256, so its output is not taken as done**: the log says so for each series and the
-  series is converted again, the present file moved to `_superseded/`. There is no digest of that file from the
-  time of its verification to compare with, so accepting it would repeat the fault. The cost: the first re-run
-  over a folder converted with 1.2.0 or earlier converts every series again (and needs the disk space for the
-  files moved aside); every later re-run reads each output once; each conversion reads its output once more to
-  record the digest. The converted files are unchanged. `--force` converts without the check, as before.
-  Documents: `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` ("Re-run"), `KNOWN_ISSUES.md`, the help text of
-  `python -m lmproc`. Tests: `tests/lmproc/test_core_failure_reporting.py` (`TestResumeChecksTheOutput`, 9 tests;
-  7 fail with the code of 1.2.0, the other two are the unchanged skip and the failed record).
+  or earlier holds no SHA-256, so its size alone never makes its output done.** Such a series is taken as done
+  only on the evidence of the run manifest of the run that converted it (`lmproc.convert.manifest_evidence`):
+  `improc_manifest.json` of `output_root`, or one kept in its `_superseded/` folder, counts when it lists the
+  `conversion.json` with the SHA-256 that the record file has now, its run started no later than the conversion
+  (`created_utc` of the run against `converted_utc` of the record), and it lists the OME-TIFF with a size and a
+  SHA-256. The output is read and compared with these. On a match the SHA-256 is written into the record
+  (`output_sha256`, and `output_sha256_from` naming the manifest and its run; the record as it was is moved to
+  `_superseded/`), the log says "ACCEPTED AS DONE <folder>/<base>: ...", and later re-runs use the record alone.
+  On a difference the series is converted again as a changed output. The manifest of a later run is refused,
+  because 1.2.0 took a series as done by size and such a manifest can list a file that had already changed. With
+  no such manifest (it was deleted, the outputs were moved without it, or the record was edited) the log says so
+  and the series is converted again, the present file moved to `_superseded/`: there is then no digest from the
+  time of the verification to compare with, so accepting the file would repeat the fault. What the manifest
+  cannot show: a change between the checks of a series and the end of that same run, when the manifest was
+  written (a record of this version takes the digest directly after the checks), and it relies on the clock of
+  the computer not having been set back during that run. The cost: every re-run reads each output once; each
+  conversion reads its output once more to record the digest. The converted files are unchanged. `--force`
+  converts without the check, as before. Documents: `lmproc/README.md`, `docs/lmproc/WORKFLOW.md` ("Re-run"),
+  `KNOWN_ISSUES.md`, the help text of `python -m lmproc`. Tests:
+  `tests/lmproc/test_core_failure_reporting.py` (`TestResumeChecksTheOutput`, 9 tests; 7 fail with the code of
+  1.2.0, the other two are the unchanged skip and the failed record; `TestRecordWithoutDigestAndRunManifest`,
+  9 tests).
 - **LmProc `convert` writes `conversion.json` whole, and an earlier record never describes a newer OME-TIFF**
   (known issue 39). Up to 1.2.0 the record was written straight to its name, so a run that stopped during the
   write (a full disk, a stop of the process) left a part of a record there; and when a series was converted again

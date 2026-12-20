@@ -26,10 +26,13 @@ lmproc.cli - run the pipeline.
 
 Re-running is safe and resumes: a series whose verified OME-TIFF exists unchanged
 (same size and same SHA-256 as recorded in its conversion.json; the file is read
-once for this) is skipped unless --force. An output that differs from its record,
-or whose record holds no SHA-256 (written by 1.2.0 or earlier), is named in the
-log ("NOT ACCEPTED AS DONE") and converted again; the present file is moved to
-_superseded/. 'analyse'
+once for this) is skipped unless --force. An output that differs from its record
+is named in the log ("NOT ACCEPTED AS DONE") and converted again; the present
+file is moved to _superseded/. A record written by 1.2.0 or earlier holds no
+SHA-256: its series is taken as done only when the run manifest of the run that
+converted it lists the record and the size and SHA-256 that the file has now
+("ACCEPTED AS DONE"; the SHA-256 is then written into the record), otherwise it
+is converted again. 'analyse'
 skips a series whose <base>__analysis.json records status ok for the same
 OME-TIFF (bytes + plane SHA-256 digest) unless --force.
 Everything printed is also appended to <work_dir>/run.log.
@@ -518,7 +521,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "convert" in steps:
         from .bf import Source
-        from .convert import RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256, resume_state
+        from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
+                              resume_state)
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
             columns=["path", "bytes", "mtime", "sha256"])
@@ -528,7 +532,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         for path, g in todo.groupby("path", sort=False):
             rows = []
             for r in g.to_dict("records"):
-                done, why = (False, "") if a.force else resume_state(r)
+                done, why = (False, "") if a.force else resume_state(r, cfg.get("output_root"))
+                if done and why.startswith(RESUME_ADOPTED):
+                    log(f"ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; "
+                        "the SHA-256 is now in conversion.json")
                 if not done:
                     rows.append(r)
                     if why.startswith((RESUME_CHANGED, RESUME_NO_HASH)):

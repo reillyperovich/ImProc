@@ -635,7 +635,84 @@ def _same_source(recorded, row: dict) -> bool:
     return rec == norm(row.get("path"))
 
 
-def resume_state(row: dict) -> tuple:
+def _utc(text):
+    """An ISO 8601 time as an aware datetime, or None."""
+    try:
+        t = dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: dict):
+    """Evidence, from a run manifest, of the SHA-256 that an OME-TIFF had at the end of the run that converted it,
+    for a conversion record that holds no "output_sha256" (written by 1.2.0 or earlier). Returns a dict (sha256,
+    manifest, run_id, run_created_utc) or None.
+
+    A manifest (improc_manifest.json of output_root, or one kept in its _superseded/ folder) is evidence only when
+    all of this holds:
+      * it lists the conversion record with the SHA-256 that the record file has NOW. The record holds the time
+        of its conversion, so only a manifest written after that conversion can list this digest, and the record
+        has not changed since;
+      * its run started no later than the conversion ("created_utc" of the run block is not after "converted_utc"
+        of the record). Together with the point above this makes it the manifest of the run that converted the
+        series. The manifest of a LATER run is refused: 1.2.0 took a series as done by its size alone, so such a
+        manifest can hold the digest of a file that had already changed;
+      * it lists the OME-TIFF with a size and a SHA-256.
+    The caller compares that size and SHA-256 with the file. What this cannot show: a change between the checks of
+    the series and the end of the same run, when the manifest was written (a record of this version takes the
+    digest directly after the checks)."""
+    root = os.path.abspath(output_root)
+    try:
+        rel_tif = os.path.relpath(os.path.abspath(out_tif), root).replace(os.sep, "/")
+        rel_rec = os.path.relpath(os.path.abspath(record_path), root).replace(os.sep, "/")
+    except ValueError:                                       # another drive
+        return None
+    if rel_tif.startswith("../") or rel_rec.startswith("../"):
+        return None
+    converted = _utc(record.get("converted_utc"))
+    if converted is None:
+        return None
+    name = "improc_manifest.json"
+    cands = [os.path.join(root, name)]
+    sup = os.path.join(root, "_superseded")
+    if os.path.isdir(sup):
+        for f in sorted(os.listdir(sup)):
+            p = os.path.join(sup, f)
+            if f.endswith("__" + name) and os.path.isfile(p):
+                cands.append(p)
+            elif os.path.isfile(os.path.join(p, name)):
+                cands.append(os.path.join(p, name))
+    record_sha = None
+    for mp in cands:
+        try:
+            with open(mp, encoding="utf8") as fh:
+                m = json.load(fh)
+            if m.get("hash_algorithm") != "sha256":
+                continue
+            run = m.get("run") or {}
+            started = _utc(run.get("created_utc"))
+            if started is None or started > converted:
+                continue
+            files = {f.get("path"): f for f in m.get("files") or [] if isinstance(f, dict)}
+            e_rec, e_tif = files.get(rel_rec), files.get(rel_tif)
+            if not e_rec or not e_tif:
+                continue
+            sha = e_tif.get("sha256")
+            if not (isinstance(sha, str) and len(sha) == 64 and isinstance(e_tif.get("size"), int)):
+                continue
+            if record_sha is None:
+                record_sha = file_sha256(record_path)
+            if str(e_rec.get("sha256")).lower() != record_sha:
+                continue
+            return dict(sha256=sha.lower(), size=e_tif["size"], manifest=os.path.relpath(mp, root).replace(os.sep, "/"),
+                        run_id=run.get("run_id"), run_created_utc=run.get("created_utc"))
+        except Exception:                                    # an unreadable manifest is no evidence
+            continue
+    return None
+
+
+def resume_state(row: dict, output_root: str | None = None) -> tuple:
     """(done, reason) for a re-run. Done only when the verified output of THIS series is still the file that was
     verified: the conversion record is the record of this series (same source file, see _same_source, and same
     source series, so a series is never counted as done because another series once wrote a file under the same
@@ -643,8 +720,13 @@ def resume_state(row: dict) -> tuple:
     ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run.
 
     A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
-    series is not done and is converted again. The reason names what was found; the command line logs it whenever
-    an output with an "ok" record is not accepted."""
+    series is not done and is converted again, with one exception when output_root is given: the manifest of the
+    run that converted the series lists the OME-TIFF with its SHA-256 (manifest_evidence), and the file has that
+    size and that SHA-256 now. Then the digest is written into the record ("output_sha256", and
+    "output_sha256_from", which names the manifest; the record as it was is moved to _superseded/) and the series
+    is done; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
+    The reason names what was found; the command line logs it whenever an output with an "ok" record is not
+    accepted."""
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     rp = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
     if not os.path.exists(rp):
@@ -666,7 +748,29 @@ def resume_state(row: dict) -> tuple:
             return False, f"{RESUME_CHANGED}: {size} bytes, the record has {r.get('output_bytes')}"
         want = r.get("output_sha256")
         if not (isinstance(want, str) and len(want) == 64):
-            return False, RESUME_NO_HASH
+            ev = manifest_evidence(output_root, row["out_tif"], rp, r) if output_root else None
+            if ev is None:
+                return False, RESUME_NO_HASH
+            if size != ev["size"]:
+                return False, f"{RESUME_CHANGED}: {size} bytes, the run manifest {ev['manifest']} has {ev['size']}"
+            got = file_sha256(row["out_tif"])
+            if got != ev["sha256"]:
+                return False, f"{RESUME_CHANGED}: SHA-256 {got}, the run manifest {ev['manifest']} has {ev['sha256']}"
+            new = {}
+            for k, v in r.items():
+                if k not in ("output_sha256", "output_sha256_from"):
+                    new[k] = v
+                if k == "output_bytes":
+                    new["output_sha256"] = got
+                    new["output_sha256_from"] = dict(
+                        manifest=ev["manifest"], run_id=ev["run_id"], run_created_utc=ev["run_created_utc"],
+                        recorded_utc=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                        note="This record was written without a SHA-256 of the output. The digest is the one "
+                             "that the manifest of the converting run lists for the output; the output had that "
+                             "size and that SHA-256 when it was read again at recorded_utc.")
+            move_aside(rp)                                   # the record as it was written is kept
+            write_json_atomic(rp, new, indent=1, default=str)
+            return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
         got = file_sha256(row["out_tif"])
         if got != want.lower():
             return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
@@ -678,6 +782,8 @@ def resume_state(row: dict) -> tuple:
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
+# reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
+RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
 
 def already_done(row: dict) -> bool:

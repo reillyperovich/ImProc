@@ -305,8 +305,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   the run manifest with `python -m improc verify <output_root>`, which compares the SHA-256 of every listed file,
   or convert again with `--force`.
 - Fixed for the next release: the record holds the SHA-256 of the output (`output_sha256`) and a re-run takes a
-  series as done only when the file has that size and that SHA-256; a record without it is not taken as done
-  (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  series as done only when the file has that size and that SHA-256. A record without it (written by 1.2.0 or
+  earlier) is taken as done only when the run manifest of the run that converted the series lists the record as it
+  is now and the file has the size and SHA-256 listed there; the SHA-256 is then written into the record. Without
+  that manifest the series is converted again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
 #### 39. LmProc `convert`: a run that stops while a series is finished can leave a wrong or partial `conversion.json`
 
