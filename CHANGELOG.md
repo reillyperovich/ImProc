@@ -209,6 +209,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with its arguments, the second tile gives `MISMATCH` against the later image). Not run on a Leica file with
   a tile scan and a later image of the same name.
 
+- **`paper/demo/fetch_open_data.py` no longer stops at the first source with git exit code 255.** The script
+  makes a blob-less clone at the fixed commit and checks out the listed paths, so git fetched the blobs during
+  the checkout. With git 2.56.1 on Windows that checkout ended with "unable to read sha1 file" and exit code
+  255 although the blobs had arrived (the same checkout, repeated, succeeded); the script showed a Python
+  traceback without git's message. Whether other versions of git do the same was not tested. Now the script
+  reads the ids of the listed blobs (`git ls-tree`), fetches them, and checks out afterwards, so the checkout
+  fetches nothing. A path that the commit does not hold, and any failure of git, stop the script with a
+  one-line reason and git's own message. The checkout is made with `core.autocrlf=false`, so that a text file
+  cannot arrive with other line ends than the commit has (the files of the table are binary and were not
+  affected; each is checked against its SHA-256 as before). Run on Windows after the change: 24 files checked
+  against `open_data_sources.json`. Tests: `tests/tools/test_paper_evidence.py` (5 new, with a local git
+  repository as the source; skipped when git is not installed).
+
 ## 1.2.0 - 2026-12-15
 
 Upgrading from 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result,
