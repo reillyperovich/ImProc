@@ -19,3 +19,4 @@ user runs it; no other command, run or import loads its module.
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
 __version__ = "1.2.0"
+version = __version__   # the same value; `python -c "import improc; print(improc.version)"` also works

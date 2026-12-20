@@ -271,6 +271,20 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   JPype finds inside another conda environment is refused, a variable that names no file is an error, and the run
   records the JVM library and the Java home folder (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
+#### 37. `qa_full_run` checks every series to convert, also those a limited run did not select
+
+- What happens: `python -m lmproc.tools.qa_full_run` has no `--match`, `--match-base` or `--limit` and does not read
+  those of the run, so after a run limited with them it checks every series that the catalogue has to convert.
+- What the user sees: exit code 1 and "N of M series NOT ok (conversion or analysis)", where the series counted
+  include those the run did not select; in `qa_series_status.csv` their conversion status is `NOT_CONVERTED`.
+  The run itself ended with exit code 0, and its summary counts these series under `series_not_run`, not as failed.
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: read `qa_series_status.csv` and take only the rows of the series the run selected, or run
+  `qa_full_run` after a run of every series.
+- Fixed for the next release: `qa_full_run` takes the three options of the run and checks only the series they
+  select; without them, its message says how many of the series not ok were not run (under "Unreleased" in
+  [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

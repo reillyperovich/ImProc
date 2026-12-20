@@ -8,7 +8,7 @@ steps (without `--steps`, the five pipeline steps `catalog,convert,render,analys
 ```
 python -m lmproc --config <pipeline.yaml> --steps <comma-separated names>
 python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>
-python -m lmproc.tools.qa_full_run --config <pipeline.yaml>
+python -m lmproc.tools.qa_full_run --config <pipeline.yaml> [--match "<regex>"] [--match-base "<regex>"] [--limit N]
 python -m lmproc.tools.crosscheck_lif --catalog <work_dir>/catalog_series.csv --out <csv>
 python -m lmproc.qc --list-steps
 ```
@@ -80,7 +80,11 @@ command line, software versions, `git_commit`, `git_tree_lmproc`) and appends ev
 `<work_dir>/run.log`. At the end it writes `improc_manifest.json` into `work_dir`, `output_root` and
 `analysis.output_root`, listing every file it created or changed there with its SHA-256 and class; a manifest that
 cannot be written ends the run with exit code 1 (since 1.2.0), and `python -m improc verify <folder>` checks a folder
-later ([PROVENANCE.md](../PROVENANCE.md)). By default the record embedded in every OME-TIFF, PNG and PDF ends with the
+later ([PROVENANCE.md](../PROVENANCE.md)). Give it `output_root`: it checks every manifest below the folder, so with
+`work_dir` inside `output_root`, as in the template (`<output-root>/_pipeline`), one command checks both (a file
+is listed only in the manifest of the innermost of these folders that holds it). A `work_dir` or
+`analysis.output_root` outside `output_root` is checked by giving that folder too. By default the record embedded
+in every OME-TIFF, PNG and PDF ends with the
 run id, install id, start time and configuration hash of the run, as in 1.1.0, and `run.log` says
 `identical bytes: off`. With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`, which the worker processes of the FLIM
 fits inherit) the record leaves these four out, and two runs of one version on the same sources with the same
@@ -110,8 +114,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `unreadable` (Bio-Formats could not open it; message recorded), `sidecar` (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.
    * Exclusions (`exclude_paths`, `exclude_dir_names`, `exclude_files`) match whole path components: `<x>/_temp` prunes
-     `<x>/_temp/a` but not `<x>/_temp2`. `output_root` is always excluded. Folder names (`exclude_dir_names`) match
-     case-insensitively on every platform; paths (`exclude_paths`, `exclude_files`) are case-insensitive on Windows only.
+     `<x>/_temp/a` but not `<x>/_temp2`. The scan never enters `output_root`; that is a second safeguard, not a
+     way to place the output inside a source folder, which the command line refuses (exit code 2, "outputs must not
+     be written into a source folder"). Folder names (`exclude_dir_names`) match case-insensitively on every
+     platform; paths (`exclude_paths`, `exclude_files`) are case-insensitive on Windows only.
    * Folders that cannot be listed are recorded in `access_denied.csv` and `run.log`; they are not treated as absent.
    * A cellSens `.vsi` is a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
@@ -182,7 +188,11 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    and is still listed with status `NODATE`; only dated images take part in the `FOLDER_DATE_MISMATCH` check.
 6. **Output folder names** `YYYY_MM_DD_<Org>_<description>`. The organism code is proposed from path tokens with the
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in
-   `<config_dir>/sessions.csv` (columns `organism_confirmed`, `description_confirmed`). The description is the session
+   `<config_dir>/sessions.csv` (columns `organism_confirmed`, `description_confirmed`). A confirmed code is two
+   letters, the first a capital (a code of `naming.organisms`, `Xx` for none or an unknown organism, `Mx` for more
+   than one); any text other than an empty cell confirms the row and is used in the folder name as written (the
+   code, unlike the description, is not cleaned, so use letters only), and the cover page of the combined PDF
+   names the organism only for a code of two letters. The description is the session
    folder's own name with date and organism tokens removed (the user's words); names shorter than four characters are
    extended with the words shared by the file names. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
@@ -462,9 +472,16 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   into `<work_dir>/reports/`): `qa_series_status.csv` (every series to convert: conversion and analysis status, reason
   for anything not ok), `qa_scale_bars.csv` (every PNG under each converted series' `png/` folder and every analysis
   figure: bar present or reason), `flim_fit_summary.csv` (one row per FLIM acquisition × channel × fit type; a run
-  without FLIM gives the header only) and `qa_summary.json`. Exit code 0 when every series is converted and
-  analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`); 2 when `work_dir` is
-  inside the repository.
+  without FLIM gives the header only) and `qa_summary.json`. It checks every series that the catalogue has to
+  convert, unless it is given `--match`, `--match-base` or `--limit`: these select series exactly as on
+  `python -m lmproc` (the same function, on the same catalogue), so after a run limited with them, give
+  `qa_full_run` the same options to check only the series that the run selected. Without them, a series that no run
+  has converted counts as not ok, with conversion status `NOT_CONVERTED`, and the message names how many of the
+  series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
+  `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
+  converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`), or when
+  the scope holds no series (nothing was checked); 2 when `work_dir` is inside the repository, or for an invalid
+  `--match` or `--match-base` or a negative `--limit`.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
   code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
   with the function that `convert` runs (section 3.2,

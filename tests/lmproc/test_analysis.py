@@ -486,6 +486,27 @@ class TestSelectTodo(unittest.TestCase):
         self.assertEqual(got.out_base.tolist(), ["P__s342_img_4", "P__s425_img_5"])
         self.assertEqual(len(cli.select_todo(todo, None, "csmip")), 1)
 
+    def test_group_in_regex_gives_no_warning(self):
+        """A group in --match or --match-base, such as '(a|b)', selects the same rows as before and prints no pandas
+        UserWarning ("has match groups"), which Series.str.contains gave for every such expression."""
+        import warnings
+        from lmproc import cli
+        todo = pd.DataFrame(dict(path=["a/2030_01_01_Project.lif"] * 3 + ["b/x_Maximum_Z.vsi"],
+                                 out_base=["P__s342_img_4", "P__s425_img_5", "P__s00_img_1", "x__CSMIP"]))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            a = cli.select_todo(todo, r"(project|maximum)", None)
+            b = cli.select_todo(todo, r"(?:PROJECT)\.lif$", r"_s(342|425)_img_([45])$")
+            c = cli.select_todo(todo, r"(nothing)", None)
+        self.assertEqual([str(w.message) for w in caught], [])
+        self.assertEqual(len(a), 4)
+        self.assertEqual(b.out_base.tolist(), ["P__s342_img_4", "P__s425_img_5"])
+        self.assertTrue(c.empty)
+        # all-digit base names (read as text by lmproc.report.read_catalog_csv) and an empty selection
+        digits = pd.DataFrame(dict(path=["c/20301201/1.vsi", "c/20301201/2.vsi"], out_base=["20301201", "1234"]))
+        self.assertEqual(cli.select_todo(digits, None, r"^(2030)").out_base.tolist(), ["20301201"])
+        self.assertTrue(cli.select_todo(todo.iloc[:0], "x", "y").empty)
+
 
 if __name__ == "__main__":
     unittest.main()

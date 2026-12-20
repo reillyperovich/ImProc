@@ -264,6 +264,107 @@ class TestQaExitCode(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stderr[-800:])
 
 
+class TestQaScope(unittest.TestCase):
+    """qa_full_run checks the series of a run limited with --match, --match-base or --limit when it is given the same
+    options; without them every series to convert counts, and those never run are named as not run. Three series:
+    two of source a/x.vsi converted and analysed (one with an all-digit base name, read as text), one of b/y.vsi
+    never run (no conversion record)."""
+
+    def make_run(self, tmp):
+        out = os.path.join(tmp, "out")
+        wd = os.path.join(out, "_pipeline")
+        os.makedirs(os.path.join(wd, "reports"), exist_ok=True)
+        rows, index = [], []
+        for base, path, done in (("20301201", "a/x.vsi", True), ("x_2", "a/x.vsi", True), ("y_1", "b/y.vsi", False)):
+            row = dict(series_row(out, base=base), path=path, action="convert", file_class="raw")
+            sess = os.path.join(out, row["out_folder"])
+            for d in ("png", "analysis"):
+                os.makedirs(os.path.join(sess, d), exist_ok=True)
+            if done:
+                write_record(row, "ok")
+                with open(os.path.join(sess, "analysis", base + "__analysis.json"), "w", encoding="utf8") as fh:
+                    json.dump({"status": "ok"}, fh)
+                fig = os.path.join(sess, "analysis", base + "__ch00_intensity.png")
+                open(fig, "wb").close()
+                index.append(dict(series=base, kind="intensity", file=fig, scale_bar_um=10.0, notes=""))
+            rows.append(row)
+        pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+        pd.DataFrame(index).to_csv(os.path.join(wd, "reports", "analysis_index.csv"), index=False)
+        pd.DataFrame(columns=["png", "bar_um"]).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+        cfg = os.path.join(tmp, "pipeline.yaml")
+        with open(cfg, "w", encoding="utf8") as fh:
+            yaml.safe_dump({"work_dir": wd, "output_root": out}, fh)
+        return cfg, wd
+
+    def qa(self, cfg, wd, *extra):
+        r = subprocess.run([sys.executable, "-W", "always", "-m", "lmproc.tools.qa_full_run", "--config", cfg,
+                            *extra], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
+        rep = os.path.join(wd, "reports")
+        summary = status = None
+        if os.path.exists(os.path.join(rep, "qa_summary.json")):
+            with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:
+                summary = json.load(fh)
+            status = pd.read_csv(os.path.join(rep, "qa_series_status.csv"), dtype={"series": str})
+        return r, summary, status
+
+    def test_without_scope_the_series_not_run_are_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, wd = self.make_run(tmp)
+            r, s, status = self.qa(cfg, wd)
+            self.assertEqual(r.returncode, 1, r.stderr[-800:])
+            self.assertIn("1 of 3 series NOT ok (conversion or analysis) among the catalogue's series to convert, "
+                          "1 of them not run (no conversion record)", r.stderr)
+            self.assertIn("give qa_full_run the same options", r.stderr)
+            self.assertEqual((s["series_in_catalogue_to_convert"], s["series_to_convert"], s["conversion_ok"],
+                              s["conversion_not_run"]), (3, 3, 2, 1))
+            self.assertEqual(s["scope"], {"match": None, "match_base": None, "limit": None})
+            self.assertEqual(status.set_index("series").conversion.to_dict(),
+                             {"20301201": "ok", "x_2": "ok", "y_1": "NOT_CONVERTED"})
+
+    def test_the_run_s_match_checks_only_its_series(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, wd = self.make_run(tmp)
+            # a group in the expression: no pandas UserWarning ("has match groups")
+            r, s, status = self.qa(cfg, wd, "--match", r"(a|c)/x\.vsi$")
+            self.assertEqual(r.returncode, 0, r.stderr[-800:])
+            self.assertNotIn("UserWarning", r.stderr)
+            self.assertEqual(status.series.tolist(), ["20301201", "x_2"])
+            self.assertEqual((s["series_in_catalogue_to_convert"], s["series_to_convert"], s["conversion_ok"],
+                              s["conversion_not_run"], s["analysis_ok"], s["analysis_figures"]), (3, 2, 2, 0, 2, 2))
+            self.assertEqual(s["scope"], {"match": r"(a|c)/x\.vsi$", "match_base": None, "limit": None})
+
+    def test_match_base_and_limit_as_in_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, wd = self.make_run(tmp)
+            r, s, status = self.qa(cfg, wd, "--match-base", r"^(\d+|x_\d)$")
+            self.assertEqual((r.returncode, status.series.tolist()), (0, ["20301201", "x_2"]), r.stderr[-800:])
+            r, s, status = self.qa(cfg, wd, "--limit", "2")          # the first two of the catalogue
+            self.assertEqual((r.returncode, status.series.tolist()), (0, ["20301201", "x_2"]), r.stderr[-800:])
+            self.assertEqual(s["scope"]["limit"], 2)
+            r, s, status = self.qa(cfg, wd, "--match", "y", "--limit", "5")
+            self.assertEqual(r.returncode, 1, r.stderr[-800:])
+            self.assertIn("1 of 1 series NOT ok (conversion or analysis) among the series selected by "
+                          "--match/--match-base/--limit, 1 of them not run", r.stderr)
+            self.assertNotIn("give qa_full_run the same options", r.stderr)
+
+    def test_a_scope_without_series_checks_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, wd = self.make_run(tmp)
+            r, s, status = self.qa(cfg, wd, "--match", "nothing_matches")
+            self.assertEqual(r.returncode, 1, r.stderr[-800:])
+            self.assertIn("NOT VERIFIED: --match/--match-base/--limit selected none of the 3 series to convert",
+                          r.stderr)
+            self.assertEqual((s["series_to_convert"], len(status)), (0, 0))
+
+    def test_wrong_selection_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, wd = self.make_run(tmp)
+            for extra in (["--match", "("], ["--match-base", "[a-"], ["--limit", "-1"]):
+                r, _, _ = self.qa(cfg, wd, *extra)
+                self.assertEqual(r.returncode, 2, (extra, r.stderr[-800:]))
+                self.assertFalse(os.path.exists(os.path.join(wd, "reports", "qa_summary.json")), extra)
+
+
 class TestAlreadyDoneAfterMove(unittest.TestCase):
     """A conversion record is the record of a catalogue row when it names the row's source file. The file is
     compared by its path relative to the source root, so moving the archive does not convert everything again."""
