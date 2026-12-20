@@ -301,7 +301,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    with its reason): `.lif` 1e-9, measured on the 9 series to convert of the 5 public `.lif` files of
    `paper/demo/open_data_sources.json` (largest difference 2.0e-16, rounding) and on the maintainer's own files,
    the tolerance of the read-back comparison; `.vsi` 1e-9, measured on the maintainer's own cellSens files (48
-   series, all within 1e-12) because no public `.vsi` was available (TODO: repeat on a public file). The
+   series, all within 1e-12). Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`): three were
+   converted after 1.2.0, and on the 6 of their 11 series with a vendor value X and Y agreed with a relative
+   difference of 0; their licence was not established, so they are in no fetch script and the measurement is not
+   repeatable from this repository (TODO: repeat on a public file whose licence allows it). The
    measurement is repeatable with `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither
    passed nor failed: Z (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi`
    entry holds X and Y only), an axis without a value from one of the readers (a vendor value that fills an empty

@@ -42,7 +42,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   (`verification.pixel_size_check`, `conversion_log.csv`). On a mismatch, `convert.on_pixel_size_mismatch`
   decides: `refuse` (default; not verified), `ome` or `vendor`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
 - Still open: the tolerance (1e-9) of `.lif` was measured on public and on the maintainer's own files, that of
-  `.vsi` on the maintainer's own files only (no public `.vsi` was available; TODO). Most FLIM-analysis images of a
+  `.vsi` on the maintainer's own files only (TODO). Public `.vsi` files exist (OME sample archive, folder
+  `CellSens/evident`): three were converted after 1.2.0, and on the 6 of their 11 series with a vendor value X
+  and Y agreed exactly; their licence was not established, so they are in no fetch script. Most FLIM-analysis images of a
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
   1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. Z is not
   compared (a `.lif` takes it from `dblStepSize`); FluoView `.oif`/`.oib` and every other format are not checked

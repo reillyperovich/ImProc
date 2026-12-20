@@ -794,7 +794,11 @@ class VendorPixelSizeReaders(unittest.TestCase):
             self.assertEqual(tol, 1e-9)
             self.assertIn("measured", why)
         self.assertNotIn("TODO", pixel_size_tolerance(".lif")[1])
-        self.assertIn("no public .vsi", pixel_size_tolerance(".vsi")[1])          # the reason says what was measured
+        why_vsi = pixel_size_tolerance(".vsi")[1]                                  # the reason says what was measured
+        self.assertIn("files that are not public", why_vsi)
+        self.assertNotIn("no public .vsi", why_vsi)                                # public .vsi files exist
+        self.assertIn("licence of these files was not established", why_vsi)
+        self.assertIn("TODO", why_vsi)
         tol, why = pixel_size_tolerance(".czi")                                    # a format without a measurement
         self.assertEqual(tol, PIXEL_SIZE_REL_TOLERANCE)
         self.assertIn("TODO", why)

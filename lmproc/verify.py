@@ -77,7 +77,7 @@ FUNCTIONS (inputs, outputs, parameters)
         "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference", "outcome", "reason"}}};
         `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused".
         Tolerance per format (pixel_size_tolerance): .lif 1e-9 (measured on public files) and .vsi 1e-9 (measured
-        on the maintainer's own files; no public .vsi was available); any other format PIXEL_SIZE_REL_TOLERANCE =
+        on the maintainer's own files; three public .vsi agreed too, their licence is not established); any other format PIXEL_SIZE_REL_TOLERANCE =
         1e-4, provisional (TODO), used by no check today.
     Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
@@ -1072,8 +1072,10 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 # read back and compared with itself.
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
 # Relative tolerance per format, each with its reason (recorded with every check). Measured 2026-12-12 with
-# lmproc.tools.pixel_size_agreement: .lif on public files; .vsi on files that are not public, because no public
-# .vsi was available (only pass or fail per tolerance and the data type were reported from that run).
+# lmproc.tools.pixel_size_agreement: .lif on public files; .vsi on files that are not public (only pass or fail
+# per tolerance and the data type were reported from that run). Public .vsi files exist (OME sample archive,
+# folder CellSens/evident): three were converted after 1.2.0 and the check agreed on them, but their licence was
+# not established, so they are in no fetch script and no test, and the measurement stands on the other files.
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
@@ -1084,12 +1086,14 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "because both readers apply length / (N - 1) to the same stored text. 1e-9 is the tolerance of the "
              "read-back comparison of pixel sizes: about 10^7 times the measured differences, and below "
              "1 / (N - 1) for any N below 10^9, so the other convention (length / N) always shows."),
-    ".vsi": ("measured on cellSens files that are not public (2026-12-12; no public .vsi was "
-             "available): every one of the 48 series with an axis compared (46 to convert; spinning-disk confocal "
+    ".vsi": ("measured on cellSens files that are not public (2026-12-12): every one of the 48 series with an axis compared (46 to convert; spinning-disk confocal "
              "and upright widefield, single planes, colour images, Z stacks, a time series, projections and a "
              "deconvolved image) agrees within 1e-12; only pass or fail per tolerance was reported. 1e-9 is the "
-             "tolerance of the read-back comparison of pixel sizes. TODO: repeat on a public .vsi when one is "
-             "available."),
+             "tolerance of the read-back comparison of pixel sizes. Three public .vsi of the OME sample archive "
+             "(folder CellSens/evident) were converted after 1.2.0: on the 6 of their 11 series with a vendor "
+             "value, X and Y agreed with a relative difference of 0. The licence of these files was not "
+             "established, so they are in no fetch script and the measurement is not repeatable from this "
+             "repository. TODO: repeat on a public .vsi whose licence allows it."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by

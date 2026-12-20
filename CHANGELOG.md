@@ -234,6 +234,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   affected; each is checked against its SHA-256 as before). Run on Windows after the change: 24 files checked
   against `open_data_sources.json`. Tests: `tests/tools/test_paper_evidence.py` (5 new, with a local git
   repository as the source; skipped when git is not installed).
+- LmProc: the reason recorded with the pixel-size tolerance of `.vsi` no longer says that no public `.vsi` was
+  available. Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`); three were converted after
+  1.2.0, and on the 6 of their 11 series for which the file holds a vendor value, X and Y agreed with a relative
+  difference of 0 (Z is not compared; the other 5 series were not checked, for want of a vendor value). The
+  licence of these files was not established, so they are in no fetch script and no test, and the tolerance still
+  rests on the measurement of 2026-12-12 on files that are not public. The tolerance (1e-9) and the check are
+  unchanged; the text `tolerance_reason` in each new `conversion.json` is the new one. Same correction in
+  `KNOWN_ISSUES.md` (entry on the pixel size) and `docs/lmproc/WORKFLOW.md`. Test:
+  `tests/lmproc/test_readback_metadata.py`.
 
 ## 1.2.0 - 2026-12-15
 
