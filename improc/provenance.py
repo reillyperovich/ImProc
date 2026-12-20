@@ -815,7 +815,8 @@ def file_sha256_remembered(path) -> str:
     The digest is computed here, from the file, and held in this process together with the state of the file
     (size, modification time and change/creation time in nanoseconds, file number). write_manifest uses it only
     while the file still has that state, and hashes the file itself in every other case. start_run() drops all
-    kept digests. A digest read from a record or a table is never passed in: there is no way to give one.
+    kept digests. A digest read from a record or a table is never passed in: the only other way in is
+    take_digests(), which takes what this function kept in another process of the same run.
     If the state of the file changes while it is hashed, nothing is kept."""
     key = os.path.normcase(os.path.abspath(str(path)))
     before = _file_state(key)
@@ -826,6 +827,44 @@ def file_sha256_remembered(path) -> str:
         else:
             _hashed.pop(key, None)
     return sha
+
+
+def hand_over_digests() -> dict:
+    """The digests that file_sha256_remembered kept in this process, for the process that writes the manifest of
+    the same run (a worker process hands them to the process that started it): the run id and, per file, the state
+    the file had when it was hashed and its SHA-256. The digests are handed over once: none is kept here."""
+    with _lock:
+        files = [[key, list(state), sha] for key, (state, sha) in _hashed.items()]
+        _hashed.clear()
+    return {"run_id": current_run()["run_id"], "files": files}
+
+
+def take_digests(handed) -> int:
+    """Take digests from hand_over_digests() of another process; returns how many were taken.
+
+    Nothing is taken unless the run id is the id of the run of this process: a digest of another run is not used.
+    A digest is taken only if the file has, now, the state it had when it was hashed; write_manifest checks the
+    state once more and hashes the file itself if it has changed (_sha256_for_manifest). So a digest is used only
+    for the bytes it was computed from, in the run that computed it."""
+    try:
+        if handed["run_id"] != current_run()["run_id"]:
+            return 0
+        files = list(handed["files"])
+    except (KeyError, TypeError):
+        return 0
+    n = 0
+    for item in files:
+        try:
+            key, state, sha = item
+            key, state = os.path.normcase(os.path.abspath(str(key))), tuple(int(x) for x in state)
+            if not (isinstance(sha, str) and len(sha) == 64) or _file_state(key) != state:
+                continue
+        except (OSError, TypeError, ValueError):
+            continue
+        with _lock:
+            _hashed[key] = (state, sha)
+        n += 1
+    return n
 
 
 def _sha256_for_manifest(path) -> tuple:

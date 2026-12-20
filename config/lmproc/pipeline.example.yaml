@@ -89,6 +89,11 @@ second_decoder:
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
+  # Number of worker processes for convert (also --jobs N on the command line, which takes precedence).
+  # 1 (default): source files are converted one after the other in one process. N > 1: up to N source files at a
+  # time, each in its own process with its own Java virtual machine (memory: about N times that of one job, plus
+  # the main process). Outputs, records and tables are the same for every N; see lmproc/README.md.
+  jobs: 1
 
 render:
   # Linear display range per channel from percentiles of the 2-D image that is rendered

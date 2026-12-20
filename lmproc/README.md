@@ -123,7 +123,10 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    Options: `--limit N` (first N series, for a trial run), `--match "<regex>"` (sources whose path matches),
    `--match-base "<regex>"` (series whose output base name matches, for single series of a multi-series `.lif`),
    `--force` (redo series already verified or analysed), `--combine` (with `--steps analyse`: only rebuild the
-   combined PDFs). Without `--steps` all five steps run.
+   combined PDFs), `--jobs N` (`convert` only: N source files at a time, each in its own worker process with its
+   own Java virtual machine; default 1, no worker process; `convert.jobs` in the configuration is the same
+   setting; section 3.2 of [WORKFLOW.md](../docs/lmproc/WORKFLOW.md) gives what stays the same, the memory per
+   job and the measured times). Without `--steps` all five steps run.
    `qa_full_run` checks every series that the catalogue has to convert. After a run limited with `--match`,
    `--match-base` or `--limit`, give it the same options (for example
    `python -m lmproc.tools.qa_full_run --config <your pipeline.yaml> --match "<regex>"`) to check only the series

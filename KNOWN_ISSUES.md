@@ -357,6 +357,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   series that still runs out of heap is read again alone (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
   What remains: a plane that does not fit the heap when read alone cannot be read; raise `jvm_heap`.
 
+#### 42. LmProc `convert`: limits of worker processes (`--jobs`)
+
+- What happens: `--jobs N` (or `convert.jobs: N`) above 1 converts N source files at a time in worker processes
+  (section 3.2 of [docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md)). The default, 1, is not affected. The
+  limits with N above 1:
+  - Memory: each job costs about the memory of one run with one job (its own Java virtual machine with the heap
+    of `jvm_heap`, plus planes and projection). Nothing limits N against the memory of the machine; too many
+    jobs end with workers that run out of memory, which are reported as failed (see below).
+  - The work is divided by source file, not by series: one `.lif` with many series is still converted by one
+    process, and a run on a single source file gains nothing.
+  - `run.log` shows the lines of a later file only when every file before it is finished. During a long first
+    file the log is silent about the others although they are being converted.
+  - A source file whose worker process ended without reporting is not tried again in the same run; its
+    unreported series are counted as failed and the next run converts them.
+  - `tiff.threads` is not lowered when jobs x `tiff.threads` is more than the logical processors; `run.log`
+    notes it.
+  - What Java or a library prints directly to the console of a worker is not in `run.log` (as with one job).
+- What the user sees: the points above; no wrong output is known. Outputs have the same bytes as with one job.
+- Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
+  a run that reported a stopped worker.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

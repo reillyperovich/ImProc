@@ -55,6 +55,7 @@ key is explained by a comment in the template; the values shown are the defaults
 | `analysis.flim` not set | FLIM parameters are `lmproc.flim.DEFAULTS`, identical to `config/lmproc/blocks/flim.yaml` |
 | `naming` empty | Every organism proposal is `Xx`; the study supplies its own vocabulary (`naming.organisms`, `description_keep_tokens`, `organism_names`) |
 | `constructs.windows` empty | No sample annotation; `constructs.primary_label_prefixes` is empty by default |
+| `convert.jobs` | `1` (default): `convert` runs in the one process, as up to 1.2.0. A larger whole number: that many source files are converted at a time, each in its own worker process (section 3.2, "Worker processes"); `--jobs N` on the command line overrides it; a value below 1 or not a whole number is refused |
 | `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused |
 
 Before anything starts, the command line refuses (exit code 2, message naming the problem): a wrong command line, an
@@ -64,7 +65,8 @@ the default in force; the children of `exclude_reasons`, `code_commits`, `naming
 `naming.organism_names` are data and are not checked; the group names under `render.display_groups` are free and
 each group is checked by its own rules, section 3.3), an output folder inside the repository or inside a source
 folder, an `analysis.combined_dir` that is not a plain folder name, a configuration
-file that is not valid YAML, an invalid `--match` / `--match-base` regular expression, a negative `--limit`
+file that is not valid YAML, an invalid `--match` / `--match-base` regular expression, a negative `--limit`, a
+`--jobs` or `convert.jobs` below 1
 (`--limit 0`, like no `--limit`, means no limit), and a run that cannot start (`run.log` not writable, the JVM
 does not start). A series that fails to convert, render or analyse does not stop the run; it is reported in
 `run.log`, `conversion_log.csv` and `analysis_skipped.csv`, and the run then ends with exit code 1 (counts per step
@@ -88,7 +90,8 @@ in every OME-TIFF, PNG and PDF ends with the
 run id, install id, start time and configuration hash of the run, as in 1.1.0, and `run.log` says
 `identical bytes: off`. With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`, which the worker processes of the FLIM
 fits inherit) the record leaves these four out, and two runs of one version on the same sources with the same
-settings and the same folders write the same bytes into every file of class `data`, whatever `tiff.threads` is; the
+settings and the same folders write the same bytes into every file of class `data`, whatever `tiff.threads` and
+`--jobs` are; the
 run records
 (`run.log`, `run_config.used.yaml`, `source_hashes.csv`, `conversion_log.csv`, `<name>.conversion.json`, which holds
 the conversion time) differ by design. The OME-TIFF's `UUID` is derived from the source's SHA-256, the series and the
@@ -348,6 +351,46 @@ DONE" once for the series. The manifest of a later run is not evidence. If no ma
 outputs were moved without it, the record was edited), the series is converted again as above. Keep the manifests
 of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
 of the run, so a change of the file between its checks and the end of that run is not seen.
+
+**Worker processes** (`--jobs N` or `convert.jobs: N`; default 1). With N above 1, `convert` runs up to N source
+files at a time, each in its own worker process; the number of processes is never larger than the number of source
+files to convert. A worker opens one source file, converts and verifies its series one after another with the same
+code and every check of a run with one job (steps 1 to 4 above, the resume rule included), and closes it. Nothing
+is shared between workers: each starts its own Java virtual machine with the heap of `jvm_heap`, and writes only the
+files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
+
+* *One writer.* Only the process that was started writes `run.log`, `source_hashes.csv` and the manifests. A worker
+  sends it the log lines, the source hash rows and the counts of its file.
+* *Same results.* These are applied in the order of the catalogue, whatever order the workers finish in, so the
+  counts, the rows of `source_hashes.csv` and the order of the lines in `run.log` are those of a run with one job.
+  Every `.ome.tif` and `proj.npz` has the same bytes as with one job (with `--identical-bytes`; without it the
+  embedded run record differs between any two runs). The fields that differ are those that differ between any two
+  runs: the times (`converted_utc`, `seconds` and the timings of a record, the time stamps of `run.log`, `hashed_utc`
+  of `source_hashes.csv`), the run id and creation time of a manifest and its SHA-256 of the files that hold such
+  times, and the command line in `run_config.used.yaml`.
+* *Order where it matters.* A source file that reads the outputs of another source file (a projection made by the
+  acquisition software, which takes channel names from its parent series, section 3.1) starts only when the other
+  file is finished.
+* *Log.* `run.log` first says how many worker processes run, then, per source file, one line
+  `[file i/n] <path>: k series`. Every line of a file starts with its `[file i/n]` mark and is written whole; its
+  time stamp is the time at which the worker made it. The lines of the first unfinished file of the catalogue
+  appear as they are made; the lines of a later file are held and appear together when every file before it is
+  finished, so a long first file delays the lines, not the work, of the others. With one job the log has no such
+  marks and is as before. What Java or a library prints directly to the console of a worker is not in `run.log`
+  (nor is it with one job).
+* *A worker that stops.* A file that cannot be opened and a series that fails are reported as with one job. If a
+  worker process ends without reporting (out of memory, ended by the operating system or by a person), the series of
+  its file that it had not reported are counted as failed, `run.log` names the process, its exit code and the file
+  ("ERROR worker process ..."), the other files go on (a new worker is started while files are left), and the run
+  ends with exit code 1. The file is not tried again in the same run. The next run converts what is missing: a
+  series whose record and OME-TIFF were complete is "already done" by the resume rule above, and an output that was
+  left half written has no record with its SHA-256 and is converted again.
+* *Memory and threads.* Each job costs about the memory of one whole run with one job (the Java heap up to
+  `jvm_heap`, plus the planes and the projection in Python), and the process that was started stays in memory with
+  its own idle Java virtual machine. `tiff.threads` is used by every worker as configured (the bytes do not depend
+  on it); when jobs x `tiff.threads` is more than the logical processors, `run.log` says so, and a lower
+  `tiff.threads` may then serve as well. Sources on one slow disk or a network share may gain little from more
+  jobs. Other steps (`catalog`, `render`, `analyse`, `report`) do not use this setting.
 
 **What the three readers share** (since 1.2.0). Checked on 2026-12-13 in the pinned LmProc environment on Linux
 x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of

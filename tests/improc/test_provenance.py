@@ -662,6 +662,65 @@ class TestManifestDigestOfThisRun(IsolatedConfig):
         self.assertIn("big.bin", read)
         self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"A" * 5000 + b"E").hexdigest())
 
+    # digests handed from a worker process of the same run to the process that writes the manifest
+    def handed(self):
+        """What another process of this run hands over after it hashed big.bin; nothing is kept here."""
+        sha = pv.file_sha256_remembered(self.big)
+        handed = pv.hand_over_digests()
+        self.assertEqual(handed["run_id"], pv.current_run()["run_id"])
+        self.assertEqual([f[2] for f in handed["files"]], [sha])
+        self.assertEqual(pv.hand_over_digests()["files"], [])            # handed over once
+        return json.loads(json.dumps(handed)), sha                       # plain values, as through a pipe
+
+    def test_handed_over_digest_is_not_kept_by_the_process_that_handed_it(self):
+        self.handed()
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+
+    def test_digest_of_the_same_run_and_the_unchanged_file_is_taken(self):
+        handed, sha = self.handed()
+        self.assertEqual(pv.take_digests(handed), 1)
+        files, read = self.manifest()
+        self.assertEqual(read, ["small.csv"])
+        self.assertEqual(files["big.bin"]["sha256"], sha)
+        self.assertEqual(pv.verify_manifest(self.out / pv.MANIFEST_NAME), [])
+
+    def test_digest_of_another_run_is_not_taken(self):
+        handed, _ = self.handed()
+        pv.start_run(b"config: y\n")
+        self.assertEqual(pv.take_digests(handed), 0)
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+
+    def test_digest_of_a_file_changed_since_is_not_taken(self):
+        handed, _ = self.handed()
+        st = os.stat(self.big)
+        self.big.write_bytes(b"B" * 5000)                                # the same size
+        os.utime(self.big, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        self.assertEqual(pv.take_digests(handed), 0)
+        files, read = self.manifest()
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"B" * 5000).hexdigest())
+
+    def test_file_changed_after_the_digest_was_taken_is_read_again(self):
+        handed, _ = self.handed()
+        self.assertEqual(pv.take_digests(handed), 1)
+        with open(self.big, "ab") as fh:
+            fh.write(b"C")
+        files, read = self.manifest()
+        self.assertIn("big.bin", read)
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"A" * 5000 + b"C").hexdigest())
+
+    def test_what_is_not_a_handed_over_digest_is_not_taken(self):
+        handed, sha = self.handed()
+        key, state, _ = handed["files"][0]
+        for bad in (None, {}, {"run_id": handed["run_id"]}, {"run_id": handed["run_id"], "files": [[key, state]]},
+                    {"run_id": handed["run_id"], "files": [[key, state, "abc"]]},
+                    {"run_id": handed["run_id"], "files": [[key, state[:2], sha]]},
+                    {"run_id": handed["run_id"], "files": [[str(self.out / "absent.bin"), state, sha]]}):
+            self.assertEqual(pv.take_digests(bad), 0, bad)
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+
 
 class TestNoNetwork(IsolatedConfig):
     def test_source_imports_no_network_library(self):
