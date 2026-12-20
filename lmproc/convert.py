@@ -108,6 +108,7 @@ import numpy as np
 from .bf import Source, bf_version, start_jvm
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez   # identical bytes between runs
+from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -595,12 +596,14 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     os.replace(proj_tmp, proj_path)
     om = {"global": src.global_metadata(), "series": src.series_metadata(s)}
     write_json_atomic(os.path.join(meta_dir, base + ".original_metadata.json"), om, indent=1, sort_keys=True)
+    # hashed once: the run manifest takes this digest if the file is untouched until the end of the run
+    output_sha256 = file_sha256_remembered(final)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
         "conversion_id": conv_id, "converted_utc": converted_utc,
         # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
         # still has both (already_done)
-        "output": final, "output_bytes": os.path.getsize(final), "output_sha256": file_sha256(final),
+        "output": final, "output_bytes": os.path.getsize(final), "output_sha256": output_sha256,
         "source": row["path"], "source_series": s, "source_used_files_sha256": source_hashes,
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the

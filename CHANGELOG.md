@@ -68,6 +68,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   TiffData entries, the second of the same document after the provenance annotation is added, which is the text
   that the file holds. Tests: `tests/lmproc/test_core_failure_reporting.py` (`TestSourceOmeXmlSerialisedOnce`,
   2 tests).
+- The run manifest no longer reads a second time an OME-TIFF that LmProc `convert` hashed in the same run.
+  `conversion.json` holds the SHA-256 of the output, taken directly after the checks; the manifest written at the
+  end of the run hashed the same file again. The digest is now computed by
+  `improc.provenance.file_sha256_remembered`, which keeps it in the process together with the size, the
+  modification time, the change time (on Windows the creation time) and the file number of the file, and
+  `write_manifest` uses it only while the file still has all of these; in every other case, and for every other
+  file, the manifest hashes the file as before. A digest is kept only when it was computed from the file in the
+  same run (`start_run` drops all of them); one that was read from a record, as in the check of a re-run, is
+  never used. A file that changes while it is hashed is not kept. What this rests on: a change of the file after
+  the hash that leaves size, both times and file number as they were is not seen by the manifest, which then
+  lists the digest of the file as it was verified, so `python -m improc verify` reports that file as changed.
+  The manifest's content is unchanged. Document: `docs/PROVENANCE.md`. Tests: `tests/improc/test_provenance.py`
+  (`TestManifestDigestOfThisRun`, 6 tests), `tests/lmproc/test_core_failure_reporting.py` (3 tests in
+  `TestResumeChecksTheOutput`).
 
 ### Fixed
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**

@@ -601,6 +601,48 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         self.assertTrue(already_done(self.row))
         self.assertEqual(resume_state(self.row)[0], True)
 
+    def test_run_manifest_takes_the_digest_of_the_conversion_and_does_not_read_the_output_again(self):
+        """Up to here the OME-TIFF was hashed for the record and again for the manifest of the same run."""
+        from improc import provenance as pv
+        read = []
+        real = pv.file_sha256
+
+        def counting(path, *a, **k):
+            read.append(os.path.basename(str(path)))
+            return real(path, *a, **k)
+
+        with mock.patch.object(pv, "file_sha256", counting):
+            m = pv.write_run_manifests([self.tmp], {}, "lmproc", "convert")
+        self.assertEqual(m.failed, [])
+        self.assertNotIn("img.ome.tif", read)
+        self.assertIn("img.conversion.json", read)                       # every other file is hashed as before
+        with open(m[0], encoding="utf8") as fh:
+            files = {os.path.basename(e["path"]): e for e in json.load(fh)["files"]}
+        want = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        self.assertEqual(files["img.ome.tif"]["sha256"], want)
+        self.assertEqual(files["img.ome.tif"]["size"], os.path.getsize(self.row["out_tif"]))
+        self.assertEqual(pv.verify_manifest(m[0]), [])
+
+    def test_run_manifest_reads_an_output_that_changed_after_the_conversion(self):
+        from improc import provenance as pv
+        st = os.stat(self.row["out_tif"])
+        self.flip_one_byte()
+        # a later modification time, as any write after one tick of the file system's clock gives
+        os.utime(self.row["out_tif"], ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        m = pv.write_run_manifests([self.tmp], {}, "lmproc", "convert")
+        with open(m[0], encoding="utf8") as fh:
+            files = {os.path.basename(e["path"]): e for e in json.load(fh)["files"]}
+        self.assertEqual(files["img.ome.tif"]["sha256"], hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest())
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertNotEqual(files["img.ome.tif"]["sha256"], json.load(fh).get("output_sha256"))
+
+    def test_the_resume_check_keeps_no_digest_for_the_manifest(self):
+        from improc import provenance as pv
+        from lmproc.convert import resume_state
+        pv.start_run(None)                                               # a later run
+        resume_state(self.row, self.tmp)                                 # hashes the output where a digest is known
+        self.assertEqual(pv._hashed, {})
+
     def test_one_changed_byte_of_the_same_size_is_not_done(self):
         from lmproc.convert import RESUME_CHANGED, already_done, resume_state
         size = os.path.getsize(self.row["out_tif"])

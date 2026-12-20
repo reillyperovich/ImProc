@@ -158,6 +158,7 @@ _install_cache: dict[str, str] = {}
 _run: dict | None = None
 _embed_override: bool | None = None
 EMBED_LOG: list[dict] = []                 # path, format, status, detail of every embed call in this process
+_hashed: dict[str, tuple] = {}             # file -> (state of the file, SHA-256), see file_sha256_remembered
 
 
 # ---------------------------------------------------------------------------------------------
@@ -323,6 +324,7 @@ def start_run(config=None) -> dict:
     global _run
     with _lock:
         _run = {"run_id": str(uuid.uuid4()), "created_utc": _utc_now(), "config_sha256": config_sha256(config)}
+        _hashed.clear()                    # a digest is used only in the run that computed it
         os.environ[ENV_RUN_ID] = _run["run_id"]
         os.environ[ENV_RUN_CREATED] = _run["created_utc"]
         os.environ[ENV_RUN_CONFIG] = _run["config_sha256"] or ""
@@ -802,6 +804,45 @@ def file_sha256(path, chunk: int = 16 << 20) -> str:
     return h.hexdigest()
 
 
+def _file_state(path) -> tuple:
+    st = os.stat(path)
+    return st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino
+
+
+def file_sha256_remembered(path) -> str:
+    """SHA-256 of a file's bytes (hex), kept for the manifest of this run so that the file is not read again.
+
+    The digest is computed here, from the file, and held in this process together with the state of the file
+    (size, modification time and change/creation time in nanoseconds, file number). write_manifest uses it only
+    while the file still has that state, and hashes the file itself in every other case. start_run() drops all
+    kept digests. A digest read from a record or a table is never passed in: there is no way to give one.
+    If the state of the file changes while it is hashed, nothing is kept."""
+    key = os.path.normcase(os.path.abspath(str(path)))
+    before = _file_state(key)
+    sha = file_sha256(key)
+    with _lock:
+        if _file_state(key) == before:
+            _hashed[key] = (before, sha)
+        else:
+            _hashed.pop(key, None)
+    return sha
+
+
+def _sha256_for_manifest(path) -> tuple:
+    """(size, SHA-256) of a file for a manifest: the digest kept by file_sha256_remembered if the file still has
+    the state it had then, else a new hash of the file."""
+    key = os.path.normcase(os.path.abspath(str(path)))
+    with _lock:
+        kept = _hashed.get(key)
+    try:
+        state = _file_state(key)
+    except OSError:
+        state = None
+    if kept is not None and state is not None and kept[0] == state:
+        return state[0], kept[1]
+    return os.path.getsize(path), file_sha256(path)
+
+
 def _atomic_write(path, data: bytes) -> None:
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
@@ -876,7 +917,9 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Pat
     """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
     whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
     output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
-    the embedding outcome when the file was written in this process.
+    the embedding outcome when the file was written in this process. A file that this run has already hashed
+    with file_sha256_remembered, and that still has the size, times and file number it had then, is not read a
+    second time: its entry holds that digest.
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -894,7 +937,8 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Pat
         if rel in seen or Path(rel).name == MANIFEST_NAME:
             continue
         seen.add(rel)
-        entries.append({"path": rel, "size": os.path.getsize(p), "sha256": file_sha256(p),
+        size, sha = _sha256_for_manifest(p)
+        entries.append({"path": rel, "size": size, "sha256": sha,
                         "class": output_class(rel), "embedded": status.get(os.path.normcase(p))})
     entries.sort(key=lambda e: e["path"])
     run = dict(run) if run is not None else run_record()
