@@ -17,6 +17,11 @@ What is tested (offline; no Java is started; every folder and file is an empty f
     * JPype's default JVM (JAVA_HOME, emulated by a fake jpype module): refused when it lies inside another conda
       environment (an activated one, or the base installation of a virtual environment), used when it lies inside
       the running environment or outside every conda environment (a system Java);
+    * the same refusal with the real JPype and a real JAVA_HOME (needs JPype; no Java is started), also when
+      JAVA_HOME is a symbolic link into the other environment (skipped where links cannot be made);
+    * a JVM outside the running environment is never used silently: locate_jvm() says which step found the JVM,
+      and start_jvm() prints a note to stderr before JPype starts it unless LMPROC_JVM names it or it lies inside
+      the running environment;
     * no pattern holds '**' and glob.glob is never called with recursive=True;
     * an environment variable that names no file (or a folder) is an error, an empty one counts as unset, one that
       names a file wins over the running environment;
@@ -355,6 +360,89 @@ class EnvironmentVariables(LocateCase):
         self.assertEqual(norm(bf.find_jvm()), norm(self.own_jvm))
 
 
+class OutsideJvmIsNotSilent(LocateCase):
+    """start_jvm() with a fake JPype whose start raises, so that everything before the start is seen and no Java is
+    needed. The jar is in the running environment; the JVM is where each test puts it."""
+
+    class Started(Exception):
+        pass
+
+    def setUp(self):
+        super().setUp()
+        self.prefix = self.windows_env("lmproc")
+        self.jar = touch(self.prefix, "bin", JAR)
+        self.given = []
+        fake = sys.modules["jpype"]
+        fake.isJVMStarted = lambda: False
+
+        def start(jvm, *args, **kwargs):
+            self.given.append(jvm)
+            raise self.Started()
+
+        fake.startJVM = start
+        patcher = mock.patch.dict(sys.modules, {"jpype.imports": types.ModuleType("jpype.imports")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("_JVM_STARTED", "_JVM_PATH", "_JAR_PATH", "_JVM_FOUND_BY"):
+            patcher = mock.patch.object(bf, name, getattr(bf, name))      # restored after the test
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def start(self) -> str:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(self.Started):
+            bf.start_jvm()
+        return err.getvalue()
+
+    def test_system_java_is_named_on_stderr(self):
+        self.assertEqual(bf.locate_jvm(), (self.system_jvm, bf.FOUND_BY_JPYPE))
+        err = self.start()
+        self.assertEqual(self.given, [self.system_jvm])
+        self.assertIn(self.system_jvm, err)
+        self.assertIn("LMPROC_JVM", err)
+        self.assertIn(self.prefix, err)
+        self.assertEqual(err.count("\n"), 1)                               # one line
+
+    def test_java_home_outside_every_environment_is_named_on_stderr(self):
+        jdk = os.path.join(self.root, "opt", "jdk-17")
+        jvm = touch(jdk, "lib", "server", "libjvm.so")
+        os.environ["JAVA_HOME"] = jdk
+        err = self.start()
+        self.assertEqual([norm(p) for p in self.given], [norm(jvm)])
+        self.assertIn(self.given[0], err)
+        self.assertIn(repr(jdk), err)
+
+    def test_jvm_named_by_lmproc_jvm_gives_no_note(self):
+        os.environ["LMPROC_JVM"] = self.system_jvm
+        self.assertEqual(bf.locate_jvm(), (self.system_jvm, bf.FOUND_BY_VARIABLE))
+        self.assertEqual(self.start(), "")
+        self.assertEqual(self.given, [self.system_jvm])
+
+    def test_jvm_of_the_running_environment_gives_no_note(self):
+        own = touch(self.prefix, "Library", "lib", "jvm", "bin", "server", "jvm.dll")
+        path, found_by = bf.locate_jvm()
+        self.assertEqual((norm(path), found_by), (norm(own), bf.FOUND_IN_PREFIX))
+        self.assertEqual(self.start(), "")
+
+    def test_java_home_inside_the_running_environment_gives_no_note(self):
+        """Found by JPype (a layout that _JVM_PATHS does not list), but inside sys.prefix: nothing to report."""
+        own = touch(self.prefix, "jre", "lib", "amd64", "server", "libjvm.so")
+        os.environ["JAVA_HOME"] = self.prefix
+        path, found_by = bf.locate_jvm()
+        self.assertEqual((norm(path), found_by), (norm(own), bf.FOUND_BY_JPYPE))
+        self.assertEqual(self.start(), "")
+
+    def test_jvm_of_another_environment_is_not_started(self):
+        other = conda_env(self.root, "envs", "other")
+        touch(other, "lib", "jvm", "lib", "server", "libjvm.so")
+        os.environ["JAVA_HOME"] = os.path.join(other, "lib", "jvm")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(FileNotFoundError):
+            bf.start_jvm()
+        self.assertEqual(self.given, [])
+        self.assertEqual(err.getvalue(), "")
+
+
 def _jpype_missing() -> str:
     try:
         import jpype  # noqa: F401
@@ -362,6 +450,96 @@ def _jpype_missing() -> str:
         return ""
     except Exception as e:  # noqa: BLE001 - any failure to import JPype = skip
         return f"JPype unavailable: {e}"
+
+
+# Where the JDK of this platform keeps its JVM library, relative to its home folder (JAVA_HOME).
+OWN_JDK_JVM = {"win32": ("bin", "server", "jvm.dll"), "darwin": ("lib", "server", "libjvm.dylib")}.get(
+    sys.platform, ("lib", "server", "libjvm.so"))
+REAL_PREFIX = sys.prefix                                                    # before any test replaces sys.prefix
+
+
+def jvm_stand_in(home: str) -> str:
+    """A JVM library under the JDK home `home`: a copy of the library of the environment that runs the tests when
+    it has one (on Windows JPype reads the header of the file, so an empty file is not accepted), else an empty
+    file."""
+    path = touch(home, *OWN_JDK_JVM)
+    for rel in bf._JVM_PATHS:
+        real = os.path.join(REAL_PREFIX, *rel.split("/"))
+        if os.path.isfile(real) and os.path.basename(real) == OWN_JDK_JVM[-1]:
+            shutil.copyfile(real, path)
+            break
+    return path
+
+
+@unittest.skipIf(_jpype_missing(), _jpype_missing())
+class RealJPypeJavaHome(unittest.TestCase):
+    """The JAVA_HOME case with the real jpype.getDefaultJVMPath() (the tests above emulate it). The JVM library is
+    a stand-in (jvm_stand_in); if this JPype does not return that file, the test is skipped, because nothing can
+    then be said about the refusal."""
+
+    def setUp(self):
+        # the message names the folder as it resolves; a temp folder can be given under a short (8.3) name
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix="bf_javahome_"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        if inside_conda_env(self.root):
+            self.skipTest("the temporary folder lies inside a conda environment")
+        env = {k: v for k, v in os.environ.items() if k not in VARS}
+        self.prefix = conda_env(self.root, "envs", "lmproc")                # pip-only: no JVM in it
+        for patcher in (mock.patch.dict(os.environ, env, clear=True),
+                        mock.patch.object(sys, "prefix", self.prefix),
+                        mock.patch.object(sys, "base_prefix", self.prefix)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.other = conda_env(self.root, "envs", "other")
+        # conda-forge's openjdk: JAVA_HOME is <env>/Library/lib/jvm on Windows, <env>/lib/jvm elsewhere
+        self.home = os.path.join(self.other, *(("Library",) if sys.platform == "win32" else ()), "lib", "jvm")
+        self.jvm = jvm_stand_in(self.home)
+
+    def jpype_default(self, expected: str | None = None) -> str:
+        """What the real JPype takes as its default JVM; skips the test unless it is `expected` (self.jvm)."""
+        expected = expected or self.jvm
+        import jpype
+        try:
+            found = jpype.getDefaultJVMPath()
+        except Exception as e:  # noqa: BLE001 - JPype did not accept the stand-in file
+            self.skipTest(f"JPype did not return the JVM under JAVA_HOME: {e}")
+        if not found or norm(os.path.realpath(found)) != norm(os.path.realpath(expected)):
+            self.skipTest(f"JPype did not return the JVM under JAVA_HOME but {found!r}")
+        return found
+
+    def test_java_home_of_another_environment_is_refused(self):
+        os.environ["CONDA_PREFIX"] = self.other
+        os.environ["JAVA_HOME"] = self.home
+        self.jpype_default()
+        with self.assertRaises(FileNotFoundError) as cm:
+            bf.find_jvm()
+        self.assertIn(self.other, str(cm.exception))
+        self.assertIn("LMPROC_JVM", str(cm.exception))
+        os.environ["LMPROC_JVM"] = self.jvm                                 # named on purpose: used
+        self.assertEqual(bf.locate_jvm(), (self.jvm, bf.FOUND_BY_VARIABLE))
+
+    def test_java_home_linked_into_another_environment_is_refused(self):
+        link = os.path.join(self.root, "opt", "java")
+        os.makedirs(os.path.dirname(link))
+        try:
+            os.symlink(self.home, link, target_is_directory=True)
+        except (OSError, NotImplementedError) as e:
+            self.skipTest(f"symbolic links cannot be made here: {e}")
+        os.environ["JAVA_HOME"] = link
+        self.jpype_default()
+        with self.assertRaises(FileNotFoundError) as cm:
+            bf.find_jvm()
+        self.assertIn("belongs to another conda environment", str(cm.exception))
+
+    def test_java_home_outside_every_environment_is_used_and_reported(self):
+        jdk = os.path.join(self.root, "opt", "jdk")
+        jvm = jvm_stand_in(jdk)
+        os.environ["JAVA_HOME"] = jdk
+        found = self.jpype_default(jvm)
+        self.assertEqual(bf.locate_jvm(), (found, bf.FOUND_BY_JPYPE))
+        note = bf.outside_jvm_notice(found, bf.FOUND_BY_JPYPE)
+        self.assertIn(found, note)
+        self.assertIn("LMPROC_JVM", note)
 
 
 @unittest.skipIf(_jpype_missing(), _jpype_missing())

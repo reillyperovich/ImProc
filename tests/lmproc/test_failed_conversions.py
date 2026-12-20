@@ -20,6 +20,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -374,7 +375,8 @@ class TestAlreadyDoneAfterMove(unittest.TestCase):
         with open(row["out_tif"], "wb") as fh:
             fh.write(b"0123456789")
         with open(os.path.join(meta, row["out_base"] + ".conversion.json"), "w", encoding="utf8") as fh:
-            json.dump({"status": "ok", "output_bytes": 10, "source": source, "source_series": series}, fh)
+            json.dump({"status": "ok", "output_bytes": 10, "source": source, "source_series": series,
+                       "output_sha256": hashlib.sha256(b"0123456789").hexdigest()}, fh)
 
     def test_same_relative_path_under_another_root_is_done(self):
         from lmproc.convert import already_done

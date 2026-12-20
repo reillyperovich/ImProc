@@ -173,6 +173,72 @@ class OpenDataDemo(unittest.TestCase):
             fetch.main(["--data", str(REPO / "paper" / "x")])
 
 
+class FetchFromAGitRepository(unittest.TestCase):
+    """fetch_open_data.py takes the listed files of one commit from a git repository; here the repository is local."""
+
+    def setUp(self):
+        import shutil
+        import subprocess
+        if shutil.which("git") is None:
+            self.skipTest("git is not installed")
+        self.fetch = load("fetch_open_data", DEMO / "fetch_open_data.py")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.remote = self.tmp / "remote"
+        (self.remote / "d").mkdir(parents=True)
+        (self.remote / "d" / "a.bin").write_bytes(b"first file\n")
+        (self.remote / "d" / "b c.bin").write_bytes(b"second file\n")
+        (self.remote / "other.bin").write_bytes(b"not asked for\n")
+
+        def run(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "core.autocrlf=false",
+                                   *args], cwd=self.remote, check=True, capture_output=True, text=True).stdout.strip()
+        run("init", "-q")
+        run("config", "uploadpack.allowFilter", "true")
+        run("config", "uploadpack.allowAnySHA1InWant", "true")
+        run("add", "-A")
+        run("commit", "-q", "-m", "files")
+        self.src = {"key": "local", "git": self.remote.as_uri(), "commit": run("rev-parse", "HEAD"),
+                    "files": [{"path": "d/a.bin"}, {"path": "d/b c.bin"}]}
+
+    def test_the_listed_files_arrive_and_no_other(self):
+        work = self.fetch.fetch_source(self.src, self.tmp / "cache")
+        self.assertEqual((work / "d" / "a.bin").read_bytes(), b"first file\n")
+        self.assertEqual((work / "d" / "b c.bin").read_bytes(), b"second file\n")
+        self.assertFalse((work / "other.bin").exists())
+
+    def test_the_blobs_are_fetched_by_id_before_the_checkout(self):
+        calls, real = [], self.fetch.git
+
+        def recording(*args, cwd=None):
+            calls.append(args)
+            return real(*args, cwd=cwd)
+        self.fetch.git = recording
+        self.fetch.fetch_source(self.src, self.tmp / "cache")
+        self.assertEqual([c[0] for c in calls[-3:-1]], ["ls-tree", "fetch"])
+        self.assertIn("checkout", calls[-1])
+        ids = [a for a in calls[-2] if re.fullmatch(r"[0-9a-f]{40,64}", a)]
+        self.assertEqual(len(ids), 2)
+
+    def test_a_second_call_on_the_same_cache_succeeds(self):
+        self.fetch.fetch_source(self.src, self.tmp / "cache")
+        work = self.fetch.fetch_source(self.src, self.tmp / "cache")
+        self.assertEqual((work / "d" / "a.bin").read_bytes(), b"first file\n")
+
+    def test_a_path_that_the_commit_does_not_hold_stops_the_script(self):
+        self.src["files"].append({"path": "d/absent.bin"})
+        with self.assertRaises(SystemExit) as stop:
+            self.fetch.fetch_source(self.src, self.tmp / "cache")
+        self.assertIn("d/absent.bin", str(stop.exception))
+
+    def test_a_failure_of_git_is_reported_with_its_message(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.fetch.git("no-such-command", cwd=self.tmp)
+        self.assertIn("exit code", str(stop.exception))
+        self.assertIn("no-such-command", str(stop.exception))
+
+
 class ManifestRecheck(unittest.TestCase):
     """recheck_manifests.py counts what the function under test reports, per group, and writes outside the clone only."""
 

@@ -17,15 +17,15 @@ Read this first. Last updated 2026-12-06.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 267 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing:
-   201 for the core package and 66 for `lmproc.qc`.
+5. Tests: 544 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped where symbolic links cannot be made): 454 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
-   | `test_catalog_rules` | 24 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series |
-   | `test_catalog_formats` | 24 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
+   | `test_catalog_rules` | 26 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series |
+   | `test_catalog_formats` | 34 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
    | `test_flim` | 20 | decay model, fits, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml` |
-   | `test_analysis` | 16 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
+   | `test_analysis` | 17 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 13 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
    | `test_lmproc` | 10 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
@@ -33,19 +33,29 @@ Read this first. Last updated 2026-12-06.
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 3 | combined PDF (skipped without pypdf) |
    | `test_qa_no_flim` | 1 | `qa_full_run` on a run without FLIM |
-   | `test_core_failure_reporting` | 28 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
+   | `test_core_failure_reporting` | 69 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
-   | `test_failed_conversions` | 13 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
-   | `test_readback_metadata` | 13 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
+   | `test_failed_conversions` | 18 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
+   | `test_readback_metadata` | 55 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
    | `test_everyday_fixes` | 16 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
+   | `test_bf_locate` | 33 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
+   | `test_second_decoder` | 34 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
+   | `test_verify` | 26 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
+   | `test_display_groups` | 21 | renders of a set of images on one stated display range |
+   | `test_identical_bytes` | 14 | two runs on one synthetic source: identical data outputs with `--identical-bytes`, run keys in every record without it |
+   | `test_failure_review` | 4 | findings of the failure-path review (`docs/FAILURE_REVIEW.md`, rows D1 and S1) |
+   | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
+   | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |
    | `qc/test_schema_cli` | 11 | input-table validator, configuration, command line |
    | `qc/test_lifetime_references` | 9 | lifetime rules (single-pulse fit, phasor, prediction region, permutation test) and reference tables (columns, DOIs, offline use) |
-   | `qc/test_pipeline` | 8 | the QC steps in order on a synthetic QC folder |
+   | `qc/test_pipeline` | 9 | the QC steps in order on a synthetic QC folder |
    | `qc/test_qc_failure_reporting` | 24 | QC failures that must not pass silently: rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
+   | `qc/test_failure_review_flim` | 12 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5) |
+   | `qc/test_run_manifest` | 11 | run manifests and identical bytes of the QC steps |
 
-   The private-reference check and the installation check have 13 tests of their own in `tests/tools`, and the
-   evaluation scripts in `paper/` have 18.
+   The private-reference check and the installation check have 15 tests of their own in `tests/tools`, and the
+   evaluation scripts in `paper/` have 23.
 6. Whole repository at 1.1.0, each arm in its own pinned environment: `tests/lmproc` 267, `tests/emproc` 232
    (1 optional Bio-Formats test skipped), `tests/improc` 49 (1 skipped), `tests/tools` 31; and the wheel installed
    from outside the clone (`tools/check_install.py`).

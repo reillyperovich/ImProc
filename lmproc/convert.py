@@ -73,7 +73,9 @@ For every series with action == 'convert' in catalog_series.csv:
 
 Sidecars per series in <out_folder>/meta/:
     <base>.conversion.json        everything above + conversion time, timings, versions (a run record:
-                                  it differs between runs; docs/PROVENANCE.md)
+                                  it differs between runs; docs/PROVENANCE.md), and the size and SHA-256
+                                  of the OME-TIFF as it was left, which a re-run checks before it takes
+                                  the series as done (resume_state)
     <base>.original_metadata.json the vendor key/values (also in the TIFF)
     <base>.proj.npz               the projections of step 4 (written by improc.provenance.savez: the
                                   same bytes on Windows and on other systems)
@@ -91,18 +93,22 @@ listed in <work_dir>/source_hashes.csv.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
 import math
 import os
+import threading
 import time
+import uuid
 
 import numpy as np
 
 from .bf import Source, bf_version, start_jvm
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez   # identical bytes between runs
+from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -129,6 +135,23 @@ def move_aside(path: str):
     return dst
 
 
+def write_json_atomic(path: str, obj, **dump_args) -> None:
+    """Write obj as JSON to path so that path never holds a part of it: the text goes to a temporary file in the
+    same folder (.<name>.<random>.tmp, a name that run manifests do not list), is flushed to disk, and takes the
+    name in one step. An error or a stop of the process during the write leaves no file under the name (or the
+    earlier one, when the caller did not move it aside); the temporary file is removed when the write fails."""
+    tmp = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf8") as fh:
+            json.dump(obj, fh, **dump_args)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
 def file_sha256(path: str, chunk: int = 16 << 20) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -140,12 +163,27 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
 # ---------------------------------------------------------------------------
 # metadata
 # ---------------------------------------------------------------------------
+def source_ome_xml(src: Source, service):
+    """The reader's OME-XML as text, serialised once per open file and kept on the source.
+
+    The reader fills the store when the file is opened and nothing in lmproc writes to it afterwards, so every
+    series of a file gets the same text (the store holds all images of the file, and serialising it again for
+    each series took as long as the first time). The text is kept together with the store it was made from and
+    is used only for that store. Each series still parses its own copy: single_image_metadata() changes it."""
+    kept = getattr(src, "_ome_xml", None)
+    if kept is not None and kept[0] is src.meta:
+        return kept[1]
+    xml = service.getOMEXML(src.meta)
+    src._ome_xml = (src.meta, xml)
+    return xml
+
+
 def single_image_metadata(src: Source, s: int):
     """Copy of the reader's OME-XML holding only Image `s` (as Image 0)."""
     from loci.common.services import ServiceFactory
     from loci.formats.services import OMEXMLService
     service = ServiceFactory().getInstance(OMEXMLService)
-    xml = service.getOMEXML(src.meta)
+    xml = source_ome_xml(src, service)
     meta = service.createOMEXMLMetadata(xml)
     root = meta.getRoot()
     images = list(root.copyImageList())
@@ -275,6 +313,35 @@ class Projector:
         savez(path, **d, meta=np.bytes_(json.dumps(meta, default=str)))
 
 
+class BackgroundSave:
+    """Projector.save(path, meta) in a thread of its own, so that the checks of the OME-TIFF run meanwhile.
+
+    The file is the one a direct call writes: the same function with the same arrays, which nothing changes
+    once the last plane is read. result() waits for the thread and raises what the save raised, so a file that
+    could not be written stops the series as it did when it was written in line."""
+
+    def __init__(self, proj: "Projector", path: str, meta: dict):
+        self.path, self._error = path, None
+        self._thread = threading.Thread(target=self._run, args=(proj, path, meta), name="lmproc-proj-save")
+        self._thread.start()
+
+    def _run(self, proj, path, meta):
+        try:
+            proj.save(path, meta)
+        except BaseException as e:   # handed to the thread that calls result(); nothing is dropped
+            self._error = e
+
+    def wait(self):
+        """Wait for the thread without raising (for the path on which another error is already on its way)."""
+        self._thread.join()
+
+    def result(self) -> str:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+        return self.path
+
+
 # ---------------------------------------------------------------------------
 # verification: the comparison functions live in lmproc/verify.py (moved there unchanged after 1.1.0). They are
 # imported under their old names, so that `from lmproc.convert import verify_with_tifffile` and the like keep
@@ -282,7 +349,7 @@ class Projector:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     second_decoder_check, verify_with_bioformats, verify_with_tifffile)
+                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 
 
@@ -354,7 +421,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     stage = os.path.join(os.path.dirname(out_tif), "_staging")
     os.makedirs(stage, exist_ok=True)
     tmp = os.path.join(stage, os.path.basename(out_tif))
-    for p in (tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
+    proj_tmp = os.path.join(stage, base + ".proj.npz")
+    for p in (tmp, proj_tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
         move_aside(p)                       # never delete
 
     # Conversion identifier: the same source files, series and version give the same id, in any run and
@@ -462,38 +530,60 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # One value per axis for the OME-XML, the read-back comparison and the scale bar (lmproc/verify.py), with the
     # source of each value: what enrich_metadata() actually filled decides where the vendor value was written.
     written_px = pixel_sizes_written(info, enrich, filled)
-    want_px = {ax: v["um"] for ax, v in written_px.items()}
-    # dimension order, significant bits, time increment and units of the source, as the file must hold them
-    # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
-    want_facts = expected_pixel_facts(src.pixel_facts(s) if hasattr(src, "pixel_facts") else None, written_px)
-    # check of the write: the OME-XML block on disk is, byte for byte, the text given to the writer
-    write_check = ome_xml_write_check(tmp, xml)
-    ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
-                               pixel_facts=want_facts)
-    ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
-                                    pixel_facts=want_facts)
-    ver["bioformats_readback"] = ver_bf
-    ver["ome_xml_schema_valid"] = xml_valid
-    ver["ome_xml_write_check"] = write_check
-    # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give the
-    # digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded
-    # as "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
-    uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
-    ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
-    occurrence = 0
-    if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
-        # without a UniqueID, the k-th series of a name is paired with the k-th liffile image of that path,
-        # counted over every series of the file, as the catalogue pairs them (lmproc.catalog.lif_structure)
-        occurrence = sum(1 for j in range(s) if src.series_info(j)["name"] == info["name"])
-    second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                  enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)))
-    ver["second_decoder"] = second
-    # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
-    px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
-    ver["pixel_size_check"] = px_check
-    ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid and write_check["passed"]
-                         and second["passed"] is not False and not px_check["refused"])
+    # proj.npz is written while the file is checked: every plane has been read, so the projections are final,
+    # and compressing them took a large part of the time of a series when it was done after the checks. It goes
+    # to the staging folder and is moved into place below, after the checks and only when it was written.
+    proj_save = BackgroundSave(proj, proj_tmp, {
+        "channels": chans, "bin": proj.f, "size_t": info["size_t"], "size_z": info["size_z"],
+        # pixel sizes exactly as written into the OME-XML, and their source (bioformats,
+        # vendor or none); used for the PNG scale bars and named in their text
+        "physical_size_x_um": written_px["x"]["um"],
+        "physical_size_y_um": written_px["y"]["um"],
+        "physical_size_x_source": written_px["x"]["source"],
+        "physical_size_y_source": written_px["y"]["source"]})
+    try:
+        want_px = {ax: v["um"] for ax, v in written_px.items()}
+        # dimension order, significant bits, time increment and units of the source, as the file must hold them
+        # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
+        want_facts = expected_pixel_facts(src.pixel_facts(s) if hasattr(src, "pixel_facts") else None, written_px)
+        # check of the write: the OME-XML block on disk is, byte for byte, the text given to the writer
+        write_check = ome_xml_write_check(tmp, xml)
+        ver = verify_with_tifffile(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                                   pixel_facts=want_facts)
+        ver_bf = verify_with_bioformats(tmp, info, plane_hashes, band if tiled else H, final_names(meta), want_px,
+                                        pixel_facts=want_facts)
+        ver["bioformats_readback"] = ver_bf
+        ver["ome_xml_schema_valid"] = xml_valid
+        ver["ome_xml_write_check"] = write_check
+        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give
+        # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
+        # recorded as "not compared" with the reason; that neither passes nor fails. A disagreement fails the
+        # conversion.
+        uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
+        ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
+        occurrence, n_named = 0, None
+        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+            # without a UniqueID, the image is found by the series name and its occurrence among every series of the
+            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
+            occurrence, n_named = lif_series_occurrence(src, s)
+        second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
+                                      enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)),
+                                      n_series=n_named)
+        ver["second_decoder"] = second
+        # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
+        px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
+        ver["pixel_size_check"] = px_check
+        ver["passed"] = bool(ver["passed"] and ver_bf["passed"] and xml_valid and write_check["passed"]
+                             and second["passed"] is not False and not px_check["refused"])
+    except BaseException:
+        proj_save.wait()                    # no thread is left writing when the error of a check leaves here
+        raise
+    proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
     final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
+    # The record of an earlier conversion is moved aside BEFORE the new file takes its name: from here until the
+    # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
+    # converts again ("no conversion record"), never a new file described by the old record.
+    move_aside(report_path)
     move_aside(final)                       # an older version is kept, not overwritten
     if not ver["passed"]:
         # A file left under the good name by an earlier conversion must not sit next to this FAILED record:
@@ -501,23 +591,19 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         move_aside(out_tif)
     os.replace(tmp, final)
     proj_path = os.path.join(meta_dir, base + ".proj.npz")
-    for old in (proj_path, report_path, os.path.join(meta_dir, base + ".original_metadata.json")):
+    for old in (proj_path, os.path.join(meta_dir, base + ".original_metadata.json")):
         move_aside(old)                     # --force re-runs keep the previous sidecars
-    proj.save(proj_path, {"channels": chans, "bin": proj.f, "size_t": info["size_t"],
-                          "size_z": info["size_z"],
-                          # pixel sizes exactly as written into the OME-XML, and their source (bioformats,
-                          # vendor or none); used for the PNG scale bars and named in their text
-                          "physical_size_x_um": written_px["x"]["um"],
-                          "physical_size_y_um": written_px["y"]["um"],
-                          "physical_size_x_source": written_px["x"]["source"],
-                          "physical_size_y_source": written_px["y"]["source"]})
+    os.replace(proj_tmp, proj_path)
     om = {"global": src.global_metadata(), "series": src.series_metadata(s)}
-    with open(os.path.join(meta_dir, base + ".original_metadata.json"), "w", encoding="utf8") as fh:
-        json.dump(om, fh, indent=1, sort_keys=True)
+    write_json_atomic(os.path.join(meta_dir, base + ".original_metadata.json"), om, indent=1, sort_keys=True)
+    # hashed once: the run manifest takes this digest if the file is untouched until the end of the run
+    output_sha256 = file_sha256_remembered(final)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
         "conversion_id": conv_id, "converted_utc": converted_utc,
-        "output": final, "output_bytes": os.path.getsize(final),
+        # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
+        # still has both (already_done)
+        "output": final, "output_bytes": os.path.getsize(final), "output_sha256": output_sha256,
         "source": row["path"], "source_series": s, "source_used_files_sha256": source_hashes,
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
@@ -534,8 +620,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
-    with open(report_path, "w", encoding="utf8") as fh:
-        json.dump(report, fh, indent=1, default=str)
+    write_json_atomic(report_path, report, indent=1, default=str)    # whole, or not there (never a part)
     return report
 
 
@@ -553,20 +638,192 @@ def _same_source(recorded, row: dict) -> bool:
     return rec == norm(row.get("path"))
 
 
-def already_done(row: dict) -> bool:
-    """Idempotent re-runs: skip series whose verified output exists. The conversion record must be the record
-    of THIS series (same source file, see _same_source, and same source series), so a series can never be
-    counted as done because another series once wrote a file under the same output name."""
+def _utc(text):
+    """An ISO 8601 time as an aware datetime, or None."""
+    try:
+        t = dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
+def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: dict):
+    """Evidence, from a run manifest, of the SHA-256 that an OME-TIFF had at the end of the run that converted it,
+    for a conversion record that holds no "output_sha256" (written by 1.2.0 or earlier). Returns a dict (sha256,
+    manifest, run_id, run_created_utc) or None.
+
+    A manifest (improc_manifest.json of output_root, or one kept in its _superseded/ folder) is evidence only when
+    all of this holds:
+      * it lists the conversion record with the SHA-256 that the record file has NOW. The record holds the time
+        of its conversion, so only a manifest written after that conversion can list this digest, and the record
+        has not changed since;
+      * its run started no later than the conversion ("created_utc" of the run block is not after "converted_utc"
+        of the record). Together with the point above this makes it the manifest of the run that converted the
+        series. The manifest of a LATER run is refused: 1.2.0 took a series as done by its size alone, so such a
+        manifest can hold the digest of a file that had already changed;
+      * it lists the OME-TIFF with a size and a SHA-256.
+    The caller compares that size and SHA-256 with the file. What this cannot show: a change between the checks of
+    the series and the end of the same run, when the manifest was written (a record of this version takes the
+    digest directly after the checks)."""
+    root = os.path.abspath(output_root)
+    try:
+        rel_tif = os.path.relpath(os.path.abspath(out_tif), root).replace(os.sep, "/")
+        rel_rec = os.path.relpath(os.path.abspath(record_path), root).replace(os.sep, "/")
+    except ValueError:                                       # another drive
+        return None
+    if rel_tif.startswith("../") or rel_rec.startswith("../"):
+        return None
+    converted = _utc(record.get("converted_utc"))
+    if converted is None:
+        return None
+    name = "improc_manifest.json"
+    cands = [os.path.join(root, name)]
+    sup = os.path.join(root, "_superseded")
+    if os.path.isdir(sup):
+        for f in sorted(os.listdir(sup)):
+            p = os.path.join(sup, f)
+            if f.endswith("__" + name) and os.path.isfile(p):
+                cands.append(p)
+            elif os.path.isfile(os.path.join(p, name)):
+                cands.append(os.path.join(p, name))
+    record_sha = None
+    for mp in cands:
+        try:
+            with open(mp, encoding="utf8") as fh:
+                m = json.load(fh)
+            if m.get("hash_algorithm") != "sha256":
+                continue
+            run = m.get("run") or {}
+            started = _utc(run.get("created_utc"))
+            if started is None or started > converted:
+                continue
+            files = {f.get("path"): f for f in m.get("files") or [] if isinstance(f, dict)}
+            e_rec, e_tif = files.get(rel_rec), files.get(rel_tif)
+            if not e_rec or not e_tif:
+                continue
+            sha = e_tif.get("sha256")
+            if not (isinstance(sha, str) and len(sha) == 64 and isinstance(e_tif.get("size"), int)):
+                continue
+            if record_sha is None:
+                record_sha = file_sha256(record_path)
+            if str(e_rec.get("sha256")).lower() != record_sha:
+                continue
+            return dict(sha256=sha.lower(), size=e_tif["size"], manifest=os.path.relpath(mp, root).replace(os.sep, "/"),
+                        run_id=run.get("run_id"), run_created_utc=run.get("created_utc"))
+        except Exception:                                    # an unreadable manifest is no evidence
+            continue
+    return None
+
+
+def resume_state(row: dict, output_root: str | None = None) -> tuple:
+    """(done, reason) for a re-run. Done only when the verified output of THIS series is still the file that was
+    verified: the conversion record is the record of this series (same source file, see _same_source, and same
+    source series, so a series is never counted as done because another series once wrote a file under the same
+    output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
+    ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run.
+
+    A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
+    series is not done and is converted again, with one exception when output_root is given: the manifest of the
+    run that converted the series lists the OME-TIFF with its SHA-256 (manifest_evidence), and the file has that
+    size and that SHA-256 now. Then the digest is written into the record ("output_sha256", and
+    "output_sha256_from", which names the manifest; the record as it was is moved to _superseded/) and the series
+    is done; the reason starts with RESUME_ADOPTED and the command line logs it. Size alone is never accepted.
+    The reason names what was found; the command line logs it whenever an output with an "ok" record is not
+    accepted."""
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     rp = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
-    if not (os.path.exists(rp) and os.path.exists(row["out_tif"])):
-        return False
+    if not os.path.exists(rp):
+        return False, "no conversion record"
+    if not os.path.exists(row["out_tif"]):
+        return False, "no output file"
     try:
-        r = json.load(open(rp, encoding="utf8"))
+        with open(rp, encoding="utf8") as fh:
+            r = json.load(fh)
         if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
-            return False                    # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            return False, "converted before the channel-name rule of cellSens projections"
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
-            return False                    # the record belongs to a different source or series
-        return r.get("status") == "ok" and os.path.getsize(row["out_tif"]) == r.get("output_bytes")
-    except Exception:
-        return False
+            return False, "the record belongs to a different source or series"
+        if r.get("status") != "ok":
+            return False, f"the record has status {r.get('status')!r}"
+        size = os.path.getsize(row["out_tif"])
+        if size != r.get("output_bytes"):
+            return False, f"{RESUME_CHANGED}: {size} bytes, the record has {r.get('output_bytes')}"
+        want = r.get("output_sha256")
+        if not (isinstance(want, str) and len(want) == 64):
+            ev = manifest_evidence(output_root, row["out_tif"], rp, r) if output_root else None
+            if ev is None:
+                return False, RESUME_NO_HASH
+            if size != ev["size"]:
+                return False, f"{RESUME_CHANGED}: {size} bytes, the run manifest {ev['manifest']} has {ev['size']}"
+            got = file_sha256(row["out_tif"])
+            if got != ev["sha256"]:
+                return False, f"{RESUME_CHANGED}: SHA-256 {got}, the run manifest {ev['manifest']} has {ev['sha256']}"
+            new = {}
+            for k, v in r.items():
+                if k not in ("output_sha256", "output_sha256_from"):
+                    new[k] = v
+                if k == "output_bytes":
+                    new["output_sha256"] = got
+                    new["output_sha256_from"] = dict(
+                        manifest=ev["manifest"], run_id=ev["run_id"], run_created_utc=ev["run_created_utc"],
+                        recorded_utc=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                        note="This record was written without a SHA-256 of the output. The digest is the one "
+                             "that the manifest of the converting run lists for the output; the output had that "
+                             "size and that SHA-256 when it was read again at recorded_utc.")
+            move_aside(rp)                                   # the record as it was written is kept
+            write_json_atomic(rp, new, indent=1, default=str)
+            return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
+        got = file_sha256(row["out_tif"])
+        if got != want.lower():
+            return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
+        return True, "verified output unchanged (size and SHA-256 as recorded)"
+    except Exception as e:
+        return False, f"the record or the output could not be read ({e!r})"
+
+
+# reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
+RESUME_CHANGED = "the output is not the file that was verified"
+RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
+# reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
+RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
+
+
+# what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
+# is "not compared" passes when every other check passes: the second decode exists for .lif and .nd2 only, and
+# can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
+SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
+SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
+
+
+def second_decode_status(record) -> str:
+    """One of SECOND_DECODE_STATUSES as the conversion record holds it, else SECOND_DECODE_NOT_RECORDED."""
+    try:
+        status = record["verification"]["second_decoder"]["status"]
+    except (KeyError, TypeError):
+        return SECOND_DECODE_NOT_RECORDED
+    return status if status in SECOND_DECODE_STATUSES else SECOND_DECODE_NOT_RECORDED
+
+
+def recorded_second_decode(row: dict) -> str:
+    """second_decode_status of the conversion record of this series on disk (no record or unreadable: not recorded)."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
+    try:
+        with open(os.path.join(meta_dir, row["out_base"] + ".conversion.json"), encoding="utf8") as fh:
+            return second_decode_status(json.load(fh))
+    except (OSError, ValueError):
+        return SECOND_DECODE_NOT_RECORDED
+
+
+def second_decode_counts(statuses) -> str:
+    """The counts for run.log: 'compared and equal N, not compared N', then 'not recorded N' if there is any."""
+    statuses = list(statuses)
+    text = (f"compared and equal {statuses.count('identical')}, "
+            f"not compared {statuses.count('not compared')}")
+    n = statuses.count(SECOND_DECODE_NOT_RECORDED)
+    return text + (f", not recorded {n}" if n else "")
+
+
+def already_done(row: dict) -> bool:
+    """Idempotent re-runs: skip a series whose verified output exists unchanged (resume_state)."""
+    return resume_state(row)[0]

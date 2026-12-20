@@ -42,7 +42,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   (`verification.pixel_size_check`, `conversion_log.csv`). On a mismatch, `convert.on_pixel_size_mismatch`
   decides: `refuse` (default; not verified), `ome` or `vendor`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
 - Still open: the tolerance (1e-9) of `.lif` was measured on public and on the maintainer's own files, that of
-  `.vsi` on the maintainer's own files only (no public `.vsi` was available; TODO). Most FLIM-analysis images of a
+  `.vsi` on the maintainer's own files only (TODO). Public `.vsi` files exist (OME sample archive, folder
+  `CellSens/evident`): three were converted after 1.2.0, and on the 6 of their 11 series with a vendor value X
+  and Y agreed exactly; their licence was not established, so they are in no fetch script. Most FLIM-analysis images of a
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
   1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. Z is not
   compared (a `.lif` takes it from `dblStepSize`); FluoView `.oif`/`.oib` and every other format are not checked
@@ -222,6 +224,11 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: when `liffile_path` names an image other than the tile scan, convert that file with
   `second_decoder: enabled: false`; the second decode is then recorded as `not compared`, and every other check
   runs as before.
+- Fixed for the next release: a tile scan takes one occurrence per tile, as in the catalogue, so every tile is
+  paired with its tile scan and an image of the same name after the scan with the first occurrence after the
+  tiles. A tile is then recorded as `not compared` (liffile gives the scan as one image with the tile dimension
+  M), and the later image is compared with itself (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). Shown
+  with synthetic stand-ins of liffile; not yet run on a Leica file of this kind.
 
 #### 33. `lmproc verify`: a TIFF whose pixel data cannot be decoded stops the run without a record
 
@@ -268,8 +275,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   the files you mean, or run ImProc in a conda environment created from `environment-lmproc.yml` and activated, so
   that its own jar is found first. To check a run, read `bioformats_jar` in its `run_config.used.yaml`.
 - Fixed for the next release: only fixed places inside the environment that runs Python are searched, a JVM that
-  JPype finds inside another conda environment is refused, a variable that names no file is an error, and the run
-  records the JVM library and the Java home folder (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  JPype finds inside another conda environment is refused (also when `JAVA_HOME` is a symbolic link into it), a
+  Java outside every conda environment (a system Java) is used only with a line on standard error that names it, a
+  variable that names no file is an error, and the run records the JVM library, the step of the lookup that found
+  it (`jvm_found_by`) and the Java home folder (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
 #### 37. `qa_full_run` checks every series to convert, also those a limited run did not select
 
@@ -284,6 +293,69 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Fixed for the next release: `qa_full_run` takes the three options of the run and checks only the series they
   select; without them, its message says how many of the series not ok were not run (under "Unreleased" in
   [CHANGELOG.md](CHANGELOG.md)).
+
+#### 38. LmProc `convert`: a re-run accepts an OME-TIFF that was changed after verification, if its size is the same
+
+- What happens: a re-run takes a series as done when its `conversion.json` has status `ok` and the OME-TIFF has the
+  size recorded in it (`output_bytes`). The content of the file is not compared, and the record holds no digest of
+  the output.
+- What the user sees: nothing. An OME-TIFF in which bytes changed after the conversion without a change of size
+  (a storage fault, an incomplete copy, an edit in place) is counted under "already done", and the run ends with
+  exit code 0. The record of the series still says that the file was verified.
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: do not take "already done" as a statement about the content of the files. Check the outputs against
+  the run manifest with `python -m improc verify <output_root>`, which compares the SHA-256 of every listed file,
+  or convert again with `--force`.
+- Fixed for the next release: the record holds the SHA-256 of the output (`output_sha256`) and a re-run takes a
+  series as done only when the file has that size and that SHA-256. A record without it (written by 1.2.0 or
+  earlier) is taken as done only when the run manifest of the run that converted the series lists the record as it
+  is now and the file has the size and SHA-256 listed there; the SHA-256 is then written into the record. Without
+  that manifest the series is converted again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
+#### 39. LmProc `convert`: a run that stops while a series is finished can leave a wrong or partial `conversion.json`
+
+- What happens: `conversion.json` is written straight to its name, and when a series is converted again
+  (`--force`) the new OME-TIFF takes its name before the record of the earlier conversion is moved aside.
+- What the user sees: after a run that stopped at that moment (a full disk, a stop of the process, a power
+  failure), either a `conversion.json` that is not complete JSON, which a re-run treats as no record and converts
+  again, or, for a series converted again, the new OME-TIFF beside the earlier record of status `ok`. If the new
+  file has the size of the earlier one, a re-run of 1.2.0 counts the series under "already done" although the
+  checks of the new file were never recorded.
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: after a run that did not end by itself, convert the series it was working on again with `--force`
+  and `--match-base` (it is the series after the last one that `run.log` in `work_dir` reports as `OK` or `FAIL`).
+- Fixed for the next release: the record is written to a temporary file and renamed in one step, and the earlier
+  record is moved to `_superseded/` before the new file takes its name, so a run that stops leaves the series
+  without a record and a re-run converts it again (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
+#### 40. LmProc `convert`: the counts do not say how many series no second decoder compared
+
+- What happens: a second decoder independent of Bio-Formats exists for `.lif` and `.nd2` only. A series of any
+  other format, a series whose second decode is switched off (`second_decoder.enabled: false`) and a series that
+  the second decoder cannot pair is recorded with `second_decoder.status` "not compared", and passes when every
+  other check passes. This is as designed and documented (`docs/lmproc/WORKFLOW.md`, section 3.2 (e)).
+- What the user sees: `convert: ok N` in `run.log` and `series_converted_ok` in `reports/summary.json` count
+  these series together with those that a second decoder compared and found equal. Which kind a series is can be
+  read only in its `conversion.json`.
+- Present since the second decode was added (after 1.1.0); found after 1.2.0.
+- Until fixed: read `verification.second_decoder.status` in each `<name>.conversion.json`.
+- Fixed for the next release: `run.log`, `reports/summary.json` and `reports/conversion_log.csv` give the two
+  counts apart; which series pass and the exit code are unchanged (under "Unreleased" in
+  [CHANGELOG.md](CHANGELOG.md)).
+
+#### 41. LmProc `catalog`: the decoded-hash pass can run out of Java heap on large planes
+
+- What happens: with `duplicates.decoded_series: true` the catalogue reads every plane of the candidate series
+  and hashes it, `duplicates.decode_threads` series at a time (8 in the template). Each thread holds a whole
+  plane in the Java heap. With `jvm_heap: 1g` and planes of 215 to 696 MB the heap is exhausted
+  (`java.lang.OutOfMemoryError: Java heap space`).
+- What the user sees: `decoded series dedupe: cannot read <file>#<series>` in `run.log`; the series is kept
+  and the run goes on with exit code 0, but a duplicate among the series that failed is not found.
+- Present since the decoded-hash pass was added; found after 1.2.0.
+- Until fixed: set `duplicates.decode_threads: 1`, or raise `jvm_heap`.
+- Fixed for the next release: the planes read at one moment are kept within a quarter of the heap, and a
+  series that still runs out of heap is read again alone (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  What remains: a plane that does not fit the heap when read alone cannot be read; raise `jvm_heap`.
 
 ### vEmProc (volume EM)
 

@@ -118,7 +118,9 @@ run), with:
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
-* `sha256` is the hash of the file as it is on disk when the run ends (after any embedding), so the
+* `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
+  LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
+  file number are those it had when it was hashed, and every other file is hashed when the manifest is written), so the
   manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see
   "Checking a folder") or, in Python, `improc.provenance.verify_manifest(path)`, which returns the list of missing
   files and of changed files of class `data`. A manifest that a later run moved to `_superseded/` is checked

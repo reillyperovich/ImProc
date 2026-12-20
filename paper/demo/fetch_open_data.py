@@ -37,18 +37,33 @@ def sha256(path, chunk=1 << 24):
 
 
 def git(*args, cwd=None):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+    """Run git and return what it printed; a failure stops the script with git's own message."""
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f"refused: git {' '.join(args)} ended with exit code {r.returncode}:\n{r.stderr.strip()}")
+    return r.stdout
 
 
 def fetch_source(src, cache):
-    """Blob-less clone at the fixed commit, then check out only the listed paths."""
+    """Blob-less clone at the fixed commit, then fetch and check out only the listed paths.
+
+    The blobs of the listed paths are fetched by their ids before the checkout. Without this step the checkout fetches
+    them itself, and git 2.56.1 on Windows then ended with "unable to read sha1 file" and exit code 255 although the
+    blobs had arrived (a second checkout succeeded). A path that the commit does not hold stops the script.
+    """
     work = cache / src["key"]
     if not (work / ".git").is_dir():
         work.mkdir(parents=True, exist_ok=True)
         git("init", "-q", cwd=work)
         git("remote", "add", "origin", src["git"], cwd=work)
     git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", src["commit"], cwd=work)
-    git("checkout", "-q", src["commit"], "--", *[f["path"] for f in src["files"]], cwd=work)
+    paths = [f["path"] for f in src["files"]]
+    listed = dict(line.split("\t", 1)[::-1] for line in git("ls-tree", "-z", src["commit"], "--", *paths, cwd=work).split("\0") if line)
+    absent = [p for p in paths if p not in listed]
+    if absent:
+        raise SystemExit(f"refused: {src['key']} at {src['commit']} does not hold {', '.join(absent)}")
+    git("fetch", "-q", "--no-tags", "origin", *sorted({listed[p].split()[2] for p in paths}), cwd=work)
+    git("-c", "core.autocrlf=false", "checkout", "-q", src["commit"], "--", *paths, cwd=work)   # the bytes of the commit
     return work
 
 

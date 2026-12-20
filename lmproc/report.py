@@ -4,7 +4,8 @@
 lmproc.report - STEP 4. Tables that document exactly what happened.
 
 Written to <work_dir>/reports/:
-    conversion_log.csv        one row per series: status, verification, size, time, pixel-size check
+    conversion_log.csv        one row per series: status, verification, second decoder, size, time,
+                              pixel-size check
     worked_up_images.csv      the final list of processed images (e.g. for a
                               results appendix): folder, image, source, instrument,
                               dimensions, channels, pixel size, date, files; only
@@ -42,6 +43,7 @@ import os
 import pandas as pd
 
 from . import naming as nm
+from .convert import SECOND_DECODE_NOT_RECORDED, second_decode_status
 
 
 def _load_reports(series: pd.DataFrame) -> list[dict]:
@@ -183,6 +185,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_tifffile=str(v.get("checks", {}).get("planes_identical", "")),
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
+            second_decoder="" if d["status"] == "NOT_RUN" else second_decode_status(d),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check"))))
@@ -291,6 +294,10 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "folders_access_denied": _rows("access_denied.csv"),
         "sources": cfg.get("sources"), "output_root": cfg.get("output_root"),
         "series_converted_ok": int((log_df.status == "ok").sum()),
+        # of these, how many an independent second decoder compared ("identical"), and how many it did not
+        "second_decode_of_series_converted_ok": {
+            k.replace(" ", "_"): int(((log_df.status == "ok") & (log_df.second_decoder == k)).sum())
+            for k in ("identical", "not compared", SECOND_DECODE_NOT_RECORDED)},
         "series_failed": int((~log_df.status.isin(["ok", "NOT_RUN"])).sum()),
         "series_not_run": int((log_df.status == "NOT_RUN").sum()),
         "output_folders": sorted(wu_df.out_folder.unique().tolist()),

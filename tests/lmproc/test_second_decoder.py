@@ -11,8 +11,9 @@ Purpose
     conversion (FAILED file name, status FAILED_VERIFICATION, exit code 1 of `python -m lmproc`) and names the
     plane with both digests; that a non-LIF source, an image that liffile cannot give as the same planes, and a
     switched-off second decode are recorded as "not compared" (never as passed); and that the image is paired
-    with its series by UniqueID, else by path and occurrence. For a .nd2 source (since 1.2.0), the nd2 package
-    does the same: series k is position k; an RGB channel that Bio-Formats gives as three channels is compared
+    with its series by UniqueID, else by path and occurrence, where a tile scan takes one occurrence per tile, so
+    that a tile is not compared with a later image of the same name (KNOWN_ISSUES 32 of 1.2.0). For a .nd2
+    source (since 1.2.0), the nd2 package does the same: series k is position k; an RGB channel that Bio-Formats gives as three channels is compared
     sample by sample; a file that the two readers cut into other series or sizes is "not compared"; and the
     misreading of KNOWN_ISSUES 25 (rows read with one byte of padding where the file pads to 4 bytes) fails.
 Inputs
@@ -196,6 +197,61 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertEqual(V.lif_image_for_series([a, b, c], info, None, 1)[:2], (b, "name+occurrence"))
         self.assertEqual(V.lif_image_for_series([a, b, c], info, "u-x", 0)[:2], (a, "name+occurrence"))
         self.assertEqual(V.lif_image_for_series([a, b, c], info, None, 2)[:2], (None, "none"))
+
+    def tile_scan_then_image(self):
+        """A tile scan "A" of 3 tiles, then another image "A" with the same sizes and data type and other pixels:
+        Bio-Formats gives four series named "A" (occurrences 0 to 2 the tiles, 3 the later image)."""
+        tiles = np.random.default_rng(6).integers(0, 4095, size=(3, 3, 2, 6, 7), dtype=np.uint16)    # M Z C Y X
+        later = np.random.default_rng(7).integers(0, 4095, size=(3, 2, 6, 7), dtype=np.uint16)
+        scan = StandInImage(tiles, "MZCYX", path="A")
+        image = StandInImage(later, "ZCYX", path="A")
+        return tiles, later, scan, image
+
+    def test_a_tile_is_not_paired_with_a_later_image_of_the_same_name(self):
+        """KNOWN_ISSUES 32 of 1.2.0: the second tile (occurrence 1) was compared with the later image "A" and
+        reported MISMATCH, although its pixels are those of the tile scan."""
+        tiles, later, scan, image = self.tile_scan_then_image()
+        info = info_of(size_z=3, size_c=2, name="A")
+        for tile in (1, 2):
+            bf = [sha(tiles[tile, z, c]) for z, c, _ in self.zct]
+            rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, tile, lif=StandInLif([scan, image]),
+                                      n_series=4)
+            self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("not compared", None, 0), rec)
+            self.assertEqual((rec["match"], rec["liffile_dims"]), ("name+occurrence", "MZCYX"))
+            self.assertIn("'M'", rec["reason"])
+        self.assertEqual(image.frames_read, 0)                   # the later image was never decoded for a tile
+
+    def test_the_image_after_a_tile_scan_of_the_same_name_is_compared_with_itself(self):
+        tiles, later, scan, image = self.tile_scan_then_image()
+        info = info_of(size_z=3, size_c=2, name="A")
+        bf = [sha(later[z, c]) for z, c, _ in self.zct]
+        rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, 3, lif=StandInLif([scan, image]), n_series=4)
+        self.assertEqual((rec["status"], rec["passed"], rec["planes"]), ("identical", True, 6), rec)
+        self.assertEqual(V.lif_image_for_series([scan, image], info, None, 3, 4)[:2], (image, "name+occurrence"))
+        self.assertEqual(V.lif_image_for_series([scan, image], info, None, 4, 4)[:2], (None, "none"))
+        # the name is compared as the catalogue compares it (lmproc.naming.name_key)
+        self.assertEqual(V.lif_image_for_series([scan, image], {"name": "A "}, None, 3, 4)[0], image)
+
+    def test_tiles_are_counted_only_when_the_counts_add_up_to_the_series_of_that_name(self):
+        """As lmproc.naming.resolve_image: when Bio-Formats does not give one series per tile (here 2 series named
+        "A" for a scan of 3 tiles and an image), every image counts as one series."""
+        tiles, later, scan, image = self.tile_scan_then_image()
+        info = {"name": "A"}
+        self.assertEqual(V.lif_image_for_series([scan, image], info, None, 1, 2)[0], image)
+        self.assertEqual(V.lif_image_for_series([scan, image], info, None, 1)[0], scan)       # count not given
+
+    def test_occurrence_and_count_of_a_series_name(self):
+        class Src:
+            series_count = 5
+            asked = 0
+
+            def series_info(self, s):
+                self.asked += 1
+                return {"name": ["A", "B", "A ", "A", None][s]}
+        src = Src()
+        self.assertEqual([V.lif_series_occurrence(src, s) for s in range(5)],
+                         [(0, 3), (0, 1), (1, 3), (2, 3), (0, 1)])
+        self.assertEqual(src.asked, 5)                           # the names are read once per source
 
     def test_other_formats_and_a_switched_off_decode_are_recorded_as_not_compared(self):
         rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)

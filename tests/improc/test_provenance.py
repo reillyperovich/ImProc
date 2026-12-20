@@ -570,6 +570,99 @@ class TestManifest(IsolatedConfig):
 
 
 # ------------------------------------------------------------------------------------------------
+class TestManifestDigestOfThisRun(IsolatedConfig):
+    """A file that the run has hashed itself (file_sha256_remembered) is not read again for the manifest, but
+    only while it is still the file that was hashed; in every other case the manifest hashes the file."""
+
+    def setUp(self):
+        super().setUp()
+        pv.start_run(b"config: x\n")
+        self.out = self.dir / "out"
+        self.out.mkdir()
+        self.before = pv.snapshot_roots([self.out])
+        self.big = self.out / "big.bin"
+        self.big.write_bytes(b"A" * 5000)
+        (self.out / "small.csv").write_bytes(b"1\n")
+
+    def manifest(self):
+        """(entries by path, names of the files that were read for the manifest)"""
+        read = []
+        real = pv.file_sha256
+
+        def counting(path, *a, **k):
+            read.append(Path(path).name)
+            return real(path, *a, **k)
+
+        with mock.patch.object(pv, "file_sha256", counting):
+            m = pv.write_run_manifests([self.out], self.before, "lmproc", "convert")
+        self.assertEqual(m.failed, [])
+        doc = json.loads(m[0].read_text(encoding="utf-8"))
+        return {e["path"]: e for e in doc["files"]}, sorted(read)
+
+    def test_a_file_hashed_in_this_run_is_not_read_again(self):
+        sha = pv.file_sha256_remembered(self.big)
+        self.assertEqual(sha, hashlib.sha256(b"A" * 5000).hexdigest())
+        files, read = self.manifest()
+        self.assertEqual(read, ["small.csv"])
+        self.assertEqual((files["big.bin"]["size"], files["big.bin"]["sha256"]), (5000, sha))
+        self.assertEqual(files["small.csv"]["sha256"], hashlib.sha256(b"1\n").hexdigest())
+        self.assertEqual(pv.verify_manifest(self.out / pv.MANIFEST_NAME), [])
+
+    def test_without_it_every_file_is_read(self):
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"A" * 5000).hexdigest())
+
+    def test_a_file_written_again_is_read_again(self):
+        pv.file_sha256_remembered(self.big)
+        st = os.stat(self.big)
+        self.big.write_bytes(b"B" * 5000)                                # the same size
+        os.utime(self.big, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"B" * 5000).hexdigest())
+
+    def test_another_size_or_a_replaced_file_is_read_again(self):
+        pv.file_sha256_remembered(self.big)
+        with open(self.big, "ab") as fh:
+            fh.write(b"C")
+        files, read = self.manifest()
+        self.assertIn("big.bin", read)
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"A" * 5000 + b"C").hexdigest())
+        # replaced by another file of the same size and the same modification time
+        pv.file_sha256_remembered(self.big)
+        st = os.stat(self.big)
+        other = self.out / "other.tmp2"
+        other.write_bytes(b"D" * 5001)
+        os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(other, self.big)
+        self.assertEqual(os.stat(self.big).st_mtime_ns, st.st_mtime_ns)
+        files, read = self.manifest()
+        self.assertIn("big.bin", read)
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"D" * 5001).hexdigest())
+
+    def test_a_digest_is_not_kept_for_the_next_run(self):
+        pv.file_sha256_remembered(self.big)
+        pv.start_run(b"config: y\n")
+        files, read = self.manifest()
+        self.assertEqual(read, ["big.bin", "small.csv"])
+
+    def test_a_file_that_changes_while_it_is_hashed_is_not_kept(self):
+        real = pv.file_sha256
+
+        def hash_then_change(path, *a, **k):
+            sha = real(path, *a, **k)
+            with open(path, "ab") as fh:
+                fh.write(b"E")
+            return sha
+
+        with mock.patch.object(pv, "file_sha256", hash_then_change):
+            pv.file_sha256_remembered(self.big)
+        files, read = self.manifest()
+        self.assertIn("big.bin", read)
+        self.assertEqual(files["big.bin"]["sha256"], hashlib.sha256(b"A" * 5000 + b"E").hexdigest())
+
+
 class TestNoNetwork(IsolatedConfig):
     def test_source_imports_no_network_library(self):
         for name in ("provenance.py", "cli.py", "__init__.py", "__main__.py"):

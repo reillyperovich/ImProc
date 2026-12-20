@@ -34,6 +34,8 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import contextlib
+import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -41,6 +43,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import warnings
@@ -192,7 +195,8 @@ class TestOutputNames(unittest.TestCase):
             row = converted_row(tmp, path="a.vsi")
             with open(row["out_tif"], "wb") as fh:
                 fh.write(b"x" * 10)
-            write_record(row, status="ok", output_bytes=10, source="a.vsi", source_series=0)
+            write_record(row, status="ok", output_bytes=10, output_sha256=hashlib.sha256(b"x" * 10).hexdigest(),
+                         source="a.vsi", source_series=0)
             self.assertTrue(already_done(row))
             self.assertTrue(already_done(dict(row, series=np.int64(0))))
             self.assertFalse(already_done(dict(row, path="b.vsi")))           # another file's record
@@ -402,6 +406,7 @@ class FakeLifFile:
 
 class FakeSource:
     """lmproc.bf.Source stand-in: one series per catalogue row; 'mismatch.lif' decodes plane 1 differently."""
+    series_count = 1                         # lmproc.verify.lif_series_occurrence counts the series of a name
 
     def __init__(self, path):
         self.path = path
@@ -511,22 +516,42 @@ class FakeVendorSource:
         return {}
 
 
+CONVERT_CFG = {"tiff": {"zlib_level": 6, "threads": 1, "tile": 512, "tile_above": 2048, "bigtiff_above_gb": 3.5},
+               "render": {"max_png_px": 8192}}
+
+
+@contextlib.contextmanager
+def bioformats_replaced(bf_passes=True):
+    """lmproc.convert with its Bio-Formats parts replaced, so convert_series runs without Java."""
+    from lmproc import convert as cv
+    prov = types.SimpleNamespace(embed_ome_xml=lambda xml, rec, validate=None: xml, record=lambda *a, **k: {})
+    with mock.patch.object(cv, "single_image_metadata", return_value=(None, None)), \
+            mock.patch.object(cv, "enrich_metadata", return_value={}), \
+            mock.patch.object(cv, "ome_xml_with_tiffdata", return_value=(b"<OME/>", True)), \
+            mock.patch.object(cv, "_prov", prov), mock.patch.object(cv, "final_names", return_value=["a", "b"]), \
+            mock.patch.object(cv, "verify_with_tifffile", return_value={"passed": True, "checks": {}}), \
+            mock.patch.object(cv, "verify_with_bioformats", return_value={"passed": bf_passes, "checks": {}}), \
+            mock.patch("lmproc.csmip.inherit_names", side_effect=lambda row, info, fn, chans, cfg: (chans, None)):
+        yield cv
+
+
+def fake_convert(row, bf_passes=True):
+    """convert_series on FakeVendorSource, without Java."""
+    with bioformats_replaced(bf_passes) as cv:
+        return cv.convert_series(FakeVendorSource(), row, CONVERT_CFG, {}, VERSIONS)
+
+
+def two_channel_row(tmp, base="img"):
+    row = converted_row(tmp, base=base)
+    row.update(channels=json.dumps([dict(index=0, name="a"), dict(index=1, name="b")]), enrich="{}")
+    return row
+
+
 class TestFailedReconversion(unittest.TestCase):
     """B3. After a --force re-conversion that fails verification, the good name holds no file."""
 
     def convert(self, row, bf_passes):
-        from lmproc import convert as cv
-        cfg = {"tiff": {"zlib_level": 6, "threads": 1, "tile": 512, "tile_above": 2048, "bigtiff_above_gb": 3.5},
-               "render": {"max_png_px": 8192}}
-        prov = types.SimpleNamespace(embed_ome_xml=lambda xml, rec, validate=None: xml, record=lambda *a, **k: {})
-        with mock.patch.object(cv, "single_image_metadata", return_value=(None, None)), \
-                mock.patch.object(cv, "enrich_metadata", return_value={}), \
-                mock.patch.object(cv, "ome_xml_with_tiffdata", return_value=(b"<OME/>", True)), \
-                mock.patch.object(cv, "_prov", prov), mock.patch.object(cv, "final_names", return_value=["a", "b"]), \
-                mock.patch.object(cv, "verify_with_tifffile", return_value={"passed": True, "checks": {}}), \
-                mock.patch.object(cv, "verify_with_bioformats", return_value={"passed": bf_passes, "checks": {}}), \
-                mock.patch("lmproc.csmip.inherit_names", side_effect=lambda row, info, fn, chans, cfg: (chans, None)):
-            return cv.convert_series(FakeVendorSource(), row, cfg, {}, VERSIONS)
+        return fake_convert(row, bf_passes)
 
     def test_failed_reconversion_moves_the_good_file_aside(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -543,6 +568,688 @@ class TestFailedReconversion(unittest.TestCase):
             kept = [f for f in os.listdir(sup) if f.endswith("__img.ome.tif")]
             self.assertEqual(len(kept), 1)                               # moved aside, never deleted
             self.assertEqual(read_bytes(os.path.join(sup, kept[0])), good)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestResumeChecksTheOutput(unittest.TestCase):
+    """A re-run takes a series as done only while its output is the file that was verified: same size AND same
+    SHA-256 as the conversion record holds. A record without the digest is not taken as done."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.rep = fake_convert(self.row)
+        self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
+
+    def flip_one_byte(self):
+        data = bytearray(read_bytes(self.row["out_tif"]))
+        data[len(data) // 2] ^= 0x01
+        with open(self.row["out_tif"], "wb") as fh:
+            fh.write(data)
+        return bytes(data)
+
+    def test_record_holds_the_digest_of_the_output(self):
+        want = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        self.assertEqual(self.rep["output_sha256"], want)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(json.load(fh)["output_sha256"], want)
+
+    def test_unchanged_output_is_done(self):
+        from lmproc.convert import already_done, resume_state
+        self.assertTrue(already_done(self.row))
+        self.assertEqual(resume_state(self.row)[0], True)
+
+    def test_run_manifest_takes_the_digest_of_the_conversion_and_does_not_read_the_output_again(self):
+        """Up to here the OME-TIFF was hashed for the record and again for the manifest of the same run."""
+        from improc import provenance as pv
+        read = []
+        real = pv.file_sha256
+
+        def counting(path, *a, **k):
+            read.append(os.path.basename(str(path)))
+            return real(path, *a, **k)
+
+        with mock.patch.object(pv, "file_sha256", counting):
+            m = pv.write_run_manifests([self.tmp], {}, "lmproc", "convert")
+        self.assertEqual(m.failed, [])
+        self.assertNotIn("img.ome.tif", read)
+        self.assertIn("img.conversion.json", read)                       # every other file is hashed as before
+        with open(m[0], encoding="utf8") as fh:
+            files = {os.path.basename(e["path"]): e for e in json.load(fh)["files"]}
+        want = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        self.assertEqual(files["img.ome.tif"]["sha256"], want)
+        self.assertEqual(files["img.ome.tif"]["size"], os.path.getsize(self.row["out_tif"]))
+        self.assertEqual(pv.verify_manifest(m[0]), [])
+
+    def test_run_manifest_reads_an_output_that_changed_after_the_conversion(self):
+        from improc import provenance as pv
+        st = os.stat(self.row["out_tif"])
+        self.flip_one_byte()
+        # a later modification time, as any write after one tick of the file system's clock gives
+        os.utime(self.row["out_tif"], ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        m = pv.write_run_manifests([self.tmp], {}, "lmproc", "convert")
+        with open(m[0], encoding="utf8") as fh:
+            files = {os.path.basename(e["path"]): e for e in json.load(fh)["files"]}
+        self.assertEqual(files["img.ome.tif"]["sha256"], hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest())
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertNotEqual(files["img.ome.tif"]["sha256"], json.load(fh).get("output_sha256"))
+
+    def test_the_resume_check_keeps_no_digest_for_the_manifest(self):
+        from improc import provenance as pv
+        from lmproc.convert import resume_state
+        pv.start_run(None)                                               # a later run
+        resume_state(self.row, self.tmp)                                 # hashes the output where a digest is known
+        self.assertEqual(pv._hashed, {})
+
+    def test_one_changed_byte_of_the_same_size_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED, already_done, resume_state
+        size = os.path.getsize(self.row["out_tif"])
+        self.flip_one_byte()
+        self.assertEqual(os.path.getsize(self.row["out_tif"]), size)
+        self.assertFalse(already_done(self.row))
+        done, why = resume_state(self.row)
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+        self.assertIn("SHA-256", why)
+
+    def test_another_size_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED, resume_state
+        with open(self.row["out_tif"], "ab") as fh:
+            fh.write(b"\0")
+        done, why = resume_state(self.row)
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+
+    def test_record_without_a_digest_is_not_done(self):
+        from lmproc.convert import RESUME_NO_HASH, already_done, resume_state
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        for bad in ("absent", None, "", "abc", 12):
+            with self.subTest(output_sha256=bad):
+                old = {k: v for k, v in rec.items() if k != "output_sha256"}
+                if bad != "absent":
+                    old["output_sha256"] = bad
+                with open(self.record_path, "w", encoding="utf8") as fh:
+                    json.dump(old, fh)
+                self.assertFalse(already_done(self.row))            # the file itself is untouched
+                self.assertEqual(resume_state(self.row), (False, RESUME_NO_HASH))
+
+    def test_failed_record_is_not_done(self):
+        from lmproc.convert import already_done
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        rec["status"] = "FAILED_VERIFICATION"
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        self.assertFalse(already_done(self.row))
+
+    def run_convert_step(self, force=False, cfg=CONVERT_CFG):
+        """The convert step of the command line on this one row; convert_series is the real one (fake source)."""
+        wd = os.path.join(self.tmp, "_pipeline")
+        write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])
+
+        class Src(FakeVendorSource):
+            def __init__(self, path):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def used_files(self):
+                return []
+
+        logs = []
+        with bioformats_replaced() as cv, mock.patch("lmproc.bf.Source", Src), \
+                mock.patch.object(cv, "convert_series", wraps=cv.convert_series) as conv:
+            failed = cli.run_steps(ns(force=force), cfg, wd, ["convert"], VERSIONS, logs.append)
+        return failed, logs, [c.args[1]["out_base"] for c in conv.call_args_list]
+
+    def test_rerun_skips_an_unchanged_output_without_a_message(self):
+        before = read_bytes(self.row["out_tif"])
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, [])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if "already done 1" in x], logs)
+        self.assertFalse([x for x in logs if "NOT ACCEPTED" in x], logs)
+        self.assertEqual(read_bytes(self.row["out_tif"]), before)
+
+    def test_rerun_converts_a_changed_output_again_and_says_so(self):
+        good = read_bytes(self.row["out_tif"])
+        changed = self.flip_one_byte()
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, ["img"])
+        self.assertTrue([x for x in logs if "already done 0" in x and "ok 1" in x], logs)
+        said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("img", said[0])
+        self.assertIn("not the file that was verified", said[0])
+        self.assertEqual(read_bytes(self.row["out_tif"]), good)          # converted again: the verified bytes
+        sup = os.path.join(os.path.dirname(self.row["out_tif"]), "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("__img.ome.tif")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [changed])   # moved aside, not deleted
+
+    def test_rerun_converts_a_record_without_a_digest_again_and_says_so(self):
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["output_sha256"]
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        failed, logs, calls = self.run_convert_step()
+        self.assertEqual(calls, ["img"])
+        said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("no SHA-256", said[0])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestSecondDecodeCounted(unittest.TestCase):
+    """A series with no independent second decode ("not compared") passes when every other check passes. The
+    convert step and the report count such series apart from those that a second decoder compared and found
+    equal; which series pass, and the exit code, are as before."""
+
+    run_convert_step = TestResumeChecksTheOutput.run_convert_step
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)                             # a .vsi: no second decoder
+        self.rep = fake_convert(self.row)
+        self.record_path = os.path.join(self.tmp, self.row["out_folder"], "meta", "img.conversion.json")
+
+    def counts(self, logs):
+        said = [x for x in logs if x.startswith("convert: second decode")]
+        self.assertEqual(len(said), 1, logs)
+        return said[0]
+
+    def set_second_decoder(self, value):
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        if value is None:
+            del rec["verification"]["second_decoder"]
+        else:
+            rec["verification"]["second_decoder"]["status"] = value
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+
+    def test_status_and_counts(self):
+        from lmproc import convert as cv
+        self.assertEqual(self.rep["status"], "ok")                       # passes, as before
+        self.assertEqual(cv.second_decode_status(self.rep), "not compared")
+        self.assertEqual(cv.recorded_second_decode(self.row), "not compared")
+        for rec in ({}, None, {"verification": {}}, {"verification": {"second_decoder": {"status": "other"}}}):
+            self.assertEqual(cv.second_decode_status(rec), cv.SECOND_DECODE_NOT_RECORDED)
+        self.assertEqual(cv.second_decode_counts(["identical", "not compared", "identical"]),
+                         "compared and equal 2, not compared 1")
+        self.assertEqual(cv.second_decode_counts([cv.SECOND_DECODE_NOT_RECORDED, "not compared"]),
+                         "compared and equal 0, not compared 1, not recorded 1")
+        self.assertEqual(cv.second_decode_counts([]), "compared and equal 0, not compared 0")
+
+    def test_converted_series_without_a_second_decode_is_counted_as_not_compared(self):
+        failed, logs, calls = self.run_convert_step(force=True)
+        self.assertEqual(calls, ["img"])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 1, failed 0, already done 0")], logs)
+        self.assertEqual(self.counts(logs), "convert: second decode of the 1 series ok or already done: "
+                                            "compared and equal 0, not compared 1")
+
+    def test_series_already_done_is_counted_from_its_record(self):
+        for status, want in (("not compared", "compared and equal 0, not compared 1"),
+                             ("identical", "compared and equal 1, not compared 0"),
+                             (None, "compared and equal 0, not compared 0, not recorded 1")):
+            with self.subTest(status=status):
+                self.set_second_decoder(status)
+                failed, logs, calls = self.run_convert_step()
+                self.assertEqual(calls, [])
+                self.assertEqual(failed["convert"], 0)
+                self.assertTrue([x for x in logs if "already done 1" in x], logs)
+                self.assertTrue(self.counts(logs).endswith(": " + want), logs)
+
+    def test_failed_series_is_in_neither_count(self):
+        wd = os.path.join(self.tmp, "_pipeline")
+        write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])
+
+        class Src(FakeVendorSource):
+            def __init__(self, path):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def used_files(self):
+                return []
+
+        logs = []
+        with bioformats_replaced(False), mock.patch("lmproc.bf.Source", Src):
+            failed = cli.run_steps(ns(force=True), CONVERT_CFG, wd, ["convert"], VERSIONS, logs.append)
+        self.assertEqual(failed["convert"], 1)
+        self.assertTrue(self.counts(logs).endswith("of the 0 series ok or already done: "
+                                                   "compared and equal 0, not compared 0"), logs)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
+    """A record of 1.2.0 (no output_sha256) is taken as done only on the evidence of the manifest of the run that
+    converted the series: the manifest lists the record as it is now and the OME-TIFF with the size and SHA-256
+    that the file has now. Size alone is never enough, and the manifest of a later run is no evidence."""
+
+    def setUp(self):
+        super().setUp()
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["output_sha256"]                                         # as 1.2.0 wrote it
+        self.converted = dt.datetime.fromisoformat(rec["converted_utc"])
+        with open(self.record_path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh, indent=1)
+        self.old_record = read_bytes(self.record_path)
+        self.tif_sha = hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+
+    def entry(self, path, sha=None):
+        data = read_bytes(path)
+        return dict(path=os.path.relpath(path, self.tmp).replace(os.sep, "/"), size=len(data),
+                    sha256=sha or hashlib.sha256(data).hexdigest(), embedded=None)
+
+    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1"):
+        start = self.converted + dt.timedelta(seconds=-5 if started_before_conversion else 5)
+        m = dict(manifest_schema="improc-manifest/2", hash_algorithm="sha256",
+                 run=dict(run_id=run_id, created_utc=start.isoformat(timespec="seconds")),
+                 files=[self.entry(self.record_path), self.entry(self.row["out_tif"])] if files is None else files)
+        p = os.path.join(self.tmp, where)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf8") as fh:
+            json.dump(m, fh)
+        return p
+
+    def state(self):
+        from lmproc.convert import resume_state
+        return resume_state(self.row, self.tmp)
+
+    # the tests of the base class use the record with its digest; here it has none, so they are not repeated
+    test_record_holds_the_digest_of_the_output = test_unchanged_output_is_done = None
+    test_one_changed_byte_of_the_same_size_is_not_done = test_another_size_is_not_done = None
+    test_record_without_a_digest_is_not_done = test_failed_record_is_not_done = None
+    test_rerun_skips_an_unchanged_output_without_a_message = None
+    test_rerun_converts_a_changed_output_again_and_says_so = None
+    test_rerun_converts_a_record_without_a_digest_again_and_says_so = None
+
+    def test_unchanged_output_listed_by_the_manifest_of_its_run_is_done_and_the_digest_recorded(self):
+        from lmproc.convert import RESUME_ADOPTED, resume_state
+        self.write_manifest()
+        done, why = self.state()
+        self.assertTrue(done, why)
+        self.assertTrue(why.startswith(RESUME_ADOPTED), why)
+        self.assertIn("improc_manifest.json", why)
+        with open(self.record_path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        self.assertEqual(rec["output_sha256"], self.tif_sha)
+        self.assertEqual(list(rec)[list(rec).index("output_bytes") + 1], "output_sha256")
+        self.assertEqual(rec["output_sha256_from"]["manifest"], "improc_manifest.json")
+        self.assertEqual(rec["output_sha256_from"]["run_id"], "run-1")
+        was = json.loads(self.old_record)                               # nothing else of the record changed
+        self.assertEqual({k: v for k, v in rec.items() if not k.startswith("output_sha256")}, was)
+        sup = os.path.join(os.path.dirname(self.record_path), "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("__img.conversion.json")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [self.old_record])   # kept as written
+        # from now on the record itself is the evidence, with or without the manifest
+        self.assertEqual(resume_state(self.row)[0], True)
+        self.assertFalse(resume_state(self.row)[1].startswith(RESUME_ADOPTED))
+
+    def test_without_the_output_root_or_without_a_manifest_it_is_not_done(self):
+        from lmproc.convert import RESUME_NO_HASH, resume_state
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))          # no manifest
+        self.write_manifest()
+        self.assertEqual(resume_state(self.row), (False, RESUME_NO_HASH))   # the root is not given
+        self.assertEqual(read_bytes(self.record_path), self.old_record)
+
+    def test_one_changed_byte_is_not_done_although_the_size_is_the_same(self):
+        from lmproc.convert import RESUME_CHANGED
+        self.write_manifest()
+        self.flip_one_byte()
+        done, why = self.state()
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+        self.assertIn("run manifest", why)
+        self.assertEqual(read_bytes(self.record_path), self.old_record)  # nothing is written into the record
+
+    def test_manifest_of_a_later_run_is_no_evidence(self):
+        """1.2.0 took a series as done by size, so the manifest of a later run can list a file that had changed."""
+        from lmproc.convert import RESUME_NO_HASH
+        self.flip_one_byte()
+        self.write_manifest(started_before_conversion=False)             # lists the changed file: it would match
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+
+    def test_the_manifest_of_the_converting_run_is_found_in_superseded(self):
+        from lmproc.convert import RESUME_ADOPTED
+        first = self.write_manifest(where=os.path.join("_superseded", "20300101T000000Z_abcdef__improc_manifest.json"))
+        self.write_manifest(started_before_conversion=False, run_id="run-2")
+        done, why = self.state()
+        self.assertTrue(done and why.startswith(RESUME_ADOPTED), why)
+        self.assertIn("_superseded/20300101T000000Z_abcdef__improc_manifest.json", why)
+        self.assertTrue(os.path.exists(first))
+
+    def test_a_file_changed_before_the_later_run_is_not_done(self):
+        from lmproc.convert import RESUME_CHANGED
+        self.write_manifest(where=os.path.join("_superseded", "20300101T000000Z", "improc_manifest.json"))
+        self.flip_one_byte()
+        self.write_manifest(started_before_conversion=False, run_id="run-2")     # the later run lists the changed file
+        done, why = self.state()
+        self.assertFalse(done)
+        self.assertTrue(why.startswith(RESUME_CHANGED), why)
+
+    def test_a_manifest_that_lists_another_record_or_no_digest_is_no_evidence(self):
+        from lmproc.convert import RESUME_NO_HASH
+        tif, rec = self.entry(self.row["out_tif"]), self.entry(self.record_path)
+        cases = dict(record_changed=[dict(rec, sha256="0" * 64), tif], record_absent=[tif], output_absent=[rec],
+                     no_digest=[rec, dict(tif, sha256=None)], short_digest=[rec, dict(tif, sha256="abc")],
+                     no_size=[rec, {k: v for k, v in tif.items() if k != "size"}])
+        for name, files in cases.items():
+            with self.subTest(name):
+                self.write_manifest(files=files)
+                self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        with open(os.path.join(self.tmp, "improc_manifest.json"), "w", encoding="utf8") as fh:
+            fh.write("{ not json")
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        self.assertEqual(read_bytes(self.record_path), self.old_record)
+
+    def test_rerun_takes_it_as_done_and_says_so(self):
+        self.write_manifest()
+        before = read_bytes(self.row["out_tif"])
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, [])
+        self.assertEqual(failed["convert"], 0)
+        self.assertTrue([x for x in logs if "already done 1" in x], logs)
+        said = [x for x in logs if "ACCEPTED AS DONE" in x]
+        self.assertEqual(len(said), 1, logs)
+        self.assertNotIn("NOT ACCEPTED", said[0])
+        self.assertIn("img", said[0])
+        self.assertIn("run manifest", said[0])
+        self.assertEqual(read_bytes(self.row["out_tif"]), before)
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, [])
+        self.assertFalse([x for x in logs if "ACCEPTED AS DONE" in x], logs)     # said once, when it was recorded
+
+    def test_rerun_converts_a_changed_output_again(self):
+        self.write_manifest()
+        self.flip_one_byte()
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual(calls, ["img"])
+        self.assertEqual(len([x for x in logs if "NOT ACCEPTED AS DONE" in x]), 1, logs)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestRecordWrittenWhole(unittest.TestCase):
+    """conversion.json is whole or absent, and the record of an earlier conversion never describes a newer
+    OME-TIFF: it is moved aside before the new file takes the name."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.meta = os.path.join(self.tmp, self.row["out_folder"], "meta")
+        self.record_path = os.path.join(self.meta, "img.conversion.json")
+
+    def test_a_write_that_stops_half_way_leaves_no_part_of_a_record(self):
+        from lmproc import convert as cv
+        real = json.dump
+
+        def half(obj, fh, **kw):
+            if isinstance(obj, dict) and "conversion_id" in obj:        # the conversion record
+                fh.write('{"status": "ok", "output_bytes": 1')          # a part, then the write stops
+                fh.flush()
+                raise OSError("disk full")
+            return real(obj, fh, **kw)
+
+        with mock.patch.object(cv.json, "dump", half), self.assertRaises(OSError):
+            fake_convert(self.row)
+        self.assertFalse(os.path.exists(self.record_path))              # no truncated record under the name
+        self.assertEqual([f for f in os.listdir(self.meta) if f.endswith(".tmp")], [])
+        from lmproc.convert import resume_state
+        self.assertEqual(resume_state(self.row), (False, "no conversion record"))
+
+    def test_record_bytes_are_those_of_a_plain_dump(self):
+        rep = fake_convert(self.row)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(fh.read(), json.dumps(rep, indent=1, default=str))
+        self.assertEqual([f for f in os.listdir(self.meta) if f.endswith(".tmp")], [])
+
+    def test_a_stop_after_the_new_file_took_its_name_leaves_no_old_record_beside_it(self):
+        from lmproc import convert as cv
+        from lmproc.convert import resume_state
+        fake_convert(self.row)
+        self.assertTrue(resume_state(self.row)[0])
+        real = os.replace
+
+        def stop_after(src, dst):
+            real(src, dst)
+            if os.path.normcase(dst) == os.path.normcase(self.row["out_tif"]):
+                raise KeyboardInterrupt("stopped here")
+
+        with mock.patch.object(cv.os, "replace", stop_after), self.assertRaises(KeyboardInterrupt):
+            fake_convert(self.row)                                       # a --force re-conversion that is stopped
+        self.assertTrue(os.path.exists(self.row["out_tif"]))            # the new file has the name
+        self.assertFalse(os.path.exists(self.record_path))              # and the old record does not describe it
+        self.assertEqual(resume_state(self.row), (False, "no conversion record"))
+        kept = [f for f in os.listdir(os.path.join(self.meta, "_superseded")) if f.endswith("__img.conversion.json")]
+        self.assertEqual(len(kept), 1)                                   # moved aside, never deleted
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class TestProjectionWrittenDuringTheChecks(unittest.TestCase):
+    """proj.npz is written in a thread of its own while the OME-TIFF is checked. The file is the one a direct
+    call writes, and a save that fails still stops the series."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.row = two_channel_row(self.tmp)
+        self.meta = os.path.join(self.tmp, self.row["out_folder"], "meta")
+        self.proj = os.path.join(self.meta, "img.proj.npz")
+
+    def test_same_bytes_as_a_direct_save_and_written_before_the_checks_end(self):
+        import threading
+        from lmproc import convert as cv
+        real, seen, saved = cv.Projector.save, {}, threading.Event()
+
+        def save(proj, path, meta):
+            seen.update(proj=proj, meta=meta, thread=threading.current_thread())
+            real(proj, path, meta)
+            saved.set()
+
+        def check(*a, **k):                         # the first check waits for the file: it is being written
+            seen["in_time"] = saved.wait(30)        # while the checks run, not after them
+            seen["final_then"] = os.path.exists(self.proj)
+            return {"passed": True, "checks": {}}
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save), \
+                mock.patch.object(cvp, "verify_with_tifffile", side_effect=check):
+            rep = cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertEqual(rep["status"], "ok")
+        self.assertTrue(seen["in_time"])
+        self.assertFalse(seen["final_then"])                             # in place only after the checks
+        self.assertIsNot(seen["thread"], threading.main_thread())
+        self.assertFalse(seen["thread"].is_alive())
+        direct = os.path.join(self.tmp, "direct.npz")
+        real(seen["proj"], direct, seen["meta"])
+        self.assertEqual(read_bytes(self.proj), read_bytes(direct))
+        self.assertEqual(rep["projection"]["file"], self.proj)
+        stage = os.path.join(os.path.dirname(self.row["out_tif"]), "_staging")
+        self.assertEqual(os.listdir(stage), [])
+        with np.load(self.proj) as z:
+            np.testing.assert_array_equal(z["t0"], FakeVendorSource.DATA.astype(np.float32))
+            self.assertEqual(json.loads(bytes(z["meta"]))["physical_size_x_um"], 0.5)
+
+    def test_failed_save_stops_the_series(self):
+        from lmproc import convert as cv
+
+        def save(proj, path, meta):
+            raise OSError("no space left on device")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save):
+            with self.assertRaisesRegex(OSError, "no space left"):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertFalse(os.path.exists(self.proj))
+        self.assertFalse(os.path.exists(os.path.join(self.meta, "img.conversion.json")))
+        self.assertFalse(os.path.exists(self.row["out_tif"]))            # nothing under the good name
+        self.assertFalse(cv.already_done(self.row))
+
+    def test_failed_save_leaves_an_earlier_conversion_as_it_was(self):
+        from lmproc import convert as cv
+        fake_convert(self.row)
+        record = os.path.join(self.meta, "img.conversion.json")
+        before = {p: read_bytes(p) for p in (self.row["out_tif"], self.proj, record)}
+
+        def save(proj, path, meta):
+            with open(path, "wb") as fh:
+                fh.write(b"half a file")
+            raise OSError("no space left on device")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save):
+            with self.assertRaises(OSError):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+        self.assertEqual({p: read_bytes(p) for p in before}, before)
+        self.assertTrue(cv.already_done(self.row))
+        rep = fake_convert(self.row)                                     # the next conversion is not in the way of
+        self.assertEqual(rep["status"], "ok")                            # the half-written file, which is kept
+        sup = os.path.join(os.path.dirname(self.row["out_tif"]), "_staging", "_superseded")
+        kept = [f for f in os.listdir(sup) if f.endswith("img.proj.npz")]
+        self.assertEqual([read_bytes(os.path.join(sup, f)) for f in kept], [b"half a file"])
+
+    def test_error_of_a_check_leaves_no_thread_writing(self):
+        import threading
+        from lmproc import convert as cv
+        real, seen, go = cv.Projector.save, {}, threading.Event()
+
+        def save(proj, path, meta):
+            seen["thread"] = threading.current_thread()
+            go.wait(30)
+            time.sleep(0.2)
+            real(proj, path, meta)
+            seen["done"] = True
+
+        def check(*a, **k):
+            go.set()
+            raise RuntimeError("the check stopped")
+
+        with bioformats_replaced() as cvp, mock.patch.object(cv.Projector, "save", save), \
+                mock.patch.object(cvp, "verify_with_tifffile", side_effect=check):
+            with self.assertRaisesRegex(RuntimeError, "the check stopped"):
+                cvp.convert_series(FakeVendorSource(), self.row, CONVERT_CFG, {}, VERSIONS)
+            self.assertTrue(seen.get("done"))                            # waited for, not left behind
+            self.assertFalse(seen["thread"].is_alive())
+        self.assertFalse(os.path.exists(self.proj))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+class _Pixels:
+    def __init__(self):
+        self.metadata_only, self.bindata = "MetadataOnly", ["b0"]
+
+    def setMetadataOnly(self, v):
+        self.metadata_only = v
+
+    def copyBinDataList(self):
+        return list(self.bindata)
+
+    def removeBinData(self, b):
+        self.bindata.remove(b)
+
+
+class _Image:
+    def __init__(self, name):
+        self.name, self.pixels = name, _Pixels()
+
+    def getPixels(self):
+        return self.pixels
+
+
+class _Root:
+    def __init__(self, names):
+        self.images = [_Image(n) for n in names]
+
+    def copyImageList(self):
+        return list(self.images)
+
+    def removeImage(self, img):
+        self.images.remove(img)
+
+    def getImage(self, i):
+        return self.images[i]
+
+
+class _ParsedXml:
+    def __init__(self, xml):
+        self.xml, self.root = xml, _Root(xml.split(","))
+
+    def getRoot(self):
+        return self.root
+
+    def setRoot(self, root):
+        self.root = root
+
+
+class _OmeXmlService:
+    """OMEXMLService stand-in: the 'XML' of a store is the comma-joined names of its images."""
+
+    def __init__(self):
+        self.serialised, self.parsed = [], []
+
+    def getOMEXML(self, store):
+        self.serialised.append(store)
+        return ",".join(store)
+
+    def createOMEXMLMetadata(self, xml):
+        self.parsed.append(_ParsedXml(xml))
+        return self.parsed[-1]
+
+
+class TestSourceOmeXmlSerialisedOnce(unittest.TestCase):
+    """The OME-XML of the reader is serialised once per open file; every series still gets a copy of its own."""
+
+    def setUp(self):
+        self.service = service = _OmeXmlService()
+        factory = types.SimpleNamespace(getInstance=lambda cls: service)
+        mods = {"loci": types.ModuleType("loci"), "loci.common": types.ModuleType("loci.common"),
+                "loci.formats": types.ModuleType("loci.formats"),
+                "loci.common.services": types.SimpleNamespace(ServiceFactory=lambda: factory),
+                "loci.formats.services": types.SimpleNamespace(OMEXMLService=object)}
+        patcher = mock.patch.dict(sys.modules, mods)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_one_serialisation_for_all_series_and_one_copy_each(self):
+        from lmproc.convert import single_image_metadata
+        src = types.SimpleNamespace(meta=["i0", "i1", "i2"])
+        metas = [single_image_metadata(src, s)[1] for s in (0, 1, 2, 1)]
+        self.assertEqual(len(self.service.serialised), 1)
+        self.assertEqual(len(self.service.parsed), 4)                    # a fresh copy for every call
+        self.assertEqual(len({id(m) for m in metas}), 4)
+        self.assertEqual({m.xml for m in metas}, {"i0,i1,i2"})           # all from the same text
+        self.assertEqual([[i.name for i in m.getRoot().images] for m in metas], [["i0"], ["i1"], ["i2"], ["i1"]])
+        for m in metas:                                                  # as before: no MetadataOnly, no BinData
+            pix = m.getRoot().getImage(0).getPixels()
+            self.assertIsNone(pix.metadata_only)
+            self.assertEqual(pix.bindata, [])
+
+    def test_another_file_and_another_store_are_serialised_again(self):
+        from lmproc.convert import single_image_metadata
+        a, b = types.SimpleNamespace(meta=["a0", "a1"]), types.SimpleNamespace(meta=["b0"])
+        self.assertEqual(single_image_metadata(a, 1)[1].xml, "a0,a1")
+        self.assertEqual(single_image_metadata(b, 0)[1].xml, "b0")
+        self.assertEqual(single_image_metadata(a, 0)[1].xml, "a0,a1")
+        self.assertEqual(len(self.service.serialised), 2)                # one per open file
+        a.meta = ["c0"]                                                  # the kept text belongs to one store
+        self.assertEqual(single_image_metadata(a, 0)[1].xml, "c0")
+        self.assertEqual(len(self.service.serialised), 3)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -752,7 +1459,8 @@ class TestReport(unittest.TestCase):
                          construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1,
                          size_t=1, pixel_type="uint16", ext=".vsi", series_class="raw")
                 rows.append(r)
-            write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200)
+            write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
+                         verification={"second_decoder": {"status": "not compared"}})
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=rows[1]["out_tif"].replace(".ome.tif", ".FAILED.ome.tif"))
             write_catalog(wd, rows)
@@ -762,6 +1470,15 @@ class TestReport(unittest.TestCase):
             s = rp.build_reports(cfg, VERSIONS, log=lambda *x: None)
             self.assertEqual((s["series_failed"], s["series_not_run"]), (1, 1))
             rd = os.path.join(wd, "reports")
+            # the series that passed had no second decode: counted apart from "compared and equal"
+            self.assertEqual(s["series_converted_ok"], 1)
+            self.assertEqual(s["second_decode_of_series_converted_ok"],
+                             {"identical": 0, "not_compared": 1, "not_recorded": 0})
+            with open(os.path.join(rd, "summary.json"), encoding="utf8") as fh:
+                self.assertEqual(json.load(fh)["second_decode_of_series_converted_ok"]["not_compared"], 1)
+            log_csv = pd.read_csv(os.path.join(rd, "conversion_log.csv"), keep_default_na=False)
+            self.assertEqual(dict(zip(log_csv.image, log_csv.second_decoder)),
+                             {"ok_img": "not compared", "failed_img": "not recorded", "not_run_img": ""})
             wu = pd.read_csv(os.path.join(rd, "worked_up_images.csv"))
             other = pd.read_csv(os.path.join(rd, "worked_up_images_not_ok.csv"))
             self.assertEqual(wu.image.tolist(), ["ok_img"])

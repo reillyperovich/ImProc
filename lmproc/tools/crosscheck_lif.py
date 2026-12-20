@@ -24,7 +24,9 @@ Output   --out CSV: file, path, series, name, match ('uuid' | 'name+occurrence' 
 Method   the comparison is lmproc.verify.second_decode_lif, which `convert` also runs on every .lif series
          (since after 1.1.0): one plane in memory at a time; the image is found by the UniqueID of the catalogue,
          else by the LAS X path and its occurrence among all series of the file, as the catalogue pairs them
-         (before, by the image name among the catalogue's series to convert).
+         (before, by the image name among the catalogue's series to convert). A tile scan takes one occurrence
+         per tile, so a tile is paired with its tile scan ('not compared', dimension M) and not with a later
+         image of the same name (up to 1.2.0: KNOWN_ISSUES 32).
 Exit code 0 = every series identical; 1 = any other status, or no .lif series to check (prints NOT VERIFIED);
          2 = wrong command line, --out inside the code repository, or a value of IMPROC_IDENTICAL_BYTES other
          than 1, 0 or empty. --identical-bytes is accepted, as on every command line of the toolkit, and
@@ -52,22 +54,22 @@ def check_file(path, g, liffile, rows: list, checked: set) -> None:
     """Compare every catalogue series of one .lif (rows of `g`); one row per series is appended to `rows` and its
     series number to `checked`. The comparison is lmproc.verify.second_decode_lif, the function that `convert`
     runs on every .lif series: the liffile image is found by the LAS X UniqueID of the catalogue, else by the
-    LAS X path and occurrence among all series of the file (as the catalogue pairs them). A series whose
-    decoding raises gets status 'ERROR' and the others go on."""
+    LAS X path and occurrence among all series of the file (as the catalogue pairs them; a tile scan takes one
+    occurrence per tile). A series whose decoding raises gets status 'ERROR' and the others go on."""
     with liffile.LifFile(path) as lf, Source(path) as src:
         for r in g.itertuples():
             checked.add(r.series)
             s = int(r.series)
             try:
                 info = src.series_info(s)
-                occurrence = sum(1 for j in range(s) if src.series_info(j)["name"] == info["name"])
+                occurrence, n_named = V.lif_series_occurrence(src, s)
                 zct, bf = [], []
                 for i in range(info["image_count"]):
                     zct.append(tuple(int(v) for v in src.zct(s, i)))
                     bf.append(hashlib.sha256(np.ascontiguousarray(src.read_plane(s, i)).tobytes()).hexdigest())
                 uid = getattr(r, "lif_uuid", None)
                 rec = V.second_decode_lif(path, info, zct, bf, uid if isinstance(uid, str) else None,
-                                          occurrence, lif=lf)
+                                          occurrence, lif=lf, n_series=n_named)
             except Exception as e:                       # this series is not verified; the next one is checked
                 rows.append(dict(file=os.path.basename(path), path=path, series=r.series,
                                  status="ERROR", error=f"{type(e).__name__}: {e}"[:300]))

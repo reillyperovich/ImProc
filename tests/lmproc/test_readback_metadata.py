@@ -265,6 +265,7 @@ class _OneSeriesSource:
     """lmproc.bf.Source stand-in for convert_series: 2 channels of 16 x 20 uint8 pixels; Bio-Formats gives a Y
     pixel size and no X pixel size."""
     DATA = np.random.default_rng(5).integers(0, 255, size=(2, 16, 20), dtype=np.uint8)
+    series_count = 1                         # lmproc.verify.lif_series_occurrence counts the series of a name
 
     def series_info(self, s):
         return dict(size_x=20, size_y=16, size_z=1, size_c=2, size_t=1, rgb_channel_count=1, image_count=2,
@@ -793,7 +794,11 @@ class VendorPixelSizeReaders(unittest.TestCase):
             self.assertEqual(tol, 1e-9)
             self.assertIn("measured", why)
         self.assertNotIn("TODO", pixel_size_tolerance(".lif")[1])
-        self.assertIn("no public .vsi", pixel_size_tolerance(".vsi")[1])          # the reason says what was measured
+        why_vsi = pixel_size_tolerance(".vsi")[1]                                  # the reason says what was measured
+        self.assertIn("files that are not public", why_vsi)
+        self.assertNotIn("no public .vsi", why_vsi)                                # public .vsi files exist
+        self.assertIn("licence of these files was not established", why_vsi)
+        self.assertIn("TODO", why_vsi)
         tol, why = pixel_size_tolerance(".czi")                                    # a format without a measurement
         self.assertEqual(tol, PIXEL_SIZE_REL_TOLERANCE)
         self.assertIn("TODO", why)

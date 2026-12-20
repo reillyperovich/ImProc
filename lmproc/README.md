@@ -70,7 +70,7 @@ Current state and roadmap: [docs/lmproc/HANDOVER.md](../docs/lmproc/HANDOVER.md)
 | Metadata corrections are explicit | empty OME fields are filled from vendor keys, non-empty fields are not overwritten; the one correction, the cellSens emission-wavelength offset of Bio-Formats 8.0.0 (wavelengths shifted by one channel when a transmitted-light channel comes first), is applied only when the channel counts match; every change is listed in `metadata_corrections.csv` |
 | Valid OME | the OME-XML is validated against the OME schema before a file is accepted |
 | Failures cannot pass as good | a file that fails a check is renamed `<base>.FAILED.ome.tif` |
-| Resumable | verified series and analysed series are skipped on a re-run unless `--force`; files that would be replaced are moved to `_superseded/` |
+| Resumable | verified series and analysed series are skipped on a re-run unless `--force`; a converted series is skipped only while its OME-TIFF has the size and the SHA-256 that its `conversion.json` holds, otherwise it is named in the log and converted again (a record of 1.2.0 or earlier, which holds no SHA-256, is accepted only against the run manifest of the run that converted it, see `docs/lmproc/WORKFLOW.md`, "Re-run"); files that would be replaced are moved to `_superseded/` |
 | Duplicates by content | identical copies are found by SHA-256 of their pixel-bearing files or decoded planes, not by name; one canonical copy is converted |
 | No invented dates | dates come from the file metadata (UTC converted to the configured time zone); an undated series is held (`hold:NODATE`) unless it can inherit from its parent acquisition or a single-date container |
 | Calibrated scale bar on every PNG | from the OME pixel size × the PNG binning factor; a PNG without a calibration has no bar and is listed with the reason |
@@ -130,7 +130,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    that the run selected; without them, the series the run did not select are counted as not ok, named as not run
    (no conversion record), and the exit code is 1.
 4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series
-   failed; 1 = at least one series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
+   failed (a series that no second decoder compared passes; `run.log` counts those apart); 1 = at least one
+   series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
    and `analysis_skipped.csv`) or an exception stopped the run; 2 = wrong command line or configuration (unknown step
    name, misspelt or unknown key, placeholder, output folder inside the repository or inside a source folder),
    nothing started.

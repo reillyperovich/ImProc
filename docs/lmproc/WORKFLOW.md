@@ -97,8 +97,10 @@ version (since 1.2.0; random before).
 Environment variables: `LMPROC_BF_JAR` (path of `bioformats_package.jar`) and `LMPROC_JVM` (path of the JVM library)
 override the search, which looks only at fixed places in the environment whose Python runs (`lmproc/bf.py`; order in
 `docs/INSTALL.md`, "Java and Bio-Formats for a pip installation"), then, for the JVM only, at JPype's default
-(`JAVA_HOME`, then the system's Java) unless that Java lies inside another conda environment. A variable that names
-no file is an error.
+(`JAVA_HOME`, then the system's Java) unless that Java lies inside another conda environment. A Java taken from
+outside the environment in this way is named in one line on standard error and recorded as
+`jvm_found_by: jpype default` under `versions` in `run_config.used.yaml`. A variable that names no file is an
+error.
 
 ## 3. Steps
 
@@ -278,7 +280,11 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    may order otherwise; another data type) and a file that nd2 cannot open or decode. The record names the pairing
    (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
    `nd2_sha256`. The key `second_decoder.enabled: false` switches the second decode off;
-   each record then says so. Before this, the decode of the source was checked only by the separate tool
+   each record then says so. A series that no second decoder compared (any other format, the second decode
+   switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log` counts these
+   apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"), and so
+   do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
+   Before this, the decode of the source was checked only by the separate tool
    `crosscheck_lif`, and a decoding fault of Bio-Formats passed both read-backs, because Bio-Formats both decoded the
    source and was one of the two readers.
    Since after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X
@@ -295,7 +301,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    with its reason): `.lif` 1e-9, measured on the 9 series to convert of the 5 public `.lif` files of
    `paper/demo/open_data_sources.json` (largest difference 2.0e-16, rounding) and on the maintainer's own files,
    the tolerance of the read-back comparison; `.vsi` 1e-9, measured on the maintainer's own cellSens files (48
-   series, all within 1e-12) because no public `.vsi` was available (TODO: repeat on a public file). The
+   series, all within 1e-12). Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`): three were
+   converted after 1.2.0, and on the 6 of their 11 series with a vendor value X and Y agreed with a relative
+   difference of 0; their licence was not established, so they are in no fetch script and the measurement is not
+   repeatable from this repository (TODO: repeat on a public file whose licence allows it). The
    measurement is repeatable with `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither
    passed nor failed: Z (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi`
    entry holds X and Y only), an axis without a value from one of the readers (a vendor value that fills an empty
@@ -316,12 +325,29 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    an integer factor (for the PNGs only).
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
-verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
+`output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
 size in the OME-XML in micrometres and its source: `bioformats`, `vendor` for a vendor value that filled an empty
 field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
 `convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
 once per run and appended to `<work_dir>/source_hashes.csv`. Needs Java and the Bio-Formats jar.
+
+Re-run: a series is skipped ("already done") only when its record is the record of this series, has status `ok`, and
+the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
+output that differs from its record is not taken as done: the log names it ("NOT ACCEPTED AS DONE", with the
+reason), the series is converted and verified again, and the present file and its sidecars are moved to
+`_superseded/`. `--force` converts every selected series again without this check.
+
+Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
+is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
+`<output_root>/_superseded/`) is the manifest of the run that converted it: it lists the `conversion.json` with the
+SHA-256 that the record has now, its run started no later than the conversion, and it lists the OME-TIFF with the
+size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
+`output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and the log says "ACCEPTED AS
+DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
+outputs were moved without it, the record was edited), the series is converted again as above. Keep the manifests
+of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
+of the run, so a change of the file between its checks and the end of that run is not seen.
 
 **What the three readers share** (since 1.2.0). Checked on 2026-12-13 in the pinned LmProc environment on Linux
 x86-64: the metadata of the installed packages, the bytecode of the Bio-Formats 8.0.0 jar (`javap`), and a trace of
@@ -451,7 +477,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification, size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, instrument, dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -463,7 +489,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
-| `summary.json` | counts, bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
+| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
 | `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions |
 
 ### 3.6 Tools (`lmproc/tools/`)

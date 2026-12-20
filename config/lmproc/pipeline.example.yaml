@@ -240,6 +240,7 @@ duplicates:
   by_pixels: true              # same pixel files, different header (.ets / .oif planes)
   lif_series: true             # LAS X images present in another .lif (memory-block SHA-256)
   decoded_series: true         # series with identical decoded planes in another container
+  # series read at the same time; the planes held at one moment are kept within a quarter of jvm_heap
   decode_threads: 8
   lif_include_lifext: true     # .lifext belongs to the content of its .lif
   backup_patterns: ['(?i)backup']

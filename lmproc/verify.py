@@ -51,9 +51,11 @@ FUNCTIONS (inputs, outputs, parameters)
     verify_with_tifffile / verify_with_bioformats keywords plane_zct and source_gaps_not_compared, and
     compare_pixel_facts keywords harmless and source_gaps_not_compared: used only by the verify step (planes
     found by Z, C and T; a value that the source does not state is not compared). `convert` passes none of them.
-    second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True) -> record
-    second_decode_lif(path, info, zct, bf_hashes, uid=None, occurrence=0, lif=None) -> record
-    lif_image_for_series(images, info, uid=None, occurrence=0) -> (image, how, reason)
+    second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True, n_series=None)
+        -> record
+    second_decode_lif(path, info, zct, bf_hashes, uid=None, occurrence=0, lif=None, n_series=None) -> record
+    lif_image_for_series(images, info, uid=None, occurrence=0, n_series=None) -> (image, how, reason)
+    lif_series_occurrence(src, series) -> (occurrence, n_series)
     second_decode_nd2(path, info, zct, bf_hashes, nd=None) -> record
     nd2_layout(nd, info) -> (layout, reason)
         The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, and for a Nikon .nd2
@@ -75,7 +77,7 @@ FUNCTIONS (inputs, outputs, parameters)
         "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference", "outcome", "reason"}}};
         `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused".
         Tolerance per format (pixel_size_tolerance): .lif 1e-9 (measured on public files) and .vsi 1e-9 (measured
-        on the maintainer's own files; no public .vsi was available); any other format PIXEL_SIZE_REL_TOLERANCE =
+        on the maintainer's own files; three public .vsi agreed too, their licence is not established); any other format PIXEL_SIZE_REL_TOLERANCE =
         1e-4, provisional (TODO), used by no check today.
     Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
@@ -699,21 +701,55 @@ def _open_lif(path: str):
     return liffile.LifFile(path)
 
 
-def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0) -> tuple:
+def lif_tiles(image) -> int:
+    """Number of Bio-Formats series that one liffile image gives: the size of its tile dimension 'M' (a tile
+    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure)."""
+    dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    if "M" in dims and len(shape) == len(dims):
+        return max(1, int(shape[dims.index("M")]))
+    return 1
+
+
+def lif_series_occurrence(src, series: int) -> tuple:
+    """(occurrence, n_series) of one Bio-Formats series of a .lif, for lif_image_for_series: the number of
+    earlier series of the file with the same name, and the number of all series of the file with that name
+    (names compared by lmproc.naming.name_key, counted over every series of the file, as the catalogue counts
+    them). `src`: an open lmproc.bf.Source; the names are read once per source and kept on it."""
+    from . import naming as nm
+    keys = getattr(src, "_lif_series_name_keys", None)
+    if keys is None:
+        keys = [nm.name_key(src.series_info(j)["name"]) for j in range(int(src.series_count))]
+        src._lif_series_name_keys = keys
+    key = keys[int(series)]
+    return keys[: int(series)].count(key), keys.count(key)
+
+
+def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0,
+                         n_series: int | None = None) -> tuple:
     """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
 
-    By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else the
-    `occurrence`-th image whose LAS X path equals the Bio-Formats series name, as the catalogue pairs them
-    (lmproc.catalog.lif_structure; occurrence = number of earlier series of the file with the same name;
-    how "name+occurrence"); (None, "none", reason) when neither finds one."""
+    By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else by the
+    Bio-Formats series name and `occurrence` (the number of earlier series of the file with the same name;
+    how "name+occurrence"), with the resolver of the catalogue (lmproc.naming.resolve_image): the images whose
+    LAS X path is that name are taken in file order, and a tile scan (dimension M) takes as many occurrences as
+    it has tiles, because Bio-Formats gives each tile as a series with the scan's name. Every tile is thus
+    paired with its tile scan, and an image of the same name after the scan with the first occurrence after
+    the tiles (up to 1.2.0 every image took one occurrence, so the second tile was paired with the later
+    image: KNOWN_ISSUES 32). `n_series`: the number of series of the file with that name
+    (lif_series_occurrence); when given and the tile counts do not add up to it, every image takes one
+    occurrence. (None, "none", reason) when neither finds an image."""
+    from . import naming as nm
     if isinstance(uid, str) and uid.strip():
         by_uid = [im for im in images if str(getattr(im, "uuid", "") or "") == uid]
         if len(by_uid) == 1:
             return by_uid[0], "uuid", ""
-    cands = [im for im in images if getattr(im, "path", None) == info.get("name")]
-    if 0 <= occurrence < len(cands):
-        return cands[occurrence], "name+occurrence", ""
-    return None, "none", (f"no liffile image with UniqueID {uid!r}, and {len(cands)} image(s) with the path "
+    paths = [getattr(im, "path", None) for im in images]
+    hit = nm.resolve_image(paths, info.get("name"), occurrence, [lif_tiles(im) for im in images], n_series)
+    if hit is not None:
+        return images[hit[0]], "name+occurrence", ""
+    key = nm.name_key(info.get("name"))
+    n = sum(1 for p in paths if nm.name_key(p) == key)
+    return None, "none", (f"no liffile image with UniqueID {uid!r}, and {n} image(s) with the path "
                           f"{info.get('name')!r} for occurrence {occurrence}")
 
 
@@ -731,10 +767,11 @@ def lif_axes_as_bioformats(dims) -> dict:
 
 
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
-                      occurrence: int = 0, lif=None, max_listed: int = 20) -> dict:
+                      occurrence: int = 0, lif=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the
     digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the (z, c, t)
     of each). `lif`: an open liffile.LifFile (else the file is opened here). One plane is in memory at a time.
+    `uid`, `occurrence`, `n_series`: how the image is found (lif_image_for_series, lif_series_occurrence).
 
     Returns {"decoder", "status", "passed", "reason", "match", "liffile_path", "liffile_dims", "planes",
     "n_mismatched", "mismatched_planes", "seconds"}:
@@ -768,7 +805,7 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         return done(reason=f"liffile cannot open the file: {type(err).__name__}: {err}"[:300],
                     exception=f"{type(err).__name__}: {err}"[:300])
     try:
-        im, how, why = lif_image_for_series(list(lf.images), info, uid, occurrence)
+        im, how, why = lif_image_for_series(list(lf.images), info, uid, occurrence, n_series)
         rec["match"] = how
         if im is None:
             return done(reason=why)
@@ -1003,7 +1040,8 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
 
 
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
-                         uid: str | None = None, occurrence: int = 0, enabled: bool = True) -> dict:
+                         uid: str | None = None, occurrence: int = 0, enabled: bool = True,
+                         n_series: int | None = None) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
@@ -1019,7 +1057,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                 "reason": "switched off by the configuration (second_decoder.enabled: false)"}
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes)
-    return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence)
+    return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence, n_series=n_series)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1034,8 +1072,10 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 # read back and compared with itself.
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
 # Relative tolerance per format, each with its reason (recorded with every check). Measured 2026-12-12 with
-# lmproc.tools.pixel_size_agreement: .lif on public files; .vsi on files that are not public, because no public
-# .vsi was available (only pass or fail per tolerance and the data type were reported from that run).
+# lmproc.tools.pixel_size_agreement: .lif on public files; .vsi on files that are not public (only pass or fail
+# per tolerance and the data type were reported from that run). Public .vsi files exist (OME sample archive,
+# folder CellSens/evident): three were converted after 1.2.0 and the check agreed on them, but their licence was
+# not established, so they are in no fetch script and no test, and the measurement stands on the other files.
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
@@ -1046,12 +1086,14 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "because both readers apply length / (N - 1) to the same stored text. 1e-9 is the tolerance of the "
              "read-back comparison of pixel sizes: about 10^7 times the measured differences, and below "
              "1 / (N - 1) for any N below 10^9, so the other convention (length / N) always shows."),
-    ".vsi": ("measured on cellSens files that are not public (2026-12-12; no public .vsi was "
-             "available): every one of the 48 series with an axis compared (46 to convert; spinning-disk confocal "
+    ".vsi": ("measured on cellSens files that are not public (2026-12-12): every one of the 48 series with an axis compared (46 to convert; spinning-disk confocal "
              "and upright widefield, single planes, colour images, Z stacks, a time series, projections and a "
              "deconvolved image) agrees within 1e-12; only pass or fail per tolerance was reported. 1e-9 is the "
-             "tolerance of the read-back comparison of pixel sizes. TODO: repeat on a public .vsi when one is "
-             "available."),
+             "tolerance of the read-back comparison of pixel sizes. Three public .vsi of the OME sample archive "
+             "(folder CellSens/evident) were converted after 1.2.0: on the 6 of their 11 series with a vendor "
+             "value, X and Y agreed with a relative difference of 0. The licence of these files was not "
+             "established, so they are in no fetch script and the measurement is not repeatable from this "
+             "repository. TODO: repeat on a public .vsi whose licence allows it."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
