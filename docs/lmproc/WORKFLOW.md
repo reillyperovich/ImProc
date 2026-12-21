@@ -387,7 +387,13 @@ files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
   left half written has no record with its SHA-256 and is converted again.
 * *Memory and threads.* Each job costs about the memory of one whole run with one job (the Java heap up to
   `jvm_heap`, plus the planes and the projection in Python), and the process that was started stays in memory with
-  its own idle Java virtual machine. `tiff.threads` is used by every worker as configured (the bytes do not depend
+  its own idle Java virtual machine. A series that runs out of Java heap (`java.lang.OutOfMemoryError`) is
+  converted once more in the same run after its source file was closed and opened again (`RETRY ...` in
+  `run.log`; the summary line then reads `ok K (k after a retry for Java heap)`), with one job as with several;
+  if it fails again, its `ERROR` line and the `reason` in its `<name>.conversion.json` name the step and
+  `jvm_heap`, which is then to be raised (a few GB for
+  files of several GB with many series or large metadata), with N times `jvm_heap` within the memory of the
+  computer. `tiff.threads` is used by every worker as configured (the bytes do not depend
   on it); when jobs x `tiff.threads` is more than the logical processors, `run.log` says so, and a lower
   `tiff.threads` may then serve as well. Sources on one slow disk or a network share may gain little from more
   jobs. Other steps (`catalog`, `render`, `analyse`, `report`) do not use this setting.

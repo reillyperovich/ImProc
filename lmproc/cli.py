@@ -546,7 +546,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
-        counts = dict(ok=0, fail=0, skip=0)
+        counts = dict(ok=0, fail=0, skip=0, retried=0)
         hash_rows = set(hcache)                   # the rows that source_hashes.csv holds
 
         def apply(i, event, tag=""):
@@ -564,8 +564,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 hash_rows.add(k)
                 hcache[k] = row["sha256"]
                 pd.DataFrame([row]).to_csv(hpath, mode="a", header=not os.path.exists(hpath), index=False)
-            elif kind == "ok":
-                counts["ok"] += 1
+            elif kind in ("ok", "retried"):
+                counts[kind] += 1
             else:
                 counts[kind] += event[1]
 
@@ -594,7 +594,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
             run_jobs(files, n_jobs, a.force, cfg, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
-        log(f"convert: ok {n_ok}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
+        # the series that passed only when they were converted once more are named (lmproc/jobs.py)
+        after_retry = f" ({counts['retried']} after a retry for Java heap)" if counts["retried"] else ""
+        log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         failed["convert"] = n_fail

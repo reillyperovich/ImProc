@@ -59,7 +59,9 @@ include_classes: [raw, deconvolved, cs_projection]
 # Stem suffixes written by cellSens deconvolution ("5 Adv. MLE" etc.); longest first is safest.
 deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADVMLE']
 
-# Java heap for Bio-Formats.
+# Java heap for Bio-Formats. Raise it (a few GB) for source files of several GB with many series or large
+# metadata: a series that runs out of heap is converted once more and then fails with a line that names this key.
+# With --jobs N (convert.jobs), every job has its own heap: N times jvm_heap must fit the memory of the computer.
 jvm_heap: '1g'
 
 tiff:

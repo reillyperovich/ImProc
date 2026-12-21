@@ -390,9 +390,66 @@ def _xml_escape(s: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# The part of convert_series that runs now, for the message of an error that does not name it (a Java heap that
+# ran out; lmproc/jobs.py). One conversion runs at a time in a process.
+STEP_METADATA, STEP_READ, STEP_WRITE, STEP_READ_BACK, STEP_RECORDS = (
+    "building the metadata", "reading planes", "writing the OME-TIFF", "a read-back of the written file",
+    "writing the sidecars and the record")
+_step = [""]
+
+
+def set_step(name: str) -> None:
+    _step[0] = name
+
+
+def current_step() -> str:
+    """The part of convert_series that ran last in this process ('' before any)."""
+    return _step[0]
+
+
+def _read_plane(src, *a):
+    """src.read_plane(*a) as the step "reading planes"; the step that ran before is named again after the read,
+    not after an error: the step named is then the one that failed."""
+    before = current_step()
+    set_step(STEP_READ)
+    got = src.read_plane(*a)
+    set_step(before)
+    return got
+
+
+# status of the record of a series that was not converted because the Java heap ran out (write_heap_failure_record)
+STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
+
+
+def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm_heap, jvm_max_heap_bytes: int,
+                              versions: dict) -> str:
+    """Write <name>.conversion.json for a series that was not converted because the Java heap ran out, and return
+    "written" or "kept".
+
+    The record has status STATUS_FAILED_JAVA_HEAP and "reason" (what ran out, the step, jvm_heap, the largest heap
+    of the JVM and what to do); it has no "output", so no step takes the series as converted and the next run
+    converts it. An earlier record is moved to _superseded/ first. "kept": the output of an earlier conversion is
+    under its name together with its record; both are left as they are (as for every other error of a
+    conversion), and nothing is written."""
+    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
+    path = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
+    if os.path.exists(path) and os.path.exists(row["out_tif"]):
+        return "kept"
+    os.makedirs(meta_dir, exist_ok=True)
+    move_aside(path)
+    write_json_atomic(path, {
+        "status": STATUS_FAILED_JAVA_HEAP, "reason": reason, "error": error, "step": step,
+        "jvm_heap": jvm_heap, "jvm_max_heap_bytes": int(jvm_max_heap_bytes) or None,
+        "failed_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "source": row["path"], "source_series": int(row["series"]), "versions": versions,
+    }, indent=1, default=str)
+    return "written"
+
+
 def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versions: dict) -> dict:
     """Convert one catalogued series. Returns the report dict (also saved)."""
     t_start = time.time()
+    set_step(STEP_METADATA)
     s = int(row["series"])
     info = src.series_info(s)
     chans = json.loads(row["channels"])
@@ -405,7 +462,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     def _csmip_plane(c):
         for i in range(info["image_count"]):
             if tuple(int(v) for v in src.zct(s, i)) == (0, c, 0):
-                return src.read_plane(s, i)
+                return _read_plane(src, s, i)
         raise KeyError(f"no plane (z=0, c={c}, t=0)")
     chans, name_rec = inherit_names(row, info, _csmip_plane, chans, cfg)
     tcfg, rcfg = cfg["tiff"], cfg["render"]
@@ -494,10 +551,13 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     photometric = "rgb" if spp > 1 else "minisblack"
     plane_hashes = []
 
+    def read(*a):
+        return np.ascontiguousarray(_read_plane(src, *a))
+
     def tiles_of_plane(i, h, cc, t):
         for y0 in range(0, H, band):
             hh = min(band, H - y0)
-            a = np.ascontiguousarray(src.read_plane(s, i, 0, y0, W, hh))
+            a = read(s, i, 0, y0, W, hh)
             h.update(a.tobytes())
             proj.add_band(a, y0, cc, t)
             for ty0 in range(0, hh, tile):
@@ -509,6 +569,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                         tl = pad
                     yield tl
 
+    set_step(STEP_WRITE)
     with tifffile.TiffWriter(tmp, bigtiff=bool(big), ome=False, byteorder="<") as tw:
         for i in range(nplanes):
             z, c, t = zct[i]
@@ -521,7 +582,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
             if tiled:
                 tw.write(tiles_of_plane(i, h, cc, t), shape=shape, dtype=dtype, tile=(tile, tile), **kw)
             else:
-                a = np.ascontiguousarray(src.read_plane(s, i))
+                a = read(s, i)
                 h.update(a.tobytes())
                 proj.add_band(a, 0, cc, t)
                 tw.write(a, rowsperstrip=max(1, min(H, 256)), **kw)
@@ -542,6 +603,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "physical_size_x_source": written_px["x"]["source"],
         "physical_size_y_source": written_px["y"]["source"]})
     try:
+        set_step(STEP_READ_BACK)
         want_px = {ax: v["um"] for ax, v in written_px.items()}
         # dimension order, significant bits, time increment and units of the source, as the file must hold them
         # (a reader stand-in without pixel_facts gives None: recorded as not compared, never as passed)
@@ -579,6 +641,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         proj_save.wait()                    # no thread is left writing when the error of a check leaves here
         raise
     proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
+    set_step(STEP_RECORDS)
     final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
     # The record of an earlier conversion is moved aside BEFORE the new file takes its name: from here until the
     # new record is written the series has no record, so a run that stops in between leaves a file that a re-run

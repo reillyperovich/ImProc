@@ -274,6 +274,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function, in one of which a series was read again alone). A plane that does not fit the heap when it is read alone still cannot be read; raise `jvm_heap`.
   Measured on the 14 series: one thread 386 to 448 s, 8 threads 292 to 387 s. No setting was added and no
   default changed. Tests: `tests/lmproc/test_catalog_formats.py` (`TestDecodedHashWithinTheJavaHeap`).
+- **LmProc `convert`: a series that runs out of Java heap is converted once more, and a failure says what to
+  change** (known issue 45). A series that failed with `java.lang.OutOfMemoryError` was reported with the text
+  of the Java error only, and was not tried again. Now `convert_file()` (`lmproc/jobs.py`) closes the source
+  file, runs a garbage collection (`bf.collect_garbage()`: Python, then `System.gc()`), opens the file again
+  (a new reader, without the cached OME-XML) and converts the series once more, in the same run and, with
+  `--jobs N`, in the same worker. `run.log` has a line `RETRY <folder>/<name>: the Java heap ran out during
+  <step> (jvm_heap: ...; largest heap of the JVM: ... MiB); ...`. A series that passes is counted as ok, its
+  `OK` line ends with `(after a retry for Java heap)`, and the summary line names the number, for example
+  `convert: ok 18 (2 after a retry for Java heap), failed 0, ...`; without such a series the summary line is
+  as before. A series that fails again is failed as before, and its `ERROR` line adds that the Java heap ran
+  out, the step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
+  `jvm_heap`, the largest heap of the JVM (`Runtime.maxMemory()`) and the advice to raise `jvm_heap`, with N
+  times `jvm_heap` within the memory of the computer for `--jobs N`. The same text is the `reason` in
+  `<name>.conversion.json`, which is written for such a series with `status: FAILED_JAVA_HEAP` and without
+  `output` (also `error`, `step`, `jvm_heap`, `jvm_max_heap_bytes`), so no later step takes the series as
+  converted and the next run converts it and moves this record to `_superseded/`; when the output of an
+  earlier conversion and its record are in place (`--force`), both are left as they are and the `ERROR` line
+  says so. A series is converted at most twice per
+  run. What the first conversion left in the staging folder is moved to `_superseded/`, as for any conversion
+  that starts again, and the outputs after a retry have the same bytes as without one. If the file cannot be
+  opened again, the series not yet converted are failed. Not changed: how the metadata is built, the value of
+  `jvm_heap`, and that a series which fails with another error has no `<name>.conversion.json` (the message is
+  in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded so and does
+  not start a retry. The test for this error is now one function for the catalogue and the conversion
+  (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
 
 ## 1.2.0 - 2026-12-15
 

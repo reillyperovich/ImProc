@@ -18,6 +18,7 @@ Events (tuples), in the order in which one job produces their effects:
     ("second", status)      the second-decode status of one series that is ok or already done
     ("hash", row)           a source file hashed in this run: path, bytes, mtime, sha256 (a row of source_hashes.csv)
     ("ok",)                 one series converted and verified
+    ("retried",)            that series passed when it was converted once more, after the Java heap ran out
     ("fail", n)             n series failed or not verified
 """
 from __future__ import annotations
@@ -34,12 +35,21 @@ from improc import provenance as _prov
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
 worker_init = None
 
+# What to do about a Java heap that ran out; the end of the ERROR line of a series that failed for it twice.
+HEAP_ADVICE = ("Raise jvm_heap in the configuration and run again; with --jobs N (convert.jobs), N times jvm_heap "
+               "must fit the memory of the computer.")
+HEAP_RETRY_PASSED = "  (after a retry for Java heap)"
+HEAP_RECORD_KEPT = (" The output of an earlier conversion and its conversion.json are left as they are; this "
+                    "failure is in run.log only.")
+
 
 def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dict, hcache: dict, emit) -> None:
     """Convert the series `records` (catalogue rows, in order) of the source file `path`.
 
     emit(*event) receives the events listed in the module text. hcache maps (path, bytes, mtime) to the SHA-256 of
     a source file; a file hashed here is added to it and reported with a "hash" event."""
+    from . import bf
+    from . import convert as cv
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
                           recorded_second_decode, resume_state, second_decode_status)
@@ -64,37 +74,112 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     emit("skip", len(records) - len(rows))
     if not rows:
         return
+
+    def heap_text(step):
+        mx = bf.jvm_max_heap()
+        return (f"the Java heap ran out during {step or 'a step that is not known'} "
+                f"(jvm_heap: {cfg.get('jvm_heap', '1g')}; largest heap of the JVM: "
+                f"{f'{mx / 2 ** 20:.0f} MiB' if mx else 'not known'})")
+
+    opened = []                                   # the source that is open now (one, or none)
+
+    def open_source():
+        src = Source(path)
+        try:
+            src = src.__enter__()
+        except BaseException:
+            try:
+                src.close()
+            except Exception:
+                pass
+            raise
+        opened.append(src)
+        return src
+
+    def close_source():
+        while opened:
+            opened.pop().__exit__(None, None, None)
+
     try:
-        with Source(path) as src:
-            used = src.used_files()
-            sh = {}
-            for f in used:
-                st = os.stat(f)
-                k = (f, st.st_size, st.st_mtime)
-                if k not in hcache:
-                    hcache[k] = file_sha256(f)
-                    emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
-                sh[f] = hcache[k]
-            for r in rows:
+        src = open_source()
+        used = src.used_files()
+        sh = {}
+        for f in used:
+            st = os.stat(f)
+            k = (f, st.st_size, st.st_mtime)
+            if k not in hcache:
+                hcache[k] = file_sha256(f)
+                emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
+            sh[f] = hcache[k]
+    except _Stop:
+        close_source()
+        raise
+    except Exception as e:
+        close_source()
+        emit("fail", len(rows))
+        log(f"ERROR opening {path}: {e!r}"[:500])
+        return
+    try:
+        for n, r in enumerate(rows):
+            retried = False
+            while True:
+                heap_step = None
+                cv.set_step("")
                 try:
                     rep = convert_series(src, r, cfg, sh, versions)
                     ok = rep["status"] == "ok"
                     if ok:
                         emit("ok")
+                        if retried:
+                            emit("retried")
                         emit("second", second_decode_status(rep))
                     else:
                         emit("fail", 1)
                     log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
                         f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
-                        f"{rep['seconds']['total']:.0f}s")
+                        f"{rep['seconds']['total']:.0f}s" + (HEAP_RETRY_PASSED if ok and retried else ""))
+                except _Stop:
+                    raise
                 except Exception as e:
-                    emit("fail", 1)
-                    log(f"ERROR {r['out_base']}: {e!r}"[:500])
-    except _Stop:
-        raise
-    except Exception as e:
-        emit("fail", len(rows))
-        log(f"ERROR opening {path}: {e!r}"[:500])
+                    if not bf.out_of_java_heap(e):
+                        emit("fail", 1)
+                        log(f"ERROR {r['out_base']}: {e!r}"[:500])
+                    elif retried:
+                        emit("fail", 1)
+                        step = cv.current_step()
+                        reason = (f"{heap_text(step)}, also when the series was converted once more. "
+                                  f"{HEAP_ADVICE}")
+                        try:
+                            kept = cv.write_heap_failure_record(
+                                r, reason, repr(e)[:500], step, cfg.get("jvm_heap", "1g"), bf.jvm_max_heap(),
+                                versions) == "kept"
+                            note = HEAP_RECORD_KEPT if kept else ""
+                        except Exception as e2:   # the line in run.log is written whatever happens to the record
+                            note = f" conversion.json could not be written: {e2!r}"[:300]
+                        log(f"ERROR {r['out_base']}: {e!r}"[:500] + f": {reason}{note}")
+                    else:
+                        heap_step = cv.current_step()
+                if heap_step is None:
+                    break
+                # One more conversion of this series, with nothing of the first one left in the heap: the error
+                # and what it held are gone here, the source is closed (its reader and the OME-XML text kept
+                # with it), and it is opened again after a garbage collection.
+                retried = True
+                log(f"RETRY {r['out_folder']}/{r['out_base']}: {heap_text(heap_step)}; the source is closed and "
+                    "opened again and the series is converted once more")
+                src = None
+                close_source()
+                bf.collect_garbage()
+                try:
+                    src = open_source()
+                except _Stop:
+                    raise
+                except Exception as e:
+                    emit("fail", len(rows) - n)
+                    log(f"ERROR opening {path} again: {e!r}"[:500] + f" ({len(rows) - n} series not converted)")
+                    return
+    finally:
+        close_source()
 
 
 def file_blockers(files: list) -> list:

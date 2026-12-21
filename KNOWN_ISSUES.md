@@ -378,6 +378,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
   a run that reported a stopped worker.
 
+#### 45. LmProc `convert`: a series that runs out of Java heap fails with a message that does not say what to change
+
+- What happens: `convert` builds the metadata of each series from the OME-XML of the whole source file, and
+  reads and checks the planes through the same Java virtual machine, whose heap is limited by `jvm_heap`
+  (`1g` in the template). With large files that hold many series or much metadata (seen with two `.lif`
+  files of about 8 GB and 21 GB with FLIM data) the heap can run out during one series
+  (`java.lang.OutOfMemoryError: Java heap space`). Whether it does depends on what else the heap holds at that
+  moment, so two runs of the same file can fail different series. The series was not tried again.
+- What the user sees: `ERROR <name>: ... java.lang.OutOfMemoryError: Java heap space` in `run.log`, the series
+  counted as failed and exit code 1, which is right. The line names neither `jvm_heap` nor the step that ran,
+  so it does not say what to change. The other series are correct. No wrong output is written.
+- Present in 1.2.0 and earlier (check); found after 1.2.0.
+- Until fixed: raise `jvm_heap` (a few GB for files of several GB with many series or large metadata) and run
+  again; the run converts the series that failed. With `--jobs N`, keep N times `jvm_heap` within the memory
+  of the computer.
+- Fixed for the next release: the series is converted once more in the same run after the source file was
+  closed and opened again, and a series that fails again has a line in `run.log` and a `reason` in
+  `<name>.conversion.json` (`status: FAILED_JAVA_HEAP`) that name the Java heap, `jvm_heap`, the largest heap
+  of the Java virtual machine, the step and what to do (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+  What remains: a series that does not fit the heap fails as before; raise `jvm_heap`.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
