@@ -432,6 +432,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
 
+#### 43. `python -m improc verify <folder>` does not check the files that only an earlier run's manifest lists
+
+- What happens: a run writes one `improc_manifest.json` per output folder, listing only the files that this run
+  created or changed, and moves the manifest that was there to `_superseded/`. `python -m improc verify <folder>`
+  checks the current manifests only. After a run that rewrote only some outputs of a folder, the outputs that an
+  earlier run wrote are therefore not checked. With LmProc `convert` this is the usual case after a re-run: the
+  series counted as "already done" are listed only in the superseded manifest, and a re-run that only writes the
+  SHA-256 into records of 1.2.0 (entry 38) leaves a current manifest without any OME-TIFF.
+- What the user sees: `verify` prints "OK" and ends with exit code 0 although an OME-TIFF, `proj.npz` or table of
+  the folder that no current manifest lists has changed or is missing. The lines show it only indirectly: the
+  number of files after "manifest ..." is smaller than the number of outputs, and the summary ends with
+  "N superseded manifest(s) not checked (--include-superseded)".
+- Present since 1.2.0; found after 1.2.0.
+- Until fixed: run `python -m improc verify <folder> --include-superseded` and read the lines of the superseded
+  manifests. A file that a later run replaced is reported there as CHANGED too; compare such a line with the
+  current manifest, which lists the new file.
+- Fixed for the next release: given a folder, `verify` checks every file that any manifest below it lists, once,
+  against the newest manifest that lists it, and says how many files were checked against an earlier run's
+  manifest (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md); [docs/PROVENANCE.md](docs/PROVENANCE.md),
+  "Checking a folder").
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.2.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.1.0 has to do is in

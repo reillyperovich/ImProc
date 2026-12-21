@@ -123,16 +123,20 @@ run), with:
   file number are those it had when it was hashed, and every other file is hashed when the manifest is written), so the
   manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see
   "Checking a folder") or, in Python, `improc.provenance.verify_manifest(path)`, which returns the list of missing
-  files and of changed files of class `data`. A manifest that a later run moved to `_superseded/` is checked
+  files and of changed files of class `data`. A manifest that a later run moved to `_superseded/`, checked in
+  full (`verify_manifest`, `check_manifest`, or the command line with `--include-superseded`), is checked
   against the folder it was written for, in both layouts named below (since 1.1.0; before, every file of such a
   manifest was reported as missing). A file that the later run replaced is then reported as changed, which is
   correct: the superseded manifest describes the earlier run. Where lmproc archived the earlier tables beside the
-  manifest (`_superseded/<UTC time>/`), those archived copies are the ones checked.
+  manifest (`_superseded/<UTC time>/`), those archived copies are the ones checked. `python -m improc verify
+  <folder>` without that option takes from a superseded manifest only the files that no newer manifest lists, and
+  checks them where they lie in the folder (see "Checking a folder").
   `verify_manifest(path, base=<folder>)` names the folder explicitly, for a manifest that was copied elsewhere.
 * `embedded` says whether the record was also embedded in the file, or why not (`null`: not an embeddable
   format, or written by another process).
 * Files unchanged by the run (for example series skipped because already converted), previous versions
-  moved to `_superseded/`, and `_staging/` folders are not listed.
+  moved to `_superseded/`, and `_staging/` folders are not listed. `python -m improc verify <folder>` still checks
+  the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
 * A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
 
 Output folders per command line:
@@ -195,10 +199,32 @@ manifest is plain JSON.
 python -m improc verify <folder or manifest> [--include-superseded]
 ```
 
-Re-hashes every file listed in the manifest(s) and compares it with the listed SHA-256. Given a folder, it checks
-every current `improc_manifest.json` below it; manifests moved to `_superseded/` are checked only with
-`--include-superseded` (their files were often rewritten on purpose by a later run), and the summary says how many
-were left out. It prints, per manifest, the number of files of each class, then one line per file that is not as
+Re-hashes every file listed in the manifest(s) and compares it with the listed SHA-256. Given a manifest file,
+it checks that manifest. Given a folder, it checks every file that any manifest below the folder lists, once,
+against the newest manifest that lists it:
+
+* Every current `improc_manifest.json` below the folder is checked in full.
+* A run lists only the files it created or changed, so a file that a later run left as it was (a series counted
+  as "already done", or every OME-TIFF of a folder in which the later run rewrote only records) is listed only in
+  a manifest that was moved to `_superseded/`. Such a file is checked against the newest of the superseded
+  manifests that list it, as it lies in the output folder now (not an archived copy of a table in
+  `_superseded/<UTC time>/`): the question is whether the delivered file is still what was written. A file that a
+  later run replaced, and lists, is checked against that later manifest only.
+* Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
+  `output_root` with the same relative path are two files, each checked once.
+* Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests of one
+  output folder are ordered by `run.created_utc`; if one of them has none, all of that folder are ordered by the
+  UTC time in the file or folder name (`_superseded/<UTC time>_<random>__improc_manifest.json`,
+  `_superseded/<UTC time>/improc_manifest.json`).
+* The class of a file is the one recorded in the entry that is used (or given by the patterns, for a manifest
+  written before classes).
+
+With `--include-superseded` every manifest, current and superseded, is checked in full and in its own right
+instead: this also reports, as CHANGED, every file that a later run replaced on purpose, and reads the archived
+copies in `_superseded/<UTC time>/`. Use it to ask what an earlier run wrote, not whether the folder is intact.
+Up to 1.2.0 the default checked the current manifests only (known issue 43).
+
+It prints, per manifest, the number of files of each class, then one line per file that is not as
 listed, with its class:
 
 ```
@@ -206,6 +232,17 @@ manifest improc_manifest.json: 14 files (13 data, 1 run-record)
   CHANGED  data       2030_01_01_Ab_test/tif/a.ome.tif
   changed  run-record run.log  (run record: expected to differ; not counted)
 verify: 1 manifest(s), 14 files; 1 data file(s) changed, 0 missing; 1 run-record file(s) changed (not counted): DIFFERENCES FOUND
+```
+
+A superseded manifest that supplied files to the default check of a folder has its own line, followed by its
+differences, and the summary counts these files; a superseded manifest whose files are all listed by a newer
+manifest supplied nothing and is counted at the end:
+
+```
+manifest improc_manifest.json: 3 files (1 data, 2 run-record)
+manifest _superseded/20300101T101500Z_1a2b3c__improc_manifest.json: 12 of 14 files checked (listed in no newer manifest) (12 data, 0 run-record)
+  CHANGED  data       2030_01_01_Ab_test/tif/a.ome.tif
+verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 12 file(s) checked against an earlier run's manifest; 1 superseded manifest(s) not checked (--include-superseded): DIFFERENCES FOUND
 ```
 
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or

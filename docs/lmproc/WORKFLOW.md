@@ -84,7 +84,8 @@ command line, software versions, `git_commit`, `git_tree_lmproc`) and appends ev
 cannot be written ends the run with exit code 1 (since 1.2.0), and `python -m improc verify <folder>` checks a folder
 later ([PROVENANCE.md](../PROVENANCE.md)). Give it `output_root`: it checks every manifest below the folder, so with
 `work_dir` inside `output_root`, as in the template (`<output-root>/_pipeline`), one command checks both (a file
-is listed only in the manifest of the innermost of these folders that holds it). A `work_dir` or
+is listed only in the manifest of the innermost of these folders that holds it). A file that the last run did not
+write (a series "already done") is checked against the manifest of the run that wrote it, kept in `_superseded/`. A `work_dir` or
 `analysis.output_root` outside `output_root` is checked by giving that folder too. By default the record embedded
 in every OME-TIFF, PNG and PDF ends with the
 run id, install id, start time and configuration hash of the run, as in 1.1.0, and `run.log` says
