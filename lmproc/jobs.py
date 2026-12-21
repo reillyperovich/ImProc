@@ -18,6 +18,7 @@ Events (tuples), in the order in which one job produces their effects:
     ("second", status)      the second-decode status of one series that is ok or already done
     ("hash", row)           a source file hashed in this run: path, bytes, mtime, sha256 (a row of source_hashes.csv)
     ("ok",)                 one series converted and verified
+    ("retried",)            that series passed when it was converted once more, after the Java heap ran out
     ("fail", n)             n series failed or not verified
 """
 from __future__ import annotations
@@ -34,12 +35,56 @@ from improc import provenance as _prov
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
 worker_init = None
 
+# Java heap that building the metadata of ONE series is expected to need at its peak, per character of the OME-XML
+# of the whole source file (convert.single_image_metadata parses that text for every series). Measured: about 50
+# to 110 bytes per character as the sum of the peaks of the heap pools, an upper estimate.
+HEAP_BYTES_PER_CHARACTER = 100
+HEAP_JOBS = "with --jobs N (convert.jobs), N times jvm_heap must fit the memory of the computer."
+HEAP_RETRY_PASSED = "  (after a retry for Java heap)"
+HEAP_RECORD_KEPT = (" The output of an earlier conversion and its conversion.json are left as they are; this "
+                    "failure is in run.log only.")
 
+
+def metadata_heap(characters: int) -> tuple:
+    """(expected peak of Java heap in bytes while the metadata of one series is built, suggested jvm_heap in whole
+    GiB) for a source file whose OME-XML has `characters` characters. The suggestion is twice the peak, rounded
+    up: a rule of thumb, since the heap also holds the reader, planes and what is not yet collected."""
+    peak = int(characters) * HEAP_BYTES_PER_CHARACTER
+    return peak, max(1, -(-2 * peak // 2 ** 30))
+
+
+def heap_advice(characters, largest_heap: int) -> str:
+    """What to do about a Java heap that ran out; the end of the ERROR line of a series that failed for it twice.
+    The value of the rule is named when it is more than the heap of this run."""
+    if characters:
+        gib = metadata_heap(characters)[1]
+        if largest_heap and gib * 2 ** 30 > largest_heap:
+            return (f"Raise jvm_heap in the configuration to at least {gib}g (2 x {characters:,} characters x "
+                    f"{HEAP_BYTES_PER_CHARACTER} bytes, rounded up to whole GiB) and run again; {HEAP_JOBS}")
+    return f"Raise jvm_heap in the configuration and run again; {HEAP_JOBS}"
+
+
+def heap_warning(path: str, characters, largest_heap: int, jvm_heap) -> str:
+    """The WARNING line for a source file whose metadata is not expected to fit the Java heap, or "" when it is
+    expected to fit or the length or the heap is not known."""
+    if not characters or not largest_heap:
+        return ""
+    peak, gib = metadata_heap(characters)
+    if peak <= largest_heap:
+        return ""
+    return (f"WARNING {path}: the OME-XML of this file has {characters:,} characters; building the metadata of one "
+            f"series is expected to need up to about {peak / 2 ** 20:.0f} MiB of Java heap "
+            f"({HEAP_BYTES_PER_CHARACTER} bytes per character), more than the largest heap of the JVM "
+            f"({largest_heap / 2 ** 20:.0f} MiB; jvm_heap: {jvm_heap}). Series of this file may fail with "
+            f"java.lang.OutOfMemoryError. Set jvm_heap to at least {gib}g (2 x {characters:,} characters x "
+            f"{HEAP_BYTES_PER_CHARACTER} bytes, rounded up to whole GiB); {HEAP_JOBS} The conversion goes on.")
 def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dict, hcache: dict, emit) -> None:
     """Convert the series `records` (catalogue rows, in order) of the source file `path`.
 
     emit(*event) receives the events listed in the module text. hcache maps (path, bytes, mtime) to the SHA-256 of
     a source file; a file hashed here is added to it and reported with a "hash" event."""
+    from . import bf
+    from . import convert as cv
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
                           recorded_second_decode, resume_state, second_decode_status)
@@ -64,37 +109,127 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     emit("skip", len(records) - len(rows))
     if not rows:
         return
+
+    xml_chars = [None]                            # characters of the OME-XML of the file (None: not known)
+
+    def heap_text(step):
+        mx = bf.jvm_max_heap()
+        n = xml_chars[0]
+        return (f"the Java heap ran out during {step or 'a step that is not known'} "
+                f"(jvm_heap: {cfg.get('jvm_heap', '1g')}; largest heap of the JVM: "
+                f"{f'{mx / 2 ** 20:.0f} MiB' if mx else 'not known'}; OME-XML of the file: "
+                f"{f'{n:,} characters' if n else 'length not known'})")
+
+    opened = []                                   # the source that is open now (one, or none)
+
+    def open_source():
+        src = Source(path)
+        try:
+            src = src.__enter__()
+        except BaseException:
+            try:
+                src.close()
+            except Exception:
+                pass
+            raise
+        opened.append(src)
+        return src
+
+    def close_source():
+        while opened:
+            opened.pop().__exit__(None, None, None)
+
     try:
-        with Source(path) as src:
-            used = src.used_files()
-            sh = {}
-            for f in used:
-                st = os.stat(f)
-                k = (f, st.st_size, st.st_mtime)
-                if k not in hcache:
-                    hcache[k] = file_sha256(f)
-                    emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
-                sh[f] = hcache[k]
-            for r in rows:
+        src = open_source()
+        used = src.used_files()
+        sh = {}
+        for f in used:
+            st = os.stat(f)
+            k = (f, st.st_size, st.st_mtime)
+            if k not in hcache:
+                hcache[k] = file_sha256(f)
+                emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
+            sh[f] = hcache[k]
+    except _Stop:
+        close_source()
+        raise
+    except Exception as e:
+        close_source()
+        emit("fail", len(rows))
+        log(f"ERROR opening {path}: {e!r}"[:500])
+        return
+    try:
+        # Before the first series: the OME-XML text of the file is made (it is kept for the series) and its length
+        # is compared with the heap. A file whose length cannot be had is converted without this check.
+        try:
+            xml_chars[0] = int(cv.source_ome_xml_length(src)) or None
+        except _Stop:
+            raise
+        except Exception:
+            xml_chars[0] = None
+        warning = heap_warning(path, xml_chars[0], bf.jvm_max_heap(), cfg.get("jvm_heap", "1g"))
+        if warning:
+            log(warning)
+        for n, r in enumerate(rows):
+            retried = False
+            while True:
+                heap_step = None
+                cv.set_step("")
                 try:
                     rep = convert_series(src, r, cfg, sh, versions)
                     ok = rep["status"] == "ok"
                     if ok:
                         emit("ok")
+                        if retried:
+                            emit("retried")
                         emit("second", second_decode_status(rep))
                     else:
                         emit("fail", 1)
                     log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
                         f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
-                        f"{rep['seconds']['total']:.0f}s")
+                        f"{rep['seconds']['total']:.0f}s" + (HEAP_RETRY_PASSED if ok and retried else ""))
+                except _Stop:
+                    raise
                 except Exception as e:
-                    emit("fail", 1)
-                    log(f"ERROR {r['out_base']}: {e!r}"[:500])
-    except _Stop:
-        raise
-    except Exception as e:
-        emit("fail", len(rows))
-        log(f"ERROR opening {path}: {e!r}"[:500])
+                    if not bf.out_of_java_heap(e):
+                        emit("fail", 1)
+                        log(f"ERROR {r['out_base']}: {e!r}"[:500])
+                    elif retried:
+                        emit("fail", 1)
+                        step = cv.current_step()
+                        reason = (f"{heap_text(step)}, also when the series was converted once more. "
+                                  f"{heap_advice(xml_chars[0], bf.jvm_max_heap())}")
+                        try:
+                            kept = cv.write_heap_failure_record(
+                                r, reason, repr(e)[:500], step, cfg.get("jvm_heap", "1g"), bf.jvm_max_heap(),
+                                versions, xml_chars[0]) == "kept"
+                            note = HEAP_RECORD_KEPT if kept else ""
+                        except Exception as e2:   # the line in run.log is written whatever happens to the record
+                            note = f" conversion.json could not be written: {e2!r}"[:300]
+                        log(f"ERROR {r['out_base']}: {e!r}"[:500] + f": {reason}{note}")
+                    else:
+                        heap_step = cv.current_step()
+                if heap_step is None:
+                    break
+                # One more conversion of this series, with nothing of the first one left in the heap: the error
+                # and what it held are gone here, the source is closed (its reader and the OME-XML text kept
+                # with it), and it is opened again after a garbage collection.
+                retried = True
+                log(f"RETRY {r['out_folder']}/{r['out_base']}: {heap_text(heap_step)}; the source is closed and "
+                    "opened again and the series is converted once more")
+                src = None
+                close_source()
+                bf.collect_garbage()
+                try:
+                    src = open_source()
+                except _Stop:
+                    raise
+                except Exception as e:
+                    emit("fail", len(rows) - n)
+                    log(f"ERROR opening {path} again: {e!r}"[:500] + f" ({len(rows) - n} series not converted)")
+                    return
+    finally:
+        close_source()
 
 
 def file_blockers(files: list) -> list:

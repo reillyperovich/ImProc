@@ -324,6 +324,46 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   or `not checked: <reason>`); `versions` and the record have no new key, and `git_tree_lmproc` is unchanged.
   Without git or outside a checkout `git_commit` stays `None`, as before. Tests:
   `tests/lmproc/test_collect_versions.py` (22 tests).
+- **LmProc `convert`: a warning when the metadata of a file will not fit `jvm_heap`, a heap failure that says
+  what to change, and one retry** (known issue 45). `convert` builds the metadata of every series from the
+  OME-XML of the whole source file. Measured on two `.lif` files of about 1000 series each (18.4 and 21.1
+  million characters of OME-XML, Bio-Formats 8.0.0), this step alone needs a peak of about 50 to 110 bytes of
+  Java heap per character, 0.8 to 1.9 GiB for these files, so with `jvm_heap: 1g` series failed with
+  `java.lang.OutOfMemoryError`, different ones in each run; the heap kept between series did not grow and the
+  plane reads needed at most 0.3 GiB. With `jvm_heap: 8g` every series was converted, at the same speed. Three
+  changes, all in `convert_file()` (`lmproc/jobs.py`):
+  - *Warning.* Before the series of a file are converted, the length of its OME-XML
+    (`convert.source_ome_xml_length()`; the text is kept for the series, as before) is compared with the largest
+    heap of the JVM (`Runtime.maxMemory()`). When length x 100 bytes is more, `run.log` has one line per file,
+    `WARNING <source file>: the OME-XML of this file has ... characters; ...`, with the expected peak, `jvm_heap`
+    and a suggested value of at least 2 x length x 100 bytes, rounded up to whole GiB (`4g` for the two files; a
+    rule of thumb, `8g` is what was tested). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
+    memory of the computer.
+  - *Message.* A series that fails for Java heap has an `ERROR` line that adds: that the Java heap ran out, the
+    step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
+    `jvm_heap`, the largest heap of the JVM, the length of the OME-XML of the file, and the value to raise
+    `jvm_heap` to, as in the warning. The same text is the `reason` in `<name>.conversion.json`, which is written
+    for such a series with `status: FAILED_JAVA_HEAP` and without `output` (also `error`, `step`, `jvm_heap`,
+    `jvm_max_heap_bytes`, `ome_xml_characters`), so no later step takes the series as converted and the next run
+    converts it and moves this record to `_superseded/`; when the output of an earlier conversion and its record
+    are in place (`--force`), both are left as they are and the `ERROR` line says so.
+  - *One retry.* Before a series is failed for Java heap, the source file is closed, a garbage collection is run
+    (`bf.collect_garbage()`: Python, then `System.gc()`), the file is opened again (a new reader, without the
+    cached OME-XML) and the series is converted once more, in the same run and, with `--jobs N`, in the same
+    worker. `run.log` has a line `RETRY <folder>/<name>: the Java heap ran out during <step> (...); ...`. A
+    series that passes is counted as ok, its `OK` line ends with `(after a retry for Java heap)`, and the
+    summary line names the number, for example `convert: ok 18 (2 after a retry for Java heap), failed 0, ...`;
+    without such a series the summary line is as before. A series is converted at most twice per run. What the
+    first conversion left in the staging folder is moved to `_superseded/`, as for any conversion that starts
+    again, and the outputs after a retry have the same bytes as without one. If the file cannot be opened
+    again, the series not yet converted are failed. The retry helps only when the heap is close to enough; it
+    does not replace a larger `jvm_heap`.
+
+  Not changed: how the metadata is built, the default of `jvm_heap` (`1g`: every job has its own heap, and most
+  files need far less), and that a series which fails with another error has no `<name>.conversion.json` (the
+  message is in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded
+  so and does not start a retry. The test for this error is now one function for the catalogue and the
+  conversion (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
 
 ## 1.2.0 - 2026-12-15
 

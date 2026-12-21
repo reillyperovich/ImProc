@@ -59,7 +59,13 @@ include_classes: [raw, deconvolved, cs_projection]
 # Stem suffixes written by cellSens deconvolution ("5 Adv. MLE" etc.); longest first is safest.
 deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADVMLE']
 
-# Java heap for Bio-Formats.
+# Java heap for Bio-Formats. convert builds the metadata of each series from the OME-XML of the whole source
+# file: set jvm_heap to at least 2 x (characters of that OME-XML) x 100 bytes. run.log has a WARNING line with
+# the numbers for a file that needs more than this value; a series that runs out of heap is converted once more
+# and then fails with a line that names this key. A rule of thumb: for a .lif of about 1000 series with 18 to 21
+# million characters, '8g' was tested and converted every series at the same speed, with about 3.7 GiB more peak
+# memory per process. With --jobs N (convert.jobs), every job has its own heap: N times that memory must fit
+# the memory of the computer.
 jvm_heap: '1g'
 
 tiff:

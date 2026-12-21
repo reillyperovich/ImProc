@@ -148,6 +148,7 @@ from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm
+from .bf import out_of_java_heap as _out_of_java_heap
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # loose exported images: classified by extension only, never probed
@@ -1003,10 +1004,6 @@ def decoded_series_sha256(path: str, series: int) -> str:
             with gate.hold(n):
                 h.update(src.read_plane(series, i).tobytes())
     return h.hexdigest()
-
-
-def _out_of_java_heap(err: str) -> bool:
-    return "OutOfMemoryError" in err
 
 
 def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, log=print) -> pd.DataFrame:

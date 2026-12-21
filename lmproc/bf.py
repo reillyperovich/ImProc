@@ -292,6 +292,25 @@ def jvm_max_heap() -> int:
         return 0
 
 
+def out_of_java_heap(err) -> bool:
+    """True when an error (the exception, or its text) is java.lang.OutOfMemoryError: the Java heap ran out."""
+    return "OutOfMemoryError" in (err if isinstance(err, str) else repr(err))
+
+
+def collect_garbage() -> None:
+    """Free what is no longer used: the Python objects first (they hold the Java objects), then System.gc() when a
+    JVM runs in this process."""
+    import gc
+    gc.collect()
+    try:
+        import jpype
+        if jpype.isJVMStarted():
+            from java.lang import System
+            System.gc()
+    except Exception:
+        pass
+
+
 def bf_version() -> dict:
     """Bio-Formats version and revision, the jar and the JVM library given to JPype (`jvm`: None if the JVM was
     started outside start_jvm; the jar is then the one the search finds now), which step of the lookup found that

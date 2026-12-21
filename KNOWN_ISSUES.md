@@ -398,6 +398,37 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   lock and does not write the index; when it fails or gives no answer in time, `run.log` and `git_check` in
   `run_config.used.yaml` say that it was not made (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
 
+#### 45. LmProc `convert`: series of a file with much metadata run out of Java heap, with no warning and no advice
+
+- What happens: `convert` builds the metadata of each series from the OME-XML of the whole source file, inside
+  the Java virtual machine, whose heap is limited by `jvm_heap` (`1g` in the template). The peak of this step
+  is about 50 to 110 bytes of heap per character of that OME-XML. Seen with two `.lif` files with FLIM data,
+  of about 8 GB and 21 GB, each with about 1000 series and 21.1 and 18.4 million characters of OME-XML: the
+  step alone needs 0.8 to 1.9 GiB, so with `jvm_heap: 1g` the heap ran out during some series
+  (`java.lang.OutOfMemoryError: Java heap space`; 12 of 18 and 2 of 19 series in two runs). Whether a series
+  fails depends on what else the heap holds at that moment, so two runs of the same file fail different
+  series, with one job and with `--jobs N` alike. The heap kept between series does not grow, and reading the
+  planes needs little (at most 0.3 GiB here). The series was not tried again.
+- What the user sees: `ERROR <name>: ... java.lang.OutOfMemoryError: Java heap space` in `run.log`, the series
+  counted as failed and exit code 1, which is right. Nothing warns before the run, and the line names neither
+  `jvm_heap` nor the step that ran, so it does not say what to change. The other series are correct. No wrong
+  output is written.
+- Present in 1.2.0 and earlier (check); found after 1.2.0.
+- Until fixed: set `jvm_heap` to at least 2 x (characters of the OME-XML of the file) x 100 bytes, and run
+  again; the run converts the series that failed. This is a rule of thumb. For a `.lif` of about 1000 series
+  with 18 to 21 million characters, `8g` was tested: it converted every series at the same speed, with about
+  3.7 GiB more peak memory per process. With `--jobs N`, keep N times that memory within the memory of the
+  computer.
+- Fixed for the next release: before the series of a file are converted, a `WARNING` line in `run.log` names
+  the file, the length of its OME-XML, the expected peak, `jvm_heap` and a suggested value, when length x 100
+  bytes is more than the largest heap of the Java virtual machine. A series that runs out of heap is converted
+  once more in the same run after the source file was closed and opened again. A series that fails again has a
+  line in `run.log` and a `reason` in `<name>.conversion.json` (`status: FAILED_JAVA_HEAP`) that name the Java
+  heap, `jvm_heap`, the largest heap, the length of the OME-XML, the step and the value to raise `jvm_heap` to
+  (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). What remains: the default stays `1g`, and a file whose
+  metadata does not fit the heap fails as before until `jvm_heap` is raised; the retry helps only when the
+  heap is close to enough.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
