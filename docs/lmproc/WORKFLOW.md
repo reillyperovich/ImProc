@@ -365,7 +365,11 @@ files at a time, each in its own worker process; the number of processes is neve
 files to convert. A worker opens one source file, converts and verifies its series one after another with the same
 code and every check of a run with one job (steps 1 to 4 above, the resume rule included), and closes it. Nothing
 is shared between workers: each starts its own Java virtual machine with the heap of `jvm_heap`, and writes only the
-files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
+files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`). `jvm_heap` (`1g` in the template) must
+hold the metadata of the whole source file while one series is built from it: when the OME-XML of a file has more
+characters than the heap has bytes / 100, `run.log` has a `WARNING` line for that file before its series, with a
+suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; `8g` was tested on a `.lif` of about
+1000 series with 21 million characters of OME-XML, where `1g` failed series and `8g` converted all at the same speed).
 
 * *One writer.* Only the process that was started writes `run.log`, `source_hashes.csv` and the manifests. A worker
   sends it the log lines, the source hash rows and the counts of its file.
@@ -395,13 +399,15 @@ files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`).
   left half written has no record with its SHA-256 and is converted again.
 * *Memory and threads.* Each job costs about the memory of one whole run with one job (the Java heap up to
   `jvm_heap`, plus the planes and the projection in Python), and the process that was started stays in memory with
-  its own idle Java virtual machine. A series that runs out of Java heap (`java.lang.OutOfMemoryError`) is
+  its own idle Java virtual machine. Each job needs its own `jvm_heap`: when a file needs a larger value (the
+  `WARNING` line above; in the test above `8g` added about 3.7 GiB of peak memory per process), N times that
+  memory must fit the memory of the computer, or N is to be lowered. A series that runs out of Java heap
+  (`java.lang.OutOfMemoryError`) is
   converted once more in the same run after its source file was closed and opened again (`RETRY ...` in
   `run.log`; the summary line then reads `ok K (k after a retry for Java heap)`), with one job as with several;
-  if it fails again, its `ERROR` line and the `reason` in its `<name>.conversion.json` name the step and
-  `jvm_heap`, which is then to be raised (a few GB for
-  files of several GB with many series or large metadata), with N times `jvm_heap` within the memory of the
-  computer. `tiff.threads` is used by every worker as configured (the bytes do not depend
+  this helps only when the heap is close to enough. If it fails again, its `ERROR` line and the `reason` in its
+  `<name>.conversion.json` name the step, `jvm_heap`, the length of the OME-XML of the file and the value to
+  raise `jvm_heap` to. `tiff.threads` is used by every worker as configured (the bytes do not depend
   on it); when jobs x `tiff.threads` is more than the logical processors, `run.log` says so, and a lower
   `tiff.threads` may then serve as well. Sources on one slow disk or a network share may gain little from more
   jobs. Other steps (`catalog`, `render`, `analyse`, `report`) do not use this setting.
