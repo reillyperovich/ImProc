@@ -115,6 +115,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `TestResumeChecksTheOutput`).
 
 ### Fixed
+- **`python -m improc verify <folder>` checks every output that the manifests of the folder describe** (known
+  issue 43). A run lists in `improc_manifest.json` only the files it created or changed and moves the previous
+  manifest to `_superseded/`; `verify` checked the current manifests only. After a run that rewrote only some
+  outputs (an LmProc `convert` re-run with series "already done", or one that only wrote the SHA-256 into records
+  of 1.2.0), the outputs of the earlier run were not checked and the command printed "OK" with exit code 0, also
+  when one of them had changed. Given a folder, without `--include-superseded`, each file that any manifest below
+  the folder lists is now checked once, against the newest manifest that lists it (`improc.cli.earlier_entries`):
+  a current manifest is newer than every superseded one; the superseded manifests of one output folder are ordered
+  by `run.created_utc`, or, if one of them has none, by the UTC time in the file or folder name. Paths are
+  resolved against the output folder of their manifest (`improc.provenance.manifest_base`), so nested output
+  folders do not mix. A file whose newest entry is in a superseded manifest is checked as it lies in the folder,
+  never against an archived copy in `_superseded/<UTC time>/`, with the class of that entry. A file that a later
+  run replaced, and lists, is checked against the later manifest only. What the command prints, changed:
+  - each superseded manifest that supplied a file has a line `manifest <path>: N of M files checked (listed in no
+    newer manifest) (x data, y run-record)`, followed by its differences;
+  - the summary counts these manifests and files and, when there are any, gains the clause `; K file(s) checked
+    against an earlier run's manifest`;
+  - `N superseded manifest(s) not checked (--include-superseded)` counts only the superseded manifests that
+    supplied no file;
+  - a superseded manifest that cannot be read, or lists no file, ends the command with exit code 2, as a current
+    one does (up to 1.2.0 it was not opened without `--include-superseded`);
+  - a folder that holds superseded manifests only is checked (up to 1.2.0: exit code 2, "no improc_manifest.json
+    below ... (N superseded manifest(s) left out; add --include-superseded)").
+
+  Unchanged: the exit codes, `--include-superseded` (every manifest in full, in its own right), a manifest file
+  given directly, and everything a run writes (the manifest format and the files it lists), so folders written by
+  1.2.0 are covered. `improc.provenance.check_manifest` is now made of `manifest_entries` and `check_entry`, with
+  the same result. Tests: `tests/improc/test_run_record.py` (`TestVerifyCommand`, 10 new tests; all 10 fail with
+  the code of 1.2.0) and `tests/lmproc/test_core_failure_reporting.py`
+  (`test_after_the_rerun_improc_verify_still_checks_the_output`).
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**
   (known issue 38). Up to 1.2.0 a re-run compared only the size of the output with `output_bytes` in
   `conversion.json`: an OME-TIFF in which one byte had changed without a change of size was counted under
@@ -274,31 +304,66 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function, in one of which a series was read again alone). A plane that does not fit the heap when it is read alone still cannot be read; raise `jvm_heap`.
   Measured on the 14 series: one thread 386 to 448 s, 8 threads 292 to 387 s. No setting was added and no
   default changed. Tests: `tests/lmproc/test_catalog_formats.py` (`TestDecodedHashWithinTheJavaHeap`).
-- **LmProc `convert`: a series that runs out of Java heap is converted once more, and a failure says what to
-  change** (known issue 45). A series that failed with `java.lang.OutOfMemoryError` was reported with the text
-  of the Java error only, and was not tried again. Now `convert_file()` (`lmproc/jobs.py`) closes the source
-  file, runs a garbage collection (`bf.collect_garbage()`: Python, then `System.gc()`), opens the file again
-  (a new reader, without the cached OME-XML) and converts the series once more, in the same run and, with
-  `--jobs N`, in the same worker. `run.log` has a line `RETRY <folder>/<name>: the Java heap ran out during
-  <step> (jvm_heap: ...; largest heap of the JVM: ... MiB); ...`. A series that passes is counted as ok, its
-  `OK` line ends with `(after a retry for Java heap)`, and the summary line names the number, for example
-  `convert: ok 18 (2 after a retry for Java heap), failed 0, ...`; without such a series the summary line is
-  as before. A series that fails again is failed as before, and its `ERROR` line adds that the Java heap ran
-  out, the step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
-  `jvm_heap`, the largest heap of the JVM (`Runtime.maxMemory()`) and the advice to raise `jvm_heap`, with N
-  times `jvm_heap` within the memory of the computer for `--jobs N`. The same text is the `reason` in
-  `<name>.conversion.json`, which is written for such a series with `status: FAILED_JAVA_HEAP` and without
-  `output` (also `error`, `step`, `jvm_heap`, `jvm_max_heap_bytes`), so no later step takes the series as
-  converted and the next run converts it and moves this record to `_superseded/`; when the output of an
-  earlier conversion and its record are in place (`--force`), both are left as they are and the `ERROR` line
-  says so. A series is converted at most twice per
-  run. What the first conversion left in the staging folder is moved to `_superseded/`, as for any conversion
-  that starts again, and the outputs after a retry have the same bytes as without one. If the file cannot be
-  opened again, the series not yet converted are failed. Not changed: how the metadata is built, the value of
-  `jvm_heap`, and that a series which fails with another error has no `<name>.conversion.json` (the message is
-  in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded so and does
-  not start a retry. The test for this error is now one function for the catalogue and the conversion
-  (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
+- **LmProc keeps the git commit when the check for local changes fails or is slow, and takes no index lock**
+  (known issue 44). Up to 1.2.0 the commit was read and `git status --porcelain -- lmproc config/lmproc` was run
+  inside one `try`, each with a limit of 20 s. When `git status` took longer (seen on a slow file system, on the
+  first run after the checkout was made), the commit already read was thrown away: every output recorded
+  `"git_commit": null` and `run.log` said `git None`, so two runs with `--identical-bytes` could differ only by how
+  fast git answered; and the stopped `git status` could leave `.git/index.lock` in the checkout. Now
+  (`lmproc.cli.git_commit_state`) a commit that was read is always recorded. The check for local changes compares
+  the tree ids that git holds for the commit (`git rev-parse HEAD:lmproc HEAD:config/lmproc`, object lookups
+  without a lock or a scan of the working tree) with `git_tree_sha()` of the two folders; equal ids mean no local
+  change. Only when they differ or cannot be compared is git asked, with
+  `git --no-optional-locks status --porcelain`, which does not write `.git/index`; a plain `git status` is no
+  longer run. What counts as a local change is as before: a file that git ignores does not, because `git status`
+  decides when the ids differ.   A difference of line endings alone (CRLF for LF) is no longer a local
+    change, whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not
+    asked. Each git call keeps its own limit of 20 s. When the check fails or gives
+  no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
+  names `git_tree_lmproc`. `run_config.used.yaml` gains the top-level key `git_check` (`clean`, `local changes`
+  or `not checked: <reason>`); `versions` and the record have no new key, and `git_tree_lmproc` is unchanged.
+  Without git or outside a checkout `git_commit` stays `None`, as before. Tests:
+  `tests/lmproc/test_collect_versions.py` (22 tests).
+- **LmProc `convert`: a warning when the metadata of a file will not fit `jvm_heap`, a heap failure that says
+  what to change, and one retry** (known issue 45). `convert` builds the metadata of every series from the
+  OME-XML of the whole source file. Measured on two `.lif` files of about 1000 series each (18.4 and 21.1
+  million characters of OME-XML, Bio-Formats 8.0.0), this step alone needs a peak of about 50 to 110 bytes of
+  Java heap per character, 0.8 to 1.9 GiB for these files, so with `jvm_heap: 1g` series failed with
+  `java.lang.OutOfMemoryError`, different ones in each run; the heap kept between series did not grow and the
+  plane reads needed at most 0.3 GiB. With `jvm_heap: 8g` every series was converted, at the same speed. Three
+  changes, all in `convert_file()` (`lmproc/jobs.py`):
+  - *Warning.* Before the series of a file are converted, the length of its OME-XML
+    (`convert.source_ome_xml_length()`; the text is kept for the series, as before) is compared with the largest
+    heap of the JVM (`Runtime.maxMemory()`). When length x 100 bytes is more, `run.log` has one line per file,
+    `WARNING <source file>: the OME-XML of this file has ... characters; ...`, with the expected peak, `jvm_heap`
+    and a suggested value of at least 2 x length x 100 bytes, rounded up to whole GiB (`4g` for the two files; a
+    rule of thumb, `8g` is what was tested). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
+    memory of the computer.
+  - *Message.* A series that fails for Java heap has an `ERROR` line that adds: that the Java heap ran out, the
+    step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
+    `jvm_heap`, the largest heap of the JVM, the length of the OME-XML of the file, and the value to raise
+    `jvm_heap` to, as in the warning. The same text is the `reason` in `<name>.conversion.json`, which is written
+    for such a series with `status: FAILED_JAVA_HEAP` and without `output` (also `error`, `step`, `jvm_heap`,
+    `jvm_max_heap_bytes`, `ome_xml_characters`), so no later step takes the series as converted and the next run
+    converts it and moves this record to `_superseded/`; when the output of an earlier conversion and its record
+    are in place (`--force`), both are left as they are and the `ERROR` line says so.
+  - *One retry.* Before a series is failed for Java heap, the source file is closed, a garbage collection is run
+    (`bf.collect_garbage()`: Python, then `System.gc()`), the file is opened again (a new reader, without the
+    cached OME-XML) and the series is converted once more, in the same run and, with `--jobs N`, in the same
+    worker. `run.log` has a line `RETRY <folder>/<name>: the Java heap ran out during <step> (...); ...`. A
+    series that passes is counted as ok, its `OK` line ends with `(after a retry for Java heap)`, and the
+    summary line names the number, for example `convert: ok 18 (2 after a retry for Java heap), failed 0, ...`;
+    without such a series the summary line is as before. A series is converted at most twice per run. What the
+    first conversion left in the staging folder is moved to `_superseded/`, as for any conversion that starts
+    again, and the outputs after a retry have the same bytes as without one. If the file cannot be opened
+    again, the series not yet converted are failed. The retry helps only when the heap is close to enough; it
+    does not replace a larger `jvm_heap`.
+
+  Not changed: how the metadata is built, the default of `jvm_heap` (`1g`: every job has its own heap, and most
+  files need far less), and that a series which fails with another error has no `<name>.conversion.json` (the
+  message is in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded
+  so and does not start a retry. The test for this error is now one function for the catalogue and the
+  conversion (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
 
 ## 1.2.0 - 2026-12-15
 

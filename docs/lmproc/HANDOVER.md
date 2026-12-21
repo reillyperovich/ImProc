@@ -17,7 +17,7 @@ Read this first. Last updated 2026-12-06.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 559 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+5. Tests: 560 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
    (on Windows 1 is skipped where symbolic links cannot be made): 469 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
@@ -33,7 +33,7 @@ Read this first. Last updated 2026-12-06.
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 3 | combined PDF (skipped without pypdf) |
    | `test_qa_no_flim` | 1 | `qa_full_run` on a run without FLIM |
-   | `test_core_failure_reporting` | 69 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
+   | `test_core_failure_reporting` | 70 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 18 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
    | `test_readback_metadata` | 55 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |

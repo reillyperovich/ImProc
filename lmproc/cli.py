@@ -80,7 +80,78 @@ from .naming import OutputPathTooLong
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
-def collect_versions(repo_dir: str) -> dict:
+GIT_TIMEOUT_S = 20                               # each git call has its own limit
+GIT_CHECK_FOLDERS = ("lmproc", "config/lmproc")  # the folders whose local changes mark the commit as -dirty
+
+
+def _git(repo_dir: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", repo_dir, *args], capture_output=True, text=True, timeout=GIT_TIMEOUT_S)
+
+
+def git_commit_state(repo_dir: str, tree_lmproc: str | None = None) -> dict:
+    """The commit of the checkout and the outcome of the check for local changes in GIT_CHECK_FOLDERS.
+
+    Returns {"git_commit": <short id>, <short id>-dirty or None,
+             "git_check": "clean", "local changes" or "not checked: <reason>",
+             "log": one line for run.log when a commit was read and the check gave no answer, else None}.
+
+    A commit that was read is kept whatever the check does. The check takes no lock in the checkout: the tree
+    ids that git holds for the commit (object lookups) are compared with git_tree_sha() of the folders. Only
+    when they differ, or cannot be compared, git is asked with `git --no-optional-locks status`, which does
+    not write .git/index; it decides, so a file that git ignores is not a local change. A change of line
+    endings alone is not a local change either (git_tree_sha() reads text as LF).
+    tree_lmproc: git_tree_sha() of <repo_dir>/lmproc when the caller has computed it.
+    """
+    state = {"git_commit": None, "git_check": "not checked: no commit was read", "log": None}
+    try:
+        r = _git(repo_dir, "rev-parse", "--short", "HEAD")
+        commit = r.stdout.strip() if r.returncode == 0 else ""
+    except Exception as e:                        # no git, no answer in time
+        state["git_check"] = f"not checked: no commit was read ({type(e).__name__})"
+        return state
+    if not commit:                                # not a git checkout, or no commit yet
+        return state
+    state["git_commit"] = commit
+    try:
+        changed = _git_local_changes(repo_dir, tree_lmproc)
+    except subprocess.TimeoutExpired:
+        reason = f"did not answer within {GIT_TIMEOUT_S} s"
+    except Exception as e:
+        reason = f"failed ({type(e).__name__}: {e})".replace("\n", " ")[:200]
+    else:
+        state["git_check"] = "local changes" if changed else "clean"
+        if changed:
+            state["git_commit"] = commit + "-dirty"
+        return state
+    state["git_check"] = f"not checked: the check for local changes {reason}"
+    state["log"] = (f"git: the check for local changes {reason}; the commit is recorded as read ({commit}); "
+                    "git_tree_lmproc in run_config.used.yaml identifies the code")
+    return state
+
+
+def _git_local_changes(repo_dir: str, tree_lmproc: str | None = None) -> bool:
+    """True when GIT_CHECK_FOLDERS differ from the commit. Raises when git gives no answer."""
+    try:
+        r = _git(repo_dir, "rev-parse", *("HEAD:./" + f for f in GIT_CHECK_FOLDERS))
+        in_commit = r.stdout.split() if r.returncode == 0 else []
+        if len(in_commit) == len(GIT_CHECK_FOLDERS):
+            here = [tree_lmproc if f == "lmproc" and tree_lmproc else git_tree_sha(os.path.join(repo_dir, *f.split("/")))
+                    for f in GIT_CHECK_FOLDERS]
+            if here == in_commit:
+                return False
+    except subprocess.TimeoutExpired:
+        raise
+    except Exception:                             # the comparison cannot be made: git decides below
+        pass
+    r = _git(repo_dir, "--no-optional-locks", "status", "--porcelain", "--", *GIT_CHECK_FOLDERS)
+    if r.returncode != 0:
+        raise RuntimeError(f"git status: exit code {r.returncode}: {r.stderr.strip()}")
+    return bool(r.stdout.strip())
+
+
+def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
+    """Versions of the run. git_state: when given, it receives "git_check" and "log" of git_commit_state();
+    these are not part of the versions, which are written into outputs that must not vary between runs."""
     from .bf import bf_version
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
@@ -96,21 +167,16 @@ def collect_versions(repo_dir: str) -> dict:
         v["java"] = str(java.lang.System.getProperty("java.version"))
     except Exception:
         pass
-    try:
-        v["git_commit"] = subprocess.run(["git", "-C", repo_dir, "rev-parse", "--short", "HEAD"],
-                                         capture_output=True, text=True, timeout=20).stdout.strip() or None
-        dirty = subprocess.run(["git", "-C", repo_dir, "status", "--porcelain", "--", "lmproc",
-                                os.path.join("config", "lmproc")],
-                               capture_output=True, text=True, timeout=20).stdout.strip()
-        if dirty and v["git_commit"]:
-            v["git_commit"] += "-dirty"
-    except Exception:
-        v["git_commit"] = None
     # Content hash of the code, computed exactly as git computes a tree id
     # (text normalised to LF, as .gitattributes stores it). It equals
     # `git rev-parse <commit>:lmproc` for the commit holding this code, so a run
     # is tied to its code without needing a git checkout.
-    v["git_tree_lmproc"] = git_tree_sha(os.path.join(repo_dir, "lmproc"))
+    tree = git_tree_sha(os.path.join(repo_dir, "lmproc"))
+    state = git_commit_state(repo_dir, tree)
+    v["git_commit"] = state["git_commit"]
+    v["git_tree_lmproc"] = tree
+    if git_state is not None:
+        git_state.update(git_check=state["git_check"], log=state["log"])
     return v
 
 
@@ -216,9 +282,12 @@ def main(argv=None):
         archive_previous_tables(wd)
         from .bf import start_jvm
         start_jvm(cfg.get("jvm_heap", "1g"))
-        versions = collect_versions(repo)
+        git_state = {}
+        versions = collect_versions(repo, git_state)
         with open(os.path.join(wd, "run_config.used.yaml"), "w", encoding="utf8") as fh:
-            yaml.safe_dump({"config": cfg, "versions": versions, "argv": sys.argv}, fh, sort_keys=False)
+            yaml.safe_dump({"config": cfg, "versions": versions, "argv": sys.argv,
+                            "git_check": git_state.get("git_check", "not checked: no outcome was reported")},
+                           fh, sort_keys=False)
     except Exception as e:
         msg = f"lmproc: could not start, nothing was run: {type(e).__name__}: {e}".replace("\n", " ")[:500]
         print(msg, file=sys.stderr)
@@ -226,6 +295,8 @@ def main(argv=None):
         logf.close()
         return 2
     log("lmproc", versions.get("lmproc"), "git", versions.get("git_commit"), "Bio-Formats", versions.get("bioformats"))
+    if git_state.get("log"):
+        log(git_state["log"])
     log("identical bytes: " + ("on (--identical-bytes or IMPROC_IDENTICAL_BYTES=1): the record embedded in outputs "
                                "holds no run id or time"
                                if same_bytes else "off: the record embedded in outputs carries the run id and time"))

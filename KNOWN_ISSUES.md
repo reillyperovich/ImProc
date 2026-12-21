@@ -378,26 +378,56 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
   a run that reported a stopped worker.
 
-#### 45. LmProc `convert`: a series that runs out of Java heap fails with a message that does not say what to change
+#### 44. LmProc: the git commit is lost when the check for local changes is slow, and `.git/index.lock` can be left
 
-- What happens: `convert` builds the metadata of each series from the OME-XML of the whole source file, and
-  reads and checks the planes through the same Java virtual machine, whose heap is limited by `jvm_heap`
-  (`1g` in the template). With large files that hold many series or much metadata (seen with two `.lif`
-  files of about 8 GB and 21 GB with FLIM data) the heap can run out during one series
-  (`java.lang.OutOfMemoryError: Java heap space`). Whether it does depends on what else the heap holds at that
-  moment, so two runs of the same file can fail different series. The series was not tried again.
+- What happens: at its start a run reads the commit of the checkout (`git rev-parse --short HEAD`) and then checks
+  `lmproc/` and `config/lmproc/` for local changes with `git status --porcelain`, each with a limit of 20 s. On a
+  slow file system (seen on a parallel cluster file system, on the first run after the checkout was made)
+  `git status` can take longer. The commit that was already read is then thrown away, and the `git status`
+  process is stopped while it holds the lock it takes to refresh the index.
+- What the user sees: `git None` in the first line of the run in `run.log`, and `"git_commit": null` in the record
+  of every OME-TIFF, `conversion.json`, PNG and in the report summary. Two runs of one version on the same
+  sources with `--identical-bytes` can so write different bytes, depending only on how fast git answered.
+  `git_tree_lmproc` in `run_config.used.yaml` still identifies the code. A file `.git/index.lock` can be left in
+  the checkout; later git commands that write the index (checkout, pull, commit, stash) then stop with
+  "Unable to create '.../.git/index.lock': File exists".
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: on a slow file system, run `git -C <checkout> status` once before the run. After a run that
+  recorded `git None`, delete a stale `.git/index.lock` once no git process is running.
+- Fixed for the next release: a commit that was read is always recorded, and the check for local changes takes no
+  lock and does not write the index; when it fails or gives no answer in time, `run.log` and `git_check` in
+  `run_config.used.yaml` say that it was not made (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
+#### 45. LmProc `convert`: series of a file with much metadata run out of Java heap, with no warning and no advice
+
+- What happens: `convert` builds the metadata of each series from the OME-XML of the whole source file, inside
+  the Java virtual machine, whose heap is limited by `jvm_heap` (`1g` in the template). The peak of this step
+  is about 50 to 110 bytes of heap per character of that OME-XML. Seen with two `.lif` files with FLIM data,
+  of about 8 GB and 21 GB, each with about 1000 series and 21.1 and 18.4 million characters of OME-XML: the
+  step alone needs 0.8 to 1.9 GiB, so with `jvm_heap: 1g` the heap ran out during some series
+  (`java.lang.OutOfMemoryError: Java heap space`; 12 of 18 and 2 of 19 series in two runs). Whether a series
+  fails depends on what else the heap holds at that moment, so two runs of the same file fail different
+  series, with one job and with `--jobs N` alike. The heap kept between series does not grow, and reading the
+  planes needs little (at most 0.3 GiB here). The series was not tried again.
 - What the user sees: `ERROR <name>: ... java.lang.OutOfMemoryError: Java heap space` in `run.log`, the series
-  counted as failed and exit code 1, which is right. The line names neither `jvm_heap` nor the step that ran,
-  so it does not say what to change. The other series are correct. No wrong output is written.
+  counted as failed and exit code 1, which is right. Nothing warns before the run, and the line names neither
+  `jvm_heap` nor the step that ran, so it does not say what to change. The other series are correct. No wrong
+  output is written.
 - Present in 1.2.0 and earlier (check); found after 1.2.0.
-- Until fixed: raise `jvm_heap` (a few GB for files of several GB with many series or large metadata) and run
-  again; the run converts the series that failed. With `--jobs N`, keep N times `jvm_heap` within the memory
-  of the computer.
-- Fixed for the next release: the series is converted once more in the same run after the source file was
-  closed and opened again, and a series that fails again has a line in `run.log` and a `reason` in
-  `<name>.conversion.json` (`status: FAILED_JAVA_HEAP`) that name the Java heap, `jvm_heap`, the largest heap
-  of the Java virtual machine, the step and what to do (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
-  What remains: a series that does not fit the heap fails as before; raise `jvm_heap`.
+- Until fixed: set `jvm_heap` to at least 2 x (characters of the OME-XML of the file) x 100 bytes, and run
+  again; the run converts the series that failed. This is a rule of thumb. For a `.lif` of about 1000 series
+  with 18 to 21 million characters, `8g` was tested: it converted every series at the same speed, with about
+  3.7 GiB more peak memory per process. With `--jobs N`, keep N times that memory within the memory of the
+  computer.
+- Fixed for the next release: before the series of a file are converted, a `WARNING` line in `run.log` names
+  the file, the length of its OME-XML, the expected peak, `jvm_heap` and a suggested value, when length x 100
+  bytes is more than the largest heap of the Java virtual machine. A series that runs out of heap is converted
+  once more in the same run after the source file was closed and opened again. A series that fails again has a
+  line in `run.log` and a `reason` in `<name>.conversion.json` (`status: FAILED_JAVA_HEAP`) that name the Java
+  heap, `jvm_heap`, the largest heap, the length of the OME-XML, the step and the value to raise `jvm_heap` to
+  (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)). What remains: the default stays `1g`, and a file whose
+  metadata does not fit the heap fails as before until `jvm_heap` is raised; the retry helps only when the
+  heap is close to enough.
 
 ### vEmProc (volume EM)
 
@@ -452,6 +482,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
+
+#### 43. `python -m improc verify <folder>` does not check the files that only an earlier run's manifest lists
+
+- What happens: a run writes one `improc_manifest.json` per output folder, listing only the files that this run
+  created or changed, and moves the manifest that was there to `_superseded/`. `python -m improc verify <folder>`
+  checks the current manifests only. After a run that rewrote only some outputs of a folder, the outputs that an
+  earlier run wrote are therefore not checked. With LmProc `convert` this is the usual case after a re-run: the
+  series counted as "already done" are listed only in the superseded manifest, and a re-run that only writes the
+  SHA-256 into records of 1.2.0 (entry 38) leaves a current manifest without any OME-TIFF.
+- What the user sees: `verify` prints "OK" and ends with exit code 0 although an OME-TIFF, `proj.npz` or table of
+  the folder that no current manifest lists has changed or is missing. The lines show it only indirectly: the
+  number of files after "manifest ..." is smaller than the number of outputs, and the summary ends with
+  "N superseded manifest(s) not checked (--include-superseded)".
+- Present since 1.2.0; found after 1.2.0.
+- Until fixed: run `python -m improc verify <folder> --include-superseded` and read the lines of the superseded
+  manifests. A file that a later run replaced is reported there as CHANGED too; compare such a line with the
+  current manifest, which lists the new file.
+- Fixed for the next release: given a folder, `verify` checks every file that any manifest below it lists, once,
+  against the newest manifest that lists it, and says how many files were checked against an earlier run's
+  manifest (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md); [docs/PROVENANCE.md](docs/PROVENANCE.md),
+  "Checking a folder").
 
 ## Closed in this release
 

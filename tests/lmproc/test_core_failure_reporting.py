@@ -976,6 +976,43 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         self.assertEqual(calls, [])
         self.assertFalse([x for x in logs if "ACCEPTED AS DONE" in x], logs)     # said once, when it was recorded
 
+    def test_after_the_rerun_improc_verify_still_checks_the_output(self):
+        """The re-run rewrites the record only, so its manifest lists no OME-TIFF; the manifest of the converting
+        run is moved to _superseded. `python -m improc verify <output_root>` checks the OME-TIFF against it."""
+        from improc import cli as improc_cli
+        from improc import provenance as pv
+
+        def verify():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = improc_cli.main(["verify", self.tmp])
+            return code, out.getvalue()
+
+        self.write_manifest()
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.tmp])
+        failed, logs, calls = self.run_convert_step(cfg=dict(CONVERT_CFG, output_root=self.tmp))
+        self.assertEqual((calls, failed["convert"]), ([], 0))
+        self.assertTrue([x for x in logs if "ACCEPTED AS DONE" in x], logs)
+        written = pv.write_run_manifests([self.tmp], before, "lmproc", "convert")
+        self.assertEqual(written.failed, [])
+        with open(os.path.join(self.tmp, "improc_manifest.json"), encoding="utf8") as fh:
+            listed = [e["path"] for e in json.load(fh)["files"]]
+        self.assertIn(os.path.relpath(self.record_path, self.tmp).replace(os.sep, "/"), listed)
+        self.assertFalse([x for x in listed if x.endswith(".ome.tif")], listed)   # the new manifest: no OME-TIFF
+        code, said = verify()
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, r"manifest _superseded/\S+__improc_manifest\.json: 1 of 2 files checked "
+                               r"\(listed in no newer manifest\) \(1 data, 0 run-record\)")
+        self.assertIn("; 1 file(s) checked against an earlier run's manifest", said)
+        self.assertNotIn("CHANGED", said)
+        self.flip_one_byte()                                             # in place, the size is the same
+        code, said = verify()
+        self.assertEqual(code, 1, said)
+        changed = [ln for ln in said.splitlines() if ln.strip().startswith(("CHANGED", "MISSING"))]
+        self.assertEqual(len(changed), 1, said)
+        self.assertRegex(changed[0], r"CHANGED\s+data\s+\S*img\.ome\.tif$")
+
     def test_rerun_converts_a_changed_output_again(self):
         self.write_manifest()
         self.flip_one_byte()
