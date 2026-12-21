@@ -178,6 +178,15 @@ def source_ome_xml(src: Source, service):
     return xml
 
 
+def source_ome_xml_length(src: Source) -> int:
+    """Number of characters of the OME-XML of the whole open file (source_ome_xml(); the text is made here if it
+    was not yet, and kept for the series). The heap that single_image_metadata() needs grows with it."""
+    from loci.common.services import ServiceFactory
+    from loci.formats.services import OMEXMLService
+    xml = source_ome_xml(src, ServiceFactory().getInstance(OMEXMLService))
+    return int(xml.length()) if hasattr(xml, "length") else len(xml)
+
+
 def single_image_metadata(src: Source, s: int):
     """Copy of the reader's OME-XML holding only Image `s` (as Image 0)."""
     from loci.common.services import ServiceFactory
@@ -422,12 +431,12 @@ STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 
 
 def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm_heap, jvm_max_heap_bytes: int,
-                              versions: dict) -> str:
+                              versions: dict, ome_xml_characters=None) -> str:
     """Write <name>.conversion.json for a series that was not converted because the Java heap ran out, and return
     "written" or "kept".
 
     The record has status STATUS_FAILED_JAVA_HEAP and "reason" (what ran out, the step, jvm_heap, the largest heap
-    of the JVM and what to do); it has no "output", so no step takes the series as converted and the next run
+    of the JVM, the length of the OME-XML of the file and what to do); it has no "output", so no step takes the series as converted and the next run
     converts it. An earlier record is moved to _superseded/ first. "kept": the output of an earlier conversion is
     under its name together with its record; both are left as they are (as for every other error of a
     conversion), and nothing is written."""
@@ -440,6 +449,7 @@ def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm
     write_json_atomic(path, {
         "status": STATUS_FAILED_JAVA_HEAP, "reason": reason, "error": error, "step": step,
         "jvm_heap": jvm_heap, "jvm_max_heap_bytes": int(jvm_max_heap_bytes) or None,
+        "ome_xml_characters": ome_xml_characters,
         "failed_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "source": row["path"], "source_series": int(row["series"]), "versions": versions,
     }, indent=1, default=str)
