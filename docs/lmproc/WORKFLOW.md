@@ -79,7 +79,12 @@ failed series counted by `report`; a member of a display group that cannot be re
 exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
 requested step ran and no item failed or was left unverified. Every run writes `<work_dir>/run_config.used.yaml` (configuration,
 command line, software versions, `git_commit`, `git_tree_lmproc`) and appends everything it prints to
-`<work_dir>/run.log`. At the end it writes `improc_manifest.json` into `work_dir`, `output_root` and
+`<work_dir>/run.log`. `git_commit` is the commit of the checkout, with `-dirty` when `lmproc/` or `config/lmproc/`
+differ from it (a file that git ignores does not count, nor does a difference of line endings alone), and `None`
+without git or outside a checkout. The check for local changes takes no lock in the checkout and does not write
+`.git/index`; its outcome is the top-level key `git_check` of `run_config.used.yaml` (`clean`, `local changes` or
+`not checked: <reason>`). When the check fails or gives no answer in time, the commit is recorded as read, without
+`-dirty`, and `run.log` says so in one line (known issue 44). At the end it writes `improc_manifest.json` into `work_dir`, `output_root` and
 `analysis.output_root`, listing every file it created or changed there with its SHA-256 and class; a manifest that
 cannot be written ends the run with exit code 1 (since 1.2.0), and `python -m improc verify <folder>` checks a folder
 later ([PROVENANCE.md](../PROVENANCE.md)). Give it `output_root`: it checks every manifest below the folder, so with
@@ -95,7 +100,9 @@ settings and the same folders write the same bytes into every file of class `dat
 `--jobs` are; the
 run records
 (`run.log`, `run_config.used.yaml`, `source_hashes.csv`, `conversion_log.csv`, `<name>.conversion.json`, which holds
-the conversion time) differ by design. The OME-TIFF's `UUID` is derived from the source's SHA-256, the series and the
+the conversion time) differ by design. The record still holds the software versions and `git_commit`, so the
+same bytes need the same commit and the same answer of the check for local changes (`git_check` above); a check
+that was not made records the commit without `-dirty`. The OME-TIFF's `UUID` is derived from the source's SHA-256, the series and the
 version (since 1.2.0; random before).
 
 Environment variables: `LMPROC_BF_JAR` (path of `bioformats_package.jar`) and `LMPROC_JVM` (path of the JVM library)

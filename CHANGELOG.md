@@ -304,6 +304,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function, in one of which a series was read again alone). A plane that does not fit the heap when it is read alone still cannot be read; raise `jvm_heap`.
   Measured on the 14 series: one thread 386 to 448 s, 8 threads 292 to 387 s. No setting was added and no
   default changed. Tests: `tests/lmproc/test_catalog_formats.py` (`TestDecodedHashWithinTheJavaHeap`).
+- **LmProc keeps the git commit when the check for local changes fails or is slow, and takes no index lock**
+  (known issue 44). Up to 1.2.0 the commit was read and `git status --porcelain -- lmproc config/lmproc` was run
+  inside one `try`, each with a limit of 20 s. When `git status` took longer (seen on a slow file system, on the
+  first run after the checkout was made), the commit already read was thrown away: every output recorded
+  `"git_commit": null` and `run.log` said `git None`, so two runs with `--identical-bytes` could differ only by how
+  fast git answered; and the stopped `git status` could leave `.git/index.lock` in the checkout. Now
+  (`lmproc.cli.git_commit_state`) a commit that was read is always recorded. The check for local changes compares
+  the tree ids that git holds for the commit (`git rev-parse HEAD:lmproc HEAD:config/lmproc`, object lookups
+  without a lock or a scan of the working tree) with `git_tree_sha()` of the two folders; equal ids mean no local
+  change. Only when they differ or cannot be compared is git asked, with
+  `git --no-optional-locks status --porcelain`, which does not write `.git/index`; a plain `git status` is no
+  longer run. What counts as a local change is as before: a file that git ignores does not, because `git status`
+  decides when the ids differ.   A difference of line endings alone (CRLF for LF) is no longer a local
+    change, whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not
+    asked. Each git call keeps its own limit of 20 s. When the check fails or gives
+  no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
+  names `git_tree_lmproc`. `run_config.used.yaml` gains the top-level key `git_check` (`clean`, `local changes`
+  or `not checked: <reason>`); `versions` and the record have no new key, and `git_tree_lmproc` is unchanged.
+  Without git or outside a checkout `git_commit` stays `None`, as before. Tests:
+  `tests/lmproc/test_collect_versions.py` (22 tests).
 
 ## 1.2.0 - 2026-12-15
 
