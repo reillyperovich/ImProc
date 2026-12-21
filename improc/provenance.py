@@ -1038,25 +1038,38 @@ def check_manifest(path, base=None) -> list[dict]:
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
     archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
+    out = []
+    for e in manifest_entries(path)[1]:
+        p = root / e["path"]
+        if archived is not None and (archived / e["path"]).is_file():
+            p = archived / e["path"]
+        out.append(check_entry(p, e))
+    return out
+
+
+def manifest_entries(path) -> tuple[dict, list]:
+    """(the manifest as read, its list of file entries). Raises as check_manifest() does for a file that cannot
+    be read, is not a manifest, or lists no file."""
+    path = Path(path)
     doc = json.loads(path.read_text(encoding="utf-8"))
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, list):
         raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)")
     if not files:
         raise ValueError(f"{path.name} lists no file: nothing to check (ImProc never writes an empty manifest)")
-    out = []
-    for e in files:
-        p = root / e["path"]
-        if archived is not None and (archived / e["path"]).is_file():
-            p = archived / e["path"]
-        if not p.is_file():
-            st = "missing"
-        elif p.stat().st_size != e["size"] or file_sha256(p) != e["sha256"]:
-            st = "changed"
-        else:
-            st = "same"
-        out.append({"path": e["path"], "class": e.get("class") or output_class(e["path"]), "status": st})
-    return out
+    return doc, files
+
+
+def check_entry(file, entry: dict) -> dict:
+    """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest()."""
+    p = Path(file)
+    if not p.is_file():
+        st = "missing"
+    elif p.stat().st_size != entry["size"] or file_sha256(p) != entry["sha256"]:
+        st = "changed"
+    else:
+        st = "same"
+    return {"path": entry["path"], "class": entry.get("class") or output_class(entry["path"]), "status": st}
 
 
 def verify_manifest(path, base=None) -> list[str]:

@@ -115,6 +115,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `TestResumeChecksTheOutput`).
 
 ### Fixed
+- **`python -m improc verify <folder>` checks every output that the manifests of the folder describe** (known
+  issue 43). A run lists in `improc_manifest.json` only the files it created or changed and moves the previous
+  manifest to `_superseded/`; `verify` checked the current manifests only. After a run that rewrote only some
+  outputs (an LmProc `convert` re-run with series "already done", or one that only wrote the SHA-256 into records
+  of 1.2.0), the outputs of the earlier run were not checked and the command printed "OK" with exit code 0, also
+  when one of them had changed. Given a folder, without `--include-superseded`, each file that any manifest below
+  the folder lists is now checked once, against the newest manifest that lists it (`improc.cli.earlier_entries`):
+  a current manifest is newer than every superseded one; the superseded manifests of one output folder are ordered
+  by `run.created_utc`, or, if one of them has none, by the UTC time in the file or folder name. Paths are
+  resolved against the output folder of their manifest (`improc.provenance.manifest_base`), so nested output
+  folders do not mix. A file whose newest entry is in a superseded manifest is checked as it lies in the folder,
+  never against an archived copy in `_superseded/<UTC time>/`, with the class of that entry. A file that a later
+  run replaced, and lists, is checked against the later manifest only. What the command prints, changed:
+  - each superseded manifest that supplied a file has a line `manifest <path>: N of M files checked (listed in no
+    newer manifest) (x data, y run-record)`, followed by its differences;
+  - the summary counts these manifests and files and, when there are any, gains the clause `; K file(s) checked
+    against an earlier run's manifest`;
+  - `N superseded manifest(s) not checked (--include-superseded)` counts only the superseded manifests that
+    supplied no file;
+  - a superseded manifest that cannot be read, or lists no file, ends the command with exit code 2, as a current
+    one does (up to 1.2.0 it was not opened without `--include-superseded`);
+  - a folder that holds superseded manifests only is checked (up to 1.2.0: exit code 2, "no improc_manifest.json
+    below ... (N superseded manifest(s) left out; add --include-superseded)").
+
+  Unchanged: the exit codes, `--include-superseded` (every manifest in full, in its own right), a manifest file
+  given directly, and everything a run writes (the manifest format and the files it lists), so folders written by
+  1.2.0 are covered. `improc.provenance.check_manifest` is now made of `manifest_entries` and `check_entry`, with
+  the same result. Tests: `tests/improc/test_run_record.py` (`TestVerifyCommand`, 10 new tests; all 10 fail with
+  the code of 1.2.0) and `tests/lmproc/test_core_failure_reporting.py`
+  (`test_after_the_rerun_improc_verify_still_checks_the_output`).
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**
   (known issue 38). Up to 1.2.0 a re-run compared only the size of the output with `output_bytes` in
   `conversion.json`: an OME-TIFF in which one byte had changed without a change of size was counted under
