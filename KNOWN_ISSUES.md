@@ -378,6 +378,26 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
   a run that reported a stopped worker.
 
+#### 44. LmProc: the git commit is lost when the check for local changes is slow, and `.git/index.lock` can be left
+
+- What happens: at its start a run reads the commit of the checkout (`git rev-parse --short HEAD`) and then checks
+  `lmproc/` and `config/lmproc/` for local changes with `git status --porcelain`, each with a limit of 20 s. On a
+  slow file system (seen on a parallel cluster file system, on the first run after the checkout was made)
+  `git status` can take longer. The commit that was already read is then thrown away, and the `git status`
+  process is stopped while it holds the lock it takes to refresh the index.
+- What the user sees: `git None` in the first line of the run in `run.log`, and `"git_commit": null` in the record
+  of every OME-TIFF, `conversion.json`, PNG and in the report summary. Two runs of one version on the same
+  sources with `--identical-bytes` can so write different bytes, depending only on how fast git answered.
+  `git_tree_lmproc` in `run_config.used.yaml` still identifies the code. A file `.git/index.lock` can be left in
+  the checkout; later git commands that write the index (checkout, pull, commit, stash) then stop with
+  "Unable to create '.../.git/index.lock': File exists".
+- Present since 1.0.0; found after 1.2.0.
+- Until fixed: on a slow file system, run `git -C <checkout> status` once before the run. After a run that
+  recorded `git None`, delete a stale `.git/index.lock` once no git process is running.
+- Fixed for the next release: a commit that was read is always recorded, and the check for local changes takes no
+  lock and does not write the index; when it fails or gives no answer in time, `run.log` and `git_check` in
+  `run_config.used.yaml` say that it was not made (under "Unreleased" in [CHANGELOG.md](CHANGELOG.md)).
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
