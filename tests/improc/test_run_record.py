@@ -34,7 +34,7 @@ installed)
       folders, also when both list the file, a missing file, the archived layout, a manifest without
       run.created_utc, a folder with superseded manifests only, an unreadable superseded manifest); a file that a
       later run replaced is reported only with --include-superseded, which checks every superseded manifest in
-      full; so is <base>.FAILED.ome.tif once a newer manifest lists <base>.ome.tif, and nothing else that is
+      full; so is _failed/<base>.ome.tif (1.3.0: <base>.FAILED.ome.tif) once a newer manifest lists <base>.ome.tif, and nothing else that is
       missing or changed is hidden by that;
     * a manifest that cannot be written: write_run_manifests returns it in `.failed` (and still writes the
       others).
@@ -661,84 +661,97 @@ class TestVerifyCommand(Isolated):
         self.assertEqual(self.flagged(so), ["tif/a.ome.tif"], so)
         self.assertIn("0 data file(s) changed, 1 missing", so)
 
-    BAD, GOOD, REC = "s/tif/x.FAILED.ome.tif", "s/tif/x.ome.tif", "s/meta/x.conversion.json"
+    BAD, GOOD, REC = "s/tif/_failed/x.ome.tif", "s/tif/x.ome.tif", "s/meta/x.conversion.json"
+    BAD_1_3_0 = "s/tif/x.FAILED.ome.tif"
+
+    def for_both_names(self):
+        """Yields once for each name of a failed file: that of 1.3.0 and earlier, and the present one."""
+        for self.BAD in (self.BAD_1_3_0, type(self).BAD):
+            shutil.rmtree(self.dir / "out", ignore_errors=True)
+            yield self.BAD
 
     def failed_then_converted(self) -> Path:
-        """What LmProc `convert` leaves: run 1 writes x.FAILED.ome.tif (a check failed), its record and y; run 2
-        converts x again, moves the failed file to tif/_superseded/ and writes x.ome.tif and its record."""
+        """What LmProc `convert` leaves: run 1 writes the failed file of x (a check failed), its record and y; run 2
+        converts x again, moves the failed file to _superseded/ beside it and writes x.ome.tif and its record."""
         out = self.dir / "out"
         self.later_run(out, {self.BAD: b"bad" * 30, self.REC: b"failed", "s/tif/y.ome.tif": b"Y" * 90},
                        created="2030-01-01T00:00:00+00:00")
-        aside = out / "s/tif/_superseded" / "20300102T000000Z__x.FAILED.ome.tif"
+        aside = (out / self.BAD).parent / "_superseded" / ("20300102T000000Z__" + Path(self.BAD).name)
         aside.parent.mkdir()
         (out / self.BAD).rename(aside)
         self.later_run(out, {self.GOOD: b"good" * 30, self.REC: b"ok"}, created="2030-01-02T00:00:00+00:00")
         return out
 
     def test_failed_conversion_converted_by_a_later_run_is_not_missing(self):
-        out = self.failed_then_converted()
-        code, so, se = verify_cli(out)
-        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
-        self.assertIn("1 of 3 files checked (listed in no newer manifest) (1 data, 0 run-record)", so)       # y
-        self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")     # both manifests superseded
-        code, so, se = verify_cli(out)
-        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
-        code, so, _ = verify_cli(out, "--include-superseded")           # the first manifest in its own right
-        self.assertEqual((code, self.flagged(so)), (1, [self.REC, self.BAD]), so)
+        for _ in self.for_both_names():
+            out = self.failed_then_converted()
+            code, so, se = verify_cli(out)
+            self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+            self.assertIn("1 of 3 files checked (listed in no newer manifest) (1 data, 0 run-record)", so)       # y
+            self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")     # both manifests superseded
+            code, so, se = verify_cli(out)
+            self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+            code, so, _ = verify_cli(out, "--include-superseded")           # the first manifest in its own right
+            self.assertEqual((code, self.flagged(so)), (1, [self.REC, self.BAD]), so)
 
     def test_replaced_failed_conversion_hides_no_missing_or_changed_file(self):
         """The good file and every other file are still checked, with the good file in the current manifest and in
         a superseded one; a failed file that is still in its place is checked too."""
-        for later in (False, True):
-            for path, change in ((self.GOOD, None), (self.GOOD, b"GOOD" * 30), (self.GOOD, b"g"),
-                                 ("s/tif/y.ome.tif", None), ("s/tif/y.ome.tif", b"Z" * 90), (self.BAD, b"BAD" * 30)):
-                with self.subTest(later=later, path=path, change=change):
-                    out = self.failed_then_converted()
-                    if later:
-                        self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")
-                    self.assertEqual(verify_cli(out)[0], 0)
-                    if change is None:
-                        (out / path).unlink()
-                    else:
-                        (out / path).write_bytes(change)
-                    code, so, _ = verify_cli(out)
-                    self.assertEqual((code, self.flagged(so)), (1, [path]), so)
-                    self.assertIn("MISSING" if change is None else "CHANGED", so)
-                    shutil.rmtree(out)
+        for _ in self.for_both_names():
+            for later in (False, True):
+                for path, change in ((self.GOOD, None), (self.GOOD, b"GOOD" * 30), (self.GOOD, b"g"),
+                                     ("s/tif/y.ome.tif", None), ("s/tif/y.ome.tif", b"Z" * 90), (self.BAD, b"BAD" * 30)):
+                    with self.subTest(later=later, path=path, change=change):
+                        out = self.failed_then_converted()
+                        if later:
+                            self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")
+                        self.assertEqual(verify_cli(out)[0], 0)
+                        if change is None:
+                            (out / path).unlink()
+                        else:
+                            (out / path).write_bytes(change)
+                        code, so, _ = verify_cli(out)
+                        self.assertEqual((code, self.flagged(so)), (1, [path]), so)
+                        self.assertIn("MISSING" if change is None else "CHANGED", so)
+                        shutil.rmtree(out)
 
     def test_failed_conversion_that_nothing_replaced_is_missing(self):
-        """x.FAILED.ome.tif is gone and no NEWER manifest lists x.ome.tif: none lists it, only an older one does
+        """The failed file is gone and no NEWER manifest lists x.ome.tif: none lists it, only an older one does
         (converted, then failed when it was converted again), or a newer one lists it in another folder. Or
         nothing shows that it was a failed conversion of x: a source named "x.FAILED" that converted well gives the
-        same file name, with a record of its own, also beside a failed conversion of a source named "x"."""
-        out = self.dir / "out"
-        bad = {self.BAD: b"b", self.REC: b"failed"}
-        own = {self.BAD: b"b", "s/meta/x.FAILED.conversion.json": b"ok"}
-        cases = {"no good file": [bad, {"t.csv": b"1"}],
-                 "good file is older": [{self.GOOD: b"g"}, bad, {"t.csv": b"1"}],
-                 "good file of another folder": [bad, {"r/tif/x.ome.tif": b"g"}],
-                 "good file of another name": [bad, {"s/tif/x2.ome.tif": b"g"}],
-                 "no record": [{self.BAD: b"b"}, {self.GOOD: b"g"}],
-                 "a source named x.FAILED": [own, {self.GOOD: b"g", self.REC: b"ok"}],
-                 "sources named x and x.FAILED": [{**own, self.REC: b"failed"}, {self.GOOD: b"g", self.REC: b"ok"}]}
-        for name, runs in cases.items():
-            with self.subTest(name):
-                for day, files in enumerate(runs, 1):
-                    self.later_run(out, files, created=f"2030-01-0{day}T00:00:00+00:00")
-                (out / self.BAD).unlink()
-                code, so, _ = verify_cli(out)
-                self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
-                shutil.rmtree(out)
+        file name of 1.3.0, with a record of its own, also beside a failed conversion of a source named "x"."""
+        for _ in self.for_both_names():
+            out = self.dir / "out"
+            bad = {self.BAD: b"b", self.REC: b"failed"}
+            own = {self.BAD: b"b", "s/meta/x.FAILED.conversion.json": b"ok"}
+            cases = {"no good file": [bad, {"t.csv": b"1"}],
+                     "good file is older": [{self.GOOD: b"g"}, bad, {"t.csv": b"1"}],
+                     "good file of another folder": [bad, {"r/tif/x.ome.tif": b"g"}],
+                     "good file of another name": [bad, {"s/tif/x2.ome.tif": b"g"}],
+                     "no record": [{self.BAD: b"b"}, {self.GOOD: b"g"}],
+                     "a source named x.FAILED": [own, {self.GOOD: b"g", self.REC: b"ok"}]}
+            if self.BAD == self.BAD_1_3_0:             # the present name is never that of another source
+                cases["sources named x and x.FAILED"] = [{**own, self.REC: b"failed"},
+                                                         {self.GOOD: b"g", self.REC: b"ok"}]
+            for name, runs in cases.items():
+                with self.subTest(name):
+                    for day, files in enumerate(runs, 1):
+                        self.later_run(out, files, created=f"2030-01-0{day}T00:00:00+00:00")
+                    (out / self.BAD).unlink()
+                    code, so, _ = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
+                    shutil.rmtree(out)
 
     def test_good_file_replaced_by_a_failed_conversion_is_missing(self):
         """The other way round: the file that passed was moved aside and a failed one lies in its place. The folder
         no longer holds the verified output, so that is reported."""
-        out = self.dir / "out"
-        self.later_run(out, {self.GOOD: b"g"}, created="2030-01-01T00:00:00+00:00")
-        (out / self.GOOD).unlink()
-        self.later_run(out, {self.BAD: b"b"}, created="2030-01-02T00:00:00+00:00")
-        code, so, _ = verify_cli(out)
-        self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
+        for _ in self.for_both_names():
+            out = self.dir / "out"
+            self.later_run(out, {self.GOOD: b"g"}, created="2030-01-01T00:00:00+00:00")
+            (out / self.GOOD).unlink()
+            self.later_run(out, {self.BAD: b"b"}, created="2030-01-02T00:00:00+00:00")
+            code, so, _ = verify_cli(out)
+            self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
 
     def test_file_listed_from_two_nested_output_folders_newest_manifest_wins(self):
         """in/x is written by a run into the outer folder and later by a run into the inner one; then both folders

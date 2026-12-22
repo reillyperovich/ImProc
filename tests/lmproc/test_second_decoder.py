@@ -538,7 +538,7 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         other[1, 0, 5, 6] += 1                                    # plane (z 1, c 0, t 0)
         rep = self.convert("disagree", other)
         self.assertEqual(rep["status"], "FAILED_VERIFICATION")
-        self.assertTrue(rep["output"].endswith("disagree.FAILED.ome.tif"))
+        self.assertTrue(rep["output"].endswith(os.path.join("_failed", "disagree.ome.tif")))
         sd = rep["verification"]["second_decoder"]
         self.assertEqual((sd["status"], sd["passed"], sd["n_mismatched"]), ("MISMATCH", False, 1))
         bad = sd["mismatched_planes"][0]

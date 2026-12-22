@@ -62,7 +62,7 @@ For every series with action == 'convert' in catalog_series.csv:
        written; the scale bar uses it). Recorded as "pixel_size_check".
     The comparison functions of a., b., e. and f. are in lmproc/verify.py (moved
     there after 1.1.0); this module imports them under the same names.
-    A failure renames the output *.FAILED.ome.tif, and a file that an
+    A failure puts the output into tif/_failed/, and a file that an
     earlier conversion left under the good name is moved to _superseded/,
     so the good name never holds a file whose current record says FAILED.
  4. PROJECTIONS for STEP 3 are accumulated in the same pass (no second read):
@@ -133,6 +133,32 @@ def move_aside(path: str):
     dst = os.path.join(d, dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "__" + os.path.basename(path))
     os.replace(path, dst)
     return dst
+
+
+def failed_path(out_tif: str) -> str:
+    """Where the file of a series that fails a check goes: tif/_failed/<base>.ome.tif. A folder of its own, because a
+    name in tif/ can be that of another source: up to 1.3.0 the file was tif/<base>.FAILED.ome.tif, which is the
+    output of a source file called <base>.FAILED (KNOWN_ISSUES 53)."""
+    return os.path.join(os.path.dirname(out_tif), "_failed", os.path.basename(out_tif))
+
+
+def failed_path_1_3_0(row: dict) -> str | None:
+    """The file that 1.3.0 or earlier left for this series when it failed a check, tif/<base>.FAILED.ome.tif; None
+    when it is not there or can be the output of a source file called <base>.FAILED, which is never touched: the
+    record of this series must name the file and say that it is not verified, and no record of a series
+    <base>.FAILED may exist."""
+    old = row["out_tif"][: -len(".ome.tif")] + ".FAILED.ome.tif"
+    meta = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"])
+    if not os.path.exists(old) or os.path.exists(meta + ".FAILED.conversion.json"):
+        return None
+    try:
+        with open(meta + ".conversion.json", encoding="utf8") as fh:
+            r = json.load(fh)
+        mine = r["status"] == "FAILED_VERIFICATION" and os.path.basename(str(r["output"]).replace("\\", "/")) == \
+            os.path.basename(old)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return old if mine else None
 
 
 def write_json_atomic(path: str, obj, **dump_args) -> None:
@@ -489,8 +515,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     os.makedirs(stage, exist_ok=True)
     tmp = os.path.join(stage, os.path.basename(out_tif))
     proj_tmp = os.path.join(stage, base + ".proj.npz")
-    for p in (tmp, proj_tmp, out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"):
-        move_aside(p)                       # never delete
+    for p in (tmp, proj_tmp, failed_path(out_tif), failed_path_1_3_0(row)):
+        if p:
+            move_aside(p)                   # never delete
 
     # Conversion identifier: the same source files, series and version give the same id, in any run and
     # folder. The source's own SHA-256 when the caller passes none (direct calls; the command line always does).
@@ -652,7 +679,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         raise
     proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
     set_step(STEP_RECORDS)
-    final = out_tif if ver["passed"] else out_tif[: -len(".ome.tif")] + ".FAILED.ome.tif"
+    final = out_tif if ver["passed"] else failed_path(out_tif)
+    os.makedirs(os.path.dirname(final), exist_ok=True)
     # The record of an earlier conversion is moved aside BEFORE the new file takes its name: from here until the
     # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
     # converts again ("no conversion record"), never a new file described by the old record.

@@ -202,8 +202,9 @@ class TestAnalyseSkipReason(unittest.TestCase):
             wd = os.path.join(tmp, "_pipeline")
             rows = [series_row(tmp, base=b) for b in ("no_record", "failed", "ok_no_file")]
             write_record(rows[1], "FAILED_VERIFICATION")
-            # as convert leaves a failed series: the OME-TIFF is renamed, so out_tif itself does not exist
-            open(rows[1]["out_tif"][: -len(".ome.tif")] + ".FAILED.ome.tif", "wb").close()
+            # as convert leaves a failed series: the OME-TIFF is in tif/_failed/, so out_tif itself does not exist
+            os.makedirs(os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed"))
+            open(os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed.ome.tif"), "wb").close()
             write_record(rows[2], "ok")
             todo = pd.DataFrame(rows)
             n_fail = cli.run_analyse(argparse.Namespace(force=False), {}, wd, todo, todo, {"lmproc": "t"},
