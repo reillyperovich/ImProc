@@ -661,29 +661,30 @@ class TestVerifyCommand(Isolated):
         self.assertEqual(self.flagged(so), ["tif/a.ome.tif"], so)
         self.assertIn("0 data file(s) changed, 1 missing", so)
 
-    BAD, GOOD = "s/tif/x.FAILED.ome.tif", "s/tif/x.ome.tif"
+    BAD, GOOD, REC = "s/tif/x.FAILED.ome.tif", "s/tif/x.ome.tif", "s/meta/x.conversion.json"
 
     def failed_then_converted(self) -> Path:
-        """What LmProc `convert` leaves: run 1 writes x.FAILED.ome.tif (a check failed) and y; run 2 converts x
-        again, moves the failed file to tif/_superseded/ and writes x.ome.tif."""
+        """What LmProc `convert` leaves: run 1 writes x.FAILED.ome.tif (a check failed), its record and y; run 2
+        converts x again, moves the failed file to tif/_superseded/ and writes x.ome.tif and its record."""
         out = self.dir / "out"
-        self.later_run(out, {self.BAD: b"bad" * 30, "s/tif/y.ome.tif": b"Y" * 90}, created="2030-01-01T00:00:00+00:00")
+        self.later_run(out, {self.BAD: b"bad" * 30, self.REC: b"failed", "s/tif/y.ome.tif": b"Y" * 90},
+                       created="2030-01-01T00:00:00+00:00")
         aside = out / "s/tif/_superseded" / "20300102T000000Z__x.FAILED.ome.tif"
         aside.parent.mkdir()
         (out / self.BAD).rename(aside)
-        self.later_run(out, {self.GOOD: b"good" * 30}, created="2030-01-02T00:00:00+00:00")
+        self.later_run(out, {self.GOOD: b"good" * 30, self.REC: b"ok"}, created="2030-01-02T00:00:00+00:00")
         return out
 
     def test_failed_conversion_converted_by_a_later_run_is_not_missing(self):
         out = self.failed_then_converted()
         code, so, se = verify_cli(out)
         self.assertEqual((code, self.flagged(so)), (0, []), so + se)
-        self.assertIn("1 of 2 files checked (listed in no newer manifest) (1 data, 0 run-record)", so)       # y
+        self.assertIn("1 of 3 files checked (listed in no newer manifest) (1 data, 0 run-record)", so)       # y
         self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")     # both manifests superseded
         code, so, se = verify_cli(out)
         self.assertEqual((code, self.flagged(so)), (0, []), so + se)
         code, so, _ = verify_cli(out, "--include-superseded")           # the first manifest in its own right
-        self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
+        self.assertEqual((code, self.flagged(so)), (1, [self.REC, self.BAD]), so)
 
     def test_replaced_failed_conversion_hides_no_missing_or_changed_file(self):
         """The good file and every other file are still checked, with the good file in the current manifest and in
@@ -707,12 +708,19 @@ class TestVerifyCommand(Isolated):
 
     def test_failed_conversion_that_nothing_replaced_is_missing(self):
         """x.FAILED.ome.tif is gone and no NEWER manifest lists x.ome.tif: none lists it, only an older one does
-        (converted, then failed when it was converted again), or a newer one lists it in another folder."""
+        (converted, then failed when it was converted again), or a newer one lists it in another folder. Or
+        nothing shows that it was a failed conversion of x: a source named "x.FAILED" that converted well gives the
+        same file name, with a record of its own, also beside a failed conversion of a source named "x"."""
         out = self.dir / "out"
-        cases = {"no good file": [{self.BAD: b"b"}, {"t.csv": b"1"}],
-                 "good file is older": [{self.GOOD: b"g"}, {self.BAD: b"b"}, {"t.csv": b"1"}],
-                 "good file of another folder": [{self.BAD: b"b"}, {"r/tif/x.ome.tif": b"g"}],
-                 "good file of another name": [{self.BAD: b"b"}, {"s/tif/x2.ome.tif": b"g"}]}
+        bad = {self.BAD: b"b", self.REC: b"failed"}
+        own = {self.BAD: b"b", "s/meta/x.FAILED.conversion.json": b"ok"}
+        cases = {"no good file": [bad, {"t.csv": b"1"}],
+                 "good file is older": [{self.GOOD: b"g"}, bad, {"t.csv": b"1"}],
+                 "good file of another folder": [bad, {"r/tif/x.ome.tif": b"g"}],
+                 "good file of another name": [bad, {"s/tif/x2.ome.tif": b"g"}],
+                 "no record": [{self.BAD: b"b"}, {self.GOOD: b"g"}],
+                 "a source named x.FAILED": [own, {self.GOOD: b"g", self.REC: b"ok"}],
+                 "sources named x and x.FAILED": [{**own, self.REC: b"failed"}, {self.GOOD: b"g", self.REC: b"ok"}]}
         for name, runs in cases.items():
             with self.subTest(name):
                 for day, files in enumerate(runs, 1):
@@ -804,7 +812,8 @@ class TestVerifyCommand(Isolated):
         good = old.read_text(encoding="utf-8")
         entry = json.loads(good)["files"][0]
         for text in ("{not json", json.dumps({"files": []}), json.dumps({"record": {}}),
-                     json.dumps({"files": [{k: v for k, v in entry.items() if k != "sha256"}]})):
+                     json.dumps({"files": [{k: v for k, v in entry.items() if k != "sha256"}]}),
+                     json.dumps({"files": [dict(entry, path=None)]}), json.dumps({"files": [dict(entry, path=7)]})):
             with self.subTest(text=text[:30]):
                 old.write_text(text, encoding="utf-8")
                 code, so, se = verify_cli(out)

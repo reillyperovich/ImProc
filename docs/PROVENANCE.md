@@ -211,9 +211,10 @@ against the newest manifest that lists it:
   `_superseded/<UTC time>/`): the question is whether the delivered file is still what was written. A file that a
   later run replaced, and lists, is checked against that later manifest only.
 * LmProc `convert` writes a series that fails a check as `<base>.FAILED.ome.tif`. When a later run converts it, that
-  file is moved to `tif/_superseded/` and `<base>.ome.tif` takes its place. The failed file is then not looked for: this
-  holds only while it is gone from its place and a newer manifest lists `<base>.ome.tif`, which is checked like every
-  other file. The other way round (the file that passed was replaced by a failed one) is reported as MISSING.
+  file is moved to `tif/_superseded/` and `<base>.ome.tif` takes its place. The failed file is then not looked for. This
+  holds only while it is gone from its place, its own manifest lists the record of `<base>` and none of a source named
+  `<base>.FAILED`, and a newer manifest lists `<base>.ome.tif`, which is checked like every other file. The other way
+  round (the file that passed was replaced by a failed one) is reported as MISSING.
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
 * Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are

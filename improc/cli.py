@@ -252,10 +252,12 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     name, decide between equal values.
 
     One file is replaced by a file of another name: LmProc `convert` writes a series that fails a check as
-    <base>.FAILED.ome.tif, and the run that converts it again moves that file to `_superseded/`. When it is gone
-    from its place and a NEWER manifest lists <base>.ome.tif of the same folder, it is left out like every other
-    replaced file; <base>.ome.tif is then checked against its own entry. In every other case the entry is
-    returned, so a file that nothing replaced is still found missing.
+    tif/<base>.FAILED.ome.tif, and the run that converts it again moves that file to `_superseded/`. It is left
+    out like every other replaced file when all of this holds: it is gone from its place; its own manifest shows
+    that it is the failed conversion of <base> (it lists the record meta/<base>.conversion.json and none for
+    "<base>.FAILED", which a source of that name would have); and a NEWER manifest lists tif/<base>.ome.tif, which
+    is then checked against its own entry. In every other case the entry is returned, so a file that nothing
+    replaced is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
     taken = set()
@@ -266,10 +268,11 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             for e in files:
                 e["path"], e["size"], e["sha256"]          # an entry without them: before anything is printed
             base = pv.manifest_base(m)
+            keyed = [(_path_key(base, e["path"]), e) for e in files]      # a path that is no text: refused here too
             if m in current:
-                taken.update(_path_key(base, e["path"]) for e in files)
+                taken.update(key for key, _ in keyed)
             else:
-                old.append((m, base, files, *_superseded_times(m, doc)))
+                old.append((m, base, keyed, *_superseded_times(m, doc)))
         except (OSError, ValueError, KeyError, TypeError) as err:
             raise UnreadableManifest(m, err) from err
     by_created = all(created is not None for *_, created, _ in old)
@@ -279,15 +282,23 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         first, second = (created, stamp) if by_created else (stamp or created, created)
         return (first or _EARLIEST, second or _EARLIEST, m.stat().st_mtime_ns, m.as_posix())
 
-    def replaced(base, rel) -> bool:
-        """Whether `rel` is a failed conversion that is gone and whose good file a newer manifest lists."""
-        return (rel.endswith(_FAILED) and _path_key(base, rel[:-len(_FAILED)] + _GOOD) in taken
-                and not os.path.lexists(os.path.join(str(base), rel)))
+    def replaced(base, rel, listed) -> bool:
+        """Whether `rel` is a failed conversion that is gone and whose good file a newer manifest lists (see
+        above). `listed`: the keys of all files of its own manifest."""
+        if not rel.endswith(_FAILED) or os.path.lexists(os.path.join(str(base), rel)):
+            return False
+        stem = rel[:-len(_FAILED)]                                          # <folder>/tif/<base>
+        folder, name = os.path.split(stem)
+        record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
+        return (_path_key(base, stem + _GOOD) in taken
+                and _path_key(base, record + ".conversion.json") in listed
+                and _path_key(base, record + ".FAILED.conversion.json") not in listed)
 
     out = {m: [] for m in superseded}
-    for m, base, files, _, _ in sorted(old, key=age, reverse=True):          # `taken`: what newer manifests list
-        out[m] = [e for e in files if _path_key(base, e["path"]) not in taken and not replaced(base, e["path"])]
-        taken.update(_path_key(base, e["path"]) for e in files)
+    for m, base, keyed, _, _ in sorted(old, key=age, reverse=True):          # `taken`: what newer manifests list
+        listed = {key for key, _ in keyed}
+        out[m] = [e for key, e in keyed if key not in taken and not replaced(base, e["path"], listed)]
+        taken |= listed
     return out
 
 
