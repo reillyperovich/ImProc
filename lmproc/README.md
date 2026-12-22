@@ -1,6 +1,6 @@
 # lmproc: light-microscopy arm
 
-Version 1.1.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
+Version 1.3.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
 IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
@@ -19,7 +19,7 @@ document what was done and what was not. Each task is a named step.
 | Step | What it does | Main output |
 |---|---|---|
 | `catalog` | Classifies every file; finds duplicates by content; reads dimensions, pixel sizes, channel roles and colours and acquisition dates from the vendor metadata; proposes output folder names for a person to confirm | `catalog_files.csv`, `catalog_series.csv`, `<config_dir>/sessions.csv`, duplicate, exclusion and date-issue tables |
-| `convert` | Writes each series as a zlib-compressed OME-TIFF with every vendor key; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif`, decodes every source plane a second time with liffile, which must agree; for `.lif` and `.vsi`, compares the X and Y pixel size with the vendor value (`convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
+| `convert` | Writes each series as a zlib-compressed OME-TIFF with every vendor key; verifies every plane by SHA-256 with tifffile and Bio-Formats and the OME-XML against the schema; for `.lif` and `.nd2`, decodes every source plane a second time with liffile or nd2, which must agree; for `.lif` and `.vsi`, compares the X and Y pixel size with the vendor value (`convert.on_pixel_size_mismatch`) | `tif/<base>.ome.tif`, `meta/<base>.conversion.json`, `meta/<base>.original_metadata.json`, `meta/<base>.proj.npz` |
 | `render` | Linear-range PNGs of the projections: merges and single channels, a calibrated scale bar on every PNG | `png/<base>__<variant>.png`, `display_ranges.csv`, `scale_bars.csv`, `scale_bar_missing.csv` |
 | `analyse` | Intensity statistics and figures, detection windows and coarse emission profile, FLIM (LAS X maps, decay-curve fits, phasor); then `combine`: one PDF per micrograph | `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf`, `reports/analysis_index.csv` |
 | `report` | Tables of everything that was converted, skipped, corrected or duplicated, and a generated methods paragraph | `reports/conversion_log.csv`, `worked_up_images.csv`, `worked_up_images_not_ok.csv`, `channel_table.csv`, `metadata_corrections.csv`, `summary.json`, `METHODS_batch_conversion.md` |
@@ -83,7 +83,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (267: 201 for the core package, 66 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (600: 510 for the core package, 90 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
 fixed places in the conda environment whose Python runs (never in another environment); the environment variables

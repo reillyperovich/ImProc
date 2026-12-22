@@ -3,7 +3,16 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.3.0 - 2026-12-22
+
+LmProc `convert` can work on several source files at a time (`--jobs`), a re-run checks the content of every output
+that it takes as done, and Java and Bio-Formats come only from the environment that runs ImProc. The pinned
+environments and lock files are those of 1.2.0. No setting of 1.2.0 was removed or renamed, and the one new setting,
+`convert.jobs`, has the default 1, so a configuration file of 1.2.0 is accepted as it is.
+
+Upgrading from 1.2.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result, the
+exit code or an output name of a run that worked with 1.2.0, with what you see and what to do. Open and closed known
+issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ### Added
 - **LmProc `convert` can run source files in separate worker processes** (`--jobs N`, or `convert.jobs: N` in the
@@ -46,6 +55,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (it still named 1.1.0).
 
 ### Changed
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entry 46 is new: a
+  source without one readable file ends `catalog` in a traceback (exit code 1), as in 1.2.0. `docs/UPGRADING.md` has
+  a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
   decoder independent of Bio-Formats exists for `.lif` and `.nd2` only, and `second_decoder.enabled: false`
   switches it off; a series of any other kind is recorded with `second_decoder.status` "not compared" and passes
@@ -230,7 +242,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `LMPROC_BF_JAR` and `LMPROC_JVM`.
 
   What a run used is recorded under `versions` in `run_config.used.yaml` and in `<name>.verify.json` of
-  `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype)
+  `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype),
   `jvm_found_by` (the step of the lookup that found it: `LMPROC_JVM`, `sys.prefix` or `jpype default`) and
   `java_home` (the home folder of the Java that ran), beside `java` (its version; until now only in
   `run_config.used.yaml`). A path found inside `sys.prefix` is written normalised; one named by `LMPROC_BF_JAR` or
@@ -316,10 +328,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   change. Only when they differ or cannot be compared is git asked, with
   `git --no-optional-locks status --porcelain`, which does not write `.git/index`; a plain `git status` is no
   longer run. What counts as a local change is as before: a file that git ignores does not, because `git status`
-  decides when the ids differ.   A difference of line endings alone (CRLF for LF) is no longer a local
-    change, whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not
-    asked. Each git call keeps its own limit of 20 s. When the check fails or gives
-  no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
+  decides when the ids differ. A difference of line endings alone (CRLF for LF) is no longer a local change,
+  whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not asked. Each
+  git call keeps its own limit of 20 s. When the check fails or gives no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
   names `git_tree_lmproc`. `run_config.used.yaml` gains the top-level key `git_check` (`clean`, `local changes`
   or `not checked: <reason>`); `versions` and the record have no new key, and `git_tree_lmproc` is unchanged.
   Without git or outside a checkout `git_commit` stays `None`, as before. Tests:
