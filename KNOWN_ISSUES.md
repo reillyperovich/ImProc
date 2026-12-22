@@ -438,6 +438,56 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
 
+#### 54. LmProc `convert`: a source file that was cut short can give wrong images with status `ok`
+
+Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` and `.czi`; earlier versions were not tried.
+
+- What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes
+  instead of an error. `convert` compares the OME-TIFF with that reading, so every check passes. This concerns a copy
+  or download that stopped early, and a file of full size whose end was never filled (some programs reserve the
+  whole size before they copy).
+- What the user sees: nothing. The status is `ok`, the exit code is 0, and `python -m improc verify` finds no difference,
+  because the OME-TIFF is the file that was written. Some planes are black in part or in whole, as a rule the last ones. A
+  `.czi` cut to half its size also lost the last 6 of its 21 Z slices, and a `.nd2` gave scrambled planes of another
+  width and height.
+- Tested with 9 public files (three `.lif`, one each of `.lsm`, `.czi`, `.nd2`, `.oib`, `.oir` and `.ims`). Of each,
+  copies were made that end early or have zeros from that place on, with 50 % to 99.9 % of the file kept or all but the
+  last 4096 bytes. Of these 103 copies, 47 were refused (exit code 1), 29 gave the right planes because the damage lay
+  outside them, and **27 gave wrong planes with status `ok`**:
+
+  | Format | Damaged copies | Wrong planes, status `ok` | Right planes | Refused |
+  |---|---|---|---|---|
+  | `.lif` | 21 | 14 | 5 | 2 |
+  | `.lsm` | 7 | 4 | 3 | 0 |
+  | `.czi` | 7 | 5 | 2 | 0 |
+  | `.nd2` | 17 | 4 | 2 | 11 |
+  | `.oib` | 17 | 0 | 0 | 17 |
+  | `.oir` | 17 | 0 | 13 | 4 |
+  | `.ims` | 17 | 0 | 4 | 13 |
+
+  One file of a format does not show that the format is safe. `.vsi`, `.oif` and the other formats were not tried. Of a
+  FLIM `.lif` only the intensity planes were compared, not the photon data that `analyse` reads.
+- The second decoder does not stop it. For a `.lif` or `.nd2` that was cut short it cannot read the damaged image, which
+  is recorded as `not compared`, with the reason only in `meta/<base>.conversion.json` (`verification.second_decoder`). For a
+  `.lif` of full size whose end holds zeros it reads the same zeros and reports `identical`. The other formats have none.
+- Until fixed: compare each source file with the original, on the microscope computer or wherever it was first saved,
+  before you delete the original. The size in bytes finds a file that was cut short; only a checksum also finds a file
+  of full size with an unfilled end. For a series that is already converted, `source_used_files_sha256` in
+  `meta/<base>.conversion.json` holds the SHA-256 of each source file as ImProc read it. Compute that of the original with
+  `Get-FileHash <file>` (Windows PowerShell), `sha256sum <file>` (Linux) or `shasum -a 256 <file>` (macOS). If they differ,
+  copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
+  each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
+
+#### 55. LmProc `convert`: a re-run does not notice that a source file was replaced
+
+- What happens: a re-run takes a series as done when its OME-TIFF is the file that was verified. It checks that the record
+  names the same source path and series, but not that the source file still has the SHA-256 that the record holds. So a
+  source file that was replaced under the same path, for example by a complete copy (entry 54), is not converted again.
+- What the user sees: `already done` for the series, exit code 0, and the images of the earlier file. Also in 1.2.0 (found
+  by reading the code; reproduced with 1.3.0).
+- Until fixed: after you replace a source file, convert it again with `--force`. `--match` selects only that file.
+  `--force` was tested on three such files: the planes were then those of the complete files.
+
 ## Closed in this release
 
 Each line names what changed; the details are under "1.3.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.2.0
@@ -515,6 +565,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
+- No check asks whether a source file is complete. What Bio-Formats returns for a file that was cut short is taken as the
+  image (entry 54).
 - A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument

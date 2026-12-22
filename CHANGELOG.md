@@ -8,6 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Zenodo DOI of version 1.3.0, [10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- `KNOWN_ISSUES.md`, entries 54 and 55, both found after the release and both open: a source file that was cut short can
+  be converted with status `ok` and wrong planes, and a re-run does not notice that a source file was replaced.
+  Neither is new in 1.3.0.
 
 ### Fixed
 - `README.md` gave 600 unit tests for LmProc; version 1.3.0 has 601.
