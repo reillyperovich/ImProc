@@ -55,9 +55,9 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (it still named 1.1.0).
 
 ### Changed
-- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 49 to 51
-  are new: a re-run converts the series of 1.0.0 to 1.1.0 again, two faults of `qa_full_run`, and two small points of
-  `convert`. Entries 46 and 48 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 49 to 52
+  are new: a re-run converts the series of 1.0.0 to 1.1.0 again, two faults of `qa_full_run`, two small points of
+  `convert`, and tables that keep the status `ok` for a changed output whose new conversion fails. Entries 46 and 48 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
   code 1), and the methods paragraph names the versions of the report run, not of the conversion. Entry 47 is new and
   closed in this release: `report` named fixed microscopes. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second

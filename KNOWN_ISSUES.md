@@ -352,6 +352,18 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   also in 1.2.0.
 - What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
+#### 52. LmProc: a changed output whose new conversion fails keeps the status `ok` in the tables
+
+- What happens: a re-run of `convert` finds that an OME-TIFF is not the file that was verified and converts the series
+  again. If that fails (the source cannot be opened, or the Java heap runs out), the changed file and its earlier
+  record, with status `ok`, stay where they are. `render`, `analyse` and `report` go by the record.
+- What the user sees: `run.log` has the lines `NOT ACCEPTED AS DONE` (which says that the present file is moved, and in
+  this case it is not) and `ERROR` for the series, and the exit code is 1. `conversion_log.csv` and `summary.json`
+  count it as `ok`, and its PNG files are rendered. `python -m improc verify <folder>` reports the file as CHANGED.
+- 1.2.0 took such a series as done when the size was the same, with exit code 0 (known issue 38).
+- Until fixed: after exit code 1, look for `NOT ACCEPTED AS DONE` in `run.log`. Move a file that is named there and was
+  not converted again out of `tif/`, or make its source readable and run again.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported

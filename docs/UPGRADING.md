@@ -81,6 +81,8 @@ run in another place and are not accepted, so series that those versions convert
   record, and the record as it was is moved to `meta/_superseded/`.
 - For each series that is not accepted, a line `NOT ACCEPTED AS DONE` with the reason; the series is converted again and
   the present file and its side files are moved to `_superseded/`, which needs the disk space of both.
+- If the new conversion fails, the present file stays in its place. `run.log` names it and the exit code is 1, but the
+  tables still give the series as `ok` (known issue 52).
 - A folder can hold files of both versions; the record in each file names its version.
 
 **What to do.** Keep `improc_manifest.json` and the `_superseded/` folder of `output_root` until the first re-run with
