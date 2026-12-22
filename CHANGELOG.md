@@ -3,6 +3,12 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- Zenodo DOI of version 1.3.0, [10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+
 ## 1.3.0 - 2026-12-22
 
 LmProc `convert` can work on several source files at a time (`--jobs`), a re-run checks the content of every output
