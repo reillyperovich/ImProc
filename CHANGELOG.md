@@ -3,7 +3,7 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.3.1
 
 ### Added
 - Zenodo DOI of version 1.3.0, [10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), listed under `identifiers` in
@@ -44,6 +44,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `source_hashes.csv` holds no SHA-256 for its path, size and time of change. Up to 1.3.0 such a series was "already done".
 - **LmProc `convert`: a source file called `<name>.FAILED` beside `<name>` keeps its OME-TIFF** when `<name>` fails a
   check (known issue 53), because the failed file no longer has the name of its output.
+- **LmProc `convert`: a series whose output a re-run does not accept is no longer given as `ok` when its new conversion
+  fails** (known issue 52; UPGRADING, entry 30). Before the series is converted again, the present OME-TIFF and its record
+  are moved to `_superseded/` and a record with the new status `FAILED_NOT_CONVERTED` is written, with the reason and
+  with `output_moved_to`. A conversion that passes replaces it. One that fails, or a run that is stopped, leaves it,
+  with the error under `error`: `conversion_log.csv`, `summary.json`, `render`, `analyse` and `report` then give the
+  series as failed. Up to 1.3.0 the file and its record with status `ok` stayed, and only `run.log` named the series.
+  The line `NOT ACCEPTED AS DONE` now gives the path that the file was moved to; up to 1.3.0 it said that the file
+  is moved also when it was not.
+- **LmProc `catalog`: sources without one readable file end with a message** (known issue 46; UPGRADING, entry 31):
+  `catalog FAILED: no image series was found ...` in `run.log`, `catalog_no_series` under `failed` in the last
+  lines, and exit code 1, in place of a traceback that ended with `AttributeError`.
+- **`python -m lmproc.tools.qa_full_run` without the tables it reads ends with a message** (UPGRADING, entry 31):
+  `qa_full_run: NOT VERIFIED: ...` names the table that is missing (`catalog_series.csv`, `scale_bars.csv` or
+  `reports/analysis_index.csv`) and the step that writes it, and the exit code is 1. It writes no table then. Up to
+  1.3.0 a run without the step `analyse` ended in a traceback with `FileNotFoundError`. A catalogue without series
+  is reported in the same way.
 - `README.md` gave 600 unit tests for LmProc; version 1.3.0 has 601.
 
 ## 1.3.0 - 2026-12-22

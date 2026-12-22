@@ -17,8 +17,8 @@ Read this first. Last updated 2026-12-22.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 638 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped where symbolic links cannot be made): 548 for the core package and 90 for `lmproc.qc`.
+5. Tests: 649 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped where symbolic links cannot be made): 559 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -49,6 +49,7 @@ Read this first. Last updated 2026-12-22.
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
    | `test_complete` | 18 | the check for incomplete source files, on small files built by the test and cut at every length, and the command `check_sources` |
    | `test_source_state` | 19 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_rerun_and_empty_runs` | 11 | an output that a re-run does not accept and whose new conversion fails is not shown as converted; `catalog` without a readable file and `qa_full_run` without its tables end with a message and exit code 1 |
    | `test_collect_versions` | 22 | the commit and the check for local changes that a run records: slow or failing git, no index lock, line endings |
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |

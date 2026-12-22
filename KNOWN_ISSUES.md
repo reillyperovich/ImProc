@@ -294,6 +294,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 46. LmProc `catalog`: a source without one readable file ends in a traceback
 
+- **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the run ends with the line `catalog FAILED: no image
+  series was found` and exit code 1
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 31). The points below describe 1.3.0.
 - What happens: when the sources of a run hold no file that `catalog` can read (every file is damaged or of a kind
   that Bio-Formats does not know, or the folders are empty), the catalogue has no series, and the line that reports
   their number stops the run.
@@ -355,6 +358,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 52. LmProc: a changed output whose new conversion fails keeps the status `ok` in the tables
 
+- **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the file is moved to `_superseded/` before the new
+  conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). The points below describe 1.3.0.
 - What happens: a re-run of `convert` finds that an OME-TIFF is not the file that was verified and converts the series
   again. If that fails (the source cannot be opened, or the Java heap runs out), the changed file and its earlier
   record, with status `ok`, stay where they are. `render`, `analyse` and `report` go by the record.
