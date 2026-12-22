@@ -29,7 +29,9 @@ Re-running is safe and resumes: a series whose verified OME-TIFF exists unchange
 (same size and same SHA-256 as recorded in its conversion.json; the file is read
 once for this) is skipped unless --force. An output that differs from its record
 is named in the log ("NOT ACCEPTED AS DONE") and converted again; the present
-file is moved to _superseded/. A record written by 1.2.0 or earlier holds no
+file is moved to _superseded/ and its record is replaced at once by one with
+status FAILED_NOT_CONVERTED (since 1.3.1), so that the tables say "failed" until
+the new conversion is verified. A record written by 1.2.0 or earlier holds no
 SHA-256: its series is taken as done only when the run manifest of the run that
 converted it lists the record and the size and SHA-256 that the file has now
 ("ACCEPTED AS DONE"; the SHA-256 is then written into the record), otherwise it
@@ -51,7 +53,8 @@ too: a misspelling would otherwise leave the default in force without notice.
 Exit code: 0 = every requested step ran and no item failed; 1 = at least one item failed (a series in convert,
 render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
 1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
-report), nothing was selected or there is no series to convert, the run stopped with an exception (counts per
+report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
+at all, since 1.3.1 with a message and no traceback), the run stopped with an exception (counts per
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
 the catalogue would give a series an output path longer than 250 characters (since 1.2.0 with a message that says
 by how many characters to shorten output_root, and no traceback);
@@ -565,7 +568,8 @@ def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -
 def run_steps(a, cfg, wd, steps, versions, log):
     """The steps (split out of main() so a crash is logged to run.log).
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
-    folders), convert, render, analyse, combine (series), report (failed series in the report's summary), and
+    folders), catalog_no_series = 1 when the catalogue holds no image series at all, convert, render, analyse,
+    combine (series), report (failed series in the report's summary), and
     nothing_selected = 1 when a series step was requested but no series is selected or none is to convert."""
     failed = {}
 
@@ -573,17 +577,28 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .catalog import build_catalog
         res = build_catalog(cfg, log=log)
         s = res["series"]
-        log(f"catalog: {len(res['files'])} files; {int((s.action == 'convert').sum())} series to convert;",
-            res["files"].file_class.value_counts().to_dict())
-        log("catalog series classes:", s.series_class.value_counts().to_dict() if len(s) else {},
-            "actions:", s.action.value_counts().to_dict() if len(s) else {})
+        n_series = len(s)                         # a catalogue without one series has no columns either
+        n_files = len(res["files"])
+        log(f"catalog: {n_files} files; {int((s.action == 'convert').sum()) if n_series else 0} series to convert;",
+            res["files"].file_class.value_counts().to_dict() if n_files else {})
+        log("catalog series classes:", s.series_class.value_counts().to_dict() if n_series else {},
+            "actions:", s.action.value_counts().to_dict() if n_series else {})
         n_unr, n_den = int(res.get("n_unreadable", 0)), len(res.get("denied") or [])
         if n_unr or n_den:
             log(f"catalog FAILED: {n_unr} vendor file(s) could not be read (catalog_files.csv, file_class "
                 f"unreadable) and {n_den} source folder(s) could not be read (access_denied.csv)")
         failed["catalog"] = n_unr + n_den
-        unconfirmed = pd.read_csv(os.path.join(cfg["config_dir"], "sessions.csv"), dtype=str).fillna("")
-        n_unc = int((unconfirmed.organism_confirmed == "").sum())
+        if not n_series:
+            log("catalog FAILED: no image series was found in the sources, so there is nothing to convert. "
+                + (f"None of the {n_files} file(s) found could be read as an image: see the columns file_class "
+                   f"and reason of {os.path.join(wd, 'catalog_files.csv')}." if n_files else
+                   "No file was found: check 'sources' (and the exclude settings) in the configuration."))
+            failed["catalog_no_series"] = 1
+        sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
+        n_unc = 0                                 # a catalogue without series may not have written the table
+        if n_series or os.path.isfile(sessions_csv):
+            unconfirmed = pd.read_csv(sessions_csv, dtype=str).fillna("")
+            n_unc = int((unconfirmed.organism_confirmed == "").sum())
         if n_unc:
             log(f"TODO: {n_unc} session rows lack organism_confirmed in {cfg['config_dir']}/sessions.csv "
                 "(proposals used; marked TODO in reports)")
@@ -592,6 +607,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
     try:
         series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     except pd.errors.EmptyDataError:              # a catalogue without any image series
+        series = pd.DataFrame(columns=["action", "path", "out_base"])
+    if "action" not in series.columns:            # no series: the table has no row and not every column
         series = pd.DataFrame(columns=["action", "path", "out_base"])
     todo = series[series.action == "convert"]
     n_convertible = len(todo)

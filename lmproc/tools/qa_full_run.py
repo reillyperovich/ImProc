@@ -47,7 +47,9 @@ Parameters: --config; --match, --match-base and --limit as on `python -m lmproc`
     --identical-bytes is accepted, as on every command line of the toolkit, and changes nothing here (no record is
     embedded in the tables). Requires pandas, pyyaml.
 Exit code 0 every series in the scope converted and analysed; 1 at least one is not, or the scope holds no series
-    (nothing was checked); 2 work_dir inside the code repository, a wrong command line (an invalid --match or
+    (nothing was checked), or a table of the run is not there (catalog_series.csv, scale_bars.csv or
+    reports/analysis_index.csv: the message names the step that writes it; nothing is checked or written);
+    2 work_dir inside the code repository, a wrong command line (an invalid --match or
     --match-base, a negative --limit), or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -103,7 +105,23 @@ def main(argv=None):
         return 2
     from lmproc.report import read_catalog_csv           # text columns stay text (all-digit names), as in the run
     rd = os.path.join(wd, "reports")
-    S = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+    # the tables of the steps that must have run; without one of them nothing can be checked (exit code 1)
+    needed = (("catalog", os.path.join(wd, "catalog_series.csv")), ("render", os.path.join(wd, "scale_bars.csv")),
+              ("analyse", os.path.join(rd, "analysis_index.csv")))
+    absent = [(step, p) for step, p in needed if not os.path.isfile(p)]
+    if absent:
+        print("qa_full_run: NOT VERIFIED: " + "; ".join(
+            f"{p} is not there (written by the step '{step}')" for step, p in absent)
+            + f". Run `python -m lmproc --config {a.config} --steps {','.join(step for step, _ in absent)}` first; "
+            "nothing was checked and no table was written", file=sys.stderr)
+        return 1
+    try:
+        S = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+    except pd.errors.EmptyDataError:                     # a catalogue without any image series
+        print(f"qa_full_run: NOT VERIFIED: {os.path.join(wd, 'catalog_series.csv')} holds no series (the catalogue "
+              "found no image that could be read; see catalog_files.csv, column reason); nothing was checked",
+              file=sys.stderr)
+        return 1
     T_all = S[S.action == "convert"]
     T = select_todo(T_all, a.match, a.match_base)
     if a.limit:                                          # --limit 0 (or none) = no limit, as in the run

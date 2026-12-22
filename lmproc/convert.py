@@ -456,6 +456,44 @@ def _read_plane(src, *a):
 STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 # ... because its source file is incomplete (lmproc/complete.py; write_refusal_record)
 STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
+# ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
+# (write_not_accepted_record)
+STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
+
+
+def record_path(row: dict) -> str:
+    """meta/<out_base>.conversion.json of a catalogue row."""
+    return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"] + ".conversion.json")
+
+
+def write_not_accepted_record(row: dict, why: str, versions: dict):
+    """A re-run does not take the output of this series as done although its record says "ok" (the output or the
+    source is not the file of the record, or the record holds no SHA-256): leave the series as NOT converted on disk
+    before it is converted again, and return where the output went (None: there was none).
+
+    The output is moved to _superseded/, the record too, and a record with STATUS_FAILED_NOT_CONVERTED, the reason
+    and no "output" is written. A conversion that passes replaces it; one that fails, or a run that is stopped,
+    leaves it, so that no table shows the series as converted (KNOWN_ISSUES 52). Nothing is deleted."""
+    moved = move_aside(row["out_tif"])
+    _write_no_output_record(row, STATUS_FAILED_NOT_CONVERTED,
+                            f"{why}. The file was moved aside and the conversion that replaces it has not passed.",
+                            versions, output_moved_to=moved)
+    return moved
+
+
+def note_failure(row: dict, error: str) -> None:
+    """Add the error of the conversion that did not finish to a record with STATUS_FAILED_NOT_CONVERTED; every
+    other record is left as it is."""
+    path = record_path(row)
+    try:
+        with open(path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        if rec.get("status") != STATUS_FAILED_NOT_CONVERTED:
+            return
+        rec["error"] = error
+        write_json_atomic(path, rec, indent=1, default=str)
+    except (OSError, ValueError, AttributeError):
+        return
 
 
 def _write_no_output_record(row: dict, status: str, reason: str, versions: dict, **more) -> None:
