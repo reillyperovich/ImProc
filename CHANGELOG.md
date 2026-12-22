@@ -3,7 +3,16 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.3.0 - 2026-12-22
+
+LmProc `convert` can work on several source files at a time (`--jobs`), a re-run checks the content of every output
+that it takes as done, and Java and Bio-Formats come only from the environment that runs ImProc. The pinned
+environments and lock files are those of 1.2.0. No setting of 1.2.0 was removed or renamed, and the one new setting,
+`convert.jobs`, has the default 1, so a configuration file of 1.2.0 is accepted as it is.
+
+Upgrading from 1.2.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change below that alters the result, the
+exit code or an output name of a run that worked with 1.2.0, with what you see and what to do. Open and closed known
+issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ### Added
 - **LmProc `convert` can run source files in separate worker processes** (`--jobs N`, or `convert.jobs: N` in the
@@ -46,6 +55,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (it still named 1.1.0).
 
 ### Changed
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 46 and
+  48 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
+  code 1), and the methods paragraph names the versions of the report run, not of the conversion. Entry 47 is new and
+  closed in this release: `report` named fixed microscopes. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
   decoder independent of Bio-Formats exists for `.lif` and `.nd2` only, and `second_decoder.enabled: false`
   switches it off; a series of any other kind is recorded with `second_decoder.status` "not compared" and passes
@@ -230,7 +243,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `LMPROC_BF_JAR` and `LMPROC_JVM`.
 
   What a run used is recorded under `versions` in `run_config.used.yaml` and in `<name>.verify.json` of
-  `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype)
+  `lmproc verify`: `bioformats_jar` and `bioformats` as before, and now also `jvm` (the JVM library given to JPype),
   `jvm_found_by` (the step of the lookup that found it: `LMPROC_JVM`, `sys.prefix` or `jpype default`) and
   `java_home` (the home folder of the Java that ran), beside `java` (its version; until now only in
   `run_config.used.yaml`). A path found inside `sys.prefix` is written normalised; one named by `LMPROC_BF_JAR` or
@@ -316,10 +329,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   change. Only when they differ or cannot be compared is git asked, with
   `git --no-optional-locks status --porcelain`, which does not write `.git/index`; a plain `git status` is no
   longer run. What counts as a local change is as before: a file that git ignores does not, because `git status`
-  decides when the ids differ.   A difference of line endings alone (CRLF for LF) is no longer a local
-    change, whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not
-    asked. Each git call keeps its own limit of 20 s. When the check fails or gives
-  no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
+  decides when the ids differ. A difference of line endings alone (CRLF for LF) is no longer a local change,
+  whatever `core.autocrlf` is: `git_tree_sha()` reads text as LF, so the ids are equal and git is not asked. Each
+  git call keeps its own limit of 20 s. When the check fails or gives no answer in time, the commit is recorded as read, without `-dirty`, and one line in `run.log` says so and
   names `git_tree_lmproc`. `run_config.used.yaml` gains the top-level key `git_check` (`clean`, `local changes`
   or `not checked: <reason>`); `versions` and the record have no new key, and `git_tree_lmproc` is unchanged.
   Without git or outside a checkout `git_commit` stays `None`, as before. Tests:
@@ -337,7 +349,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     heap of the JVM (`Runtime.maxMemory()`). When length x 100 bytes is more, `run.log` has one line per file,
     `WARNING <source file>: the OME-XML of this file has ... characters; ...`, with the expected peak, `jvm_heap`
     and a suggested value of at least 2 x length x 100 bytes, rounded up to whole GiB (`4g` for the two files; a
-    rule of thumb, `8g` is what was tested). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
+    rule of thumb: `4g` was tested on the file with 21.1 million characters and `8g` on both, and every series was
+    converted). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
     memory of the computer.
   - *Message.* A series that fails for Java heap has an `ERROR` line that adds: that the Java heap ran out, the
     step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
@@ -357,13 +370,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     first conversion left in the staging folder is moved to `_superseded/`, as for any conversion that starts
     again, and the outputs after a retry have the same bytes as without one. If the file cannot be opened
     again, the series not yet converted are failed. The retry helps only when the heap is close to enough; it
-    does not replace a larger `jvm_heap`.
+    does not replace a larger `jvm_heap`: with `1g` it converted 2 of the 2 series that had failed in one of the two
+    files and 0 of 12 in the other.
 
   Not changed: how the metadata is built, the default of `jvm_heap` (`1g`: every job has its own heap, and most
   files need far less), and that a series which fails with another error has no `<name>.conversion.json` (the
   message is in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded
   so and does not start a retry. The test for this error is now one function for the catalogue and the
   conversion (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
+- **LmProc `report` no longer names a microscope that it does not know** (known issue 47). The first sentence of
+  `METHODS_batch_conversion.md` always named "the SpinSR spinning-disk and BX53 microscopes" and "the Stellaris 8",
+  and the column `instrument` of `worked_up_images.csv` and `worked_up_images_not_ok.csv` gave one of the three for
+  every image, also for files of other vendors, since 1.0.0. The sentence now gives the number of source files
+  converted in each format, for example "(3 Zeiss .czi, 12 Leica .lif)", and the paragraph ends with a `TODO` line that
+  asks for the microscope and says where to find what the files record. The column keeps its name and holds "not
+  determined (Zeiss .czi)"; the first page of a combined PDF shows the same text when the table is there from an
+  earlier run. `summary.json` gains `source_formats_of_series_converted_ok`. The OME-TIFFs, their metadata, the PNGs and
+  the measurements never held the name and are unchanged. Test: `tests/lmproc/test_core_failure_reporting.py`
+  (`test_no_microscope_is_named`).
+- The test that a projection waits for its parent file (`tests/lmproc/test_convert_jobs.py`) could fail on Windows
+  although the conversion was right: two worker processes appended to one trace file at the same moment and one of
+  the lines was lost. The lines are now written one at a time. No package code changed.
 
 ## 1.2.0 - 2026-12-15
 

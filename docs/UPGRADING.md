@@ -1,19 +1,190 @@
-# Upgrading from 1.1.0
+# Upgrading
 
-This page is for anyone who ran ImProc 1.1.0 and moves to 1.2.0 (the section "1.2.0" of
-[CHANGELOG.md](../CHANGELOG.md)). It lists every change after 1.1.0 that
-alters the result, the exit code or an output name of a run that worked before, each with what you see and what
-to do. Additions that leave an existing run as it was (new steps, new tools, new optional settings) are in the
-changelog only. What is still open is in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
+This page lists every change that alters the result, the exit code or an output name of a run that worked in an
+earlier version, each with what you see and what to do. Additions that leave an existing run as it was (new steps, new
+tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
+[KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
+
+- From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26).
+- From 1.1.0: read both parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
+
+The numbers of the entries never change.
+
+# From 1.2.0 to 1.3.0
+
+No setting of 1.2.0 was removed or renamed, and the one new setting (`convert.jobs`, default 1) leaves a run as it was,
+so a configuration file of 1.2.0 is accepted as it is. The environment files and the lock files are the same as in
+1.2.0: an environment made for 1.2.0 can be used, and needs no change. vEmProc and SEmProc give the results of 1.2.0; for
+them only entries 17 and 25 apply.
+
+A safe way to upgrade: run the new version on a source you processed with 1.2.0, into a new output folder, and
+compare the two folders with the entries below in hand.
+
+## What changes at a glance
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 17 | all | [The version, and the identifiers made from it](#17-the-version-and-the-identifiers-made-from-it) | | | same planes, other bytes |
+| 18 | LmProc | [Java and Bio-Formats only from the running environment](#18-java-and-bio-formats-only-from-the-running-environment) | 0 → 2 in named cases | | |
+| 19 | LmProc | [A re-run checks the content of every output](#19-a-re-run-checks-the-content-of-every-output) | | changed files moved to `_superseded/` | changed files converted again; longer re-run |
+| 20 | LmProc | [Tiles of a `.lif` tile scan and a later image of the same name](#20-tiles-of-a-lif-tile-scan-and-a-later-image-of-the-same-name) | 1 → 0 in this case | no longer `.FAILED.ome.tif` | |
+| 21 | LmProc | [Series that run out of Java heap](#21-series-that-run-out-of-java-heap) | 1 → 0 where the second attempt passes | a `conversion.json` for a failed series | up to twice the time for such series |
+| 22 | LmProc | [Duplicates among series with large planes](#22-duplicates-among-series-with-large-planes) | | fewer files where a duplicate is now found | |
+| 23 | LmProc | [Series that no second decoder compared are counted apart](#23-series-that-no-second-decoder-compared-are-counted-apart) | | | new column, key and log line |
+| 24 | LmProc | [The git commit in the records](#24-the-git-commit-in-the-records) | | | commit recorded where it was `null` |
+| 25 | all | [`python -m improc verify <folder>` checks more files](#25-python--m-improc-verify-folder-checks-more-files) | 0 → 1, 0 → 2 or 2 → 0 in named cases | | |
+| 26 | LmProc | [The report no longer names a microscope](#26-the-report-no-longer-names-a-microscope) | | | other text in the methods paragraph and in one column |
+
+### 17. The version, and the identifiers made from it
+
+**What changed.** The version in every record is 1.3.0. The `conversion_id` of a conversion (LmProc and SEmProc) is computed
+from the source, the series and the version, and the OME `UUID` of an LmProc file from the `conversion_id`, so both
+differ from those of 1.2.0.
+
+**What you see.** An OME-TIFF, PNG or PDF that 1.3.0 writes never has the same SHA-256 as the one that 1.2.0 wrote from the
+same source, also with `--identical-bytes`. The planes are the same.
+
+**What to do.** Compare the planes, not the files: `plane_sha256` in the `<name>.conversion.json` of both versions holds
+one SHA-256 per plane.
+
+### 18. Java and Bio-Formats only from the running environment
+
+**What changed.** LmProc takes the Bio-Formats jar and the JVM only from the environment whose Python runs, unless
+`LMPROC_BF_JAR` and `LMPROC_JVM` name the files. 1.2.0 also searched the activated environment, the installation a
+virtual environment was made from, and the folders around the interpreter, and could take the jar or the Java of
+another environment without a warning (known issue 36). In an environment created from `environment-lmproc.yml` and run
+with its own Python nothing changes.
+
+**What you see.**
+- Exit code 2 before anything runs, in an environment without `bftools` or `openjdk` that ran 1.2.0 with those of
+  another conda environment, and in a virtual environment made from a conda environment.
+- Exit code 2 when `LMPROC_BF_JAR` or `LMPROC_JVM` names no file; 1.2.0 passed over it.
+- A Java outside every conda environment (a system Java) is still used; one line on standard error now names it.
+- New keys `jvm`, `jvm_found_by` and `java_home` under `versions` in `run_config.used.yaml` and `<name>.verify.json`.
+
+**What to do.** Run LmProc in an environment created from `environment-lmproc.yml`, or install `bftools` and `openjdk`
+into the environment you use, or set `LMPROC_BF_JAR` and `LMPROC_JVM` to the files you mean ([INSTALL.md](INSTALL.md),
+"Java and Bio-Formats for a pip installation"). To see what an earlier run used, read `bioformats_jar` in its
+`run_config.used.yaml`.
+
+### 19. A re-run checks the content of every output
+
+**What changed.** `convert` takes a series as done only when its OME-TIFF has the size and the SHA-256 that its record
+holds (`output_sha256`, new). 1.2.0 compared the size only (known issue 38). A record of 1.2.0 or earlier holds no
+SHA-256; such a series is taken as done only when the run manifest of the run that converted it lists the record and the
+OME-TIFF as they are now.
+
+**What you see.**
+- A re-run reads every output once, so it takes as long as reading them.
+- For each series of 1.2.0 that is accepted, a line `ACCEPTED AS DONE`, once: its SHA-256 is then written into the
+  record, and the record as it was is moved to `meta/_superseded/`.
+- For each series that is not accepted, a line `NOT ACCEPTED AS DONE` with the reason; the series is converted again and
+  the present file and its side files are moved to `_superseded/`, which needs the disk space of both.
+- A folder can hold files of both versions; the record in each file names its version.
+
+**What to do.** Keep `improc_manifest.json` and the `_superseded/` folder of `output_root` until the first re-run with
+1.3.0 has ended: without them the series of 1.2.0 are converted again. Look at every file named in a
+`NOT ACCEPTED AS DONE` line whose reason is that the output is not the file that was verified, because something
+changed it after the conversion.
+
+### 20. Tiles of a `.lif` tile scan and a later image of the same name
+
+**What changed.** When a `.lif` file holds a tile scan and, after it, another image of the same name, the second decode of
+1.2.0 could compare a tile with that later image (known issue 32). Every tile is now paired with its own tile scan.
+
+**What you see.** Such a tile, which 1.2.0 wrote as `<base>.FAILED.ome.tif` with exit code 1 although nothing was wrong with
+it, is written as `<base>.ome.tif`, with the second decode recorded as `not compared`.
+
+**What to do.** Run `convert` again on such a file. If you set `second_decoder.enabled: false` for it, you can remove
+that setting.
+
+### 21. Series that run out of Java heap
+
+**What changed.** For a file whose metadata is not expected to fit `jvm_heap`, `convert` writes a `WARNING` line before it
+converts the series. A series that runs out of Java heap is converted once more in the same run, and one that fails
+again gets a record (known issue 45).
+
+**What you see.** Lines that begin with `WARNING` and `RETRY` in `run.log`; `ok 18 (2 after a retry for Java heap)` in the
+line that counts the series, where there was such a series; an `ERROR` line that names `jvm_heap` and the value to set;
+and, for a series that failed, a `<name>.conversion.json` with `status: FAILED_JAVA_HEAP` and without `output`. A run in
+which 1.2.0 failed a few series can now end with exit code 0. A run with a heap that is far too small takes longer than
+with 1.2.0, because each failing series is converted twice.
+
+**What to do.** When the `WARNING` line appears, stop the run, raise `jvm_heap` to at least the value it names and run
+again. A script that takes every `conversion.json` for a converted series has to read `status`.
+
+### 22. Duplicates among series with large planes
+
+**What changed.** The decoded-hash pass of `catalog` (`duplicates.decoded_series`) no longer reads more planes at one moment
+than a quarter of the Java heap holds, and reads a series that still ran out of heap again alone (known issue 41).
+
+**What you see.** Series that 1.2.0 logged as `cannot read` and kept are compared. A duplicate among them is found,
+marked `skip:duplicate-series` in `catalog_series.csv`, and not converted a second time.
+
+**What to do.** Run `catalog` again on sources whose `run.log` holds `decoded series dedupe: cannot read`.
+
+### 23. Series that no second decoder compared are counted apart
+
+**What changed.** A second decoder exists for `.lif` and `.nd2` only. Which series pass is unchanged; the counts now say how
+many of them no second decoder compared (known issue 40).
+
+**What you see.** One more line after `convert: ok ...` in `run.log`; `second_decode_of_series_converted_ok` in
+`reports/summary.json`; the column `second_decoder` in `reports/conversion_log.csv`.
+
+**What to do.** Nothing. A script that reads `conversion_log.csv` should take its columns by name.
+
+### 24. The git commit in the records
+
+**What changed.** For a run from a clone, a commit that was read is always recorded. 1.2.0 lost it when `git status` took
+longer than 20 s (known issue 44). A difference of line endings alone (CRLF for LF) no longer counts as a local change.
+
+**What you see.** A commit in `git_commit` where 1.2.0 wrote `null` on a slow file system; a commit without `-dirty` in a
+clone that differs from it by line endings only; and the new key `git_check` in `run_config.used.yaml` (`clean`,
+`local changes` or `not checked: <reason>`).
+
+**What to do.** Nothing. If 1.2.0 left a file `.git/index.lock` in a clone, delete it once no git process is running.
+
+### 25. `python -m improc verify <folder>` checks more files
+
+**What changed.** Given a folder, `verify` checks every file that any run manifest below it lists, against the newest
+manifest that lists it. 1.2.0 checked the current manifests only and so left out the files that an earlier run had
+written (known issue 43). Folders written by 1.2.0 are covered.
+
+**What you see.**
+- Exit code 1 where such a file has changed or is missing; 1.2.0 printed `OK`.
+- Exit code 2 where a manifest in `_superseded/` cannot be read or lists no file; 1.2.0 did not open it.
+- A folder that holds manifests in `_superseded/` only is checked; 1.2.0 ended with exit code 2.
+- More lines and other counts in the output ([PROVENANCE.md](PROVENANCE.md), "Checking a folder").
+
+**What to do.** Run it once on the folders you keep. A script that reads the printed lines has to accept the new ones;
+the exit codes mean the same as before.
+
+### 26. The report no longer names a microscope
+
+**What changed.** The methods paragraph and the column `instrument` name the format of the source files. Up to 1.2.0 they
+named the Evident SpinSR, the Olympus BX53 or the Leica Stellaris 8 for every file, whatever microscope had taken it
+(known issue 47).
+
+**What you see.** In `reports/METHODS_batch_conversion.md`, the number of source files per format in the first sentence, and
+at the end a `TODO` line that asks for the microscope. In `worked_up_images.csv` and `worked_up_images_not_ok.csv`,
+"not determined (Leica .lif)" in the column `instrument`; a combined PDF that is built after these tables shows the same
+on its first page. In `summary.json`, the new key `source_formats_of_series_converted_ok`.
+
+**What to do.** Check every text, table or PDF that you took from the report of an earlier version, and correct the
+microscope if it is another one. From 1.3.0 on, write its name yourself; `meta/<base>.original_metadata.json` holds what
+each file records. `--steps report` writes the tables and the paragraph again without converting anything; the versions in
+that paragraph are then those of the report run (known issue 48), so take them from `<base>.conversion.json`.
+
+# From 1.1.0 to 1.2.0
+
+This part is for anyone who ran ImProc 1.1.0 (the section "1.2.0" of [CHANGELOG.md](../CHANGELOG.md)). It lists every change
+between 1.1.0 and 1.2.0 of the kinds named above.
 
 No setting of 1.1.0 was removed or renamed, and every new setting has a default, so a configuration file of
 1.1.0 is accepted as it is, unless it places an output folder inside a source folder (entry 5). The defaults are
 stricter than 1.1.0 in three places (a pixel-size mismatch, the second decode of `.lif` and `.nd2` sources and the
 `session-read` controls); each section below names the setting that restores the earlier behaviour where one
 exists.
-
-A safe way to upgrade: run the new version on a source you processed with 1.1.0, into a new output folder, and
-compare the two folders with the entries below in hand.
 
 ## At a glance
 

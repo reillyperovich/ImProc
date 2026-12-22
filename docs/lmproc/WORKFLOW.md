@@ -31,7 +31,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
 | A failed file cannot pass as good | A file that fails any check is renamed `<base>.FAILED.ome.tif` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number |
-| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
+| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256 is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
 | The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
@@ -368,8 +368,9 @@ is shared between workers: each starts its own Java virtual machine with the hea
 files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`). `jvm_heap` (`1g` in the template) must
 hold the metadata of the whole source file while one series is built from it: when the OME-XML of a file has more
 characters than the heap has bytes / 100, `run.log` has a `WARNING` line for that file before its series, with a
-suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; `8g` was tested on a `.lif` of about
-1000 series with 21 million characters of OME-XML, where `1g` failed series and `8g` converted all at the same speed).
+suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; on a `.lif` of about 1000
+series with 21 million characters of OME-XML, for which it suggests `4g`, `1g` failed series and both `4g` and `8g`
+converted all of them).
 
 * *One writer.* Only the process that was started writes `run.log`, `source_hashes.csv` and the manifests. A worker
   sends it the log lines, the source hash rows and the counts of its file.
@@ -400,7 +401,7 @@ suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; `8
 * *Memory and threads.* Each job costs about the memory of one whole run with one job (the Java heap up to
   `jvm_heap`, plus the planes and the projection in Python), and the process that was started stays in memory with
   its own idle Java virtual machine. Each job needs its own `jvm_heap`: when a file needs a larger value (the
-  `WARNING` line above; in the test above `8g` added about 3.7 GiB of peak memory per process), N times that
+  `WARNING` line above; in the test above `4g` added 2.2 GiB and `8g` 3.7 to 4.0 GiB of peak memory per process), N times that
   memory must fit the memory of the computer, or N is to be lowered. A series that runs out of Java heap
   (`java.lang.OutOfMemoryError`) is
   converted once more in the same run after its source file was closed and opened again (`RETRY ...` in
@@ -560,7 +561,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | File | Content |
 |---|---|
 | `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
-| `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, instrument, dimensions, channels, pixel size, date, files, `naming_status` |
+| `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
@@ -571,8 +572,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
-| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
-| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions |
+| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
+| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions; it does not name the microscope and ends with a `TODO` line for it |
 
 ### 3.6 Tools (`lmproc/tools/`)
 

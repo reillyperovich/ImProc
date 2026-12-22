@@ -1,24 +1,24 @@
 # lmproc handover
 
-Read this first. Last updated 2026-12-06.
+Read this first. Last updated 2026-12-22.
 
 ## State
 
-1. `lmproc` 1.1.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
+1. `lmproc` 1.3.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
    `python -m lmproc.tools.crosscheck_lif`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
-   `convert`, `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
-3. `lmproc.qc` 1.1.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
+   `convert`, `jobs` (the worker processes of `convert`), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
+3. `lmproc.qc` 1.3.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
    `qc/INPUT_SCHEMA.md`; methods: `qc/METHODS.md`; configuration template: `config/lmproc/qc/qc.example.yaml`.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 560 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped where symbolic links cannot be made): 469 for the core package and 90 for `lmproc.qc`.
+5. Tests: 601 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped where symbolic links cannot be made): 510 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -33,7 +33,7 @@ Read this first. Last updated 2026-12-06.
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 3 | combined PDF (skipped without pypdf) |
    | `test_qa_no_flim` | 1 | `qa_full_run` on a run without FLIM |
-   | `test_core_failure_reporting` | 70 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
+   | `test_core_failure_reporting` | 71 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 18 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
    | `test_readback_metadata` | 55 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
@@ -46,6 +46,8 @@ Read this first. Last updated 2026-12-06.
    | `test_failure_review` | 4 | findings of the failure-path review (`docs/FAILURE_REVIEW.md`, rows D1 and S1) |
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 15 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
+   | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
+   | `test_collect_versions` | 22 | the commit and the check for local changes that a run records: slow or failing git, no index lock, line endings |
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |
    | `qc/test_schema_cli` | 11 | input-table validator, configuration, command line |
@@ -55,10 +57,10 @@ Read this first. Last updated 2026-12-06.
    | `qc/test_failure_review_flim` | 12 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5) |
    | `qc/test_run_manifest` | 11 | run manifests and identical bytes of the QC steps |
 
-   The private-reference check and the installation check have 15 tests of their own in `tests/tools`, and the
-   evaluation scripts in `paper/` have 23.
-6. Whole repository at 1.1.0, each arm in its own pinned environment: `tests/lmproc` 267, `tests/emproc` 232
-   (1 optional Bio-Formats test skipped), `tests/improc` 49 (1 skipped), `tests/tools` 31; and the wheel installed
+   `tests/tools` holds 47: 15 of the private-reference check and the installation check, 23 of the evaluation scripts in
+   `paper/`, 6 of the README and 3 of the release metadata.
+6. Whole repository at 1.3.0, each arm in its own pinned environment: `tests/lmproc` 601, `tests/emproc` 302
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 120 (1 skipped), `tests/tools` 47; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data
@@ -130,7 +132,6 @@ done outside this repository; only its generic conclusion is recorded here.
 | Next step | Needs |
 |---|---|
 | Port the raw-data integrity manifest tool (`lmproc.tools`) | its tests on a synthetic folder |
-| Continuous integration on Linux as well as Windows | lock files solved for linux-64 |
 | Unit test of `carries_fusion` in `report.build_reports` | none |
 | FLIM: tests with decays simulated under an IRF from another family than the fitted one, with the distance of the recovered lifetimes stated | none (offline) |
 | FLIM: tests of `select_model`, `quality_flag` and the PicoQuant histogram reader on synthetic files | none (offline) |

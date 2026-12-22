@@ -1,6 +1,6 @@
 # vEmProc (emproc.vem): volume-electron-microscopy arm of emproc
 
-Version 1.1.0. Readers and checked processing steps for the files that a FIB-SEM slice-and-view run and a Dragonfly
+Version 1.3.0. Readers and checked processing steps for the files that a FIB-SEM slice-and-view run and a Dragonfly
 segmentation session leave behind. Tests run offline on synthetic data that they generate themselves.
 
 `python -m emproc` is a deprecated alias of `python -m emproc.vem` (it prints one line on stderr). The
@@ -9,7 +9,7 @@ two-dimensional SEM arm is SEmProc
 
 | Planned content of this arm | State |
 |---|---|
-| Reading FIB-SEM stacks and MRC volumes with their voxel size, which is a per-run value and is never assumed | MRC headers and volumes of modes 0, 1, 2 and 6 in either byte order (since 1.2.0, unreleased; 1.1.0: 8-bit, little-endian), with an optional cross-check against a second reader, and the depth-resampling sidecar: done. Raw slice stacks: not yet |
+| Reading FIB-SEM stacks and MRC volumes with their voxel size, which is a per-run value and is never assumed | MRC headers and volumes of modes 0, 1, 2 and 6 in either byte order (since 1.2.0; 1.1.0: 8-bit, little-endian), with an optional cross-check against a second reader, and the depth-resampling sidecar: done. Raw slice stacks: not yet |
 | An open-source reader for Dragonfly session files, so segmentation results can be regenerated without Dragonfly, and macros that export from Dragonfly | Reader (`CAIFZ` container; the older `ORSZ` is not read): done, and voxel-identical to Dragonfly 2027.1's own export on every stored object of one real session. Export macro: done, run inside Dragonfly 2027.1 |
 | Denoising and segmentation evaluation | Protocol written ([DENOISING_EVALUATION.md](../../docs/emproc/vem/DENOISING_EVALUATION.md)); no step implements it yet |
 | Morphometrics (volumes, surface areas, contact sites) with stated voxel size | Volumes, connected components and marching-cubes surface areas: done. Contact sites: not yet |
