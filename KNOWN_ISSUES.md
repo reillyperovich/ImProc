@@ -454,10 +454,12 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     check.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
     unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`).
-  - On 759 complete public files (`.czi` 315, `.nd2` 318, `.lif` 72, `.lsm` 54) the check refused none. 6 of the `.lif`
-    and 1 of the `.lsm` are marked `ends in zeros`, because they end in black pixels. Two more public files are not
-    whole: a `.lif` that is cut short (5 of its 47 images are whole) is refused; an `.nd2` that the recording program
-    never finished is converted and marked `not closed`, and all its 141 planes are right.
+  - On 839 complete public files (`.czi` 315, `.nd2` 318, `.lif` 151, `.lsm` 55) the check refused none. 11 of the
+    `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6 of these `.lif` the zeros begin where a row of the last
+    plane or the last time point begins, as after a recording that was stopped; the others end in black pixels, as far
+    as one can tell. Three more public files are not whole: two `.lif` that are cut short (5 of 47 and 18 of 71 images
+    are whole) are refused; an `.nd2` that the recording program never finished is converted and marked `not closed`,
+    and all its 141 planes are right.
   - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests.
 - The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes

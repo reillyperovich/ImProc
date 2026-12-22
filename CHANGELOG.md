@@ -23,11 +23,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with an unfilled end) are still converted with status `ok`, because a complete file can end in black pixels too. They
   are marked `ends in zeros` in `conversion_log.csv`, in `source_checks.csv` (new, one row per source file), in
   `summary.json`, in the methods text and in the last lines of `convert`. 9 copies that 1.3.0 converted with the right
-  planes are refused too, because other data are missing in them. On 759 complete public files (`.czi` 315, `.nd2` 318,
-  `.lif` 72, `.lsm` 54) the check refused none. 6 of the `.lif` and 1 of the `.lsm` are marked `ends in zeros`, because
-  they end in black pixels. Two more public files are not whole: a `.lif` that is cut short (5 of its 47 images are
-  whole) is refused; an `.nd2` that the recording program never finished is converted and marked `not closed`, and all
-  its 141 planes are right.
+  planes are refused too, because other data are missing in them. On 839 complete public files (`.czi` 315, `.nd2` 318,
+  `.lif` 151, `.lsm` 55) the check refused none. 11 of the `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6
+  of these `.lif` the zeros begin where a row of the last plane or the last time point begins, as after a recording that
+  was stopped; the others end in black pixels, as far as one can tell. Three more public files are not whole: two `.lif`
+  that are cut short (5 of 47 and 18 of 71 images are whole) are refused; an `.nd2` that the recording program never
+  finished is converted and marked `not closed`, and all its 141 planes are right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only).
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
