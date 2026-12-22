@@ -200,6 +200,7 @@ def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], 
 
 
 _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
+_FAILED, _GOOD = ".FAILED.ome.tif", ".ome.tif"      # LmProc convert: a file that failed a check, and one that passed
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
 
 
@@ -225,9 +226,12 @@ def _utc(text, fmt: str | None = None):
 
 
 def _superseded_times(manifest: Path, doc: dict) -> tuple:
-    """(run.created_utc of a superseded manifest, the UTC stamp in its file or folder name); None where absent."""
-    run = doc.get("run")
-    created = _utc(run.get("created_utc")) if isinstance(run, dict) else None
+    """(created_utc of the run of a superseded manifest, the UTC stamp in its file or folder name); None where
+    absent. Manifests of 1.0.0 to 1.1.0 have no "run" block and hold created_utc in "record"."""
+    created = None
+    for block in ("run", "record"):
+        if created is None and isinstance(doc.get(block), dict):
+            created = _utc(doc[block].get("created_utc"))
     stamp = None
     for name in (manifest.name, manifest.parent.name):
         found = _STAMP.match(name)
@@ -241,13 +245,21 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     """{superseded manifest: its entries that no newer manifest lists}, for the default check of a folder.
 
     Every listed path is resolved against improc.provenance.manifest_base() of its manifest. A path listed by a
-    current manifest belongs to that manifest. Of the superseded manifests of one base, the newest that lists a
-    path supplies it: by run.created_utc when every superseded manifest of the base has one, otherwise by the
-    UTC stamp in the file or folder name (the time it was moved or copied aside, later for a later run); the
-    other of the two times, then the file time and the name, decide between equal values. Raises
-    UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
+    current manifest belongs to that manifest. Of the superseded manifests, the newest that lists a path supplies
+    it, whichever output folder it lies in (nested output folders can both list a file): by the created_utc of
+    their runs when every one of them has it, otherwise by the UTC stamp in the file or folder name (the time it
+    was moved or copied aside, later for a later run); the other of the two times, then the file time and the
+    name, decide between equal values.
+
+    One file is replaced by a file of another name: LmProc `convert` writes a series that fails a check as
+    <base>.FAILED.ome.tif, and the run that converts it again moves that file to `_superseded/`. When it is gone
+    from its place and a NEWER manifest lists <base>.ome.tif of the same folder, it is left out like every other
+    replaced file; <base>.ome.tif is then checked against its own entry. In every other case the entry is
+    returned, so a file that nothing replaced is still found missing.
+
+    Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
     taken = set()
-    by_base: dict = {}
+    old = []
     for m in [*current, *superseded]:
         try:
             doc, files = pv.manifest_entries(m)
@@ -257,25 +269,25 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             if m in current:
                 taken.update(_path_key(base, e["path"]) for e in files)
             else:
-                by_base.setdefault(base, []).append((m, files, *_superseded_times(m, doc)))
+                old.append((m, base, files, *_superseded_times(m, doc)))
         except (OSError, ValueError, KeyError, TypeError) as err:
             raise UnreadableManifest(m, err) from err
+    by_created = all(created is not None for *_, created, _ in old)
+
+    def age(item):
+        m, _, _, created, stamp = item
+        first, second = (created, stamp) if by_created else (stamp or created, created)
+        return (first or _EARLIEST, second or _EARLIEST, m.stat().st_mtime_ns, m.as_posix())
+
+    def replaced(base, rel) -> bool:
+        """Whether `rel` is a failed conversion that is gone and whose good file a newer manifest lists."""
+        return (rel.endswith(_FAILED) and _path_key(base, rel[:-len(_FAILED)] + _GOOD) in taken
+                and not os.path.lexists(os.path.join(str(base), rel)))
+
     out = {m: [] for m in superseded}
-    for base in sorted(by_base):
-        group = by_base[base]
-        by_created = all(created is not None for _, _, created, _ in group)
-
-        def age(item):
-            m, _, created, stamp = item
-            first, second = (created, stamp) if by_created else (stamp or created, created)
-            return (first or _EARLIEST, second or _EARLIEST, m.stat().st_mtime_ns, m.as_posix())
-
-        for m, files, _, _ in sorted(group, key=age, reverse=True):
-            for e in files:
-                key = _path_key(base, e["path"])
-                if key not in taken:
-                    taken.add(key)
-                    out[m].append(e)
+    for m, base, files, _, _ in sorted(old, key=age, reverse=True):          # `taken`: what newer manifests list
+        out[m] = [e for e in files if _path_key(base, e["path"]) not in taken and not replaced(base, e["path"])]
+        taken.update(_path_key(base, e["path"]) for e in files)
     return out
 
 
@@ -287,7 +299,8 @@ def verify(args) -> int:
 
     A folder without --include-superseded: every current manifest is checked in full, and a file that only
     manifests of earlier runs list (kept in `_superseded` folders) is checked once, as it lies in the output
-    folder, against the newest of them that lists it (earlier_entries). With --include-superseded every manifest
+    folder, against the newest of them that lists it; a failed conversion that a later run replaced by a good one
+    is not looked for (earlier_entries). With --include-superseded every manifest
     is checked in full instead, so a file that a later run replaced is reported for the earlier manifest."""
     target = Path(args.target)
     earlier: dict = {}

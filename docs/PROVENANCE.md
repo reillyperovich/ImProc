@@ -210,12 +210,19 @@ against the newest manifest that lists it:
   manifests that list it, as it lies in the output folder now (not an archived copy of a table in
   `_superseded/<UTC time>/`): the question is whether the delivered file is still what was written. A file that a
   later run replaced, and lists, is checked against that later manifest only.
+* LmProc `convert` writes a series that fails a check as `<base>.FAILED.ome.tif`. When a later run converts it, that
+  file is moved to `tif/_superseded/` and `<base>.ome.tif` takes its place. The failed file is then not looked for: this
+  holds only while it is gone from its place and a newer manifest lists `<base>.ome.tif`, which is checked like every
+  other file. The other way round (the file that passed was replaced by a failed one) is reported as MISSING.
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
-* Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests of one
-  output folder are ordered by `run.created_utc`; if one of them has none, all of that folder are ordered by the
-  UTC time in the file or folder name (`_superseded/<UTC time>_<random>__improc_manifest.json`,
-  `_superseded/<UTC time>/improc_manifest.json`).
+* Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are
+  ordered by the start of their runs (`run.created_utc`; `record.created_utc` in manifests of 1.0.0 to 1.1.0), also
+  across output folders that lie inside one another and both list the file; if one of them has no such time, all
+  are ordered by the UTC time in the file or folder name
+  (`_superseded/<UTC time>_<random>__improc_manifest.json`, `_superseded/<UTC time>/improc_manifest.json`).
+* Two current manifests that list the same file (a run into a folder, and a later run into a folder inside it) are
+  both checked in full, so the older one reports the file as CHANGED, as in 1.2.0.
 * The class of a file is the one recorded in the entry that is used (or given by the patterns, for a manifest
   written before classes).
 

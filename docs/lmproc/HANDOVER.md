@@ -60,7 +60,7 @@ Read this first. Last updated 2026-12-22.
    `tests/tools` holds 47: 15 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
 6. Whole repository at 1.3.0, each arm in its own pinned environment: `tests/lmproc` 601, `tests/emproc` 302
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 120 (1 skipped), `tests/tools` 47; and the wheel installed
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 125 (1 skipped), `tests/tools` 47; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

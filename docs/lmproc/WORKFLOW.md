@@ -356,7 +356,8 @@ SHA-256 that the record has now, its run started no later than the conversion, a
 size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
 `output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and the log says "ACCEPTED AS
 DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
-outputs were moved without it, the record was edited), the series is converted again as above. Keep the manifests
+outputs were moved without it, the record was edited, or it was written by 1.0.0 to 1.1.0, known issue 49), the series
+is converted again as above. Keep the manifests
 of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
 of the run, so a change of the file between its checks and the end of that run is not seen.
 

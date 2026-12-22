@@ -72,7 +72,8 @@ into the environment you use, or set `LMPROC_BF_JAR` and `LMPROC_JVM` to the fil
 **What changed.** `convert` takes a series as done only when its OME-TIFF has the size and the SHA-256 that its record
 holds (`output_sha256`, new). 1.2.0 compared the size only (known issue 38). A record of 1.2.0 or earlier holds no
 SHA-256; such a series is taken as done only when the run manifest of the run that converted it lists the record and the
-OME-TIFF as they are now.
+OME-TIFF as they are now. This works for folders written by 1.2.0. The manifests of 1.0.0 to 1.1.0 hold the time of the
+run in another place and are not accepted, so series that those versions converted are converted again (known issue 49).
 
 **What you see.**
 - A re-run reads every output once, so it takes as long as reading them.
@@ -151,7 +152,8 @@ manifest that lists it. 1.2.0 checked the current manifests only and so left out
 written (known issue 43). Folders written by 1.2.0 are covered.
 
 **What you see.**
-- Exit code 1 where such a file has changed or is missing; 1.2.0 printed `OK`.
+- Exit code 1 where such a file has changed or is missing; 1.2.0 printed `OK`. A `<base>.FAILED.ome.tif` that a later run
+  replaced by `<base>.ome.tif` does not count as missing.
 - Exit code 2 where a manifest in `_superseded/` cannot be read or lists no file; 1.2.0 did not open it.
 - A folder that holds manifests in `_superseded/` only is checked; 1.2.0 ended with exit code 2.
 - More lines and other counts in the output ([PROVENANCE.md](PROVENANCE.md), "Checking a folder").
