@@ -348,6 +348,8 @@ the OME-TIFF still has the size and the SHA-256 that the record holds; every out
 output that differs from its record is not taken as done: the log names it ("NOT ACCEPTED AS DONE", with the
 reason), the series is converted and verified again, and the present file and its sidecars are moved to
 `_superseded/`. `--force` converts every selected series again without this check.
+The source file is not compared with the SHA-256 in the record: after you replace a source file, use `--force` for it
+([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 55).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
