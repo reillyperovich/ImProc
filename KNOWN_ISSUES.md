@@ -253,7 +253,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   - Every pair of source files is compared once before the first conversion (to find files that depend on one
     another): about 2 s for 10 000 files and some minutes for 100 000.
   - What Java or a library prints directly to the console of a worker is not in `run.log` (as with one job).
-- What the user sees: the points above; no wrong output is known. Outputs have the same bytes as with one job.
+- What the user sees: the points above; no wrong output is known, apart from the file names of known issue 53, where
+  the order of the files decides. Outputs have the same bytes as with one job.
 - Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
   a run that reported a stopped worker.
 
@@ -363,6 +364,25 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - 1.2.0 took such a series as done when the size was the same, with exit code 0 (known issue 38).
 - Until fixed: after exit code 1, look for `NOT ACCEPTED AS DONE` in `run.log`. Move a file that is named there and was
   not converted again out of `tif/`, or make its source readable and run again.
+
+#### 53. LmProc `convert`: a source named `<name>.FAILED` beside `<name>` can lose its OME-TIFF
+
+- What happens: a series that fails a check is written as `tif/<name>.FAILED.ome.tif`. This is also the normal output of
+  a source file that is itself called `<name>.FAILED` (for example `x.lsm` and `x.FAILED.lsm`, both sorted into one
+  output folder). If `<name>` fails a check after `<name>.FAILED` was converted, its failed file takes that place. The
+  good file is moved to `tif/_superseded/`, but its record keeps the status `ok`. It needs both this file name and a
+  failed check. Which file comes first depends on the order in which the folder is read, and with `--jobs` above 1 on
+  which one is finished first.
+- What the user sees: `run.log` has a `FAIL` line for `<name>` and the exit code is 1. Nothing names `<name>.FAILED`:
+  the tables give it as `ok`, its OME-TIFF holds the pixels of `<name>`, and `python -m improc verify` finds no
+  difference, because the manifest lists the file as the run left it. The next run of `convert` names the file as
+  `NOT ACCEPTED AS DONE` and converts it again, and `<name>` can then replace it once more. With `--jobs` above 1, if the
+  file is replaced in the moment between its check and its record, the next run would not notice it either (found by
+  reading the code).
+- Also in 1.2.0, where the next run does not name the file. Reproduced with two files made to have these names and
+  one check made to fail; not seen in use.
+- Until fixed: give no source file a name that ends in `.FAILED` before its extension; rename such a file and convert
+  it again.
 
 ### vEmProc (volume EM)
 

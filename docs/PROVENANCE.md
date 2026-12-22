@@ -223,7 +223,8 @@ against the newest manifest that lists it:
   are ordered by the UTC time in the file or folder name
   (`_superseded/<UTC time>_<random>__improc_manifest.json`, `_superseded/<UTC time>/improc_manifest.json`).
 * Two current manifests that list the same file (a run into a folder, and a later run into a folder inside it) are
-  both checked in full, so the older one reports the file as CHANGED, as in 1.2.0.
+  both checked in full, so the older one reports the file as CHANGED, as in 1.2.0. It does so too when the later
+  manifest has been superseded since, and it accepts the older content of the file if that was put back.
 * The class of a file is the one recorded in the entry that is used (or given by the patterns, for a manifest
   written before classes).
 
