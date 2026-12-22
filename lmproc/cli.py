@@ -337,6 +337,7 @@ class ConfigError(ValueError):
 # values of convert.on_pixel_size_mismatch (lmproc.verify.PIXEL_SIZE_POLICIES; repeated here so that the check of
 # a configuration needs no Java and no import of the conversion code; a test keeps the two equal)
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")
+INCOMPLETE_SOURCE_POLICIES = ("refuse", "convert")                # values of convert.on_incomplete_source (lmproc/jobs.py)
 STEPS = ("catalog", "convert", "render", "analyse", "report")     # 'analyze' is accepted as 'analyse'
 
 
@@ -425,6 +426,11 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     if policy not in PIXEL_SIZE_POLICIES:
         problems.append(f"'convert.on_pixel_size_mismatch' is {policy!r}; valid values: "
                         + ", ".join(PIXEL_SIZE_POLICIES))
+    policy = (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") \
+        if isinstance(cfg.get("convert") or {}, dict) else None
+    if policy not in INCOMPLETE_SOURCE_POLICIES:
+        problems.append(f"'convert.on_incomplete_source' is {policy!r}; valid values: "
+                        + ", ".join(INCOMPLETE_SOURCE_POLICIES))
     outs = [("work_dir", cfg.get("work_dir")), ("output_root", cfg.get("output_root")),
             ("config_dir", cfg.get("config_dir")),
             ("analysis.output_root", (cfg.get("analysis") or {}).get("output_root"))]
@@ -780,7 +786,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         try:
             with open(rp, encoding="utf8") as fh:
                 cst = json.load(fh).get("status")
-            if cst != "ok":       # checked BEFORE the file test: a failed conversion is renamed *.FAILED.ome.tif
+            if cst != "ok":       # checked BEFORE the file test: a failed conversion is in tif/_failed/
                 skipped.append(dict(series=base, kind="all", channel="",
                                     reason=f"conversion not verified (status {cst})"))
                 done.add(base)

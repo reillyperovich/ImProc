@@ -217,7 +217,7 @@ class TestNothingElseCallsIt(unittest.TestCase):
     """No run, step or import of the toolkit loads improc.check_update."""
 
     COMMAND_LINES = ["lmproc", "lmproc.verify_cli", "lmproc.qc", "emproc", "emproc.sem", "emproc.vem", "improc",
-                     "lmproc.tools.crosscheck_lif", "lmproc.tools.pixel_size_agreement", "lmproc.tools.qa_full_run"]
+                     "lmproc.tools.check_sources", "lmproc.tools.crosscheck_lif", "lmproc.tools.pixel_size_agreement", "lmproc.tools.qa_full_run"]
 
     def test_the_module_uses_the_standard_library_and_improc_only(self):
         tree = ast.parse((ROOT / "improc" / "check_update.py").read_text(encoding="utf-8"))

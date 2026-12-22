@@ -10,6 +10,7 @@ python -m lmproc --config <pipeline.yaml> --steps <comma-separated names>
 python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>
 python -m lmproc.tools.qa_full_run --config <pipeline.yaml> [--match "<regex>"] [--match-base "<regex>"] [--limit N]
 python -m lmproc.tools.crosscheck_lif --catalog <work_dir>/catalog_series.csv --out <csv>
+python -m lmproc.tools.check_sources <folder> [--out <csv>] [--counts]
 python -m lmproc.qc --list-steps
 ```
 
@@ -29,9 +30,10 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
 | Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
-| A failed file cannot pass as good | A file that fails any check is renamed `<base>.FAILED.ome.tif` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
+| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
+| A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number |
-| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256 is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
+| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
 | The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
@@ -57,6 +59,7 @@ key is explained by a comment in the template; the values shown are the defaults
 | `constructs.windows` empty | No sample annotation; `constructs.primary_label_prefixes` is empty by default |
 | `convert.jobs` | `1` (default): `convert` runs in the one process, as up to 1.2.0. A larger whole number: that many source files are converted at a time, each in its own worker process (section 3.2, "Worker processes"); `--jobs N` on the command line overrides it; a value below 1 or not a whole number is refused |
 | `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused |
+| `convert.on_incomplete_source` | `refuse` (default) or `convert`: what `convert` does with a source file that is shorter than its own tables say (section 3.2, "Incomplete source files") |
 
 Before anything starts, the command line refuses (exit code 2, message naming the problem): a wrong command line, an
 unknown name in `--steps` (valid: `catalog`, `convert`, `render`, `analyse` (alias `analyze`), `report`), a template
@@ -328,7 +331,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    a fault in decoding or parsing the length, or the option `leicalif.old_physical_size` (length / N); it does not
    check the calibration of the instrument.
    Pass moves the
-   file into `tif/`; any failure renames it `<base>.FAILED.ome.tif`. The comparison functions of (a), (b), (e) and
+   file into `tif/`; any failure puts it into `tif/_failed/` under the same name (up to 1.3.0 it was
+   `tif/<base>.FAILED.ome.tif`, which can be the output of another source file). The comparison functions of (a), (b), (e) and
    (f) are in `lmproc/verify.py` (those of (a) and (b) moved from `lmproc/convert.py` after 1.1.0, without a change
    in what they compare).
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
@@ -343,13 +347,42 @@ field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats valu
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
 once per run and appended to `<work_dir>/source_hashes.csv`. Needs Java and the Bio-Formats jar.
 
+**Incomplete source files** (`lmproc/complete.py`, since the version after 1.3.0). Bio-Formats can return zeros for bytes
+that a file does not hold, and every comparison with that reading passes. So `convert` first asks the source file
+itself, without Java and by reading a few small parts of it:
+
+* `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
+  every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
+  subblocks; `.nd2`: the chunk map that the last 40 bytes name; `.vsi`: the tile table of every `.ets` file.
+* A file that is shorter than these say, or that has no block where it names one, is *incomplete*. None of its series is
+  converted: one `ERROR` line in `run.log` gives the reason, each series gets a `conversion.json` with the status
+  `REFUSED_INCOMPLETE_SOURCE` and is counted as failed, and the exit code is 1. An output that an earlier run made from
+  the same incomplete file (same SHA-256) is moved to `_superseded/`; one that was made from an earlier state of the file
+  is left as it is.
+* A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif`, `.ims` and every
+  other format.
+* A run of 4096 or more zero bytes at the end of the data gives a `WARNING` line, because it can be the unfilled end of a
+  copy that stopped or just black pixels.
+* `source_check` in every `conversion.json` holds the outcome, the reason, `missing_bytes` (at least so many) and
+  `zero_bytes_at_end`; `conversion_log.csv` has the columns `source_check` and `source_check_note`.
+* For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
+  `WARNING`. Planes can then be black, scrambled or missing.
+
+The check finds a file that was cut short. It does not find damage in the middle of a file or, in a `.lif` or `.lsm`, an
+unfilled end (a warning only). Only a checksum of the original file does.
+
 Re-run: a series is skipped ("already done") only when its record is the record of this series, has status `ok`, and
 the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
 output that differs from its record is not taken as done: the log names it ("NOT ACCEPTED AS DONE", with the
 reason), the series is converted and verified again, and the present file and its sidecars are moved to
 `_superseded/`. `--force` converts every selected series again without this check.
-The source file is not compared with the SHA-256 in the record: after you replace a source file, use `--force` for it
-([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 55).
+
+Since the version after 1.3.0, the source files are compared too, with the SHA-256 in the record
+(`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
+the series is converted again. A file is read for this only when `source_hashes.csv` holds no SHA-256 for its path, size
+and time of change; so an archive that nobody touched, or that was moved with its times, is not read. Two limits: a
+file that was replaced by one with the same size and the same time of change is taken as the same (use `--force`), and a
+series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done.
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -563,7 +596,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; empty for a record written before it), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -594,6 +627,13 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`), or when
   the scope holds no series (nothing was checked); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
+- **`check_sources`** (since the version after 1.3.0): `python -m lmproc.tools.check_sources <folder> [...] [--out <csv>]
+  [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for
+  whole folders and without converting: for an archive, or for a copy before the original is deleted. Prints each file
+  that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per format; `--counts` prints the
+  numbers only. Exit code 0 when no file is incomplete and all could be read; 1 otherwise, and when no vendor file was
+  found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find every damage: only a checksum of the original
+  shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
   code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
   with the function that `convert` runs (section 3.2,

@@ -189,6 +189,12 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
             second_decoder="" if d["status"] == "NOT_RUN" else second_decode_status(d),
+            second_decoder_reason=(v.get("second_decoder") or {}).get("reason", ""),
+            # lmproc/complete.py; empty for a record written by 1.3.0 or earlier
+            source_check=(d.get("source_check") or {}).get("outcome", ""),
+            source_check_note=(d.get("source_check") or {}).get("warning")
+            or ((d.get("source_check") or {}).get("reason", "")
+                if (d.get("source_check") or {}).get("outcome") == "incomplete" else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check"))))

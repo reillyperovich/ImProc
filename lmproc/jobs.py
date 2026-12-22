@@ -31,6 +31,8 @@ from multiprocessing.connection import wait
 
 from improc import provenance as _prov
 
+from . import complete
+
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
 worker_init = None
@@ -78,6 +80,43 @@ def heap_warning(path: str, characters, largest_heap: int, jvm_heap) -> str:
             f"({largest_heap / 2 ** 20:.0f} MiB; jvm_heap: {jvm_heap}). Series of this file may fail with "
             f"java.lang.OutOfMemoryError. Set jvm_heap to at least {gib}g (2 x {characters:,} characters x "
             f"{HEAP_BYTES_PER_CHARACTER} bytes, rounded up to whole GiB); {HEAP_JOBS} The conversion goes on.")
+
+
+def check_source(path: str) -> dict:
+    """complete.check(path); a file that cannot be read here is "not checked" (opening it will name the error)."""
+    try:
+        return complete.check(path)
+    except OSError as e:
+        return {"outcome": complete.NOT_CHECKED, "reason": f"the file could not be read: {e}"[:300],
+                "missing_bytes": None, "zero_bytes_at_end": 0, "warning": "", "file": path}
+
+
+def refuse_source(path: str, records: list, found: dict, versions: dict, known, digest, emit, log) -> None:
+    """No series of an incomplete source file is converted; each is counted as failed.
+
+    An output that an earlier run made from this same incomplete file can hold wrong planes, although its record says
+    "ok" (up to 1.3.0 nothing asked whether the file was complete): it is moved to _superseded/. An output that was
+    made from another state of the file is left as it is."""
+    from .convert import source_state, write_refusal_record
+    reason = f"the source file is incomplete: {found['reason']}"
+    aside, kept = [], 0
+    for r in records:
+        same = source_state(r, known, digest)[0] == "same"
+        got = write_refusal_record(r, reason, found, versions, set_aside=same)
+        if got == "set aside":
+            aside.append(f"{r['out_folder']}/{r['out_base']}")
+        kept += got == "kept"
+    emit("fail", len(records))
+    log(f"ERROR {path}: {reason}. {len(records)} series not converted. Copy the file again from where it was first saved "
+        "and compare the two. If no complete file exists, convert.on_incomplete_source: convert converts what is there")
+    for name in aside:
+        log(f"SET ASIDE {name}: an earlier run made this output from the incomplete file, so planes can be wrong; "
+            "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
+    if kept:
+        log(f"{kept} output(s) of an earlier conversion of {path} are left as they are: they were not made from the file "
+            "as it is now, or their records do not show from which file")
+
+
 def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dict, hcache: dict, emit) -> None:
     """Convert the series `records` (catalogue rows, in order) of the source file `path`.
 
@@ -86,15 +125,43 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, convert_series, file_sha256,
-                          recorded_second_decode, resume_state, second_decode_status)
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_SOURCE_CHANGED, convert_series,
+                          file_sha256, recorded_second_decode, resume_state, second_decode_status, source_state)
 
     def log(text):
         emit("log", dt.datetime.now(), text)
 
+    def digest(f):
+        """SHA-256 of a source file; read once per run, and not again in later runs while size and time stay."""
+        st = os.stat(f)
+        k = (f, st.st_size, st.st_mtime)
+        if k not in hcache:
+            hcache[k] = file_sha256(f)
+            emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
+        return hcache[k]
+
+    def known(f, size, mtime):
+        return hcache.get((f, size, mtime))
+
+    # Is the source file complete? Asked before Bio-Formats opens it, which can give zeros for bytes that are not there
+    # (lmproc/complete.py).
+    found = check_source(path)
+    if found["outcome"] == complete.INCOMPLETE:
+        if ((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")) == "refuse":
+            refuse_source(path, records, found, versions, known, digest, emit, log)
+            return
+        log(f"WARNING {path}: the source file is incomplete: {found['reason']}. It is converted all the same "
+            "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing")
+    elif found["warning"]:
+        log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
+
     rows = []
     for r in records:
         done, why = (False, "") if force else resume_state(r, cfg.get("output_root"))
+        if done:
+            state, text = source_state(r, known, digest)
+            if state == "changed":
+                done, why = False, text
         if done and why.startswith(RESUME_ADOPTED):
             log(f"ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; "
                 "the SHA-256 is now in conversion.json")
@@ -102,7 +169,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             emit("second", recorded_second_decode(r))
         else:
             rows.append(r)
-            if why.startswith((RESUME_CHANGED, RESUME_NO_HASH)):
+            if why.startswith((RESUME_CHANGED, RESUME_NO_HASH, RESUME_SOURCE_CHANGED)):
                 # an output with an "ok" record that is not taken as done is named, never passed over
                 log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, "
                     "the present file is moved to _superseded/")
@@ -144,12 +211,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         used = src.used_files()
         sh = {}
         for f in used:
-            st = os.stat(f)
-            k = (f, st.st_size, st.st_mtime)
-            if k not in hcache:
-                hcache[k] = file_sha256(f)
-                emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
-            sh[f] = hcache[k]
+            sh[f] = digest(f)
     except _Stop:
         close_source()
         raise
@@ -176,7 +238,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 heap_step = None
                 cv.set_step("")
                 try:
-                    rep = convert_series(src, r, cfg, sh, versions)
+                    rep = convert_series(src, r, cfg, sh, versions, source_check=found)
                     ok = rep["status"] == "ok"
                     if ok:
                         emit("ok")
@@ -188,6 +250,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
                         f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
                         f"{rep['seconds']['total']:.0f}s" + (HEAP_RETRY_PASSED if ok and retried else ""))
+                    second = (rep.get("verification") or {}).get("second_decoder") or {}
+                    if ok and second.get("exception"):
+                        # the second decoder began to read this image and could not: worth a look, no failure
+                        log(f"WARNING {r['out_folder']}/{r['out_base']}: not compared by the second decoder: "
+                            f"{second.get('reason')}")
                 except _Stop:
                     raise
                 except Exception as e:
