@@ -270,9 +270,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Still open:
   - The default stays `1g`, because every job has a heap of its own and most files need far less. A file whose
     metadata does not fit fails until `jvm_heap` is raised.
-  - The second attempt helps only when the heap is close to enough. When it is far too small, each failing series
-    is converted twice, so those series take more than twice the time and still fail: in one run of such a file
-    with `1g`, the second attempt converted none of the 12 series that had failed.
+  - The second attempt helps only when the heap is close to enough. With `1g`, it converted both series that had
+    failed in the larger of the two files above, and the run ended with exit code 0. In the other file it converted
+    none of the 12 that had failed: there each series is converted twice, takes about twice the time and still fails.
   - Copies that were written but not verified before the heap ran out stay in `tif/_staging/` of the output folder
     (and in its `_superseded/`). They use disk space only: no manifest lists them and no step reads them. The run
     does not mention them.
@@ -280,9 +280,11 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     message says "length not known", and `ome_xml_characters` in the record is `null`.
 - Until fixed: when the `WARNING` line appears, stop the run, set `jvm_heap` to at least the value it names
   (2 x characters of the OME-XML x 100 bytes, rounded up to whole GiB; a rule of thumb) and run again; the run
-  converts the series that are missing. For the two files above `8g` was tested: it converted every series at the
-  same speed, with about 3.7 GiB more peak memory per process. With `--jobs N`, keep N times that memory within
-  the memory of the computer. After every series is converted, `tif/_staging/` can be deleted.
+  converts the series that are missing. For the two files above the line names `4g`. That value was tested on the
+  file with 21.1 million characters and converted all 12 series, with 2.2 GiB more peak memory per process than
+  `1g`. `8g` was tested on both files and converted every series at the same speed, with 3.7 to 4.0 GiB more. With
+  `--jobs N`, keep N times that memory within the memory of the computer. After every series is converted,
+  `tif/_staging/` can be deleted.
 
 #### 46. LmProc `catalog`: a source without one readable file ends in a traceback
 

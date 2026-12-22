@@ -368,8 +368,9 @@ is shared between workers: each starts its own Java virtual machine with the hea
 files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`). `jvm_heap` (`1g` in the template) must
 hold the metadata of the whole source file while one series is built from it: when the OME-XML of a file has more
 characters than the heap has bytes / 100, `run.log` has a `WARNING` line for that file before its series, with a
-suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; `8g` was tested on a `.lif` of about
-1000 series with 21 million characters of OME-XML, where `1g` failed series and `8g` converted all at the same speed).
+suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; on a `.lif` of about 1000
+series with 21 million characters of OME-XML, for which it suggests `4g`, `1g` failed series and both `4g` and `8g`
+converted all of them).
 
 * *One writer.* Only the process that was started writes `run.log`, `source_hashes.csv` and the manifests. A worker
   sends it the log lines, the source hash rows and the counts of its file.
@@ -400,7 +401,7 @@ suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; `8
 * *Memory and threads.* Each job costs about the memory of one whole run with one job (the Java heap up to
   `jvm_heap`, plus the planes and the projection in Python), and the process that was started stays in memory with
   its own idle Java virtual machine. Each job needs its own `jvm_heap`: when a file needs a larger value (the
-  `WARNING` line above; in the test above `8g` added about 3.7 GiB of peak memory per process), N times that
+  `WARNING` line above; in the test above `4g` added 2.2 GiB and `8g` 3.7 to 4.0 GiB of peak memory per process), N times that
   memory must fit the memory of the computer, or N is to be lowered. A series that runs out of Java heap
   (`java.lang.OutOfMemoryError`) is
   converted once more in the same run after its source file was closed and opened again (`RETRY ...` in

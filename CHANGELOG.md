@@ -349,7 +349,8 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
     heap of the JVM (`Runtime.maxMemory()`). When length x 100 bytes is more, `run.log` has one line per file,
     `WARNING <source file>: the OME-XML of this file has ... characters; ...`, with the expected peak, `jvm_heap`
     and a suggested value of at least 2 x length x 100 bytes, rounded up to whole GiB (`4g` for the two files; a
-    rule of thumb, `8g` is what was tested). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
+    rule of thumb: `4g` was tested on the file with 21.1 million characters and `8g` on both, and every series was
+    converted). The run goes on. With `--jobs N`, N times `jvm_heap` must fit the
     memory of the computer.
   - *Message.* A series that fails for Java heap has an `ERROR` line that adds: that the Java heap ran out, the
     step (building the metadata, reading planes, writing the OME-TIFF, a read-back of the written file),
@@ -369,7 +370,8 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
     first conversion left in the staging folder is moved to `_superseded/`, as for any conversion that starts
     again, and the outputs after a retry have the same bytes as without one. If the file cannot be opened
     again, the series not yet converted are failed. The retry helps only when the heap is close to enough; it
-    does not replace a larger `jvm_heap`.
+    does not replace a larger `jvm_heap`: with `1g` it converted 2 of the 2 series that had failed in one of the two
+    files and 0 of 12 in the other.
 
   Not changed: how the metadata is built, the default of `jvm_heap` (`1g`: every job has its own heap, and most
   files need far less), and that a series which fails with another error has no `<name>.conversion.json` (the
