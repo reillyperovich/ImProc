@@ -55,6 +55,29 @@ def _ordered(var, path) -> bool:
     return os.path.basename(str(path)) in names
 
 
+def _trace(event) -> None:
+    """Append one line to the file named by TRACE. Several worker processes write to it: a lock file lets one write at
+    a time. On Windows, appending is a move to the end and then a write, so without the lock two processes can write
+    at the same place and one of the two lines is lost."""
+    path = os.environ.get(TRACE)
+    if not path:
+        return
+    lock, limit = path + ".lock", time.monotonic() + 30
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+            break
+        except (FileExistsError, PermissionError):      # PermissionError: Windows, while the lock is being deleted
+            if time.monotonic() > limit:
+                raise
+            time.sleep(0.005)
+    try:
+        with open(path, "a", encoding="utf8") as fh:
+            fh.write(event + "\n")
+    finally:
+        os.unlink(lock)
+
+
 class Src(core.FakeVendorSource):
     """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, BAD fails to open it,
     END ends the process and KILL kills it when the second series of the file is read."""
@@ -64,9 +87,7 @@ class Src(core.FakeVendorSource):
         self.read = set()
 
     def __enter__(self):
-        if os.environ.get(TRACE):
-            with open(os.environ[TRACE], "a", encoding="utf8") as fh:
-                fh.write(f"open {os.path.basename(self.path)}\n")
+        _trace(f"open {os.path.basename(self.path)}")
         if _ordered(SLOW, self.path):
             time.sleep(1.5)
         if _ordered(BAD, self.path):
@@ -74,9 +95,7 @@ class Src(core.FakeVendorSource):
         return self
 
     def __exit__(self, *a):
-        if os.environ.get(TRACE):
-            with open(os.environ[TRACE], "a", encoding="utf8") as fh:
-                fh.write(f"close {os.path.basename(self.path)}\n")
+        _trace(f"close {os.path.basename(self.path)}")
         return False
 
     def used_files(self):

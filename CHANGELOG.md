@@ -375,6 +375,9 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   message is in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded
   so and does not start a retry. The test for this error is now one function for the catalogue and the
   conversion (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
+- The test that a projection waits for its parent file (`tests/lmproc/test_convert_jobs.py`) could fail on Windows
+  although the conversion was right: two worker processes appended to one trace file at the same moment and one of
+  the lines was lost. The lines are now written one at a time. No package code changed.
 
 ## 1.2.0 - 2026-12-15
 

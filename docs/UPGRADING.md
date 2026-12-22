@@ -36,8 +36,9 @@ compare the two folders with the entries below in hand.
 
 ### 17. The version, and the identifiers made from it
 
-**What changed.** The version in every record is 1.3.0. The `conversion_id` of an LmProc conversion is computed from the
-source, the series and the version, and the OME `UUID` from the `conversion_id`, so both differ from those of 1.2.0.
+**What changed.** The version in every record is 1.3.0. The `conversion_id` of a conversion (LmProc and SEmProc) is computed
+from the source, the series and the version, and the OME `UUID` of an LmProc file from the `conversion_id`, so both
+differ from those of 1.2.0.
 
 **What you see.** An OME-TIFF, PNG or PDF that 1.3.0 writes never has the same SHA-256 as the one that 1.2.0 wrote from the
 same source, also with `--identical-bytes`. The planes are the same.
