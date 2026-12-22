@@ -55,8 +55,9 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (it still named 1.1.0).
 
 ### Changed
-- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 46 and
-  48 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 49 to 51
+  are new: a re-run converts the series of 1.0.0 to 1.1.0 again, two faults of `qa_full_run`, and two small points of
+  `convert`. Entries 46 and 48 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
   code 1), and the methods paragraph names the versions of the report run, not of the conversion. Entry 47 is new and
   closed in this release: `report` named fixed microscopes. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
@@ -135,12 +136,14 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   of 1.2.0), the outputs of the earlier run were not checked and the command printed "OK" with exit code 0, also
   when one of them had changed. Given a folder, without `--include-superseded`, each file that any manifest below
   the folder lists is now checked once, against the newest manifest that lists it (`improc.cli.earlier_entries`):
-  a current manifest is newer than every superseded one; the superseded manifests of one output folder are ordered
-  by `run.created_utc`, or, if one of them has none, by the UTC time in the file or folder name. Paths are
+  a current manifest is newer than every superseded one; the superseded manifests are ordered by the start of their
+  runs, or, if one of them does not hold it, by the UTC time in the file or folder name. Paths are
   resolved against the output folder of their manifest (`improc.provenance.manifest_base`), so nested output
   folders do not mix. A file whose newest entry is in a superseded manifest is checked as it lies in the folder,
   never against an archived copy in `_superseded/<UTC time>/`, with the class of that entry. A file that a later
-  run replaced, and lists, is checked against the later manifest only. What the command prints, changed:
+  run replaced, and lists, is checked against the later manifest only. So is a series that failed a check in one run
+  and was converted by a later one: `<base>.FAILED.ome.tif`, which the later run moved aside, is not reported as
+  missing when a newer manifest lists `<base>.ome.tif`. What the command prints, changed:
   - each superseded manifest that supplied a file has a line `manifest <path>: N of M files checked (listed in no
     newer manifest) (x data, y run-record)`, followed by its differences;
   - the summary counts these manifests and files and, when there are any, gains the clause `; K file(s) checked
@@ -155,8 +158,7 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   Unchanged: the exit codes, `--include-superseded` (every manifest in full, in its own right), a manifest file
   given directly, and everything a run writes (the manifest format and the files it lists), so folders written by
   1.2.0 are covered. `improc.provenance.check_manifest` is now made of `manifest_entries` and `check_entry`, with
-  the same result. Tests: `tests/improc/test_run_record.py` (`TestVerifyCommand`, 10 new tests; all 10 fail with
-  the code of 1.2.0) and `tests/lmproc/test_core_failure_reporting.py`
+  the same result. Tests: `tests/improc/test_run_record.py` (`TestVerifyCommand`, 15 new tests) and `tests/lmproc/test_core_failure_reporting.py`
   (`test_after_the_rerun_improc_verify_still_checks_the_output`).
 - **LmProc `convert`: a re-run takes a series as done only when the OME-TIFF has the SHA-256 that its record holds**
   (known issue 38). Up to 1.2.0 a re-run compared only the size of the output with `output_bytes` in
@@ -176,7 +178,8 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   `_superseded/`), the log says "ACCEPTED AS DONE <folder>/<base>: ...", and later re-runs use the record alone.
   On a difference the series is converted again as a changed output. The manifest of a later run is refused,
   because 1.2.0 took a series as done by size and such a manifest can list a file that had already changed. With
-  no such manifest (it was deleted, the outputs were moved without it, or the record was edited) the log says so
+  no such manifest (it was deleted, the outputs were moved without it, the record was edited, or it was written by
+  1.0.0 to 1.1.0: known issue 49) the log says so
   and the series is converted again, the present file moved to `_superseded/`: there is then no digest from the
   time of the verification to compare with, so accepting the file would repeat the fault. What the manifest
   cannot show: a change between the checks of a series and the end of that same run, when the manifest was

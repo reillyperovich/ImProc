@@ -193,7 +193,7 @@ class FetchFromAGitRepository(unittest.TestCase):
 
         def run(*args):
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "core.autocrlf=false",
-                                   *args], cwd=self.remote, check=True, capture_output=True, text=True).stdout.strip()
+                                   "-c", "commit.gpgsign=false", *args], cwd=self.remote, check=True, capture_output=True, text=True).stdout.strip()
         run("init", "-q")
         run("config", "uploadpack.allowFilter", "true")
         run("config", "uploadpack.allowAnySHA1InWant", "true")

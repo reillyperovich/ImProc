@@ -247,6 +247,11 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     unreported series are counted as failed and the next run converts them.
   - `tiff.threads` is not lowered when jobs x `tiff.threads` is more than the logical processors; `run.log`
     notes it.
+  - A worker process that is ended from outside while it waits for its next file is still given that file: `run.log`
+    says that the worker stopped, the series of the file are counted as failed without having been started, and the
+    exit code is 1. The next run converts them.
+  - Every pair of source files is compared once before the first conversion (to find files that depend on one
+    another): about 2 s for 10 000 files and some minutes for 100 000.
   - What Java or a library prints directly to the console of a worker is not in `run.log` (as with one job).
 - What the user sees: the points above; no wrong output is known. Outputs have the same bytes as with one job.
 - Until changed: choose N so that N times the memory of a run with one job fits the machine; run again after
@@ -309,6 +314,43 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - What the user sees: no message, exit code 0. Present in 1.0.0 to 1.2.0 as well. The record of each image is right:
   `versions` in `<base>.conversion.json` holds the versions of its conversion, and the OME-TIFF names its own.
 - Until fixed: after an upgrade, take the versions from `<base>.conversion.json` before you quote the paragraph.
+
+#### 49. LmProc `convert`: a re-run converts the series of 1.0.0 to 1.1.0 again
+
+- What happens: a series that an earlier version converted is taken as done on the evidence of its run manifest
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 19). The re-run looks for the start of the run in the `run` block of
+  the manifest, which exists since 1.2.0. The manifests of 1.0.0, 1.0.1 and 1.1.0 hold it in `record`, so they are not
+  accepted.
+- What the user sees: `NOT ACCEPTED AS DONE` for every such series, with the reason that the record holds no SHA-256 of
+  the output. The series is converted and verified again and the earlier files are moved to `_superseded/`. No output is
+  wrong; the run takes the time of a new conversion and the disk space of both.
+- New in 1.3.0: 1.2.0 accepted such series by their size alone (known issue 38).
+- Until fixed: nothing has to be done. To keep the earlier files as they are, use a new `output_root`.
+
+#### 50. LmProc `qa_full_run`: FLIM series without a decay, and series of the same name in two folders
+
+- What happens and what the user sees:
+  - When every FLIM acquisition that is checked is one for which the source holds no whole-image decay, the tool
+    stops with a traceback that ends in `AttributeError: 'bool' object has no attribute 'sum'` and exit code 1, and
+    `qa_summary.json` is not written. Present in 1.2.0 as well.
+  - With `--match`, `--match-base` or `--limit` (new in 1.3.0), the figures, FLIM fits and skipped items are chosen by
+    the output base name only. When two output folders hold a series of the same name and only one is selected, those
+    of the other are counted too. The conversion and analysis status of each series, and the exit code, are right.
+- No output of the pipeline is affected: the tool only reads them and writes tables to `<work_dir>/reports/`.
+- Until fixed: for the second point, check the whole run, or count per folder with the column `file` of
+  `qa_scale_bars.csv`.
+
+#### 51. LmProc `convert`: two small points in its checks
+
+- A record of 1.2.0 is accepted on the evidence of a manifest whose run started no later than the conversion
+  (UPGRADING, entry 19). Both times are in whole seconds, so the manifest of a second run that started in the same second
+  as the conversion would be accepted too. For a wrong result, the first run would have to end, its OME-TIFF change
+  without a change of size, and the second run start, all within that second. Not seen; found by reading the code.
+- With `second_decoder.enabled: false`, the names of all series of a `.lif` are still read for a series without a LAS X
+  identifier, although nothing is compared. If the name of another series cannot be read, the series is
+  reported as failed. `catalog` reads the same names before, so such a file is normally found there. Not seen; in part
+  also in 1.2.0.
+- What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
 ### vEmProc (volume EM)
 
@@ -386,7 +428,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   and reads a series that still runs out of heap again alone (entry 22). What remains: a plane that does not fit the
   heap when it is read alone cannot be read; `run.log` names the series, and a larger `jvm_heap` is the remedy.
 - **43.** `python -m improc verify <folder>` checks every file that any run manifest below the folder lists, against
-  the newest manifest that lists it (entry 25).
+  the newest manifest that lists it (entry 25). A failed conversion that a later run replaced is not reported as missing.
 - **44.** A git commit that was read is always recorded, and the check for local changes takes no lock (entry 24).
 - **47.** The tables of LmProc `report` and its methods paragraph name the format of the source files and no longer a
   microscope: up to 1.2.0 they named the Evident SpinSR, the Olympus BX53 and the Leica Stellaris 8 whatever the

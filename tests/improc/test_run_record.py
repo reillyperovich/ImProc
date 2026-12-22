@@ -31,9 +31,11 @@ installed)
       never reported OK, and check_manifest/verify_manifest raise ValueError for it; a file that only the
       manifest of an earlier run lists (kept in `_superseded`) is checked once, as it lies in the folder, against
       the newest manifest that lists it (a second run that rewrites one file or only a record, nested output
-      folders, a missing file, the archived layout, a manifest without run.created_utc, a folder with superseded
-      manifests only, an unreadable superseded manifest); a file that a later run replaced is reported only with
-      --include-superseded, which checks every superseded manifest in full;
+      folders, also when both list the file, a missing file, the archived layout, a manifest without
+      run.created_utc, a folder with superseded manifests only, an unreadable superseded manifest); a file that a
+      later run replaced is reported only with --include-superseded, which checks every superseded manifest in
+      full; so is <base>.FAILED.ome.tif once a newer manifest lists <base>.ome.tif, and nothing else that is
+      missing or changed is hidden by that;
     * a manifest that cannot be written: write_run_manifests returns it in `.failed` (and still writes the
       others).
 How to run (repository root; either environment)
@@ -45,6 +47,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -657,6 +660,102 @@ class TestVerifyCommand(Isolated):
         self.assertRegex(so, r"MISSING\s+data\s+tif/a\.ome\.tif")
         self.assertEqual(self.flagged(so), ["tif/a.ome.tif"], so)
         self.assertIn("0 data file(s) changed, 1 missing", so)
+
+    BAD, GOOD = "s/tif/x.FAILED.ome.tif", "s/tif/x.ome.tif"
+
+    def failed_then_converted(self) -> Path:
+        """What LmProc `convert` leaves: run 1 writes x.FAILED.ome.tif (a check failed) and y; run 2 converts x
+        again, moves the failed file to tif/_superseded/ and writes x.ome.tif."""
+        out = self.dir / "out"
+        self.later_run(out, {self.BAD: b"bad" * 30, "s/tif/y.ome.tif": b"Y" * 90}, created="2030-01-01T00:00:00+00:00")
+        aside = out / "s/tif/_superseded" / "20300102T000000Z__x.FAILED.ome.tif"
+        aside.parent.mkdir()
+        (out / self.BAD).rename(aside)
+        self.later_run(out, {self.GOOD: b"good" * 30}, created="2030-01-02T00:00:00+00:00")
+        return out
+
+    def test_failed_conversion_converted_by_a_later_run_is_not_missing(self):
+        out = self.failed_then_converted()
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+        self.assertIn("1 of 2 files checked (listed in no newer manifest) (1 data, 0 run-record)", so)       # y
+        self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")     # both manifests superseded
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+        code, so, _ = verify_cli(out, "--include-superseded")           # the first manifest in its own right
+        self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
+
+    def test_replaced_failed_conversion_hides_no_missing_or_changed_file(self):
+        """The good file and every other file are still checked, with the good file in the current manifest and in
+        a superseded one; a failed file that is still in its place is checked too."""
+        for later in (False, True):
+            for path, change in ((self.GOOD, None), (self.GOOD, b"GOOD" * 30), (self.GOOD, b"g"),
+                                 ("s/tif/y.ome.tif", None), ("s/tif/y.ome.tif", b"Z" * 90), (self.BAD, b"BAD" * 30)):
+                with self.subTest(later=later, path=path, change=change):
+                    out = self.failed_then_converted()
+                    if later:
+                        self.later_run(out, {"t.csv": b"1\n"}, created="2030-01-03T00:00:00+00:00")
+                    self.assertEqual(verify_cli(out)[0], 0)
+                    if change is None:
+                        (out / path).unlink()
+                    else:
+                        (out / path).write_bytes(change)
+                    code, so, _ = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (1, [path]), so)
+                    self.assertIn("MISSING" if change is None else "CHANGED", so)
+                    shutil.rmtree(out)
+
+    def test_failed_conversion_that_nothing_replaced_is_missing(self):
+        """x.FAILED.ome.tif is gone and no NEWER manifest lists x.ome.tif: none lists it, only an older one does
+        (converted, then failed when it was converted again), or a newer one lists it in another folder."""
+        out = self.dir / "out"
+        cases = {"no good file": [{self.BAD: b"b"}, {"t.csv": b"1"}],
+                 "good file is older": [{self.GOOD: b"g"}, {self.BAD: b"b"}, {"t.csv": b"1"}],
+                 "good file of another folder": [{self.BAD: b"b"}, {"r/tif/x.ome.tif": b"g"}],
+                 "good file of another name": [{self.BAD: b"b"}, {"s/tif/x2.ome.tif": b"g"}]}
+        for name, runs in cases.items():
+            with self.subTest(name):
+                for day, files in enumerate(runs, 1):
+                    self.later_run(out, files, created=f"2030-01-0{day}T00:00:00+00:00")
+                (out / self.BAD).unlink()
+                code, so, _ = verify_cli(out)
+                self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
+                shutil.rmtree(out)
+
+    def test_good_file_replaced_by_a_failed_conversion_is_missing(self):
+        """The other way round: the file that passed was moved aside and a failed one lies in its place. The folder
+        no longer holds the verified output, so that is reported."""
+        out = self.dir / "out"
+        self.later_run(out, {self.GOOD: b"g"}, created="2030-01-01T00:00:00+00:00")
+        (out / self.GOOD).unlink()
+        self.later_run(out, {self.BAD: b"b"}, created="2030-01-02T00:00:00+00:00")
+        code, so, _ = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
+
+    def test_file_listed_from_two_nested_output_folders_newest_manifest_wins(self):
+        """in/x is written by a run into the outer folder and later by a run into the inner one; then both folders
+        get a newer manifest without it. The content of the inner run is the right one, for either order of the
+        folder names and also when the manifests are those of 1.1.0 (created_utc in "record", no "run")."""
+        for inner in ("in", "Z_in"):
+            for old_layout in (False, True):
+                with self.subTest(inner=inner, old_layout=old_layout):
+                    out = self.dir / "out"
+                    work = out / inner
+                    for where, files, day in ((out, {inner + "/x.csv": b"1\n"}, 1), (work, {"x.csv": b"2\n"}, 2),
+                                              (work, {"w.csv": b"w\n"}, 3), (out, {"o.csv": b"o\n"}, 4)):
+                        self.later_run(where, files, created=f"2030-01-0{day}T00:00:00+00:00")
+                    if old_layout:
+                        for m in out.rglob("*" + pv.MANIFEST_NAME):
+                            doc = json.loads(m.read_text(encoding="utf-8"))
+                            doc["record"]["created_utc"] = doc.pop("run")["created_utc"]
+                            m.write_text(json.dumps(doc), encoding="utf-8")
+                    code, so, se = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+                    self.assertIn("verify: 3 manifest(s), 3 files;", so)            # x once, from the inner folder
+                    (work / "x.csv").write_bytes(b"1\n")               # what the older, outer manifest lists
+                    code, so, _ = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (1, ["x.csv"]), so)
+                    shutil.rmtree(out)
 
     def test_archived_layout_the_file_in_the_folder_is_checked_not_the_archived_copy(self):
         """_superseded/<UTC>/improc_manifest.json with copies of the tables beside it, as the LmProc catalogue
