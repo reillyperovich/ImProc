@@ -353,7 +353,8 @@ itself, without Java and by reading a few small parts of it:
 
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
   every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
-  subblocks; `.nd2`: the chunk map that the last 40 bytes name; `.vsi`: the tile table of every `.ets` file.
+  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks; `.vsi`:
+  the tile table of every `.ets` file.
 * A file that is shorter than these say, or that has no block where it names one, is *incomplete*. None of its series is
   converted: one `ERROR` line in `run.log` gives the reason, each series gets a `conversion.json` with the status
   `REFUSED_INCOMPLETE_SOURCE` and is counted as failed, and the exit code is 1. An output that an earlier run made from
@@ -361,10 +362,17 @@ itself, without Java and by reading a few small parts of it:
   is left as it is.
 * A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif`, `.ims` and every
   other format.
-* A run of 4096 or more zero bytes at the end of the data gives a `WARNING` line, because it can be the unfilled end of a
-  copy that stopped or just black pixels.
-* `source_check` in every `conversion.json` holds the outcome, the reason, `missing_bytes` (at least so many) and
-  `zero_bytes_at_end`; `conversion_log.csv` has the columns `source_check` and `source_check_note`.
+* A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
+  or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
+  whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
+  have. Both are converted and their series get the status `ok`, with exit code 0. **Look at the last planes of these
+  series, or compare the file with the original.** They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
+  at the end of the step (on every run, also when they are already done), by `ends in zeros` or `not closed` in the
+  column `source_check` of `conversion_log.csv`, by a count in `summary.json` and by a TODO in the methods text.
+* `source_check` in every `conversion.json` holds the outcome (`complete`, `ends in zeros`, `not closed`, `incomplete`
+  or `not checked`), the reason, `missing_bytes` (at least so many) and `zero_bytes_at_end`;
+  `<work_dir>/source_checks.csv` has one row per source file, also for files that were converted before this check
+  existed.
 * For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
   `WARNING`. Planes can then be black, scrambled or missing.
 
@@ -596,7 +604,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; empty for a record written before it), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -745,7 +753,7 @@ Nothing is written next to the sources and nothing into the repository.
 
 | Location | Files |
 |---|---|
-| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
+| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
 | `<work_dir>/reports/` | the tables of `report` (section 3.5), `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`, the `qa_full_run` tables (`crosscheck_lif` writes to the path given with `--out`) |
 | `<config_dir>/` | `sessions.csv` |
 | `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>.png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf` |

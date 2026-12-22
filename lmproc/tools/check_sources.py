@@ -12,10 +12,11 @@ How to run (repository root, conda env lmproc)
 
 Inputs   the vendor files below the folders (the formats of `catalog`: .vsi, .lif, .oif, .oib, .oir, .czi, .nd2, .lsm,
          .ims), opened read-only. Of each a few small parts are read, so a large file takes no longer than a small one.
-Output   one line per file that is incomplete, that could not be read, or whose data end with a long run of zeros; then,
+Output   one line per file that is incomplete, could not be read, ends in a long run of zeros or was never closed; then,
          per format, the number of files with each outcome. --counts prints the numbers only, without a path.
-         --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'incomplete' | 'not checked' | 'ERROR'),
-         reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets file of a .vsi that the row is about).
+         --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'ends in zeros' | 'not closed' |
+         'incomplete' | 'not checked' | 'ERROR'), reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets
+         file of a .vsi that the row is about).
          An earlier table of that name is moved to _superseded/.
 Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the
          original shows that a copy is whole.
@@ -105,7 +106,6 @@ def main(argv=None) -> int:
     by = collections.defaultdict(collections.Counter)
     for r in rows:
         by[r["ext"]][r["outcome"]] += 1
-        by[r["ext"]]["with a warning (zeros at the end)"] += bool(r.get("warning"))
     for ext in sorted(by):
         print(f"{ext}: {sum(1 for r in rows if r['ext'] == ext)} files: "
               + ", ".join(f"{n} {k}" for k, n in sorted(by[ext].items()) if n))

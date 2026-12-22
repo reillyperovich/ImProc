@@ -614,6 +614,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "convert" in steps:
         from . import jobs as _jobs
+        from .complete import TO_LOOK_AT
         from .convert import second_decode_counts
         from .jobs import convert_file, run_jobs
         hpath = os.path.join(wd, "source_hashes.csv")
@@ -624,6 +625,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
         counts = dict(ok=0, fail=0, skip=0, retried=0)
+        checked = []                              # what lmproc/complete.py found, one row per source file
         hash_rows = set(hcache)                   # the rows that source_hashes.csv holds
 
         def apply(i, event, tag=""):
@@ -633,6 +635,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 log(tag + event[2], **({"at": event[1]} if tag else {}))
             elif kind == "second":
                 second.append(event[1])
+            elif kind == "source":
+                checked.append(event[1])
             elif kind == "hash":
                 row = event[1]
                 k = (row["path"], row["bytes"], row["mtime"])
@@ -676,6 +680,13 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
+        write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
+        for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
+            look = [x for x in checked if x["outcome"] == outcome]
+            if look:
+                log(f"convert: LOOK AT {sum(x['series'] for x in look)} series of {len(look)} source file(s) with the check "
+                    f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
+                    "source_check of conversion_log.csv)")
         failed["convert"] = n_fail
 
     if "render" in steps:
@@ -754,10 +765,22 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .report import build_reports
         s = build_reports(cfg, versions, log=log)
         log("summary:", json.dumps({k: s[k] for k in ("series_converted_ok", "second_decode_of_series_converted_ok",
+                                                      "source_check_of_series_converted_ok",
                                                       "series_failed", "series_not_run", "ome_tiff_GB", "png_files")
                                     if k in s}))
         failed["report"] = int(s.get("series_failed") or 0)    # the report itself counts failed series
     return failed
+
+
+def write_source_checks(path: str, rows: list) -> None:
+    """<work_dir>/source_checks.csv: one row per source file, sorted by path. Rows of files that this run did not look
+    at (--match, --limit) stay; an earlier table is in _superseded/ (archive_previous_tables)."""
+    cols = ["path", "series", "outcome", "reason", "missing_bytes", "zero_bytes_at_end", "warning"]
+    new = pd.DataFrame(rows, columns=cols)
+    if os.path.exists(path) and os.path.getsize(path) > 2:
+        old = pd.read_csv(path, dtype=str, keep_default_na=False)
+        new = pd.concat([old[~old.path.isin(new.path)], new], ignore_index=True)
+    new.sort_values("path", kind="stable").to_csv(path, index=False)
 
 
 def run_analyse(a, cfg, wd, series, todo, versions, log):

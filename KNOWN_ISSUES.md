@@ -446,15 +446,18 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 - **Fixed in part after 1.3.0, in the version that is not released yet** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
   `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
-  - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok`; `run.log` has a `WARNING` line when
-    4096 or more bytes at the end are zero;
+  - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
+    complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
+    lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
+    methods text say so: look at the last planes of these series, or compare the file with the original;
   - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif`, `.ims` and the other formats have no such
     check.
-  - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an unfilled
-    end) and 8 are converted with the `WARNING` (6 `.lif`, 2 `.lsm`).
-  - On 516 complete public files (`.czi` 315, `.nd2` 119, `.lsm` 54, `.lif` 28) the check refused none; 4 of the
-    `.lif` get the `WARNING`, because they end in black pixels. One more public `.lif` was refused, and it is indeed cut
-    short: 5 of its 47 images are whole.
+  - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
+    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`).
+  - On 759 complete public files (`.czi` 315, `.nd2` 318, `.lif` 72, `.lsm` 54) the check refused none. 6 of the `.lif`
+    and 1 of the `.lsm` are marked `ends in zeros`, because they end in black pixels. Two more public files are not
+    whole: a `.lif` that is cut short (5 of its 47 images are whole) is refused; an `.nd2` that the recording program
+    never finished is converted and marked `not closed`, and all its 141 planes are right.
   - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests.
 - The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes

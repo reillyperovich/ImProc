@@ -17,6 +17,7 @@ Events (tuples), in the order in which one job produces their effects:
     ("skip", n)             n series already done
     ("second", status)      the second-decode status of one series that is ok or already done
     ("hash", row)           a source file hashed in this run: path, bytes, mtime, sha256 (a row of source_hashes.csv)
+    ("source", row)         what lmproc/complete.py found for the source file (a row of source_checks.csv)
     ("ok",)                 one series converted and verified
     ("retried",)            that series passed when it was converted once more, after the Java heap ran out
     ("fail", n)             n series failed or not verified
@@ -146,6 +147,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     # Is the source file complete? Asked before Bio-Formats opens it, which can give zeros for bytes that are not there
     # (lmproc/complete.py).
     found = check_source(path)
+    emit("source", dict(path=path, series=len(records), outcome=found["outcome"], reason=found["reason"],
+                        missing_bytes=found["missing_bytes"], zero_bytes_at_end=found["zero_bytes_at_end"],
+                        warning=found["warning"]))
     if found["outcome"] == complete.INCOMPLETE:
         if ((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")) == "refuse":
             refuse_source(path, records, found, versions, known, digest, emit, log)

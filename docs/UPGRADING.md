@@ -36,10 +36,13 @@ could be black, scrambled or missing (known issue 54).
 - On a re-run of a folder that 1.3.0 or earlier wrote: `SET ASIDE` for each output that was made from the same incomplete
   file. The OME-TIFF is moved to `tif/_superseded/`; its PNG and analysis files stay where they are. `python -m improc
   verify` then reports that OME-TIFF as MISSING until the series is converted from a complete file.
-- A `WARNING` line for a file whose data end with 4096 or more zero bytes. It is converted as before.
-- `source_check` in every new `conversion.json`; the columns `source_check`, `source_check_note` and
-  `second_decoder_reason` in `conversion_log.csv`; and a `WARNING` line where a second decoder exists but could not read the
-  image.
+- For a file whose data end with 4096 or more zero bytes, a `WARNING` and a last line `convert: LOOK AT ...`, and `ends
+  in zeros` in the column `source_check`. It is converted as before, with status `ok` and exit code 0: the zeros can be
+  black pixels or the unfilled end of a copy that stopped. Look at the last planes of these series. The same, with `not
+  closed`, for an `.nd2` that the recording program did not finish.
+- `source_check` in every new `conversion.json`; the new table `source_checks.csv` in `work_dir`; the columns
+  `source_check`, `source_check_note` and `second_decoder_reason` in `conversion_log.csv`; a count in `summary.json`;
+  and a `WARNING` line where a second decoder exists but could not read the image.
 
 **What to do.** Copy the file again from where it was first saved, compare the two with a checksum, and run again. To look through
 sources that you converted earlier, use `python -m lmproc.tools.check_sources <folder>`, which converts nothing, or run

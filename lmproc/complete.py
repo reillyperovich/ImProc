@@ -15,13 +15,17 @@ What is checked
          .lsm   the chain of image file directories, and the offset and length of every strip or tile;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
                 subblock in the directory, and the lengths of those that stand last in the file;
-         .nd2   the signature and the position of the chunk map in the last 40 bytes;
+         .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
+                chain of chunks from the first byte to the last;
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths.
-       A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete".
+       A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
+       .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
+       (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
     2. The bytes at the end of the file, for every format: a long run of zeros (ZERO_RUN bytes or more) is what a copy
-       leaves that reserved the whole size and then stopped. It is reported as a warning only, because a complete
-       file can end with black pixels; and not where the zeros stand behind everything that check 1 read, such as the
-       empty places that a .czi keeps for attachments.
+       leaves that reserved the whole size and then stopped. The outcome is then "ends in zeros", with a warning,
+       and never "incomplete", because a complete file can end with black pixels and nothing in the file tells the
+       two apart. Zeros behind everything that check 1 read, such as the empty places that a .czi keeps for
+       attachments, do not count.
 
 What is not checked
     Damage in the middle of a file, and pixel values. .oib, .oir, .oif and .ims have no check of kind 1: Bio-Formats
@@ -29,8 +33,10 @@ What is not checked
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
 Result (check)
-    {"outcome": "complete" | "incomplete" | "not checked", "reason": text, "missing_bytes": int or None,
-     "zero_bytes_at_end": int, "warning": text or ""}
+    {"outcome": "complete" | "ends in zeros" | "not closed" | "incomplete" | "not checked", "reason": text (of
+     check 1), "missing_bytes": int or None, "zero_bytes_at_end": int, "warning": text or ""}
+    Only "incomplete" is refused. TO_LOOK_AT are the outcomes with which a series is converted and gets the status
+    "ok" although planes can be missing; the log, the tables and the summary name them.
 
 Inputs, outputs, dependencies
     Reads a few small parts of the file and writes nothing. Python standard library only.
@@ -49,11 +55,13 @@ import struct
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
 LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
+MOST_CHUNKS = 200_000                 # .nd2 without an index: chunks followed before the check gives up
 
 MEMORY = re.compile(r"<Memory\b[^>]*>")                       # .lif: <Memory Size="..." MemoryBlockID="MemBlock_..."/>
 ATTRIBUTE = re.compile(r'(\w+)="([^"]*)"')
 
 COMPLETE, INCOMPLETE, NOT_CHECKED = "complete", "incomplete", "not checked"
+ENDS_IN_ZEROS, NOT_CLOSED = TO_LOOK_AT = "ends in zeros", "not closed"
 
 
 class Incomplete(Exception):
@@ -62,6 +70,10 @@ class Incomplete(Exception):
     def __init__(self, reason: str, missing: int | None = None):
         super().__init__(reason)
         self.missing = missing
+
+
+class NotClosed(Exception):
+    """Every part of the file is whole, but the program that recorded it did not finish it."""
 
 
 class Unknown(Exception):
@@ -240,11 +252,45 @@ def check_nd2(f, size: int) -> tuple:
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")
     if not end.startswith(b"ND2 CHUNK MAP SIGNATURE"):
-        raise Incomplete("the file does not end with the signature of its chunk map")
+        images = nd2_chain(f, size)
+        raise NotClosed("the file has no index of its contents (chunk map): the program that recorded it did not finish it, "
+                        f"or a copy stopped between two images. The {images} image blocks in it are whole; the file does not say "
+                        "whether more are missing")
     pos = struct.unpack("<q", end[32:])[0]
     if _read(f, pos, 4, size, "the chunk map") != b"\xda\xce\xbe\x0a":
         raise Incomplete(f"no chunk map stands at byte {pos:,}, where the file names it")
     return "the chunk map stands where the end of the file names it", size
+
+
+def nd2_chain(f, size: int) -> int:
+    """Follow the chunks of an .nd2 from the first one: int32 0x0ABECEDA, int32 length of the name, int64 length of the
+    data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images.
+    Incomplete: the file ends inside a chunk, there is none where the next should begin, or the index was written (its
+    chunk is there) and its signature is gone."""
+    at, n, images = 0, 0, 0
+    while at < size:
+        b = _read(f, at, min(48, size - at), size, f"chunk {n + 1}")
+        if b[:4] != b"\xda\xce\xbe\x0a" and at % 4096 and (len(b) == 48 or not any(b)):
+            at += -at % 4096                              # the space up to the next chunk
+            continue
+        if b[:4] != b"\xda\xce\xbe\x0a" or len(b) < 48:
+            raise Incomplete(f"the file does not end with its index (chunk map), and no chunk stands at byte {at:,}")
+        name, data = struct.unpack("<Iq", b[4:16])
+        if data < 0:
+            raise Unknown(f"chunk {n + 1} has a negative length")
+        at += 16 + name + data
+        n += 1
+        if at > size:
+            what = b[16:].split(b"!")[0].decode("ascii", "replace")
+            raise Incomplete(f"{what} (chunk {n}) ends at byte {at:,}, the file has {size:,} bytes", at - size)
+        if b[16:].startswith(b"ND2 FILEMAP SIGNATURE"):
+            raise Incomplete("the index of the file (chunk map) is damaged")
+        images += b[16:].startswith(b"ImageDataSeq|")
+        if n > MOST_CHUNKS:
+            raise Unknown(f"no index (chunk map), and more than {MOST_CHUNKS:,} chunks")
+    if not images:
+        raise Incomplete("the file ends before its first image")
+    return images
 
 
 def check_ets(f, size: int) -> tuple:
@@ -301,10 +347,13 @@ def check_open(f, size: int, ext: str) -> dict:
             rec.update(outcome=COMPLETE, reason=reason)
         except Incomplete as e:
             rec.update(outcome=INCOMPLETE, reason=str(e), missing_bytes=e.missing)
+        except NotClosed as e:
+            rec.update(outcome=NOT_CLOSED, reason=str(e), warning=str(e))
         except (Unknown, struct.error, ValueError, OverflowError, MemoryError) as e:
             rec.update(outcome=NOT_CHECKED, reason=f"structure not known: {e}")
     rec["zero_bytes_at_end"] = z = zero_run(f, size)
     if rec["outcome"] != INCOMPLETE and end - (size - z) >= ZERO_RUN:          # zeros that lie inside the data
+        rec["outcome"] = ENDS_IN_ZEROS
         rec["warning"] = (f"the last {'' if z < ZERO_LIMIT else 'more than '}{z:,} bytes of the file are zero. They can be black "
                           "pixels, or the unfilled end of a copy that stopped")
     return rec
@@ -327,9 +376,5 @@ def check(path: str) -> dict:
         size = os.path.getsize(p)
         with open(p, "rb") as f:
             results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
-    for outcome in (INCOMPLETE, NOT_CHECKED, COMPLETE):          # the worst result stands for the source
-        for r in results:
-            if r["outcome"] == outcome:
-                if not r["warning"]:
-                    r = dict(r, warning=next((x["warning"] for x in results if x["warning"]), ""))
-                return r
+    order = (INCOMPLETE, *TO_LOOK_AT, NOT_CHECKED, COMPLETE)     # the worst result stands for the source
+    return min(results, key=lambda r: order.index(r["outcome"]))

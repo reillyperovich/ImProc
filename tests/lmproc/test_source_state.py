@@ -188,14 +188,35 @@ class TestIncompleteSource(SourceCase):
             self.assertIn("'convert.on_incomplete_source' is 'ignore'; valid values: refuse, convert", err)
             rs.assert_not_called()
 
-    def test_an_end_of_zeros_is_a_warning(self):
+    def test_an_end_of_zeros_is_a_warning_said_again_at_the_end(self):
+        """The status of such a series is "ok", so the last lines of the step and a table name it, on every run."""
         self.put("b.czi", tc.pixels(500) + b"\0" * 9000)                       # under this name: a structure not known
-        failed, logs, root = self.run_convert()
-        self.assertEqual(failed, 0)
-        self.assertEqual(len(self.lines(logs, "WARNING ")), 1, logs)
-        self.assertIn("bytes of the file are zero", self.lines(logs, "WARNING ")[0])
-        r = self.record(root, "b_02")["source_check"]
-        self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("not checked", 9000))
+        for n_jobs, done in ((1, 0), (1, 3), (2, 3)):
+            failed, logs, root = self.run_convert(n_jobs=n_jobs)
+            self.assertEqual(failed, 0)
+            self.assertIn(f"already done {done}", self.summary(logs))
+            said = [x for x in logs if "WARNING " in x]
+            self.assertEqual(len(said), 1, logs)
+            self.assertIn("bytes of the file are zero", said[0])
+            self.assertTrue(logs[-1].startswith("convert: LOOK AT 2 series of 1 source file(s) with the check "
+                                                "'ends in zeros': the last planes can be missing"), logs)
+            r = self.record(root, "b_02")["source_check"]
+            self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 9000))
+            t = pd.read_csv(os.path.join(root, "_pipeline", "source_checks.csv"))
+            self.assertEqual([(os.path.basename(x.path), x.series, x.outcome) for x in t.itertuples()],
+                             [("a.czi", 1, "complete"), ("b.czi", 2, "ends in zeros")])
+        self.put("b.czi", self.whole["b.czi"])
+        self.assertEqual(self.lines(self.run_convert()[1], "convert: LOOK AT"), [])
+
+    def test_the_table_keeps_the_files_that_a_run_did_not_look_at(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, row = os.path.join(tmp, "source_checks.csv"), dict(series=1, outcome="complete", reason="r", zero_bytes_at_end=0)
+            cli.write_source_checks(p, [dict(row, path="b"), dict(row, path="a", missing_bytes=None)])
+            cli.write_source_checks(p, [dict(row, path="b", outcome="incomplete", missing_bytes=7)])
+            cli.write_source_checks(p, [])
+            t = pd.read_csv(p, dtype=str, keep_default_na=False)
+            self.assertEqual([(x.path, x.outcome, x.missing_bytes) for x in t.itertuples()],
+                             [("a", "complete", ""), ("b", "incomplete", "7")])
 
 
 class TestSecondDecoderThatCannotRead(SourceCase):
@@ -365,7 +386,7 @@ class TestReportColumns(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = core.template_cfg(tmp)
             rows = []
-            for b in ("whole", "part", "zeros", "refused", "old"):
+            for b in ("whole", "part", "zeros", "refused", "old", "older"):
                 r = core.two_channel_row(cfg["output_root"], b)
                 r.update(path=os.path.join("R", b + ".lif"), size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
                          pixel_type="uint16", ext=".lif", series_class="raw", rel=b + ".lif", root="R", session="s",
@@ -377,20 +398,33 @@ class TestReportColumns(unittest.TestCase):
             core.write_record(rows[0], **ok, source_check={"outcome": "complete", "reason": "3 blocks", "warning": ""})
             core.write_record(rows[1], **ok, verification=sd,
                               source_check={"outcome": "incomplete", "reason": "30 bytes missing", "warning": ""})
-            core.write_record(rows[2], **ok, source_check={"outcome": "complete", "reason": "3", "warning": "zeros"})
+            core.write_record(rows[2], **ok, source_check={"outcome": "ends in zeros", "reason": "3", "warning": "zeros"})
             core.write_record(rows[3], status=cv.STATUS_REFUSED_SOURCE, reason="r",
                               source_check={"outcome": "incomplete", "reason": "cut", "warning": ""})
-            core.write_record(rows[4], **ok)
+            core.write_record(rows[4], **ok)                                 # records of 1.3.0; "old" was looked at again
+            core.write_record(rows[5], **ok)
+            os.makedirs(cfg["work_dir"], exist_ok=True)
+            cli.write_source_checks(os.path.join(cfg["work_dir"], "source_checks.csv"),
+                                    [dict(path=rows[k]["path"], outcome="ends in zeros", reason="3", warning="zeros now")
+                                     for k in (0, 4)])
             core.write_catalog(cfg["work_dir"], rows)
             pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
                                converted_copy="") for r in rows]).to_csv(
                 os.path.join(cfg["work_dir"], "catalog_files.csv"), index=False)
             s = rp.build_reports(cfg, core.VERSIONS, log=lambda *x: None)
-            self.assertEqual((s["series_converted_ok"], s["series_failed"]), (4, 1))
+            self.assertEqual((s["series_converted_ok"], s["series_failed"]), (5, 1))
+            self.assertEqual(s["source_check_of_series_converted_ok"],
+                             {"complete": 1, "ends_in_zeros": 2, "not_closed": 0, "incomplete": 1, "not_checked": 0,
+                              "not_recorded": 1})
+            with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
+                self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
+                              "closed by the program that recorded them (0) or are incomplete (1).", fh.read())
+            self.assertNotIn("end in zeros", rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg))
             t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
             self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
                              {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),
-                              "zeros": ("complete", "zeros"), "refused": ("incomplete", "cut"), "old": ("", "")})
+                              "zeros": ("ends in zeros", "zeros"), "refused": ("incomplete", "cut"),
+                              "old": ("ends in zeros", "zeros now"), "older": ("", "")})
             self.assertEqual(dict(zip(t.image, t.second_decoder_reason))["part"], "liffile could not read the image")
 
 

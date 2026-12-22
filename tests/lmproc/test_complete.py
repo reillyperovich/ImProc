@@ -9,6 +9,7 @@ What is tested, on small files that this test builds byte by byte (.lif, .czi, .
     where the file tells them;
   - the same file with its last bytes set to zero: "incomplete" where a structure stood there, otherwise a warning
     from ZERO_RUN bytes on, but not for zeros behind the last data that the file names;
+  - an .nd2 without its index: "not closed" when every chunk is whole, otherwise "incomplete";
   - a file of another kind, random bytes, an empty file and a format without a check are never "incomplete" for a
     structure that is not known, and never raise;
   - the command line for whole folders (lmproc/tools/check_sources.py): lines, table, exit codes, no path with --counts.
@@ -77,13 +78,20 @@ def czi(blocks=3, elsewhere=0) -> bytes:
     return segment(b"ZISRAWFILE", head.ljust(512, b"\0")) + out[32 + 512:]
 
 
-def nd2() -> bytes:
-    """An .nd2 file: a first chunk, pixel data, the chunk map, its signature and its position."""
-    magic = struct.pack("<I", 0x0ABECEDA)
-    out = magic + struct.pack("<Iq", 32, 64) + pixels(1500)
-    pos = len(out)
-    out += magic + struct.pack("<Iq", 32, 64) + pixels(96)
-    return out + b"ND2 CHUNK MAP SIGNATURE 0000001!" + struct.pack("<q", pos)
+def nd2_chunk(name: bytes, data: bytes, room=48) -> bytes:
+    return struct.pack("<IIq", 0x0ABECEDA, room, len(data)) + name.ljust(room, b"\0") + data
+
+
+def nd2(images=2, closed=True) -> bytes:
+    """An .nd2 file: a first chunk and one chunk per image, each at a multiple of 4096 or straight after the one
+    before; then the chunk map, whose data end with its signature and its position."""
+    out = nd2_chunk(b"ND2 FILE SIGNATURE CHUNK NAME01!", pixels(64), 32)
+    for i in range(images):
+        out += b"\0" * (-len(out) % 4096 if i % 2 == 0 else 0) + nd2_chunk(b"ImageDataSeq|%d!" % i, pixels(700))
+    if closed:
+        end = b"ND2 CHUNK MAP SIGNATURE 0000001!" + struct.pack("<q", len(out))
+        out += nd2_chunk(b"ND2 FILEMAP SIGNATURE NAME 0001!", pixels(96) + end, 32)
+    return out
 
 
 def ets(tiles=4) -> bytes:
@@ -142,11 +150,12 @@ class TestCompleteFiles(unittest.TestCase):
     def test_black_pixels_at_the_end_are_a_warning_and_no_refusal(self):
         n = co.ZERO_RUN + 5                                                  # and the last byte of the block's name
         r = look(lif((n,), data=b"\0" * n), ".lif")
-        self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("complete", n + 1))
+        self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", n + 1))
         n += 1
         self.assertIn(f"the last {n:,} bytes of the file are zero", r["warning"])
         n = co.ZERO_RUN - 2
-        self.assertEqual(look(lif((n,), data=b"\0" * n), ".lif")["warning"], "")
+        r = look(lif((n,), data=b"\0" * n), ".lif")
+        self.assertEqual((r["outcome"], r["warning"]), ("complete", ""))
 
 
     def test_zeros_behind_the_last_data_are_no_warning(self):
@@ -169,8 +178,10 @@ class TestDamagedFiles(unittest.TestCase):
                 self.assertNotEqual(r["outcome"], "complete", (name, n, r))
                 if r["missing_bytes"] is not None:
                     self.assertGreater(r["missing_bytes"], 0, (name, n, r))
-            # only a stump that shows no known structure is "not checked"
-            self.assertGreater(seen["incomplete"], 0.9 * len(data), (name, seen))
+            # only a stump that shows no known structure is "not checked"; an .nd2 can end between two chunks
+            self.assertGreater(seen["incomplete"] + (seen.get("not closed", 0) if name == "nd2" else 0),
+                               0.9 * len(data), (name, seen))
+            self.assertLessEqual(seen.get("not closed", 0), 2, (name, seen))   # after each of the two images
 
     def test_missing_bytes_of_a_cut_image(self):
         r = look(lif((700, 900))[:-250], ".lif")
@@ -188,8 +199,28 @@ class TestDamagedFiles(unittest.TestCase):
                         self.assertNotEqual(r["outcome"], "not checked", r)
         big = lif((700, 3 * co.ZERO_RUN))
         r = look(big[:-2 * co.ZERO_RUN] + b"\0" * 2 * co.ZERO_RUN, ".lif")
-        self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("complete", 2 * co.ZERO_RUN))
+        self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 2 * co.ZERO_RUN))
         self.assertIn("unfilled end of a copy that stopped", r["warning"])
+
+    def test_an_nd2_without_its_index(self):
+        """Not closed by the recording program: every chunk is whole, so nothing is refused, but a warning is given."""
+        data = nd2(3, closed=False)
+        r = look(data, ".nd2")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("not closed", None), r)
+        self.assertIn("The 3 image blocks in it are whole", r["warning"])
+        self.assertIn(r["outcome"], co.TO_LOOK_AT)
+        r = look(data[:-30], ".nd2")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", 30), r)
+        self.assertIn("ImageDataSeq|2 (chunk 4) ends at byte", r["reason"])
+        r = look(data[:4096] + b"\0" * 5000, ".nd2")                          # full size, not filled
+        self.assertEqual(r["outcome"], "incomplete", r)
+        self.assertIn("no chunk stands at byte 4,096", r["reason"])
+        r = look(nd2()[:-40] + b"\0" * 40, ".nd2")                            # it was closed: the index is damaged
+        self.assertEqual((r["outcome"], r["reason"]), ("incomplete", "the index of the file (chunk map) is damaged"))
+        with mock.patch.object(co, "MOST_CHUNKS", 2):
+            self.assertEqual(look(data, ".nd2")["outcome"], "not checked")
+        for name, n in ((b"ImageDataSeq|9!", 5000), (b"ImageDataSeq|9!", 9000)):   # whole chunks, the last one black
+            self.assertEqual(look(data + nd2_chunk(name, b"\0" * n), ".nd2")["outcome"], "ends in zeros")
 
     def test_a_lif_file_that_ends_between_two_blocks(self):
         """Its chain of blocks is whole: only the XML text knows of the others."""
@@ -221,9 +252,9 @@ class TestUnknownFiles(unittest.TestCase):
             for n in range(0, 120):
                 self.assertIn(look(b"\0" * n, ext)["outcome"], ("incomplete", "not checked"))
         for ext in (".oib", ".oir", ".oif", ".ims", ".vsi", ""):
+            self.assertEqual(look(pixels(50), ext)["outcome"], "not checked")
             r = look(b"x" + b"\0" * co.ZERO_RUN, ext)
-            self.assertEqual(r["outcome"], "not checked")
-            self.assertNotEqual(r["warning"], "", ext)
+            self.assertEqual((r["outcome"], r["warning"] != ""), ("ends in zeros", True), ext)
 
 
 class PathCase(unittest.TestCase):
@@ -254,6 +285,9 @@ class TestPaths(PathCase):
         bad = self.put("_s [1]_/stack10001/frame_t_0.ets", ets()[:-7])
         r = co.check(v)
         self.assertEqual((r["outcome"], r["file"]), ("incomplete", bad))
+        zeros = self.put("_s [1]_/stack10001/frame_t_0.ets", b"SIS?" + b"\0" * co.ZERO_RUN)
+        r = co.check(v)                                                      # before a file that was found complete
+        self.assertEqual((r["outcome"], r["file"]), ("ends in zeros", zeros))
 
     def test_a_file_is_not_changed(self):
         p = self.put("a.czi", czi())

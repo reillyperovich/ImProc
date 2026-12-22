@@ -11,20 +11,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `KNOWN_ISSUES.md`, entries 54 and 55, both found after the release and both open: a source file that was cut short can
   be converted with status `ok` and wrong planes, and a re-run does not notice that a source file was replaced.
   Neither is new in 1.3.0. Both are now fixed for the next version, entry 54 in part (see below).
-- **LmProc `convert` checks that a source file is complete before it is converted** (known issue 54; UPGRADING, entry 27).
-  New module `lmproc/complete.py`: it reads the positions and lengths that a `.lif`, `.lsm`, `.czi`, `.nd2` or the `.ets`
-  files of a `.vsi` hold about themselves, a few small parts of the file, without Java. A file that is shorter than they
-  say is refused: no series of it is converted, each is recorded with the status `REFUSED_INCOMPLETE_SOURCE` and counted as
-  failed, and the exit code is 1. An output that an earlier run made from the same incomplete file is moved to
-  `_superseded/`. A structure that the module does not know is never refused. New setting
-  `convert.on_incomplete_source` (`refuse`, the default, or `convert`). Every record holds `source_check`.
-  Tried on 103 damaged copies of nine public files. Of the 27 that 1.3.0 converted with status `ok` and wrong planes, 19
-  are refused: all 17 that were cut short, and 2 of full size with an unfilled end. The other 8 (6 `.lif`, 2 `.lsm`, of full
-  size with an unfilled end) are still converted, with a `WARNING`. 9 copies that 1.3.0 converted with the right planes are
-  refused too, because other data are missing in them.
-  On 516 complete public files (`.czi` 315, `.nd2` 119, `.lsm` 54, `.lif` 28) the check refused none; 4 of the
-  `.lif` get the `WARNING`, because they end in black pixels. One more public `.lif` was refused, and it is indeed cut
-  short: 5 of its 47 images are whole.
+- **LmProc `convert` checks that a source file is complete before it is converted** (known issue 54; UPGRADING, entry
+  27). New module `lmproc/complete.py`: it reads the positions and lengths that a `.lif`, `.lsm`, `.czi`, `.nd2` or the
+  `.ets` files of a `.vsi` hold about themselves, a few small parts of the file, without Java. A file that is shorter
+  than they say is refused: no series of it is converted, each is recorded with the status `REFUSED_INCOMPLETE_SOURCE`
+  and counted as failed, and the exit code is 1. An output that an earlier run made from the same incomplete file is
+  moved to `_superseded/`. A structure that the module does not know is never refused. New setting
+  `convert.on_incomplete_source` (`refuse`, the default, or `convert`). Every record holds `source_check`. Tried on 103
+  damaged copies of nine public files. Of the 27 that 1.3.0 converted with status `ok` and wrong planes, 19 are refused:
+  all 17 that were cut short, and 2 of full size with an unfilled end. The other 8 (6 `.lif`, 2 `.lsm`, of full size
+  with an unfilled end) are still converted with status `ok`, because a complete file can end in black pixels too. They
+  are marked `ends in zeros` in `conversion_log.csv`, in `source_checks.csv` (new, one row per source file), in
+  `summary.json`, in the methods text and in the last lines of `convert`. 9 copies that 1.3.0 converted with the right
+  planes are refused too, because other data are missing in them. On 759 complete public files (`.czi` 315, `.nd2` 318,
+  `.lif` 72, `.lsm` 54) the check refused none. 6 of the `.lif` and 1 of the `.lsm` are marked `ends in zeros`, because
+  they end in black pixels. Two more public files are not whole: a `.lif` that is cut short (5 of its 47 images are
+  whole) is refused; an `.nd2` that the recording program never finished is converted and marked `not closed`, and all
+  its 141 planes are right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only).
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
