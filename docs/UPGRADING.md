@@ -172,7 +172,8 @@ on its first page. In `summary.json`, the new key `source_formats_of_series_conv
 
 **What to do.** Check every text, table or PDF that you took from the report of an earlier version, and correct the
 microscope if it is another one. From 1.3.0 on, write its name yourself; `meta/<base>.original_metadata.json` holds what
-each file records. `--steps report` writes the tables and the paragraph again without converting anything.
+each file records. `--steps report` writes the tables and the paragraph again without converting anything; the versions in
+that paragraph are then those of the report run (known issue 48), so take them from `<base>.conversion.json`.
 
 # From 1.1.0 to 1.2.0
 

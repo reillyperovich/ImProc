@@ -298,6 +298,16 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read the column `reason` of `catalog_files.csv`; if the table has no rows, check `sources` in the
   configuration.
 
+#### 48. LmProc `report`: the methods paragraph names the versions of the report run, not of the conversion
+
+- What happens: the version of ImProc, the git commit and the versions of Bio-Formats, JPype, liffile, tifffile,
+  imagecodecs and Pillow in `METHODS_batch_conversion.md` and `summary.json` are those of the run that writes the
+  report. When that run is newer than the conversion (`--steps report` after an upgrade, or a re-run that takes the
+  series as done), the paragraph names the newer versions for images that earlier versions converted.
+- What the user sees: no message, exit code 0. Present in 1.0.0 to 1.2.0 as well. The record of each image is right:
+  `versions` in `<base>.conversion.json` holds the versions of its conversion, and the OME-TIFF names its own.
+- Until fixed: after an upgrade, take the versions from `<base>.conversion.json` before you quote the paragraph.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
