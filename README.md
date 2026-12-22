@@ -15,7 +15,7 @@ read.
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 600 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.0/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 601 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.0/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.0/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.0/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.0/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.0/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 113 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.0/docs/emproc/sem/HANDOVER.md)) |
@@ -359,7 +359,8 @@ If you use ImProc in published work, please cite the release you used. Machine-r
 > (Version 1.3.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
 This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
-on Zenodo, listed on the record of the DOI above: version 1.2.0 is
+on Zenodo, listed on the record of the DOI above: version 1.3.0 is
+[10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), version 1.2.0 is
 [10.5281/zenodo.25260313](https://doi.org/10.5281/zenodo.25260313), version 1.1.0 is
 [10.5281/zenodo.24957132](https://doi.org/10.5281/zenodo.24957132), version 1.0.1 is
 [10.5281/zenodo.24954176](https://doi.org/10.5281/zenodo.24954176) and version 1.0.0 is
