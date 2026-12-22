@@ -55,9 +55,10 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (it still named 1.1.0).
 
 ### Changed
-- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entry 46 is new: a
-  source without one readable file ends `catalog` in a traceback (exit code 1), as in 1.2.0. `docs/UPGRADING.md` has
-  a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 46 and
+  47 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
+  code 1), and the methods paragraph and the tables of `report` name three fixed microscopes whatever the input
+  was. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
   decoder independent of Bio-Formats exists for `.lif` and `.nd2` only, and `second_decoder.enabled: false`
   switches it off; a series of any other kind is recorded with `second_decoder.status` "not compared" and passes

@@ -298,6 +298,22 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read the column `reason` of `catalog_files.csv`; if the table has no rows, check `sources` in the
   configuration.
 
+#### 47. LmProc `report`: the methods paragraph and the tables name three fixed microscopes
+
+- What happens: the names of the microscopes are written in the code and are not read from the files. The paragraph
+  in `reports/METHODS_batch_conversion.md` always says that the data come from "the SpinSR spinning-disk and BX53
+  microscopes" and "the Stellaris 8". The column `instrument` of `worked_up_images.csv` and
+  `worked_up_images_not_ok.csv` says "Leica Stellaris 8 (LAS X .lif)" for every `.lif`, "Olympus BX53 (cellSens
+  .vsi)" for a file with `bx53` or `BX_53` in its path, and "Evident SpinSR spinning disk (cellSens .vsi)" for every
+  other file, also for `.czi`, `.lsm`, `.oib`, `.oir`, `.nd2` and `.ims`. When `analyse` builds a combined PDF and
+  the table is there from an earlier run, the first page shows the same text as "Instrument".
+- What the user sees: no message, exit code 0. The text is wrong for data from any other microscope.
+- Present in 1.0.0 to 1.2.0. The OME-TIFFs, their metadata, the PNGs, the measurements and the manifests are not
+  affected: the name is used only in these texts.
+- Until fixed: do not quote the first sentence of the paragraph, the column or the "Instrument" line of the PDF as
+  they are. Take the microscope from your own records or from `meta/<base>.original_metadata.json`, which holds what
+  the file itself records.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
