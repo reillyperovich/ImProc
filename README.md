@@ -5,8 +5,9 @@
 ImProc is a toolkit for checked, repeatable processing of light- and electron-microscopy files. It reads the
 files that microscope vendors' software writes, converts them losslessly to open formats (OME-TIFF), renders
 images with scale bars calibrated from the file's own metadata, measures what can be measured without
-assumptions, and writes tables and a generated methods paragraph that record exactly what was done. Every
-step is a named command; configuration lives outside the repository; sources are only ever read.
+assumptions, and writes tables that record what was done and a draft of the methods paragraph, for you to check
+and complete. Every step is a named command; configuration lives outside the repository; sources are only ever
+read.
 
 ![ImProc overview: instruments and files, named steps of each arm, outputs](https://raw.githubusercontent.com/reillyperovich/ImProc/v1.3.0/docs/figures/improc_overview.png)
 
