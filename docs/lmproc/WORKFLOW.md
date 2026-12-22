@@ -560,7 +560,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | File | Content |
 |---|---|
 | `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
-| `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, instrument, dimensions, channels, pixel size, date, files, `naming_status` |
+| `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
@@ -571,8 +571,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
-| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
-| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions |
+| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
+| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions; it does not name the microscope and ends with a `TODO` line for it |
 
 ### 3.6 Tools (`lmproc/tools/`)
 

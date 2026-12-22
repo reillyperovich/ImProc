@@ -1527,6 +1527,43 @@ class TestReport(unittest.TestCase):
             clean = " ".join(rp.methods_text(dict(s, series_failed=0, series_not_run=0), cfg).split())
             self.assertNotIn("failed verification and", clean)
 
+    def test_no_microscope_is_named(self):
+        """Known issue 47: the texts name the format of the source files and never a microscope model."""
+        from lmproc import report as rp
+        sources = ["a.czi", "b.lif", "b.lif", "bx53_c.vsi", "d.oib", "failed.nd2"]      # b.lif holds two series
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = template_cfg(tmp)
+            wd, rows = cfg["work_dir"], []
+            for i, name in enumerate(sources):
+                r = converted_row(cfg["output_root"], base=f"img_{i}", path=os.path.join("R", "s", name), series=i)
+                r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                         physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                         date_source="metadata", rel=os.path.join("s", name), root="R", session="s",
+                         construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1,
+                         size_t=1, pixel_type="uint16", ext=os.path.splitext(name)[1], series_class="raw")
+                write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
+                             output_bytes=100, uncompressed_bytes=200)
+                rows.append(r)
+            write_catalog(wd, rows)
+            pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")
+                          for p in sorted({r["path"] for r in rows})]).to_csv(
+                os.path.join(wd, "catalog_files.csv"), index=False)
+            s = rp.build_reports(cfg, VERSIONS, log=lambda *x: None)
+            self.assertEqual(s["source_formats_of_series_converted_ok"], {".czi": 1, ".lif": 1, ".oib": 1, ".vsi": 1})
+            rd = os.path.join(wd, "reports")
+            wu = pd.read_csv(os.path.join(rd, "worked_up_images.csv"))
+            self.assertEqual(wu.instrument.tolist(),
+                             [f"not determined ({x})" for x in ("Zeiss .czi", "Leica .lif", "Leica .lif",
+                                                                "Evident/Olympus .vsi", "Evident/Olympus .oib")])
+            other = pd.read_csv(os.path.join(rd, "worked_up_images_not_ok.csv"))
+            self.assertEqual(other.instrument.tolist(), ["not determined (Nikon .nd2)"])
+            with open(os.path.join(rd, "METHODS_batch_conversion.md"), encoding="utf8") as fh:
+                text = " ".join(fh.read().split())
+            self.assertIn("(1 Zeiss .czi, 1 Leica .lif, 1 Evident/Olympus .oib, 1 Evident/Olympus .vsi)", text)
+            self.assertIn("TODO: name the microscope(s).", text)
+            for model in ("SpinSR", "BX53", "Stellaris"):
+                self.assertNotIn(model, text)
+
 
 # ---------------------------------------------------------------------------------------------------------------
 class TestQaAnalysisRoot(unittest.TestCase):

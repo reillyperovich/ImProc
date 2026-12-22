@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 25).
+- From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26).
 - From 1.1.0: read both parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
@@ -33,6 +33,7 @@ compare the two folders with the entries below in hand.
 | 23 | LmProc | [Series that no second decoder compared are counted apart](#23-series-that-no-second-decoder-compared-are-counted-apart) | | | new column, key and log line |
 | 24 | LmProc | [The git commit in the records](#24-the-git-commit-in-the-records) | | | commit recorded where it was `null` |
 | 25 | all | [`python -m improc verify <folder>` checks more files](#25-python--m-improc-verify-folder-checks-more-files) | 0 → 1, 0 → 2 or 2 → 0 in named cases | | |
+| 26 | LmProc | [The report no longer names a microscope](#26-the-report-no-longer-names-a-microscope) | | | other text in the methods paragraph and in one column |
 
 ### 17. The version, and the identifiers made from it
 
@@ -157,6 +158,21 @@ written (known issue 43). Folders written by 1.2.0 are covered.
 
 **What to do.** Run it once on the folders you keep. A script that reads the printed lines has to accept the new ones;
 the exit codes mean the same as before.
+
+### 26. The report no longer names a microscope
+
+**What changed.** The methods paragraph and the column `instrument` name the format of the source files. Up to 1.2.0 they
+named the Evident SpinSR, the Olympus BX53 or the Leica Stellaris 8 for every file, whatever microscope had taken it
+(known issue 47).
+
+**What you see.** In `reports/METHODS_batch_conversion.md`, the number of source files per format in the first sentence, and
+at the end a `TODO` line that asks for the microscope. In `worked_up_images.csv` and `worked_up_images_not_ok.csv`,
+"not determined (Leica .lif)" in the column `instrument`; a combined PDF that is built after these tables shows the same
+on its first page. In `summary.json`, the new key `source_formats_of_series_converted_ok`.
+
+**What to do.** Check every text, table or PDF that you took from the report of an earlier version, and correct the
+microscope if it is another one. From 1.3.0 on, write its name yourself; `meta/<base>.original_metadata.json` holds what
+each file records. `--steps report` writes the tables and the paragraph again without converting anything.
 
 # From 1.1.0 to 1.2.0
 

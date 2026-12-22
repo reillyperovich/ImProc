@@ -55,10 +55,9 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   (it still named 1.1.0).
 
 ### Changed
-- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entries 46 and
-  47 are new, and both are also in 1.2.0: a source without one readable file ends `catalog` in a traceback (exit
-  code 1), and the methods paragraph and the tables of `report` name three fixed microscopes whatever the input
-  was. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
+- `KNOWN_ISSUES.md`: entries 32, 36 to 41, 43 and 44 are closed in this release, entry 45 in part. Entry 46 is new: a
+  source without one readable file ends `catalog` in a traceback (exit code 1), as in 1.2.0. Entry 47 is new and closed
+  in this release: `report` named fixed microscopes. `docs/UPGRADING.md` has a section "From 1.2.0 to 1.3.0"; the entries for 1.1.0 keep their numbers.
 - **LmProc `convert` and `report` count the series that no second decoder compared** (known issue 40). A second
   decoder independent of Bio-Formats exists for `.lif` and `.nd2` only, and `second_decoder.enabled: false`
   switches it off; a series of any other kind is recorded with `second_decoder.status` "not compared" and passes
@@ -376,6 +375,16 @@ issues: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
   message is in `run.log`); an out-of-heap error inside a check that records "not compared" is still recorded
   so and does not start a retry. The test for this error is now one function for the catalogue and the
   conversion (`bf.out_of_java_heap()`). Tests: `tests/lmproc/test_convert_heap_retry.py`.
+- **LmProc `report` no longer names a microscope that it does not know** (known issue 47). The first sentence of
+  `METHODS_batch_conversion.md` always named "the SpinSR spinning-disk and BX53 microscopes" and "the Stellaris 8",
+  and the column `instrument` of `worked_up_images.csv` and `worked_up_images_not_ok.csv` gave one of the three for
+  every image, also for files of other vendors, since 1.0.0. The sentence now gives the number of source files
+  converted in each format, for example "(3 Zeiss .czi, 12 Leica .lif)", and the paragraph ends with a `TODO` line that
+  asks for the microscope and says where to find what the files record. The column keeps its name and holds "not
+  determined (Zeiss .czi)"; the first page of a combined PDF shows the same text when the table is there from an
+  earlier run. `summary.json` gains `source_formats_of_series_converted_ok`. The OME-TIFFs, their metadata, the PNGs and
+  the measurements never held the name and are unchanged. Test: `tests/lmproc/test_core_failure_reporting.py`
+  (`test_no_microscope_is_named`).
 - The test that a projection waits for its parent file (`tests/lmproc/test_convert_jobs.py`) could fail on Windows
   although the conversion was right: two worker processes appended to one trace file at the same moment and one of
   the lines was lost. The lines are now written one at a time. No package code changed.
