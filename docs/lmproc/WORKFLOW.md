@@ -347,7 +347,7 @@ field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats valu
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
 once per run and appended to `<work_dir>/source_hashes.csv`. Needs Java and the Bio-Formats jar.
 
-**Incomplete source files** (`lmproc/complete.py`, since the version after 1.3.0). Bio-Formats can return zeros for bytes
+**Incomplete source files** (`lmproc/complete.py`, since 1.3.1). Bio-Formats can return zeros for bytes
 that a file does not hold, and every comparison with that reading passes. So `convert` first asks the source file
 itself, without Java and by reading a few small parts of it:
 
@@ -395,7 +395,7 @@ lists it; the cause is in the record and in `conversion_log.csv`. After a run th
 difference.
 `--force` converts every selected series again without this check.
 
-Since the version after 1.3.0, the source files are compared too, with the SHA-256 in the record
+Since 1.3.1, the source files are compared too, with the SHA-256 in the record
 (`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
 the series is converted again. A file is read for this only when `source_hashes.csv` holds no SHA-256 for its path, size
 and time of change; so an archive that nobody touched, or that was moved with its times, is not read. Two limits: a
@@ -647,7 +647,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `reports/analysis_index.csv` is not there (one line `qa_full_run: NOT VERIFIED: ...` names the table and the step
   that writes it; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
-- **`check_sources`** (since the version after 1.3.0): `python -m lmproc.tools.check_sources <folder> [...] [--out <csv>]
+- **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <csv>]
   [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for
   whole folders and without converting: for an archive, or for a copy before the original is deleted. Prints each file
   that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per format; `--counts` prints the

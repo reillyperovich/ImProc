@@ -1,10 +1,10 @@
 # vEmProc (emproc.vem) handover
 
-Read this first. Last updated 2026-12-22.
+Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. vEmProc (`emproc.vem`, emproc 1.3.0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
+1. vEmProc (`emproc.vem`, emproc 1.3.1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
 2. Tests: 171 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the

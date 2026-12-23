@@ -5,14 +5,13 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.0: read [From 1.3.0 to the next version](#from-130-to-the-next-version) (entries 27 to 29). These changes are not
-  released yet.
+- From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 33).
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
 
-# From 1.3.0 to the next version
+# From 1.3.0 to 1.3.1
 
 Five changes in LmProc `convert` and two messages. No setting was removed or renamed, and the one new setting,
 `convert.on_incomplete_source`, has the default `refuse`, so a configuration file of 1.3.0 is accepted as it is. The
@@ -26,6 +25,7 @@ environment files and the lock files are those of 1.3.0.
 | 30 | LmProc | [An output that is not accepted is moved before it is converted again](#30-an-output-that-is-not-accepted-is-moved-before-it-is-converted-again) | | the output is in `_superseded/` earlier | failed in the tables, where they said `ok`, when the new conversion fails |
 | 31 | LmProc | [Nothing to read: a message in place of a traceback](#31-nothing-to-read-a-message-in-place-of-a-traceback) | 1 as before | | |
 | 32 | LmProc | [A compressed `.lsm` with an unfilled block is refused](#32-a-compressed-lsm-with-an-unfilled-block-is-refused) | 0 ? 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
+| 33 | all | [The version, and the identifiers made from it](#33-the-version-and-the-identifiers-made-from-it) | | | other file SHA-256, same planes |
 
 ### 27. An incomplete source file is refused
 
@@ -134,6 +134,18 @@ without compression is checked as before.
 
 **What to do.** As in entry 27. A compressed `.lsm` that is cut inside its last block is still converted with status
 `ok` and without a warning (known issue 54): only a checksum of the original file finds it.
+
+### 33. The version, and the identifiers made from it
+
+**What changed.** The version in every record is 1.3.1. As in entry 17, the `conversion_id` of a conversion (LmProc and
+SEmProc) and the OME `UUID` of an LmProc file are computed from it, so both differ from those of 1.3.0.
+
+**What you see.** An OME-TIFF, PNG or PDF that 1.3.1 writes never has the same SHA-256 as the one that 1.3.0 wrote from the
+same source, also with `--identical-bytes`. The planes are the same. A re-run with 1.3.1 takes an output of 1.3.0 as
+done by the SHA-256 in its record, as before, unless one of the entries 27 to 32 applies.
+
+**What to do.** Compare the planes, not the files: `plane_sha256` in the `<name>.conversion.json` of both versions holds
+one SHA-256 per plane.
 
 # From 1.2.0 to 1.3.0
 
