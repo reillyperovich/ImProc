@@ -40,8 +40,9 @@ flim:
 
   fit:
     # Decay source: auto = PTU export if found (ptu.search_dirs), else the
-    # whole-image decay LAS X stored in the XML; ptu = require a PTU export;
-    # lasx_stored_decay = always the XML decay.
+    # whole-image decay LAS X stored in the XML; ptu = require a PTU export
+    # (without a usable one nothing is fitted, and the channels are listed in
+    # analysis_skipped.csv); lasx_stored_decay = always the XML decay.
     source: auto
     # Models fitted (number of exponential components). 3 is included because
     # decays of complex samples on the Stellaris NDD detectors may not be described
