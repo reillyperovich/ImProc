@@ -3,14 +3,14 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 1.3.1
+## 1.3.1 - 2026-12-23
 
 ### Added
 - Zenodo DOI of version 1.3.0, [10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - `KNOWN_ISSUES.md`, entries 54 and 55, both found after the release and both open: a source file that was cut short can
   be converted with status `ok` and wrong planes, and a re-run does not notice that a source file was replaced.
-  Neither is new in 1.3.0. Both are now fixed for the next version, entry 54 in part (see below).
+  Neither is new in 1.3.0. Both are fixed in this version, entry 54 in part (see below).
 - **LmProc `convert` checks that a source file is complete before it is converted** (known issue 54; UPGRADING, entry
   27). New module `lmproc/complete.py`: it reads the positions and lengths that a `.lif`, `.lsm`, `.czi`, `.nd2` or the
   `.ets` files of a `.vsi` hold about themselves, a few small parts of the file, without Java. A file that is shorter
@@ -43,6 +43,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   exit code 1, until a run converts the series. This is tested now; the code of `verify` is unchanged.
 
 ### Changed
+- The version is 1.3.1. It enters the `conversion_id` and the OME `UUID`, so a file written by 1.3.1 never has the
+  same SHA-256 as the one written by 1.3.0; the planes are the same (UPGRADING, entry 33).
 - **The OME-TIFF of a series that fails a check is written to `tif/_failed/<base>.ome.tif`**, no longer to
   `tif/<base>.FAILED.ome.tif` (UPGRADING, entry 29). `python -m improc verify` knows both places: a failed file that a
   re-run moved to `_superseded/` is not reported as MISSING, also when the series failed again under the new name.

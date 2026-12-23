@@ -1,13 +1,13 @@
 # Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.3.0
-(its changes are under "1.3.0" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
+This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.3.1
+(its changes are under "1.3.1" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
 changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
 same issue.
 
-Upgrading from 1.2.0 or 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
+Upgrading from 1.3.0, 1.2.0 or 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
 exit code or an output name of a run that worked in the earlier version, with what the user sees and what to do.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
@@ -292,23 +292,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `--jobs N`, keep N times that memory within the memory of the computer. After every series is converted,
   `tif/_staging/` can be deleted.
 
-#### 46. LmProc `catalog`: a source without one readable file ends in a traceback
-
-- **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the run ends with the line `catalog FAILED: no image
-  series was found` and exit code 1
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 31). The points below describe 1.3.0.
-- What happens: when the sources of a run hold no file that `catalog` can read (every file is damaged or of a kind
-  that Bio-Formats does not know, or the folders are empty), the catalogue has no series, and the line that reports
-  their number stops the run.
-- What the user sees: `FATAL: run stopped by an exception` in `run.log`, a Python traceback that ends with
-  `AttributeError: 'DataFrame' object has no attribute 'action'`, and exit code 1. The exit code is right (nothing
-  was converted), but the message does not give the cause. `catalog_files.csv` in `work_dir` is written before and
-  names each file, with `file_class` `unreadable` and the reason.
-- Present in 1.2.0; found after 1.2.0. A run in which at least one file can be read is not affected: it lists the
-  unreadable files and ends with exit code 1.
-- Until fixed: read the column `reason` of `catalog_files.csv`; if the table has no rows, check `sources` in the
-  configuration.
-
 #### 48. LmProc `report`: the methods paragraph names the versions of the report run, not of the conversion
 
 - What happens: the version of ImProc, the git commit and the versions of Bio-Formats, JPype, liffile, tifffile,
@@ -355,44 +338,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   reported as failed. `catalog` reads the same names before, so such a file is normally found there. Not seen; in part
   also in 1.2.0.
 - What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
-
-#### 52. LmProc: a changed output whose new conversion fails keeps the status `ok` in the tables
-
-- **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the file is moved to `_superseded/` before the new
-  conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). An output of 1.2.0 or earlier whose record holds no SHA-256 stays in
-  its place with status `ok` when its source file cannot be opened; nothing shows that it was changed. The points below
-  describe 1.3.0.
-- What happens: a re-run of `convert` finds that an OME-TIFF is not the file that was verified and converts the series
-  again. If that fails (the source cannot be opened, or the Java heap runs out), the changed file and its earlier
-  record, with status `ok`, stay where they are. `render`, `analyse` and `report` go by the record.
-- What the user sees: `run.log` has the lines `NOT ACCEPTED AS DONE` (which says that the present file is moved, and in
-  this case it is not) and `ERROR` for the series, and the exit code is 1. `conversion_log.csv` and `summary.json`
-  count it as `ok`, and its PNG files are rendered. `python -m improc verify <folder>` reports the file as CHANGED.
-- 1.2.0 took such a series as done when the size was the same, with exit code 0 (known issue 38).
-- Until fixed: after exit code 1, look for `NOT ACCEPTED AS DONE` in `run.log`. Move a file that is named there and was
-  not converted again out of `tif/`, or make its source readable and run again.
-
-#### 53. LmProc `convert`: a source named `<name>.FAILED` beside `<name>` can lose its OME-TIFF
-
-- **Fixed after 1.3.0, in the version that is not released yet**: a file that fails a check goes to `tif/_failed/`
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 29). The points below describe 1.3.0.
-- What happens: a series that fails a check is written as `tif/<name>.FAILED.ome.tif`. This is also the normal output of
-  a source file that is itself called `<name>.FAILED` (for example `x.lsm` and `x.FAILED.lsm`, both sorted into one
-  output folder). If `<name>` fails a check after `<name>.FAILED` was converted, its failed file takes that place. The
-  good file is moved to `tif/_superseded/`, but its record keeps the status `ok`. It needs both this file name and a
-  failed check. Which file comes first depends on the order in which the folder is read, and with `--jobs` above 1 on
-  which one is finished first.
-- What the user sees: `run.log` has a `FAIL` line for `<name>` and the exit code is 1. Nothing names `<name>.FAILED`:
-  the tables give it as `ok`, its OME-TIFF holds the pixels of `<name>`, and `python -m improc verify` finds no
-  difference, because the manifest lists the file as the run left it. The next run of `convert` names the file as
-  `NOT ACCEPTED AS DONE` and converts it again, and `<name>` can then replace it once more. With `--jobs` above 1, if the
-  file is replaced in the moment between its check and its record, the next run would not notice it either (found by
-  reading the code).
-- Also in 1.2.0, where the next run does not name the file. Reproduced with two files made to have these names and
-  one check made to fail; not seen in use.
-- Until fixed: give no source file a name that ends in `.FAILED` before its extension; rename such a file and convert
-  it again.
 
 ### vEmProc (volume EM)
 
@@ -452,7 +397,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` and `.czi`; earlier versions were not tried.
 
-- **Fixed in part after 1.3.0, in the version that is not released yet** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
+- **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
   `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
   - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
     complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
@@ -525,22 +470,29 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
 
-#### 55. LmProc `convert`: a re-run does not notice that a source file was replaced
-
-- **Fixed after 1.3.0, in the version that is not released yet** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 28). `--force` stays
-  necessary for a file replaced by one with the same size and the same time of change. The points below describe 1.3.0.
-- What happens: a re-run takes a series as done when its OME-TIFF is the file that was verified. It checks that the record
-  names the same source path and series, but not that the source file still has the SHA-256 that the record holds. So a
-  source file that was replaced under the same path, for example by a complete copy (entry 54), is not converted again.
-- What the user sees: `already done` for the series, exit code 0, and the images of the earlier file. Also in 1.2.0 (found
-  by reading the code; reproduced with 1.3.0).
-- Until fixed: after you replace a source file, convert it again with `--force`. `--match` selects only that file.
-  `--force` was tested on three such files: the planes were then those of the complete files.
-
 ## Closed in this release
 
-Each line names what changed; the details are under "1.3.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.2.0
+Each line names what changed; the details are under "1.3.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.0
 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
+
+- **46.** LmProc `catalog`: sources without one file that can be read end with the line `catalog FAILED: no image
+  series was found` and exit code 1 (entry 31). Up to 1.3.0 the run ended in a traceback with `AttributeError`.
+- **52.** LmProc `convert`: an output that a re-run does not accept is moved to `_superseded/` before the new
+  conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes (entry 30). Up to 1.3.0
+  the tables still gave the series as `ok` when the new conversion failed, and only `run.log` named it.
+- **53.** LmProc `convert`: a file that fails a check goes to `tif/_failed/<base>.ome.tif` (entry 29). Up to 1.3.0 it
+  was `tif/<base>.FAILED.ome.tif`, which is also the output name of a source called `<base>.FAILED`, so it could
+  take the place of a good file.
+- **55.** LmProc `convert`: a re-run compares each source file with the SHA-256 in the record and converts a
+  replaced file again (entry 28). `--force` stays necessary for a file replaced by one with the same size and the
+  same time of change.
+- In part: **54** (a source file that is shorter than its own tables say is refused; entries 27 and 32). What stays
+  open is under its number above.
+
+## Closed in earlier releases
+
+In 1.3.0 (details under "1.3.0" in [CHANGELOG.md](CHANGELOG.md); the entries given are those of
+[docs/UPGRADING.md](docs/UPGRADING.md)):
 
 - **32.** LmProc `convert`: the second decode of a `.lif` pairs every tile of a tile scan with that tile scan, never
   with a later image of the same name; such tiles are recorded as `not compared` (entry 20). Checked with synthetic
@@ -566,8 +518,6 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   input was (entry 26). **Check every text you took from them.**
 - In part: **45** (a warning, one more attempt and a message that names the Java heap). What stays open is under its
   number above.
-
-## Closed in earlier releases
 
 In 1.2.0 (details under "1.2.0" in [CHANGELOG.md](CHANGELOG.md)):
 

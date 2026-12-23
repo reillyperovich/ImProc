@@ -1,16 +1,16 @@
 # lmproc handover
 
-Read this first. Last updated 2026-12-22.
+Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. `lmproc` 1.3.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
+1. `lmproc` 1.3.1: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
-   `python -m lmproc.tools.crosscheck_lif`. After 1.3.0, not released yet: `python -m lmproc.tools.check_sources`.
+   `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
    `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
-3. `lmproc.qc` 1.3.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
+3. `lmproc.qc` 1.3.1: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
    `qc/INPUT_SCHEMA.md`; methods: `qc/METHODS.md`; configuration template: `config/lmproc/qc/qc.example.yaml`.
@@ -62,7 +62,7 @@ Read this first. Last updated 2026-12-22.
 
    `tests/tools` holds 47: 15 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository at 1.3.0, each arm in its own pinned environment: `tests/lmproc` 601, `tests/emproc` 302
+6. Whole repository at 1.3.1, each arm in its own pinned environment: `tests/lmproc` 654, `tests/emproc` 302
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 125 (1 skipped), `tests/tools` 47; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 
