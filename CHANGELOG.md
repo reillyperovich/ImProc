@@ -35,7 +35,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only). `--out`
   writes a table; its name must end in `.csv`, so that it can never be that of a source file.
-- `KNOWN_ISSUES.md`, entry 56: smaller points found by the last review of this version.
+- `KNOWN_ISSUES.md`, entry 56: eight smaller points found by the last review of this version. All are fixed in it
+  (see "Fixed"); the entry is under "Closed in this release" and names the one case that stays.
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
   has a `WARNING` line where the second decoder began to read an image and could not.
 - `KNOWN_ISSUES.md`, entry 54, names two more limits of the check of source files: a `.lsm` with compressed pixel
@@ -90,6 +91,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `reports/analysis_index.csv`) and the step that writes it, and the exit code is 1. It writes no table then. Up to
   1.3.0 a run without the step `analyse` ended in a traceback with `FileNotFoundError`. A catalogue without series
   is reported in the same way.
+- **Eight smaller faults found by the last review of this version** (known issue 56; UPGRADING, entry 34). None was
+  seen in use, and none wrote wrong pixels into a file. Tested on files built by the tests only.
+  - LmProc `convert`: when the catalogue gives an output name to another source file or series than the one of the
+    record, and that record has status `ok`, the output and its record are moved to `_superseded/` and a record with
+    status `FAILED_NOT_CONVERTED` is written before the new conversion, as for a changed output. Before, a new
+    conversion that failed left the record of the earlier series, and the tables gave the new series as `ok`. The
+    reason in `run.log` now reads `the record belongs to a different source or series: it is the conversion of
+    series N of <file>`.
+  - LmProc `convert`: the comparison of the source files with the record goes on after a recorded file that is not
+    there. A `.vsi` of which one `.ets` file is gone and another was replaced is converted again; before, it was
+    taken as done.
+  - LmProc, check of source files: the pixel files of a `.vsi` are taken from every folder below `_<stem>_`, with the
+    extension in small or capital letters. Before, a file called `frame_t.ETS` (where the file system tells capitals
+    apart) or one in a deeper folder was not looked at, and a `.vsi` with such a file cut short was given as complete.
+  - LmProc `convert`: the failed file that 1.3.0 or earlier left of a series `x`, `tif/x.FAILED.ome.tif`, is moved to
+    `_superseded/` only when the catalogue gives that name to no series. With `--jobs` above 1, the new output of a
+    source called `x.FAILED` could be moved away between its writing and the writing of its record.
+  - `python -m improc verify`: the failed file of a source called `x.FAILED` (`tif/_failed/x.FAILED.ome.tif`) is no
+    longer reported as MISSING after a later run converted it, when there is also a source called `x.FAILED.FAILED`.
+  - `python -m lmproc.tools.qa_full_run`: a `scale_bars.csv` or `scale_bar_missing.csv` without content (every series
+    refused) is read as a table without rows, and a `catalog_series.csv` with only its header is reported as a
+    catalogue without series (`qa_full_run: NOT VERIFIED: ...`, exit code 1); both ended in a traceback. The message
+    about a missing table names every step from the first one whose table is missing to `analyse`, so `convert` is no
+    longer left out.
 - `README.md` gave 600 unit tests for LmProc; version 1.3.0 has 601.
 
 ## 1.3.0 - 2026-12-22

@@ -13,7 +13,7 @@ The numbers of the entries never change.
 
 # From 1.3.0 to 1.3.1
 
-Five changes in LmProc `convert` and two messages. No setting was removed or renamed, and the one new setting,
+Five changes in LmProc `convert`, two messages, and smaller corrections of the checks (entry 34). No setting was removed or renamed, and the one new setting,
 `convert.on_incomplete_source`, has the default `refuse`, so a configuration file of 1.3.0 is accepted as it is. The
 environment files and the lock files are those of 1.3.0.
 
@@ -26,6 +26,7 @@ environment files and the lock files are those of 1.3.0.
 | 31 | LmProc | [Nothing to read: a message in place of a traceback](#31-nothing-to-read-a-message-in-place-of-a-traceback) | 1 as before | | |
 | 32 | LmProc | [A compressed `.lsm` with an unfilled block is refused](#32-a-compressed-lsm-with-an-unfilled-block-is-refused) | 0 → 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
 | 33 | all | [The version, and the identifiers made from it](#33-the-version-and-the-identifiers-made-from-it) | | | other file SHA-256, same planes |
+| 34 | LmProc, `improc verify` | [Smaller corrections of the checks](#34-smaller-corrections-of-the-checks) | 0 ? 1 for a `.vsi` with a cut `.ETS` file; 1 ? 0 for one case of `verify` | an output with the record of another series is moved to `_superseded/` | failed in the tables, where they said `ok`, in two rare cases |
 
 ### 27. An incomplete source file is refused
 
@@ -152,10 +153,39 @@ SEmProc) and the OME `UUID` of an LmProc file are computed from it, so both diff
 
 **What you see.** An OME-TIFF, PNG or PDF that 1.3.1 writes never has the same SHA-256 as the one that 1.3.0 wrote from the
 same source, also with `--identical-bytes`. The planes are the same. A re-run with 1.3.1 takes an output of 1.3.0 as
-done by the SHA-256 in its record, as before, unless one of the entries 27 to 32 applies.
+done by the SHA-256 in its record, as before, unless one of the entries 27 to 32 or 34 applies.
 
 **What to do.** Compare the planes, not the files: `plane_sha256` in the `<name>.conversion.json` of both versions holds
 one SHA-256 per plane.
+
+### 34. Smaller corrections of the checks
+
+**What changed.** Eight faults that a review of the code found (known issue 56). None was seen in use.
+
+**What you see.**
+- **An output name that the catalogue now gives to another source file or series** (for example after files were
+  added or removed and `catalog` was run again). When the record under that name has status `ok`, the OME-TIFF and
+  the record are moved to `_superseded/` before the new conversion, with the line `NOT ACCEPTED AS DONE ... the record
+  belongs to a different source or series: it is the conversion of series N of <file>` in `run.log`, as in entry 30.
+  When the new conversion passes, the result is as before. When it fails, the series has the status
+  `FAILED_NOT_CONVERTED` in the tables; before, they gave it as `ok` with the record of the other series.
+- **A `.vsi` of which one recorded `.ets` file is gone and another was replaced** is converted again, as in entry 28.
+  Before, it was "already done".
+- **A `.vsi` with pixel files called `.ETS`, or in a deeper folder of `_<stem>_`:** these files are now part of the
+  check of entry 27. Such a `.vsi` with a file that was cut short is refused (`REFUSED_INCOMPLETE_SOURCE`, exit code 1);
+  before, it was given as complete.
+- **A folder with a failed file of 1.3.0, `tif/x.FAILED.ome.tif`, and a series with the output name `x.FAILED` in the
+  catalogue:** the conversion of `x` leaves that file. The conversion of `x.FAILED` moves it to `_superseded/` and
+  writes its own output. Before, with `--jobs` above 1, the new output of `x.FAILED` could be moved away.
+- **`python -m improc verify`** on a folder with sources called `x.FAILED` and `x.FAILED.FAILED`: no line `MISSING
+  ... tif/_failed/x.FAILED.ome.tif`, and exit code 0, when a later run converted the series; before, exit code 1.
+- **`python -m lmproc.tools.qa_full_run`:** the line `qa_full_run: NOT VERIFIED: ...` and exit code 1 in place of a
+  traceback when the catalogue holds only its header; no traceback when `scale_bars.csv` is empty. The line about a
+  missing table names every step that has to run, for example `--steps convert,render,analyse`.
+
+**What to do.** Nothing, except in the fourth case when the series `x.FAILED` is not converted (a duplicate, or held):
+then move `tif/x.FAILED.ome.tif` away by hand if it is the failed file of `x`. The record of `x` written by 1.3.0 names
+it under `output`, with the status `FAILED_VERIFICATION`.
 
 # From 1.2.0 to 1.3.0
 
