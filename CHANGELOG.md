@@ -3,6 +3,14 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- `KNOWN_ISSUES.md`, entry 57, names one more point: with `--force`, an output that belongs to another source file is not
+  moved away before the new conversion. It was found by a review just before the release and is the same in 1.3.0.
+
 ## 1.3.1 - 2026-12-23
 
 ### Added
