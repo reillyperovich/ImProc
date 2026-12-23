@@ -30,7 +30,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
 | Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
-| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
+| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
@@ -127,7 +127,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    of `deconvolved_suffixes`), `cs_projection` (cellSens projection saved as its own `.vsi`, stem matching
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
    thumbnail), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited by a person; classified by extension only),
-   `unreadable` (Bio-Formats could not open it; message recorded), `sidecar` (`.ets`, `.lifext`, files of a
+   `unreadable` (Bio-Formats could not open it; message recorded; it can be cut short, which
+   `python -m lmproc.tools.check_sources` tells, section 3.6), `sidecar` (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.
    * Exclusions (`exclude_paths`, `exclude_dir_names`, `exclude_files`) match whole path components: `<x>/_temp` prunes
      `<x>/_temp/a` but not `<x>/_temp2`. The scan never enters `output_root`; that is a second safeguard, not a
@@ -362,6 +363,13 @@ itself, without Java and by reading a few small parts of it:
   `REFUSED_INCOMPLETE_SOURCE` and is counted as failed, and the exit code is 1. An output that an earlier run made from
   the same incomplete file (same SHA-256) is moved to `_superseded/`; one that was made from an earlier state of the file
   is left as it is.
+* `convert` asks this only of files that `catalog` could open. A file that was cut short so that Bio-Formats cannot open
+  it is `unreadable` in `catalog_files.csv`, with the message of Bio-Formats and exit code 1; it has no series, no
+  `conversion.json` and no row in `source_checks.csv`, and nothing in the run says that it was cut short. **Expect this
+  for a `.vsi` with an `.ets` file that was cut short**, because the tile table was at the end of every `.ets` file looked
+  at. Such a `.vsi` is refused by `convert` when Bio-Formats can still open it, or when it was cut short after the
+  catalogue was made and `convert` runs alone. For a file that is `unreadable`, `python -m lmproc.tools.check_sources`
+  (section 3.6) says whether it is incomplete.
 * A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif`, `.ims` and every
   other format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
@@ -628,7 +636,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
 | `csmip_channel_names.csv` | channel-name decision for every cellSens projection |
-| `missing_pixel_data.csv` | `.vsi` headers without pixel data, unreadable files, and the copy used |
+| `missing_pixel_data.csv` | `.vsi` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
@@ -655,13 +663,14 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
   names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
-- **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv]
-  [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for
-  whole folders and without converting: for an archive, or for a copy before the original is deleted. Prints each file
-  that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per format; `--counts` prints the
-  numbers only. Exit code 0 when no file is incomplete and all could be read; 1 otherwise, and when no vendor file was
-  found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find every damage: only a checksum of the
-  original shows that a copy is whole.
+- **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv] [--counts]`.
+  The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders
+  and without converting: for an archive, for a copy before the original is deleted, or for a file that `catalog` calls
+  `unreadable`. Prints each file that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per
+  format; `--counts` prints the numbers only. A file that is `not checked` (another format, or a `.vsi` without any `.ets`
+  file) is counted and not named, and is no failure. Exit code 0 when no file is incomplete and all could be read; 1
+  otherwise, and when no vendor file was found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find
+  every damage: only a checksum of the original shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
   code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
   with the function that `convert` runs (section 3.2,
