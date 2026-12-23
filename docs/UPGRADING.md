@@ -32,7 +32,7 @@ more package, h5py** (entry 41).
 | 43 | LmProc `analyse` | [`fit.source: ptu` requires a PTU export](#43-fitsource-ptu-requires-a-ptu-export) | | no `<base>__flim_fits.csv` without an export | no lifetimes where they came from another decay than the one asked for |
 | 44 | LmProc `catalog` | [A series with too long output paths is held, the others are converted](#44-a-series-with-too-long-output-paths-is-held-the-others-are-converted) | 1 as before | | the other series are converted |
 | 45 | LmProc `verify` | [Damaged pixel data and renamed files](#45-damaged-pixel-data-and-renamed-files) | 2 → 0 or 1 for a renamed file | | a record where there was a traceback or a refusal |
-| 46 | LmProc `analyse`, `qa_full_run` | [Series of one name in two output folders](#46-series-of-one-name-in-two-output-folders) | 1 → 0 where no FLIM acquisition has a decay | | complete index tables, other counts; new column `out_folder` |
+| 46 | LmProc `render`, `analyse`, `qa_full_run` | [Series of one name in two output folders](#46-series-of-one-name-in-two-output-folders) | 1 → 0 where no FLIM acquisition has a decay | | complete tables, other counts; new column `out_folder` |
 | 47 | LmProc | [Smaller corrections](#47-smaller-corrections) | | | |
 
 ### 35. Files under an output name are used only for the series they were made from
@@ -178,17 +178,17 @@ one in its place.
 
 ### 46. Series of one name in two output folders
 
-**What changed.** The base name of an output is unique in its folder only. `analyse` and `qa_full_run` now tell such series
-apart by the folder (known issue 50). Up to 1.3.1, `analyse` of one of them alone (`--match`, or a series converted again) dropped
-the rows of the other from the index tables, and `qa_full_run` with `--match`, `--match-base` or `--limit` counted the figures,
+**What changed.** The base name of an output is unique in its folder only. `render`, `analyse` and `qa_full_run` now tell such
+series apart by the folder (known issue 50). Up to 1.3.1, `render` or `analyse` of one of them alone (`--match`, or a series
+converted again) dropped the rows of the other from the tables of the step, and `qa_full_run` with `--match`, `--match-base` or `--limit` counted the figures,
 FLIM fits and skipped items of both. The files themselves were not concerned.
 
-**What you see.** A last column `out_folder` in `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and
-`flim_fit_summary.csv`, and `out_folder` in the lists of `qa_summary.json`. A run in which no FLIM acquisition has a decay to fit
+**What you see.** A last column `out_folder` in `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`,
+`png_skipped.csv` and `flim_fit_summary.csv`, and `out_folder` in the lists of `qa_summary.json`. A run in which no FLIM acquisition has a decay to fit
 ends with its tables, where it ended with `AttributeError`.
 
-**What to do.** If your archive holds one name in two folders, run `--steps analyse --force` once, so that the tables list every
-series, then `qa_full_run`.
+**What to do.** If your archive holds one name in two folders, run `--steps render,analyse --force` once, so that the tables
+list every series, then `qa_full_run`.
 
 ### 47. Smaller corrections
 

@@ -742,8 +742,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         for m in sorted(m for m in plans if m not in conv_rows):     # a member the catalogue does not have
             alls.append(dict(base=m, variant=GROUP_SKIP_VARIANT, reason=plans[m]["skip"]))
             n_gskip += 1
+        done = {("", str(x["base"])) for x in alls}          # the series of this run, for rows_to_keep()
         for r in todo.to_dict("records"):
-            made, converted = [], True
+            done.add((str(r["out_folder"]), str(r["out_base"])))
+            made, converted, n_skipped = [], True, len(alls)
             try:
                 # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                 # nor for a member of a display group that cannot be rendered on its group's range
@@ -768,21 +770,17 @@ def run_steps(a, cfg, wd, steps, versions, log):
             except Exception as e:
                 log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                 n_rfail += 1
+            for x in alls[n_skipped:]:
+                x["out_folder"] = r["out_folder"]
             if converted:                         # png/ keeps, under the name of the series, only what was made now
                 n, held = earlier.set_aside(r, made)
                 n_aside += n
                 not_moved += [f"{r['out_folder']}/{f}" for f in held]
-        done = set(todo.out_base)
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
             fp = os.path.join(wd, name)
-            new = pd.DataFrame(rows_)
-            if os.path.exists(fp) and os.path.getsize(fp) > 2:      # keep rows of images not re-rendered
-                old = pd.read_csv(fp)
-                if "base" in old:
-                    old = old[~old.base.isin(done)]
-                new = pd.concat([old, new], ignore_index=True)
-            new.to_csv(fp, index=False)
+            new, old = pd.DataFrame(rows_), rows_to_keep(fp, "base", done)          # rows of images not re-rendered
+            (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
         log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         if n_rskip:
@@ -834,6 +832,25 @@ def write_source_checks(path: str, rows: list) -> None:
         old = pd.read_csv(path, dtype=str, keep_default_na=False)
         new = pd.concat([old[~old.path.isin(new.path)], new], ignore_index=True)
     new.sort_values("path", kind="stable").to_csv(path, index=False)
+
+
+def rows_to_keep(fp: str, column: str, done: set) -> pd.DataFrame:
+    """The rows of the table `fp` of earlier runs that this run did not make again. done: the series of this run, each
+    (output folder, base name), because two folders can hold the same base name; `column` holds the base name. A row
+    without an out_folder (some tables of 1.3.1 or before) is taken for that of a series of this run when the name
+    fits, as those versions did. An empty table when there is none."""
+    if not (os.path.exists(fp) and os.path.getsize(fp) > 2):
+        return pd.DataFrame()
+    try:
+        old = pd.read_csv(fp, dtype={column: str, "out_folder": str})                    # all-digit names stay text
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+    if column not in old:
+        return old
+    names = {b for _, b in done}
+    folders = old["out_folder"] if "out_folder" in old else [None] * len(old)
+    return old[pd.Series([(f, b) not in done if isinstance(f, str) else b not in names
+                          for f, b in zip(folders, old[column])], index=old.index, dtype=bool)]
 
 
 def run_analyse(a, cfg, wd, series, todo, versions, log):
@@ -915,7 +932,6 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         for t, n in zip((idx, skipped, missing), n_rows):
             for x in t[n:]:
                 x["out_folder"] = key[0]
-    done_bases = {b for _, b in done}
     for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes",
                                                            "out_folder"]),
                               ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason", "out_folder"]),
@@ -923,18 +939,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                                                                  "out_folder"])):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
-        if os.path.exists(fp) and os.path.getsize(fp) > 2:
-            try:
-                old = pd.read_csv(fp, dtype={"series": str, "out_folder": str})      # all-digit names stay text
-                if "series" in old and "out_folder" in old:                   # a row without it is of 1.3.1 or before
-                    old = old[pd.Series([(f, s) not in done if isinstance(f, str) else s not in done_bases
-                                         for f, s in zip(old.out_folder, old.series)], index=old.index, dtype=bool)]
-                elif "series" in old:
-                    old = old[~old.series.isin(done_bases)]
-                new = pd.concat([old, new], ignore_index=True)
-            except pd.errors.EmptyDataError:
-                pass
-        new.to_csv(fp, index=False)
+        old = rows_to_keep(fp, "series", done)
+        (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; {len(idx)} outputs indexed, "

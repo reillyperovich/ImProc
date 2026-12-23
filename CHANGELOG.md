@@ -28,8 +28,8 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
   and the exit code are as before.
 - `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
-- `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and `flim_fit_summary.csv` have the column
-  `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
+- `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
+  column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
 ### Fixed
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
@@ -60,9 +60,9 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   is refused with exit code 2 and a record.
 - **LmProc `verify`: a single file that was renamed is compared** (known issue 35; UPGRADING, entry 45), because the UUID beside
   the earlier name is its own.
-- **LmProc `qa_full_run` and `analyse`: a series is its output folder and its name** (known issue 50; UPGRADING, entry 46). With
-  two folders that hold a series of one name, `analyse` of one of them alone dropped the other's rows from the index
-  tables, and `qa_full_run --match` counted the figures, fits and skipped items of both.
+- **LmProc `qa_full_run`, `analyse` and `render`: a series is its output folder and its name** (known issue 50; UPGRADING,
+  entry 46). With two folders that hold a series of one name, `analyse` and `render` of one of them alone dropped the
+  other's rows from their tables, and `qa_full_run --match` counted the figures, fits and skipped items of both.
 - LmProc `qa_full_run`: no traceback when no FLIM acquisition has a decay to fit (known issue 50).
 - LmProc `convert`: a run manifest of the same second as the conversion is no evidence for a record of 1.2.0, and with
   `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).

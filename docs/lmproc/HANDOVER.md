@@ -17,8 +17,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 749 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 2 are skipped where symbolic links cannot be made): 659 for the core package and 90 for `lmproc.qc`.
+5. Tests: 750 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 2 are skipped where symbolic links cannot be made): 660 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -32,7 +32,7 @@ Read this first. Last updated 2026-12-23.
    | `test_flim_lasers` | 11 | excitation lines read from LAS X settings (one per wavelength), satellite note for two, one or no recorded lines |
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
    | `test_combine` | 3 | combined PDF (skipped without pypdf) |
-   | `test_qa_no_flim` | 5 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name |
+   | `test_qa_no_flim` | 6 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name |
    | `test_core_failure_reporting` | 77 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
    | `test_failed_conversions` | 18 | a failed or unverified conversion is never rendered or reported as verified; unnamed channels; a moved archive is not reconverted; the tools refuse to write into the repository |
@@ -64,7 +64,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 47: 15 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 749, `tests/emproc` 302
+6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 750, `tests/emproc` 302
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 130 (1 skipped), `tests/tools` 47; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 

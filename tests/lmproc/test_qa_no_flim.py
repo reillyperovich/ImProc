@@ -189,6 +189,34 @@ class TestSameNameInTwoFolders(TwoFolders):
                 self.assertEqual(sorted(idx.out_folder), kept)          # rows without the column: by name, as before
                 self.assertEqual(idx[idx.out_folder == "s2"].file.tolist(), ["new.png"])
 
+    def test_new_pngs_of_one_keep_the_rows_of_the_other(self):
+        """The same for the tables of render: qa_full_run then found no scale bar for the PNGs of the other folder."""
+        import argparse
+        from unittest import mock
+
+        from lmproc import cli
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            with open(cfg, encoding="utf8") as fh:
+                conf = yaml.safe_load(fh)
+            wd = conf["work_dir"]
+            bars = pd.read_csv(os.path.join(wd, "scale_bars.csv")).assign(out_folder=["s1", "s2"], base=self.base)
+            bars.to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+
+            def render(row, cfg, versions, bars=None, bars_missing=None, display=None, made=None):
+                bars.append(dict(out_folder=row["out_folder"], base=row["out_base"], png="new.png", bar_um=5.0))
+                return [], [dict(base=row["out_base"], variant="merge_x", reason="no x")]
+            args = argparse.Namespace(force=False, match="y[.]lif$", match_base=None, limit=0, jobs=None)
+            for _ in range(2):                                                      # twice: no row is doubled
+                with mock.patch("lmproc.render.render_series", render), \
+                        mock.patch("lmproc.render.EarlierPngs.set_aside", return_value=(0, [])):
+                    failed = cli.run_steps(args, conf, wd, ["render"], {}, lambda *line: None)
+                self.assertEqual(failed["render"], 0)
+                got = pd.read_csv(os.path.join(wd, "scale_bars.csv"))
+                self.assertEqual(got.out_folder.tolist(), ["s1", "s2"])
+                self.assertEqual(got.png[1], "new.png")
+                self.assertEqual(pd.read_csv(os.path.join(wd, "png_skipped.csv")).out_folder.tolist(), ["s2"])
+
 
 class TestNoOwnFit(TwoFolders):
     def test_no_acquisition_has_a_decay_to_fit(self):

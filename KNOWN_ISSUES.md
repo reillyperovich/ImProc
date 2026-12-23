@@ -416,9 +416,9 @@ entry given.
   several files.
 - **48.** LmProc `report`: the methods paragraph and `summary.json` name the versions that made the OME-TIFFs (entry 42).
 - **50.** LmProc `qa_full_run`: series of the same name in two output folders are counted apart, and a run in which no FLIM
-  acquisition has a decay ends with its tables and not with a traceback. Found in the same place: when `analyse` ran again
-  for the series of one of the two folders, the rows of the other were dropped from `analysis_index.csv`,
-  `analysis_skipped.csv` and `spectral_missing.csv` (entry 46).
+  acquisition has a decay ends with its tables and not with a traceback. Found in the same place: when `analyse` or
+  `render` ran again for the series of one of the two folders, the rows of the other were dropped from their tables
+  (`analysis_index.csv` or `scale_bars.csv`, for example; entry 46).
 - **51.** LmProc `convert`: the manifest of a run that started in the second of the conversion is no evidence for a record of
   1.2.0, and with `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (entry 47).
 - **58.** LmProc, found while the entries above were fixed, also in 1.3.1 and earlier: a new catalogue can give an output name
