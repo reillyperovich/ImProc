@@ -332,7 +332,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    check the calibration of the instrument.
    Pass moves the
    file into `tif/`; any failure puts it into `tif/_failed/` under the same name (up to 1.3.0 it was
-   `tif/<base>.FAILED.ome.tif`, which can be the output of another source file). The comparison functions of (a), (b), (e) and
+   `tif/<base>.FAILED.ome.tif`, which can be the output of another source file; such a file of an earlier version is
+   moved to `_superseded/` only when the record of the series names it and the catalogue gives that name to no series). The comparison functions of (a), (b), (e) and
    (f) are in `lmproc/verify.py` (those of (a) and (b) moved from `lmproc/convert.py` after 1.1.0, without a change
    in what they compare).
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
@@ -401,7 +402,12 @@ Since 1.3.1, the source files are compared too, with the SHA-256 in the record
 the series is converted again. A file is read for this only when `source_hashes.csv` holds no SHA-256 for its path, size
 and time of change; so an archive that nobody touched, or that was moved with its times, is not read. Two limits: a
 file that was replaced by one with the same size and the same time of change is taken as the same (use `--force`), and a
-series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done.
+series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done. A recorded file
+that is not there does not end the comparison: the others are still compared.
+
+An output whose record has status `ok` and is the record of another source file or series (the catalogue gave the name
+to another series) is handled like a changed output: moved to `_superseded/` before the new conversion, with the
+status `FAILED_NOT_CONVERTED` until it passes.
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -645,8 +651,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
-  `reports/analysis_index.csv` is not there (one line `qa_full_run: NOT VERIFIED: ...` names the table and the step
-  that writes it; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
+  `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
+  names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv]
   [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for

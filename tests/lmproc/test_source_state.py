@@ -375,6 +375,34 @@ class TestReplacedSource(SourceCase):
         os.unlink(ets)
         self.assertEqual(cv.source_state(row, lambda *a: None, cv.file_sha256)[0], "not compared")
 
+    def test_a_replaced_file_is_found_beside_a_recorded_file_that_is_gone(self):
+        """Three recorded files; the first or the second is not there any more and the last was replaced."""
+        row = core.two_channel_row(self.tmp)
+        row["path"] = self.src("v.vsi")
+        self.put("v.vsi", b"II*\0" + tc.pixels(50))
+        names = ["_v_/stack1/frame_t_0.ets", "_v_/stack2/frame_t_0.ets"]
+        for n in names:
+            self.put(n, tc.ets())
+        files = [row["path"]] + [self.src(n) for n in names]
+        core.write_record(row, status="ok", source=row["path"], source_series=0,
+                          source_used_files_sha256={p: cv.file_sha256(p) for p in files})
+        self.put(names[1], tc.ets())
+        for gone in (names[0], "v.vsi"):
+            with self.subTest(gone=gone):
+                kept = self.src(gone) + ".kept"
+                os.rename(self.src(gone), kept)
+                state, why = cv.source_state(row, lambda *a: None, cv.file_sha256)
+                os.rename(kept, self.src(gone))
+                self.assertEqual(state, "changed", why)
+                self.assertIn(os.path.join("stack2", "frame_t_0.ets"), why)
+        self.put(names[1], tc.ets())                                         # nothing differs: as before
+        core.write_record(row, status="ok", source=row["path"], source_series=0,
+                          source_used_files_sha256={p: cv.file_sha256(p) for p in files})
+        os.unlink(self.src(names[0]))
+        state, why = cv.source_state(row, lambda *a: None, cv.file_sha256)
+        self.assertEqual(state, "not compared")
+        self.assertIn(os.path.join("stack1", "frame_t_0.ets"), why)
+
 
 class TestMovedAsideInTheSameSecond(unittest.TestCase):
     def test_every_file_is_kept(self):
@@ -444,6 +472,39 @@ class TestFailedFolder(unittest.TestCase):
                         os.unlink(p)
                 self.assertEqual(core.fake_convert(self.x)["status"], "ok")
                 self.assertEqual(os.path.exists(old), not moved)
+
+    def test_a_name_that_the_catalogue_gives_to_a_series_is_not_the_failed_file_of_1_3_0(self):
+        """Another worker has put the output of x.FAILED in place and not yet written its record."""
+        old = self.other["out_tif"]
+        with open(old, "wb") as fh:
+            fh.write(b"verified output of the other series")
+        core.write_record(self.x, status="FAILED_VERIFICATION", output=old)
+        self.assertEqual(cv.failed_path_1_3_0(self.x), old)                  # nothing known of the catalogue: as before
+        self.assertEqual(cv.failed_path_1_3_0(self.x, {cv.path_key(self.x["out_tif"])}), old)
+        self.assertIsNone(cv.failed_path_1_3_0(self.x, {cv.path_key(old)}))
+
+
+class TestFailedFileOf130BesideASeriesOfThatName(SourceCase):
+    """The convert step knows the catalogue: x has the record of a failed check of 1.3.0, and the file under the
+    name of that failed file is the output of the series x.FAILED, in place before its record is written."""
+
+    def test_the_convert_step_leaves_the_output_of_the_other_series(self):
+        for n_jobs in (1, 2):
+            with self.subTest(jobs=n_jobs):
+                root = os.path.join(self.tmp, f"o{n_jobs}")
+                rows = self.rows(root)[:2]
+                for r, base in zip(rows, ("x", "x.FAILED")):
+                    r.update(out_base=base, out_tif=self.tif(root, base))
+                good = b"verified output of the other series"
+                with open(rows[1]["out_tif"], "wb") as fh:
+                    fh.write(good)
+                core.write_record(rows[0], status="FAILED_VERIFICATION", output=rows[1]["out_tif"])
+                failed, logs, _ = self.run_convert(f"o{n_jobs}", n_jobs, rows=rows, match_base="^x$")
+                self.assertEqual(failed, 0, logs)
+                self.assertEqual(self.record(root, "x")["status"], "ok")
+                self.assertEqual(core.read_bytes(rows[1]["out_tif"]), good)
+                self.assertEqual(self.aside(root, "x.FAILED"), [])
+                self.assertNotIn(cv.CATALOGUE_OUTPUTS, json.dumps(self.record(root, "x")))
 
 
 class TestReportColumns(unittest.TestCase):

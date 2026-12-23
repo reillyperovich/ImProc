@@ -131,8 +131,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_SOURCE_CHANGED, convert_series,
-                          file_sha256, recorded_second_decode, resume_state, second_decode_status, source_state)
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_SOURCE_CHANGED,
+                          convert_series, file_sha256, recorded_second_decode, resume_state, second_decode_status, source_state)
 
     def log(text):
         emit("log", dt.datetime.now(), text)
@@ -195,7 +195,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             emit("second", recorded_second_decode(r))
         else:
             rows.append(r)
-            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED)):
+            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES)):
                 not_accepted(r, why)
             elif why.startswith(RESUME_NO_HASH):
                 unproven.append((r, why))

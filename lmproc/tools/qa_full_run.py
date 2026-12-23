@@ -73,6 +73,25 @@ def meta_dir(out_tif):
     return os.path.join(os.path.dirname(os.path.dirname(out_tif)), "meta")
 
 
+def steps_to_run(absent) -> str:
+    """The --steps that write the tables of the steps `absent`: from the first of them to 'analyse', because every
+    step needs the outputs of the steps before it. 'render' and 'analyse' read the converted files, and no table
+    shows here that 'convert' ran, so it is named whenever the table of 'render' is not there."""
+    order = ["catalog", "convert", "render", "analyse"]
+    first = min(order.index(s) for s in absent)
+    return ",".join(order[min(first, 1) if first == 2 else first:])
+
+
+def read_png_table(path: str, columns: list) -> pd.DataFrame:
+    """scale_bars.csv or scale_bar_missing.csv. A run without one PNG of the kind writes the table without a column
+    name (or it is not there, or blank): then a table without a row that has `columns`."""
+    try:
+        t = pd.read_csv(path)
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return pd.DataFrame(columns=columns)
+    return t if "png" in t.columns else pd.DataFrame(columns=columns)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.qa_full_run",
                                  description="Post-run QA tables of an lmproc run (writes <work_dir>/reports only).")
@@ -112,11 +131,15 @@ def main(argv=None):
     if absent:
         print("qa_full_run: NOT VERIFIED: " + "; ".join(
             f"{p} is not there (written by the step '{step}')" for step, p in absent)
-            + f". Run `python -m lmproc --config {a.config} --steps {','.join(step for step, _ in absent)}` first; "
-            "nothing was checked and no table was written", file=sys.stderr)
+            + f". Run `python -m lmproc --config {a.config} --steps {steps_to_run(step for step, _ in absent)}` "
+            "first ('convert' leaves out the series that are already converted); nothing was checked and no table was "
+            "written",
+            file=sys.stderr)
         return 1
     try:
         S = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+        if S.empty or "action" not in S.columns:         # written without a row: it has no column either
+            raise pd.errors.EmptyDataError
     except pd.errors.EmptyDataError:                     # a catalogue without any image series
         print(f"qa_full_run: NOT VERIFIED: {os.path.join(wd, 'catalog_series.csv')} holds no series (the catalogue "
               "found no image that could be read; see catalog_files.csv, column reason); nothing was checked",
@@ -135,9 +158,8 @@ def main(argv=None):
         in_scope = set(T.out_base.astype(str))
         AI = AI[AI.series.isin(in_scope)]
         ASk = ASk[ASk.series.isin(in_scope)] if len(ASk) else ASk
-    SB = pd.read_csv(os.path.join(wd, "scale_bars.csv"))
-    SBM_p = os.path.join(wd, "scale_bar_missing.csv")
-    SBM = pd.read_csv(SBM_p) if os.path.exists(SBM_p) and os.path.getsize(SBM_p) > 2 else pd.DataFrame(columns=["png", "reason"])
+    SB = read_png_table(os.path.join(wd, "scale_bars.csv"), ["png"])
+    SBM = read_png_table(os.path.join(wd, "scale_bar_missing.csv"), ["png", "reason"])
 
     # ---- FLIM fit summary ----------------------------------------------------
     rows = []
