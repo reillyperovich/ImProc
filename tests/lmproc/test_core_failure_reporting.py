@@ -570,6 +570,29 @@ class TestFailedReconversion(unittest.TestCase):
             self.assertEqual(read_bytes(os.path.join(sup, kept[0])), good)
 
 
+class TestTwoSourceFilesOfOneName(unittest.TestCase):
+    """Known issue 29: a .vsi with several stack folders has one frame_t_0.ets in each. The record in the OME-TIFF lists
+    every file, and a change in any of them changes the conversion identifier."""
+
+    def test_both_files_are_listed_and_both_count(self):
+        ids = []
+        for digest in ("d" * 64, "e" * 64):
+            with tempfile.TemporaryDirectory() as tmp:
+                used = {os.path.join(tmp, "img.vsi"): "a" * 64,
+                        os.path.join(tmp, "_img_", "stack1", "frame_t_0.ets"): digest,
+                        os.path.join(tmp, "_img_", "stack2", "frame_t_0.ets"): "f" * 64}
+                row = two_channel_row(tmp)
+                with bioformats_replaced(True) as cv:
+                    rep = cv.convert_series(FakeVendorSource(), row, CONVERT_CFG, used, VERSIONS)
+                    embedded = cv.enrich_metadata.call_args[0][4]            # the record that goes into the OME-TIFF
+                self.assertEqual(rep["status"], "ok")
+                self.assertEqual(rep["source_used_files_sha256"], used)
+                self.assertEqual(embedded["source_sha256"], {
+                    "img.vsi": "a" * 64, "_img_/stack1/frame_t_0.ets": digest, "_img_/stack2/frame_t_0.ets": "f" * 64})
+                ids.append(rep["conversion_id"])
+        self.assertNotEqual(*ids)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 class TestResumeChecksTheOutput(unittest.TestCase):
     """A re-run takes a series as done only while its output is the file that was verified: same size AND same

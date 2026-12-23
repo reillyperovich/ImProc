@@ -300,6 +300,22 @@ class TestRecordIsTheSameInEveryRun(Isolated):
         self.assertEqual(u, pv.conversion_uuid(one))
         self.assertNotEqual(u, pv.conversion_uuid(pv.conversion_id("cc", 0)))
 
+    def test_two_source_files_of_one_name(self):
+        """Known issue 29: files of one name in two folders both enter, each with its folder inside the source."""
+        def files(top, one, two, sep="/"):
+            return {sep.join((top, *k.split("/"))): v for k, v in
+                    {"img.vsi": "aa", "_img_/stack1/frame_t.ets": one, "_img_/stack2/frame_t.ets": two}.items()}
+        names = pv.source_names(files("/data/a", "bb", "cc"))
+        self.assertEqual(sorted(names.values()), ["_img_/stack1/frame_t.ets", "_img_/stack2/frame_t.ets", "img.vsi"])
+        self.assertEqual(pv.source_names(names.values()), {n: n for n in names.values()})       # names stay names
+        one = pv.conversion_id(files("/data/a", "bb", "cc"), 0)
+        self.assertEqual(one, pv.conversion_id({names[k]: v for k, v in files("/data/a", "bb", "cc").items()}, 0))
+        self.assertEqual(one, pv.conversion_id(files("/elsewhere", "bb", "cc"), 0))             # moved
+        self.assertEqual(one, pv.conversion_id(files("X:\\elsewhere", "bb", "cc", "\\"), 0))    # on Windows
+        for other in (("bX", "cc"), ("bb", "cX"), ("cc", "bb")):                                # each file counts
+            self.assertNotEqual(one, pv.conversion_id(files("/data/a", *other), 0), other)
+        self.assertEqual(pv.source_names([]), {})
+
 
 class TestSavez(Isolated):
     def test_same_bytes_on_every_platform_and_readable(self):

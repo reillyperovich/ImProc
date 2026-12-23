@@ -107,7 +107,7 @@ import numpy as np
 
 from .bf import Source, bf_version, start_jvm
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
-from improc.provenance import conversion_id, conversion_uuid, savez   # identical bytes between runs
+from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
@@ -637,7 +637,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # Conversion identifier: the same source files, series and version give the same id, in any run and
     # folder. The source's own SHA-256 when the caller passes none (direct calls; the command line always does).
     if source_hashes:
-        src_sha = {os.path.basename(k): v for k, v in source_hashes.items()}
+        names = source_names(source_hashes)               # two files of one name in two folders: both are listed
+        src_sha = {names[k]: v for k, v in source_hashes.items()}
     else:
         src_sha = {os.path.basename(row["path"]): file_sha256(row["path"])} if os.path.isfile(row["path"]) else {}
     conv_id = conversion_id(src_sha, s)
