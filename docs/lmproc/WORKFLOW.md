@@ -453,8 +453,8 @@ series that is analysed already for the same OME-TIFF is left as it is. Nothing 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
 `<output_root>/_superseded/`) is the manifest of the run that converted it: it lists the `conversion.json` with the
-SHA-256 that the record has now, its run started no later than the conversion, and it lists the OME-TIFF with the
-size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
+SHA-256 that the record has now, its run started before the time of the conversion (in whole seconds; the same second is not
+accepted), and it lists the OME-TIFF with the size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
 `output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and the log says "ACCEPTED AS
 DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
 outputs were moved without it, the record was edited, or it was written by 1.0.0 to 1.1.0, known issue 49), the series

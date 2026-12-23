@@ -818,13 +818,13 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
-        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+        second_on = bool((cfg.get("second_decoder") or {}).get("enabled", True))
+        if second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
             # without a UniqueID, the image is found by the series name and its occurrence among every series of the
             # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
             occurrence, n_named = lif_series_occurrence(src, s)
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                      enabled=bool((cfg.get("second_decoder") or {}).get("enabled", True)),
-                                      n_series=n_named)
+                                      enabled=second_on, n_series=n_named)
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
@@ -916,8 +916,9 @@ def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: 
       * it lists the conversion record with the SHA-256 that the record file has NOW. The record holds the time
         of its conversion, so only a manifest written after that conversion can list this digest, and the record
         has not changed since;
-      * its run started no later than the conversion ("created_utc" of the run block is not after "converted_utc"
-        of the record). Together with the point above this makes it the manifest of the run that converted the
+      * its run started before the conversion ended ("created_utc" of the run block is before "converted_utc" of the
+        record; both are in whole seconds, and an equal second is not accepted, because a second run can have
+        started in it: such a series is converted again). Together with the point above this makes it the manifest of the run that converted the
         series. The manifest of a LATER run is refused: 1.2.0 took a series as done by its size alone, so such a
         manifest can hold the digest of a file that had already changed;
       * it lists the OME-TIFF with a size and a SHA-256.
@@ -954,7 +955,7 @@ def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: 
                 continue
             run = m.get("run") or {}
             started = _utc(run.get("created_utc"))
-            if started is None or started > converted:
+            if started is None or started >= converted:
                 continue
             files = {f.get("path"): f for f in m.get("files") or [] if isinstance(f, dict)}
             e_rec, e_tif = files.get(rel_rec), files.get(rel_tif)

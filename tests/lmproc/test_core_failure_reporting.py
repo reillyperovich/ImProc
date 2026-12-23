@@ -929,8 +929,10 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         return dict(path=os.path.relpath(path, self.tmp).replace(os.sep, "/"), size=len(data),
                     sha256=sha or hashlib.sha256(data).hexdigest(), embedded=None)
 
-    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1"):
-        start = self.converted + dt.timedelta(seconds=-5 if started_before_conversion else 5)
+    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1",
+                       seconds=None):
+        start = self.converted + dt.timedelta(
+            seconds=(-5 if started_before_conversion else 5) if seconds is None else seconds)
         m = dict(manifest_schema="improc-manifest/2", hash_algorithm="sha256",
                  run=dict(run_id=run_id, created_utc=start.isoformat(timespec="seconds")),
                  files=[self.entry(self.record_path), self.entry(self.row["out_tif"])] if files is None else files)
@@ -997,6 +999,15 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         self.flip_one_byte()
         self.write_manifest(started_before_conversion=False)             # lists the changed file: it would match
         self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+
+    def test_a_run_that_started_in_the_second_of_the_conversion_is_no_evidence(self):
+        """KNOWN_ISSUES 51: whole seconds cannot tell a run that started just after the conversion from its own."""
+        from lmproc.convert import RESUME_NO_HASH
+        self.flip_one_byte()
+        self.write_manifest(seconds=0)
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        self.write_manifest(seconds=-1)                                   # the second before: evidence, and it matches
+        self.assertTrue(self.state()[0])
 
     def test_the_manifest_of_the_converting_run_is_found_in_superseded(self):
         from lmproc.convert import RESUME_ADOPTED
