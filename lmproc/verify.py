@@ -1122,7 +1122,8 @@ def _ims_numbered(group, prefix: str) -> dict:
 
 def ims_layout(h5, info: dict) -> tuple:
     """(layout, reason): where the planes of one Bio-Formats series of an .ims lie among the HDF5 data sets, or
-    (None, reason) when the two readers do not cut the file alike.
+    (None, reason) when they cannot be paired. When the file agrees with itself about the size of the image and
+    Bio-Formats gives another one, `layout` has no "data", only "sizes" and "disagrees": the axes that differ.
 
     `h5`: an open h5py.File (or a stand-in with the same mapping interface). `info`: the Bio-Formats series
     (lmproc.bf.Source.series_info). Bio-Formats 8.0.0 gives an .ims whose channels share one size as one series
@@ -1182,9 +1183,29 @@ def ims_layout(h5, info: dict) -> tuple:
         return None, f"the data sets have different data types: {sorted(str(d) for d in dtypes)}"
     got = {"Z": z, "Y": y, "X": x, "C": n_ch, "T": len(tps)}
     if got != want:
-        return None, (f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}; "
-                      f"the Imaris data sets give {got}")
+        return {"sizes": got, "disagrees": {ax: (want[ax], got[ax]) for ax in "TCZYX" if want[ax] != got[ax]}}, (
+            f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}; "
+            f"the Imaris data sets give {got}")
     return {"data": data, "sizes": got, "dtype": dtypes.pop()}, ""
+
+
+def ims_size_verdict(disagrees: dict) -> tuple:
+    """(status, passed, what it means) for the axes {axis: (Bio-Formats, Imaris)} on which Bio-Formats gives another size
+    than the data sets, their attributes and DataSetInfo/Image together (ims_layout). Bio-Formats 8.0.0 takes X and Y from
+    the last attribute of these names in the file, so a second data set can set the size of the first.
+      A smaller axis: a part of the image is not in the output. A larger X, Y or Z: pixels that the file does not hold.
+    Both are wrong images: MISMATCH. Only more time points or channels than the file holds (an acquisition that was
+    planned longer than it ran): every recorded plane is there and the others are zeros, so the series is "not
+    compared", and the caller warns."""
+    short = [ax for ax, (bf, ims) in disagrees.items() if bf < ims]
+    if short:
+        return "MISMATCH", False, f"a part of the image is not in the output (axis {', '.join(short)})"
+    more = [ax for ax in disagrees if ax in "ZYX"]
+    if more:
+        return "MISMATCH", False, f"the output has pixels that the file does not hold (axis {', '.join(more)})"
+    return "not compared", None, "; ".join(
+        f"the output has {bf} {'time points' if ax == 'T' else 'channels'} and the file holds {ims}: the planes of the "
+        "others are zeros that were never recorded" for ax, (bf, ims) in disagrees.items())
 
 
 def ims_chunks_not_stored(dataset, region) -> tuple:
@@ -1221,13 +1242,14 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
     """Decode the planes of one series of an Imaris .ims with h5py and compare their SHA-256 with `bf_hashes` (the
     digests of the same planes as Bio-Formats decodes them, C order; zct: the (z, c, t) of each). `h5`: an open
     h5py.File (else the file is opened here, with hdf5plugin's filters when it is installed). At most
-    IMS_SLAB_BYTES of one channel and time point are in memory at a time.
+    IMS_SLAB_BYTES of one channel and time point are in memory at a time, or one row of chunks when that is more.
 
     Returns {"decoder", "status", "passed", "reason", "match", "ims_sizes", "filters", "chunks_not_stored",
     "chunks_in_planes", "planes", "n_mismatched", "mismatched_planes", "seconds"}:
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
-          digests, at most `max_listed`);
+          digests, at most `max_listed`), or Bio-Formats gives an image of another size than the file states
+          (ims_size_verdict; no plane is listed);
       status "not compared", passed None, with the reason: h5py is not installed; a data set needs a compression
           filter that this HDF5 cannot use (hdf5plugin not installed, for example); the two readers do not cut
           the file alike (ims_layout); they give other data types; or h5py cannot open or decode the file
@@ -1268,6 +1290,10 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
         layout, why = ims_layout(f, info)
         if layout is None:
             return done(reason=why)
+        if layout.get("disagrees"):
+            status, passed, meaning = ims_size_verdict(layout["disagrees"])
+            return done(status=status, passed=passed, reason=f"{meaning}: {why}", ims_sizes=layout["sizes"],
+                        **({} if passed is False else {"warning": f"{meaning} ({why})"}))
         sizes = layout["sizes"]
         rec.update(match="position", ims_sizes=sizes)
         # every compression filter of every data set must be usable by this HDF5, else it is not compared
@@ -1305,7 +1331,9 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                                 f"{layout['dtype']}), so the planes are not paired"))
         # Planes are read channel by channel and time point by time point, in slabs of whole chunks along Z (at most
         # IMS_SLAB_BYTES), so that every compressed chunk is decoded once whatever order Bio-Formats lists the
-        # planes in; the digests are then compared in Bio-Formats' order.
+        # planes in; the digests are then compared in Bio-Formats' order. When one layer of chunks is larger than that
+        # (a stitched image: 32 planes of 8192 x 8192 pixels are 4 GiB), it is read in bands of whole chunks along Y, and
+        # the rows go into one running digest per plane: the bytes, and so the digest, are those of the whole plane.
         plane_bytes = sizes["Y"] * sizes["X"] * layout["dtype"].itemsize
         by_key = {}
         for i, (z, c, t) in enumerate(zct):
@@ -1315,19 +1343,26 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
         try:
             for key in sorted(by_key):
                 d = layout["data"][key]
-                chunk_z = int(d.chunks[0]) if getattr(d, "chunks", None) else 1
+                chunk_z, chunk_y = (int(k) for k in d.chunks[:2]) if getattr(d, "chunks", None) else (1, 1)
                 depth = max(chunk_z, (IMS_SLAB_BYTES // max(1, plane_bytes)) // chunk_z * chunk_z)
-                slab_z0, slab = None, None
+                layers = {}
                 for z, i in sorted(by_key[key]):
                     if not 0 <= z < sizes["Z"]:
                         raise IndexError(f"plane {i}: Z index {z} outside 0 to {sizes['Z'] - 1}")
-                    z0 = (z // depth) * depth
-                    if slab_z0 != z0:
-                        slab_z0 = z0
-                        slab = np.asarray(d[z0: min(z0 + depth, sizes["Z"]), : sizes["Y"], : sizes["X"]])
-                    pl = np.ascontiguousarray(slab[z - z0])
-                    pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
-                    digests[i] = hashlib.sha256(pl.tobytes()).hexdigest()
+                    layers.setdefault((z // depth) * depth, []).append((z, i))
+                for z0, planes in layers.items():
+                    z1 = min(z0 + depth, sizes["Z"])
+                    row_bytes = max(1, (z1 - z0) * sizes["X"] * layout["dtype"].itemsize)
+                    band = max(chunk_y, (IMS_SLAB_BYTES // row_bytes) // chunk_y * chunk_y)
+                    running = {i: hashlib.sha256() for _, i in planes}
+                    for y0 in range(0, sizes["Y"], band):
+                        slab = np.asarray(d[z0: z1, y0: min(y0 + band, sizes["Y"]), : sizes["X"]])
+                        for z, i in planes:
+                            pl = np.ascontiguousarray(slab[z - z0])
+                            running[i].update(pl.astype(pl.dtype.newbyteorder("="), copy=False).tobytes())
+                        del slab
+                    for i, h in running.items():
+                        digests[i] = h.hexdigest()
         except Exception as err:
             error = f"{type(err).__name__}: {err}"[:300]
         n = sum(x is not None for x in digests)

@@ -227,6 +227,29 @@ class VerifyStep(unittest.TestCase):
         self.assertTrue(rec["verification"]["tifffile"]["error"])
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "out", f"run{self.n:02d}", "improc_manifest.json")))
 
+    def test_pixel_data_that_only_bio_formats_cannot_decode_exit_1(self):
+        """The file is opened by both: that is a result, not a refusal. A file that Bio-Formats cannot open is refused."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        f = write_copy(self.copy_path("damaged_for_one"), self.data, compression="zlib")
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=RuntimeError("java.io.IOException: bad tile")):
+            code, rec, rows = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+        self.assertEqual([(r["reader"], r["fact"]) for r in self.failed(rows)], [("Bio-Formats", "pixel data can be decoded")])
+        self.assertIn("bad tile", rec["verification"]["bioformats"]["error"])
+        from lmproc import bf
+        real = bf.Source
+
+        def source(path, *a, **k):
+            if os.path.basename(path) == os.path.basename(f):
+                raise RuntimeError("unknown file format")
+            return real(path, *a, **k)
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=RuntimeError("java.io.IOException: bad tile")), \
+                mock.patch.object(bf, "Source", source):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+
     def test_a_source_that_cannot_be_decoded_exits_2(self):
         from unittest import mock
 

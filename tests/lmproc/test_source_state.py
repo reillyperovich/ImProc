@@ -471,6 +471,50 @@ class TestReplacedSource(SourceCase):
         failed, logs, _, read = self.rerun(rows=rows("moved"))
         self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
 
+    def windows_archive(self, name="out"):
+        """An archive as `convert` leaves it on Windows, read here: the paths of the records are those of Windows."""
+        def rows(root):
+            return [dict(r, root=os.path.join(self.tmp, "src"), rel=os.path.basename(r["path"])) for r in self.rows(root)]
+        root = os.path.join(self.tmp, name)
+        self.assertEqual(self.run_convert(name=name, rows=rows(root), policy="convert")[0], 0)
+        for base in ("a_01", "b_01", "b_02"):
+            r = self.record(root, base)
+            r["source"] = "D:\\archive\\src\\" + os.path.basename(r["source"])
+            r["source_used_files_sha256"] = {"D:\\archive\\src\\" + os.path.basename(p): sha
+                                             for p, sha in r["source_used_files_sha256"].items()}
+            with open(os.path.join(root, FOLDER, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
+                json.dump(r, fh)
+        return root, rows(root)
+
+    def test_a_record_of_windows_and_a_source_that_was_replaced(self):
+        root, rows = self.windows_archive()
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))          # nothing changed: nothing is done
+        self.put("a.czi", tc.czi(3))
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
+        self.assertIn(cv.RESUME_SOURCE_CHANGED, self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/a_01")[0])
+
+    def test_a_record_of_windows_and_a_source_that_was_cut_short(self):
+        self.put("a.czi", self.whole["a.czi"][:-30])                                  # as 1.3.0 converted it
+        root, rows = self.windows_archive()
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertEqual(failed, 1, logs)
+        self.assertEqual(self.record(root, "a_01")["status"], cv.STATUS_REFUSED_SOURCE)
+        self.assertEqual(len(self.lines(logs, f"SET ASIDE {FOLDER}/a_01")), 1, logs)
+        self.assertFalse(os.path.exists(self.tif(root, "a_01")))
+
+    def test_the_files_beside_the_main_file_in_a_record_of_windows(self):
+        row = core.two_channel_row(self.tmp)
+        row["path"] = self.src("v.vsi")
+        for home in ("D:\\archive", "\\\\server\\share\\archive"):
+            core.write_record(row, status="ok", source=home + "\\v.vsi", source_series=0, source_used_files_sha256={
+                home + "\\v.vsi": "1", home + "\\_v_\\stack1\\frame_t_0.ets": "2"})
+            self.assertEqual(cv.recorded_sources(row), {
+                self.src("v.vsi"): (home + "\\v.vsi", "1"),
+                os.path.join(self.tmp, "src", "_v_", "stack1", "frame_t_0.ets"):
+                    (home + "\\_v_\\stack1\\frame_t_0.ets", "2")})
+
     def test_a_source_that_is_gone_or_a_record_without_digests_leaves_the_series_done(self):
         _, _, root = self.run_convert()
         os.unlink(self.src("a.czi"))
@@ -632,6 +676,58 @@ class TestFailedFileOf130BesideASeriesOfThatName(SourceCase):
 
 
 class TestReportColumns(unittest.TestCase):
+    def report_of(self, tmp, bases, **more):
+        """(cfg, rows, summary) of a report on one series per name; `more` goes into each row of the catalogue."""
+        from lmproc import report as rp
+        cfg = core.template_cfg(tmp)
+        rows = []
+        for b in bases:
+            r = core.two_channel_row(cfg["output_root"], b)
+            r.update(path=os.path.join("R", b + ".lif"), size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                     pixel_type="uint16", ext=".lif", series_class="raw", rel=b + ".lif", root="R", session="s",
+                     physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                     date_source="metadata", date_status="ok", construct_window="", naming_status="CONFIRMED", **more)
+            rows.append(r)
+        core.write_catalog(cfg["work_dir"], rows)
+        pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")
+                      for r in rows]).to_csv(os.path.join(cfg["work_dir"], "catalog_files.csv"), index=False)
+        return cfg, rows, lambda: rp.build_reports(cfg, core.VERSIONS, log=lambda *x: None)
+
+    def test_a_catalogue_in_which_every_series_is_held(self):
+        """The report has its tables, with the same columns, and does not end in a traceback."""
+        from lmproc import report as rp
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, _, report = self.report_of(tmp, ("a", "b"), action="hold:PATH_TOO_LONG")
+            s = report()
+            self.assertEqual((s["series_converted_ok"], s["series_failed"], s["series_not_run"]), (0, 0, 0))
+            for name, columns in (("conversion_log.csv", rp.LOG_COLUMNS), ("worked_up_images.csv", rp.WORKED_UP_COLUMNS)):
+                t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", name))
+                self.assertEqual((len(t), list(t.columns)), (0, columns))
+        with tempfile.TemporaryDirectory() as tmp:                           # the columns of a table with rows
+            cfg, _, report = self.report_of(tmp, ("a",))
+            report()
+            for name, columns in (("conversion_log.csv", rp.LOG_COLUMNS),
+                                  ("worked_up_images_not_ok.csv", rp.WORKED_UP_COLUMNS)):
+                t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", name))
+                self.assertEqual((len(t), list(t.columns)), (1, columns))
+
+    def test_an_archive_that_was_converted_in_another_place(self):
+        """The tables name the files where they are; the names of the tables of `render` keep their zeros."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rows, report = self.report_of(tmp, ("001", "002"))
+            core.write_record(rows[0], status="ok", output="D:\\out\\S\\tif\\001.ome.tif")
+            open(rows[0]["out_tif"], "wb").close()
+            core.write_record(rows[1], status="FAILED_VERIFICATION", output="/old/out/S/tif/_failed/002.ome.tif")
+            pd.DataFrame([dict(base="001", png="x.png")]).to_csv(os.path.join(cfg["work_dir"], "scale_bars.csv"), index=False)
+            report()
+            rep = os.path.join(cfg["work_dir"], "reports")
+            t = pd.read_csv(os.path.join(rep, "conversion_log.csv"), dtype=str)
+            self.assertEqual(list(t.ome_tiff), [rows[0]["out_tif"], os.path.join(
+                os.path.dirname(rows[1]["out_tif"]), "_failed", "002.ome.tif")])
+            t = pd.read_csv(os.path.join(rep, "worked_up_images.csv"), dtype=str)
+            self.assertEqual(list(t.ome_tiff), [os.path.relpath(rows[0]["out_tif"], cfg["output_root"])])
+            self.assertEqual(list(pd.read_csv(os.path.join(rep, "scale_bars.csv"), dtype=str).base), ["001"])
+
     def test_the_table_of_the_conversions_names_the_check_and_the_reason_of_the_second_decoder(self):
         from lmproc import report as rp
         with tempfile.TemporaryDirectory() as tmp:

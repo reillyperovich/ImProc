@@ -830,6 +830,56 @@ class TestVerifyCommand(Isolated):
                     self.assertEqual((code, self.flagged(so)), (int(lost), [self.BAD] * lost), so + se)
                     self.assertNotIn("moved it to", so)
 
+    def test_a_copy_of_an_earlier_run_does_not_hide_a_file_that_is_lost(self):
+        """`analyse --force` moves a table aside and writes the same bytes again. When the new one is lost, the copy of
+        the run before is no explanation; one that was moved by a later run is. The same for a failed conversion."""
+        for rel in ("s/analysis/x__intensity_stats.csv", "s/tif/_failed/x.ome.tif"):
+            with self.subTest(rel):
+                out = self.dir / "out"
+                shutil.rmtree(out, ignore_errors=True)
+                aside = (out / rel).parent / "_superseded"
+
+                def move(stamp):
+                    aside.mkdir(exist_ok=True)
+                    (out / rel).rename(aside / f"{stamp}__{(out / rel).name}")
+                self.later_run(out, {rel: b"same", self.REC: b"1"}, created="2020-01-01T00:00:00+00:00")
+                move("20200102T000005Z")                                     # during the second run
+                self.later_run(out, {rel: b"same", self.REC: b"2"}, created="2020-01-02T00:00:00+00:00")
+                self.assertEqual(verify_cli(out)[0], 0)
+                for later in (False, True):                                  # also when the second manifest is superseded
+                    if later:
+                        self.later_run(out, {"s/png/x__a.png": b"p"}, created="2020-01-03T00:00:00+00:00")
+                        self.assertEqual(verify_cli(out)[0], 0)
+                    (out / rel).rename(self.dir / "lost")
+                    code, so, se = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (1, [rel]), so + se)
+                    self.assertNotIn("moved it to", so)
+                    (self.dir / "lost").rename(out / rel)
+                move("20200103T000005Z")
+                code, so, se = verify_cli(out)
+                self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+
+    def test_figures_in_a_folder_of_their_own_that_a_later_run_moved_aside(self):
+        """`analysis.output_root`: no meta/ beside the figures. <name>__analysis.json names the series, also when it was
+        moved aside too (the conversion is no longer verified)."""
+        for again in (True, False):
+            with self.subTest(analysed_again=again):
+                out = self.dir / "out"
+                shutil.rmtree(out, ignore_errors=True)
+                fig, rec, pdf = "s/analysis/x__z_profile.csv", "s/analysis/x__analysis.json", "s/analysis_ALL/x__analysis_ALL.pdf"
+                self.later_run(out, {fig: b"z", rec: b"1", pdf: b"p"}, created="2020-01-01T00:00:00+00:00")
+                for rel in (fig, rec, pdf):
+                    (out / rel).parent.joinpath("_superseded").mkdir(exist_ok=True)
+                    (out / rel).rename((out / rel).parent / "_superseded" / f"20200102T000005Z__{(out / rel).name}")
+                self.later_run(out, {rec: b"2"} if again else {"t.csv": b"t"}, created="2020-01-02T00:00:00+00:00")
+                code, so, se = verify_cli(out)
+                self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+                self.later_run(out, {"other/y__note.csv": b"n"}, created="2020-01-03T00:00:00+00:00")
+                (out / "other/_superseded").mkdir()
+                (out / "other/y__note.csv").rename(out / "other/_superseded/20200104T000005Z__y__note.csv")
+                self.later_run(out, {"t.csv": b"u"}, created="2020-01-04T00:00:00+00:00")
+                self.assertEqual(self.flagged(verify_cli(out)[1]), ["other/y__note.csv"])      # of no series
+
     def test_good_file_that_a_later_run_set_aside_is_missing_and_the_line_says_where_it_is(self):
         """A verified output whose series has no output any more (a re-run did not accept it and could not replace it):
         the folder no longer holds it, exit code 1; the line names the place of the file, when it is that file."""

@@ -317,6 +317,7 @@ class TestOutputPathTooLong(unittest.TestCase):
                 self.assertEqual((failed.get("path_too_long", 0), len(said)), (n, n), opts)
                 if n:
                     self.assertIn("Shorten output_root by at least 13 characters", said[0])
+                    self.assertIn("that are converted already", said[0])     # they get a new folder too
                     self.assertIn("long_name", said[0])
                 self.assertEqual(failed.get("nothing_selected", 0), 1 if opts else 0)
 
@@ -1754,6 +1755,8 @@ class TestQaAnalysisRoot(unittest.TestCase):
             with open(os.path.join(adir, row["out_base"] + "__analysis.json"), "w", encoding="utf8") as fh:
                 json.dump({"status": "ok"}, fh)
             write_record(row, status="ok")
+            os.makedirs(os.path.dirname(row["out_tif"]), exist_ok=True)
+            open(row["out_tif"], "wb").close()
             write_catalog(wd, [row])
             pd.DataFrame([dict(series=row["out_base"], kind="intensity", file=fig, scale_bar_um=10.0, notes="")]
                          ).to_csv(os.path.join(wd, "reports", "analysis_index.csv"), index=False)

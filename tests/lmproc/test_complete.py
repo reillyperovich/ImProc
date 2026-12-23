@@ -547,6 +547,14 @@ class TestCheckSourcesTool(PathCase):
         code, out, _ = self.run_tool(text, whole)                        # it is named, and the other one counts
         self.assertEqual((code, f"NOT CHECKED {text}" in out), (0, True), out)
 
+    def test_a_named_ets_file_is_checked(self):
+        """INCOMPLETE names the .ets file of a .vsi: the copy that replaces it can be checked by itself."""
+        whole, cut = self.put("s/_a_/stack1/frame_t_0.ets", ets()), self.put("s/_a_/stack2/frame_t_0.ets", ets()[:-7])
+        code, out, _ = self.run_tool(whole)
+        self.assertEqual((code, "NOT CHECKED" in out, "1 files, 0 incomplete" in out), (0, False, True), out)
+        code, out, _ = self.run_tool(cut)
+        self.assertEqual((code, "NOT CHECKED" in out, out.startswith("INCOMPLETE")), (1, False, True), out)
+
     def test_nothing_checked_is_1_and_a_wrong_call_is_2(self):
         code, out, _ = self.run_tool(self.put("empty/x.txt", b"x") and os.path.join(self.tmp, "empty"))
         self.assertEqual(code, 1)

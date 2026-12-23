@@ -344,9 +344,13 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         ver_bf = V.verify_with_bioformats(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                           plane_zct=zct, source_gaps_not_compared=True)
     except Exception as err:
-        if not broken:
-            raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
-                from None
+        if not broken:                                     # a file that it cannot open: nothing was compared with it
+            try:                                           # a file that it opens has damaged pixel data
+                with Source(ome_tiff):
+                    pass
+            except Exception:
+                raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
+                    from None
         ver_bf = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
         broken.append(("Bio-Formats", ver_bf["error"]))
     schema = _schema_valid(ome_tiff)

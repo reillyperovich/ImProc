@@ -117,6 +117,18 @@ def folder_of_rows(table, series: pd.DataFrame, analysis_dir_of) -> list:
     return out
 
 
+def not_fitted_reason(summary: dict) -> str:
+    """Why an analysed FLIM acquisition has no own fit: what lmproc.flim wrote for its channels (own_fit_skipped; e.g.
+    fit.source is ptu and there is no .ptu file), each reason once. A summary without one (an early version) gets the
+    general reason."""
+    said = dict.fromkeys(str(c["own_fit_skipped"]) for c in (summary.get("channels") or {}).values()
+                         if c.get("own_fit_skipped"))
+    return "; ".join(said) or (
+        "LAS X stored no whole-image decay histogram for this acquisition (FlimData/LifetimeDecays empty) and raw photons "
+        f"('{summary.get('raw_format')}') are not decodable: own decay fit and IRF-calibrated phasor not possible; "
+        "LAS X maps and Fast FLIM are reported")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.qa_full_run",
                                  description="Post-run QA tables of an lmproc run (writes <work_dir>/reports only).")
@@ -185,8 +197,9 @@ def main(argv=None):
         if os.path.exists(os.path.join(rd, "analysis_skipped.csv")) else pd.DataFrame()
     if not len(ASk):
         ASk = pd.DataFrame(columns=["series", "kind", "channel", "reason"])
-    AI["out_folder"] = pd.Series(folder_of_rows(AI, S, lambda r: an.analysis_dir(r, acfg)), index=AI.index, dtype=object)
-    ASk["out_folder"] = pd.Series(folder_of_rows(ASk, S, lambda r: an.analysis_dir(r, acfg)), index=ASk.index,
+    # T_all, not S: a series that is held or skipped has no output paths, and no row in these tables
+    AI["out_folder"] = pd.Series(folder_of_rows(AI, T_all, lambda r: an.analysis_dir(r, acfg)), index=AI.index, dtype=object)
+    ASk["out_folder"] = pd.Series(folder_of_rows(ASk, T_all, lambda r: an.analysis_dir(r, acfg)), index=ASk.index,
                                   dtype=object)
     if scoped:                                           # the analysis outputs of the series in the scope only
         in_scope = set(zip(T.out_folder.astype(str), T.out_base.astype(str)))
@@ -233,10 +246,7 @@ def main(argv=None):
         rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel="", fit_type="none",
                          quality="NOT FITTED",
                          resolution_flag="", out_folder=folder,
-                         not_fitted_reason=("LAS X stored no whole-image decay histogram for this acquisition "
-                                            "(FlimData/LifetimeDecays empty) and raw photons ('%s') are not decodable: "
-                                            "own decay fit and IRF-calibrated phasor not possible; LAS X maps and "
-                                            "Fast FLIM are reported" % d.get("raw_format"))))
+                         not_fitted_reason=not_fitted_reason(d)))
     # The columns that the summary below reads are there without any FLIM acquisition (header only, every count 0; e.g.
     # only TauContrast acquisitions, for which no FLIM analysis is written) and when no acquisition has an own fit.
     FS = pd.DataFrame(rows)
@@ -244,6 +254,7 @@ def main(argv=None):
               "out_folder"]:
         if c not in FS.columns:
             FS[c] = pd.Series(dtype=float if c == "chi2_red" else object)
+    FS = FS[[*(c for c in FS.columns if c != "out_folder"), "out_folder"]]               # the last column, as elsewhere
     FS.to_csv(os.path.join(rd, "flim_fit_summary.csv"), index=False)
 
     # ---- scale bars -------------------------------------------------------------
@@ -268,13 +279,19 @@ def main(argv=None):
     QA.to_csv(os.path.join(rd, "qa_scale_bars.csv"), index=False)
 
     # ---- series status ----------------------------------------------------------
-    from lmproc.convert import recorded_conversion
+    from lmproc.report import conversion_status          # the same words as conversion_log.csv
     st = []
     for r in T.itertuples():
-        cs = recorded_conversion(r._asdict())[0] or "NOT_CONVERTED"
+        cs = conversion_status(r._asdict())[0] or "NOT_CONVERTED"
         # the folder lmproc.analysis writes to (analysis.output_root, else <session>/analysis)
         aj = os.path.join(an.analysis_dir(r._asdict(), acfg), r.out_base + "__analysis.json")
-        ast = json.load(open(aj, encoding="utf8")).get("status") if os.path.exists(aj) else "NOT_ANALYSED"
+        ast = "NOT_ANALYSED"
+        if os.path.exists(aj):
+            with open(aj, encoding="utf8") as fh:
+                rec = json.load(fh)
+            ast = rec.get("status")
+            if ast == "ok" and an.of_another_conversion(r._asdict(), rec):
+                ast = an.STATUS_OF_ANOTHER_CONVERSION    # the figures show another image than the OME-TIFF does now
         sk = ASk[(ASk.series == r.out_base) & ((ASk.out_folder == str(r.out_folder)) | ASk.out_folder.isna())]
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
                        n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
