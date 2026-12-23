@@ -538,6 +538,15 @@ class TestCheckSourcesTool(PathCase):
         self.assertIn("1 of the 2 stack folders", said[1])
         self.assertNotIn("src", self.run_tool(os.path.join(self.tmp, "src"), "--counts")[1])
 
+    def test_a_named_file_of_another_kind_is_not_checked(self):
+        """KNOWN_ISSUES 57: exit code 1, as for a folder that holds only such files."""
+        text, whole = self.put("s/notes.txt", b"x" * 50), self.put("s/a.czi", czi())
+        code, out, _ = self.run_tool(text)
+        self.assertEqual((code, out.splitlines()[0][:12]), (1, "NOT CHECKED "), out)
+        self.assertIn("NOT CHECKED: no vendor file found", out)
+        code, out, _ = self.run_tool(text, whole)                        # it is named, and the other one counts
+        self.assertEqual((code, f"NOT CHECKED {text}" in out), (0, True), out)
+
     def test_nothing_checked_is_1_and_a_wrong_call_is_2(self):
         code, out, _ = self.run_tool(self.put("empty/x.txt", b"x") and os.path.join(self.tmp, "empty"))
         self.assertEqual(code, 1)

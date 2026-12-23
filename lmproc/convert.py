@@ -545,6 +545,16 @@ def has_output(row: dict) -> bool:
     return os.path.exists(rec) and os.path.exists(row["out_tif"])
 
 
+def was_not_moved(row: dict) -> bool:
+    """Whether the record of a refused source says that the output under the name could not be moved to _superseded/ (it
+    was open in another program): the next run tries again (KNOWN_ISSUES 57)."""
+    try:
+        with open(record_path(row), encoding="utf8") as fh:
+            return bool(json.load(fh).get("output_not_moved"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def is_of_another_series(row: dict) -> bool:
     """Whether the record under the output name of this series has status "ok" and is that of another source file or
     series (the catalogue gave the name to this one since; see resume_state)."""
@@ -916,7 +926,8 @@ def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: 
       * it lists the conversion record with the SHA-256 that the record file has NOW. The record holds the time
         of its conversion, so only a manifest written after that conversion can list this digest, and the record
         has not changed since;
-      * its run started before the conversion ended ("created_utc" of the run block is before "converted_utc" of the
+      * its run started before the conversion ended ("created_utc" of the run block, or of the record block in the
+        manifests of 1.0.0 to 1.1.0, is before "converted_utc" of the
         record; both are in whole seconds, and an equal second is not accepted, because a second run can have
         started in it: such a series is converted again). Together with the point above this makes it the manifest of the run that converted the
         series. The manifest of a LATER run is refused: 1.2.0 took a series as done by its size alone, so such a
@@ -953,7 +964,7 @@ def manifest_evidence(output_root: str, out_tif: str, record_path: str, record: 
                 m = json.load(fh)
             if m.get("hash_algorithm") != "sha256":
                 continue
-            run = m.get("run") or {}
+            run = m.get("run") or m.get("record") or {}      # 1.0.0 to 1.1.0 hold the start of the run in "record"
             started = _utc(run.get("created_utc"))
             if started is None or started >= converted:
                 continue

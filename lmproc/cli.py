@@ -80,7 +80,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, how_to_shorten
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, how_to_shorten, lp
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -686,6 +686,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 counts[kind] += event[1]
 
         n_jobs = min(convert_jobs(a, cfg), len(files))
+        if n_jobs < convert_jobs(a, cfg):
+            log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
+                f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
         if n_jobs <= 1:
             for i, (path, records) in enumerate(files):
                 convert_file(path, records, a.force, cfg_convert, versions, hcache, lambda *e, _i=i: apply(_i, e))
@@ -716,6 +719,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
+        left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
+        if left:
+            log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "
+                "tif/_staging/. No step reads them; they can be deleted when no run is active: " + ", ".join(list(left)[:5])
+                + (", ..." if len(left) > 5 else ""))
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
             if look and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse":
@@ -832,6 +840,18 @@ def write_source_checks(path: str, rows: list) -> None:
         old = pd.read_csv(path, dtype=str, keep_default_na=False)
         new = pd.concat([old[~old.path.isin(new.path)], new], ignore_index=True)
     new.sort_values("path", kind="stable").to_csv(path, index=False)
+
+
+def staging_files(tif_folders) -> dict:
+    """{folder: number of files} of the folders tif/_staging/ that hold files: what a conversion had written when it
+    stopped (an error, no Java heap, a run that was ended). A conversion that ends leaves none there."""
+    found = {}
+    for d in sorted(tif_folders):
+        folder = os.path.join(d, "_staging")
+        n = sum(len(names) for _, _, names in os.walk(lp(folder)))
+        if n:
+            found[folder] = n
+    return found
 
 
 def rows_to_keep(fp: str, column: str, done: set) -> pd.DataFrame:

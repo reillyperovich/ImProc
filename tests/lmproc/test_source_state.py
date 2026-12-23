@@ -181,6 +181,22 @@ class TestIncompleteSource(SourceCase):
         self.assertIn("in use", r["output_not_moved"])
         self.assertEqual(self.lines(logs, "SET ASIDE"), [])
         self.assertIn("could not be moved to _superseded/", self.lines(logs, f"WARNING {FOLDER}/a_01")[0])
+        before = core.read_bytes(held)                             # the other program was closed: the next run moves it
+        failed, logs, _ = self.run_convert()
+        self.assertEqual((failed, os.path.exists(held), len(self.lines(logs, f"SET ASIDE {FOLDER}/a_01"))), (1, False, 1))
+        self.assertEqual([core.read_bytes(p) for p in self.aside(root, "a_01")], [before])
+        self.assertEqual(self.record(root, "a_01")["output_set_aside"], self.aside(root, "a_01")[0])
+
+    def test_files_of_a_conversion_that_did_not_end_are_named(self):
+        """KNOWN_ISSUES 45: they stay in tif/_staging/, and the run did not mention them."""
+        self.assertFalse([x for x in self.run_convert()[1] if "_staging" in x])
+        root = os.path.join(self.tmp, "out")
+        stage = os.path.join(root, FOLDER, "tif", "_staging")
+        with open(os.path.join(stage, "a_01.ome.tif"), "wb") as fh:
+            fh.write(b"half")
+        said = self.lines(self.run_convert()[1], "convert: note: 1 file(s) of conversions that did not end")
+        self.assertEqual(len(said), 1)
+        self.assertIn(stage, said[0])
 
     def test_output_made_from_the_whole_file_stays(self):
         _, _, root = self.run_convert()

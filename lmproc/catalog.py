@@ -418,6 +418,24 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in keep if c in d]].sort_values(["duplicate_relation", "path"])
 
 
+def why_not_opened(path: str, error: Exception, log) -> str:
+    """The reason for a file that Bio-Formats could not open: when the file itself shows that it is incomplete, or can be
+    (lmproc/complete.py), that comes first, with a line in the log; then the message of Bio-Formats."""
+    from . import complete
+    from .jobs import check_source
+    found = check_source(path)
+    if found["outcome"] == complete.INCOMPLETE:
+        why = f"the source file is incomplete: {found['reason']}"
+        log(f"INCOMPLETE {path}: {found['reason']}. Bio-Formats cannot open it. Copy the file again from where it was first "
+            "saved")
+    elif found["outcome"] in complete.TO_LOOK_AT:
+        why = f"the source file may be incomplete: {found['warning']}"
+        log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
+    else:
+        return repr(error)[:300]
+    return f"{why}; Bio-Formats: {repr(error)[:200]}"
+
+
 def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """missing_pixel_data.csv: every header_only container (vendor header present,
     pixel files absent), with the reason, any converted copy elsewhere and the
@@ -436,16 +454,17 @@ def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 def duplicate_series_csv(series: pd.DataFrame) -> pd.DataFrame:
     """Series-level duplicates (lif_series_duplicates): one row per series of a
     non-canonical .lif whose pixels are already in the canonical container."""
-    if series.empty or "duplicate_of" not in series:
-        return pd.DataFrame(columns=["duplicate_relation", "path", "series", "name", "action", "canonical_copy",
-                                     "series_pixel_sha256", "session"])
-    d = series[series.duplicate_of.fillna("").str.len() > 0].copy()
-    d["duplicate_relation"] = [("same-series-key-DIFFERENT-pixels (kept)" if x.startswith("DIFFERENT") else
-                                "same-series-pixels-other-container")
-                               for x in d.duplicate_of]
-    d["canonical_copy"] = d.duplicate_of
     cols = ["duplicate_relation", "path", "series", "name", "action", "canonical_copy",
-            "series_pixel_sha256", "session"]
+            "series_pixel_sha256", "session", "reason"]
+    if series.empty or "duplicate_of" not in series:
+        return pd.DataFrame(columns=cols)
+    d = series.assign(reason=series["duplicate_check"].fillna("") if "duplicate_check" in series else "")
+    d = d[(d.duplicate_of.fillna("").str.len() > 0) | (d.reason != "")].copy()
+    d["duplicate_relation"] = ["duplicate-check-not-done (kept)" if not x else
+                               "same-series-key-DIFFERENT-pixels (kept)" if x.startswith("DIFFERENT") else
+                               "same-series-pixels-other-container"
+                               for x in d.duplicate_of.fillna("")]
+    d["canonical_copy"] = d.duplicate_of
     return d[[c for c in cols if c in d]]
 
 
@@ -893,10 +912,11 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         action 'skip:duplicate-series' (if it would have been converted),
         duplicate_of '<canonical .lif>::<image path>', series_pixel_sha256.
     Equal keys with DIFFERENT pixel hashes are kept and flagged
-    (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped.
+    (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
+    that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check.
     """
     s = series.copy()
-    for c in ("duplicate_of", "series_pixel_sha256"):
+    for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
         s[c] = ""
     if s.empty or "lif_uuid" not in s:
         return s
@@ -921,12 +941,17 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 n_hashed += 1
             except Exception as e:                     # cannot prove identity -> keep
                 log(f"  lif series dedupe: cannot hash {r.path}::{r['name']}: {e!r}"[:300])
+                s.at[i, "duplicate_check"] = f"not done (kept): the pixel block cannot be hashed: {e!r}"[:300]
         for i, hsh in hashes.items():
             s.at[i, "series_pixel_sha256"] = hsh
         order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc)
         canon_path = order[0][0]
         canon = [i for i in g.index if g.at[i, "path"] == canon_path]
         if not canon or canon[0] not in hashes:
+            for i in g.index:
+                if i in hashes and i not in canon:
+                    s.at[i, "duplicate_check"] = (f"not done (kept): the pixel block of the same image in {canon_path} "
+                                                  "cannot be hashed")
             continue
         ch_ = hashes[canon[0]]
         for i in g.index:
@@ -940,6 +965,10 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
         f"{int((s.duplicate_of.str.len() > 0).sum())} series in a second container")
+    n_open = int((s.duplicate_check != "").sum())
+    if n_open:
+        log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
+            "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
     return s
 
 
@@ -1183,7 +1212,9 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 x["series_class"] = x["series_class"] or r.file_class
                 srows.append(x)
         except Exception as e:  # recorded, never fatal
-            if r.ext == ".vsi" and r.payload_bytes == r.bytes:
+            if r.file_class == "header_only" and r.ext == ".oif":
+                files.at[i, "reason"] = f"no .oif.files companion folder; Bio-Formats: {repr(e)[:200]}"
+            elif r.ext == ".vsi" and r.payload_bytes == r.bytes:
                 files.at[i, "file_class"] = "header_only"
                 files.at[i, "reason"] = f"no .ets pixel folder; Bio-Formats: {repr(e)[:200]}"
             elif "No images found" in repr(e):
@@ -1191,7 +1222,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 files.at[i, "reason"] = (f"no image series in the container ({r.bytes} B; Bio-Formats: "
                                          f"{repr(e)[:120]}) - empty LAS X project stub")
             else:
-                files.at[i, "file_class"], files.at[i, "reason"] = "unreadable", repr(e)[:300]
+                files.at[i, "file_class"] = "unreadable"
+                files.at[i, "reason"] = why_not_opened(r.path, e, log)
                 n_unreadable += 1
         if n % 25 == 0:
             log(f"  probed {n}/{len(todo)}")
@@ -1221,7 +1253,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     path_too_long_table(series).to_csv(os.path.join(wd, "path_too_long.csv"), index=False)
     # n_unreadable and the denied folders are failures of the step (lmproc.cli counts them in the exit code).
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
-    # (empty LAS X project stub) and a .vsi header without its .ets pixel folder (header_only).
+    # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable)
 
 
@@ -1434,6 +1466,9 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
     ns = [name_session(r) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
     prop = []
+    # what an earlier catalogue proposed stays, so that an archive keeps its output folders (KNOWN_ISSUES 28)
+    proposed_before = set() if old.empty or "description_proposed" not in old else {
+        (r.session, r.date) for r in old.itertuples() if r.description_proposed == nm.NO_WORDS}
     conv = s[s.action == "convert"]
     vocab = nm.vocabulary(cfg)            # config section `naming` (lmproc.naming)
     for (sess, d), g in conv.groupby(["name_session", "date_key"]):
@@ -1450,6 +1485,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
                 else:
                     break
             desc = "_".join([desc] + common) if common else desc
+        if desc == nm.NO_WORDS and (sess, d) not in proposed_before:      # a folder named by a number only
+            desc = nm.number_description(sess, dated=d != NODATE) or desc
         prop.append(dict(session=sess, date=d, organism_proposed=org, organism_evidence=ev,
                          description_proposed=desc, n_series=len(g)))
     cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]

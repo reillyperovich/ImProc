@@ -104,13 +104,14 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
     made_from_it(row): whether the output under the name of the series was made from the file as it is now.
     suspect: the file can be incomplete and convert.on_suspect_source is "refuse"; `records` are then the series without
     an output that is accepted, and made_from_it says which outputs are not the file that was verified."""
-    from .convert import STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, write_refusal_record
+    from .convert import (STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, was_not_moved,
+                          write_refusal_record)
     reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
               f"the source file is incomplete: {found['reason']}")
     aside, held, kept = [], [], 0                 # aside, held: (name, what the output is)
     for r in records:
         other = is_of_another_series(r)
-        got = write_refusal_record(r, reason, found, versions, set_aside=other or made_from_it(r),
+        got = write_refusal_record(r, reason, found, versions, set_aside=other or was_not_moved(r) or made_from_it(r),
                                    status=STATUS_REFUSED_SUSPECT if suspect else STATUS_REFUSED_SOURCE)
         what = ("this output is the image of another source file or series" if other else
                 "this output is not the file that was verified" if suspect else
@@ -519,6 +520,8 @@ def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, h
             i = next((k for k in pending if all(b in done for b in blockers[k])), None)
             if i is None:
                 return
+            for x in [x for x in workers if x.file is None and not x.proc.is_alive()]:
+                lost(x)                           # it was ended while it waited: the file goes to another worker
             w = next((x for x in workers if x.file is None), None)
             if w is None:
                 if len(workers) >= n_jobs:
