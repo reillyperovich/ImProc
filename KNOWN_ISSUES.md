@@ -79,17 +79,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   these files differ between two runs of the step.
 - Until fixed: compare the reference tables (`*.csv`) themselves, which hold no time.
 
-#### 22. A LIF image whose memory block cannot be hashed is kept without a recorded reason
-
-- Found by the review of failure paths after 1.1.0 ([docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md), D2).
-- What happens: `catalog` compares LIF images that share name, sizes and date by a hash of their memory block
-  (`lif_series_duplicates`). An image whose block cannot be read is kept and converted, which is safe, but its
-  duplicate check was not done.
-- What the user sees: one line in the log (`lif series dedupe: cannot hash ...`); no table names the image and
-  the run ends with exit code 0.
-- Until fixed: search the catalogue log for `cannot hash`. The containers whose pixel files could not be hashed
-  are named in `catalog_files.csv` since 1.2.0; the LIF images are not.
-
 #### 25. Nikon `.nd2`: Bio-Formats 8.0.0 decodes some 8-bit and 32-bit multichannel files wrongly, and `convert` refuses them
 
 - A fault of Bio-Formats 8.0.0, the decoder that this release pins, and outside ImProc's control: ImProc cannot
@@ -146,24 +135,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - For the next version, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
   41). That finds a wrong plane; it does not make these two kinds of file readable.
 
-#### 28. LmProc: session folders named only by a number can share one output folder
-
-- What happens: `catalog` proposes the description of each output folder from the name of its session folder,
-  without the dates in that name. It removes every run of eight digits that begins with `20` as a date (YYYYMMDD),
-  even when the rest is not a valid month and day (`20453349`), and every run of six digits standing alone. A
-  session folder named only by such a number gets the description `images`. With `undated.action: convert`, the
-  undated series of several such folders therefore go to one output folder, `NODATE_<Org>_images`; dated series of
-  such folders share one output folder per acquisition date.
-- What the user sees: fewer output folders than session folders, and `images` as `description_proposed` of these
-  folders in `<config_dir>/sessions.csv`. Every series is still converted and verified, and output names stay
-  unique inside a folder, so no file is overwritten. A number that is also a valid date, such as `20270909`, is
-  listed in `folder_date_issues.csv` as a date in the folder name; it never dates a series, which takes its date
-  from the metadata.
-- Present in 1.1.0.
-- Until fixed: before `convert`, write a description for each such folder in column `description_confirmed` of
-  `<config_dir>/sessions.csv` (for example the folder's own name) and run `catalog` again; each folder then gets
-  its own output folder.
-
 #### 42. LmProc `convert`: limits of worker processes (`--jobs`)
 
 - What happens: `--jobs N` (or `convert.jobs: N`) above 1 converts N source files at a time in worker processes
@@ -174,16 +145,13 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     jobs end with workers that run out of memory, which are reported as failed (see below).
   - The work is divided by source file, not by series: one `.lif` with many series is still converted by one
     process, and a run on a single source file gains nothing. A run starts no more workers than it has source
-    files, and `run.log` does not say so when that is fewer than `--jobs` asks for.
+    files (a note in `run.log` says so, after 1.3.1).
   - `run.log` shows the lines of a later file only when every file before it is finished. During a long first
     file the log is silent about the others although they are being converted.
   - A source file whose worker process ended without reporting is not tried again in the same run; its
     unreported series are counted as failed and the next run converts them.
   - `tiff.threads` is not lowered when jobs x `tiff.threads` is more than the logical processors; `run.log`
     notes it.
-  - A worker process that is ended from outside while it waits for its next file is still given that file: `run.log`
-    says that the worker stopped, the series of the file are counted as failed without having been started, and the
-    exit code is 1. The next run converts them.
   - Every pair of source files is compared once before the first conversion (to find files that depend on one
     another): about 2 s for 10 000 files and some minutes for 100 000.
   - What Java or a library prints directly to the console of a worker is not in `run.log` (as with one job).
@@ -214,8 +182,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     failed in the larger of the two files above, and the run ended with exit code 0. In the other file it converted
     none of the 12 that had failed: there each series is converted twice, takes about twice the time and still fails.
   - Copies that were written but not verified before the heap ran out stay in `tif/_staging/` of the output folder
-    (and in its `_superseded/`). They use disk space only: no manifest lists them and no step reads them. The run
-    does not mention them.
+    (and in its `_superseded/`). They use disk space only: no manifest lists them and no step reads them. After 1.3.1
+    a line before the counts of `convert` gives their number and folders.
   - When the heap runs out while the length of the OME-XML is read, there is no `WARNING` line for the file, the
     message says "length not known", and `ome_xml_characters` in the record is `null`.
 - Until fixed: when the `WARNING` line appears, stop the run, set `jvm_heap` to at least the value it names
@@ -225,32 +193,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `1g`. `8g` was tested on both files and converted every series at the same speed, with 3.7 to 4.0 GiB more. With
   `--jobs N`, keep N times that memory within the memory of the computer. After every series is converted,
   `tif/_staging/` can be deleted.
-
-#### 49. LmProc `convert`: a re-run converts the series of 1.0.0 to 1.1.0 again
-
-- What happens: a series that an earlier version converted is taken as done on the evidence of its run manifest
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 19). The re-run looks for the start of the run in the `run` block of
-  the manifest, which exists since 1.2.0. The manifests of 1.0.0, 1.0.1 and 1.1.0 hold it in `record`, so they are not
-  accepted.
-- What the user sees: `NOT ACCEPTED AS DONE` for every such series, with the reason that the record holds no SHA-256 of
-  the output. The series is converted and verified again and the earlier files are moved to `_superseded/`. No output is
-  wrong; the run takes the time of a new conversion and the disk space of both.
-- New in 1.3.0: 1.2.0 accepted such series by their size alone (known issue 38).
-- Until fixed: nothing has to be done. To keep the earlier files as they are, use a new `output_root`.
-
-#### 57. LmProc: small points of the check of source files, of `catalog` and of the records
-
-Found by reading the code and in tests on a workstation. None writes a wrong image, and none loses a file.
-
-- **An output that was made from an incomplete file and that another program holds open** cannot be moved to
-  `_superseded/` (Windows). Its record then says `REFUSED_INCOMPLETE_SOURCE` and the run names the file in a `WARNING`, but
-  later runs do not try again: the OME-TIFF stays in `tif/`. Until fixed: close the other program and move the file by hand.
-- **`python -m lmproc.tools.check_sources <file>`** with one file that is not a vendor file (a text file, for example) prints
-  `not checked` for it and ends with exit code 0. For a folder that holds only such files it ends with exit code 1, as it
-  should. Until fixed: read the line, not only the exit code, or give the folder.
-- **An `.oif` without its folder `<name>.oif.files`** is `unreadable` in `catalog_files.csv`, with a Java message
-  (`FileNotFoundException`), and the exit code is 1. It should be `header_only` with the reason `no .oif.files companion folder`,
-  and be listed in `missing_pixel_data.csv`, where it is not. Also in 1.3.0.
 
 ### vEmProc (volume EM)
 
@@ -312,13 +254,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 - **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
   `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
-  - **a file that was cut short so that Bio-Formats cannot open it is called `unreadable`, not incomplete.** `catalog` opens
-    every file first. It lists such a file as `unreadable` in `catalog_files.csv` with the message of Bio-Formats, and the
-    exit code is 1. No wrong image is written, but `convert` never sees the file, so there is no status
-    `REFUSED_INCOMPLETE_SOURCE` and no word that the file was cut short. This is the usual case for a `.vsi` with a cut
-    `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end, so a copy that stopped
-    early has lost it (two real `.vsi` tried, both `unreadable`: `EOFException`, `newPosition > limit`). Until fixed: run
-    `python -m lmproc.tools.check_sources` on every file that the catalogue calls `unreadable`; it gave both as `INCOMPLETE`;
+  - a file that was cut short so that Bio-Formats cannot open it is refused by `catalog`, not by `convert`: it is
+    `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason there, and a line `INCOMPLETE` in
+    `run.log`, say that the file was cut short; in 1.3.1 only `python -m lmproc.tools.check_sources` does. This is the usual
+    case for a `.vsi` with a cut `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end,
+    so a copy that stopped early has lost it;
   - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
     complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
     lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
@@ -402,9 +342,13 @@ These changes are in the branch `staging` and not in 1.3.1. The details are unde
 [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the
 entry given.
 
+- **22.** LmProc `catalog`: an image of a `.lif` that could not be compared with its copy in another `.lif` is named in the
+  tables, with the reason (`duplicates.csv`, and column `duplicate_check` of `catalog_series.csv`; entry 47).
 - **23.** LmProc `analyse`: `analysis.flim.fit.source: ptu` requires a PTU export (entry 43). Without a usable one no decay
   is fitted, and each channel is in `analysis_skipped.csv` with the reason. Up to 1.3.1 the decay that LAS X stored
   was fitted in its place, and only the column `decay_source` said so.
+- **28.** LmProc `catalog`: a session folder whose name is only a number has its own output folder, named by the number (entry
+  48). An archive that is catalogued already keeps its folders.
 - **29.** LmProc `convert`: two companion files of one name in different folders (the `frame_t_0.ets` files of a `.vsi` with
   several stacks) both enter the conversion identifier and the embedded `source_sha256` (entry 40).
 - **30.** LmProc `render`: in a display group, two channels with the same name and role each have their own range (entry 39).
@@ -415,6 +359,8 @@ entry given.
 - **35.** LmProc `verify`: a single-file OME-TIFF that was renamed is compared (entry 45). It was refused as a data set of
   several files.
 - **48.** LmProc `report`: the methods paragraph and `summary.json` name the versions that made the OME-TIFFs (entry 42).
+- **49.** LmProc `convert`: the manifests of 1.0.0 to 1.1.0 are evidence for their series, as those of 1.2.0 are, so a re-run
+  does not convert them again (entry 50).
 - **50.** LmProc `qa_full_run`: series of the same name in two output folders are counted apart, and a run in which no FLIM
   acquisition has a decay ends with its tables and not with a traceback. Found in the same place: when `analyse` or
   `render` ran again for the series of one of the two folders, the rows of the other were dropped from their tables
@@ -437,10 +383,15 @@ entry given.
   length was that of a PNG with an assumed channel name of 30 characters, which many series never write. Seen on a
   workstation, also in 1.3.1 and earlier. Now the length is that of the real names, such a series is held and named, and
   the others are converted (entry 44).
-- In part: **54** (an `.ims` that was cut short is refused, and a setting that refuses the files that end in zeros) and
-  **57** (a `.vsi` whose stack folders hold no `.ets` file is named; a series whose record says `ok` and whose OME-TIFF is
-  gone is `OUTPUT_MISSING` in the tables; a cellSens projection with a record from before 1.0.0). What stays open is
-  under each number above.
+- **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
+  is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
+  cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
+  `check_sources` on one file of another kind ends with exit code 1, and an output of an incomplete file that could not be
+  moved to `_superseded/` is moved by the next run (entry 47).
+- In part: **42** (a worker process that was ended while it waited is given no file, and a note says when there are fewer
+  source files than jobs), **45** (the files that a stopped conversion leaves in `tif/_staging/` are named) and **54** (an `.ims`
+  that was cut short is refused, a setting refuses the files that end in zeros, and `catalog` says of a file that
+  Bio-Formats cannot open that it was cut short). What stays open is under each number above.
 
 ## Closed in this release
 

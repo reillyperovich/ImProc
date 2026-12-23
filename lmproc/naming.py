@@ -178,6 +178,9 @@ def propose_organism(path_text: str, vocab: dict | None = None) -> tuple[str, st
     return "Xx", "no-organism-token"
 
 
+NO_WORDS = "images"                   # the description of a session folder whose name says nothing about its images
+
+
 def propose_description(session_name: str, organism: str, vocab: dict | None = None) -> str:
     """Strip date tokens and the organism tokens from a session folder name.
     Tokens in the vocabulary's `description_keep_tokens` are kept."""
@@ -197,7 +200,16 @@ def propose_description(session_name: str, organism: str, vocab: dict | None = N
         if organism in org_tokens and t.endswith(organism) and len(t) > n and t[:-n].islower():
             t = t[:-n]                      # 'dipAb' -> 'dip'
         keep.append(t)
-    return safe("_".join(keep)) or "images"
+    return safe("_".join(keep)) or NO_WORDS
+
+
+def number_description(session_name: str, dated: bool) -> str:
+    """The description of a session folder whose name holds no word besides dates, organism and numbers
+    (propose_description gave NO_WORDS): its numbers, so that several such folders do not share one output folder. ''
+    when it has none, or when the images are dated and the number is a date (the output folder begins with a date)."""
+    if dated and dates_in_text(session_name):
+        return ""
+    return safe("_".join(re.findall(r"\d+", str(session_name))))
 
 
 def safe(text: str, maxlen: int = 80) -> str:

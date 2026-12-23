@@ -110,7 +110,7 @@ def duplicates_table(files: pd.DataFrame) -> pd.DataFrame:
 CATALOG_TEXT_COLUMNS = (
     "root", "path", "rel", "name", "stem", "ext", "session", "session_container", "rel_in_session", "file_class",
     "reason", "reader", "canonical_copy", "content_sha256", "duplicate_relation", "converted_copy", "duplicate_of",
-    "series_pixel_sha256", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
+    "series_pixel_sha256", "duplicate_check", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
     "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
     "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "out_base", "out_tif",
     "out_png_dir")
@@ -460,7 +460,7 @@ schema; files failing any check were quarantined. Of {s['files_found']} files
 found, {fc.get('raw', 0)} raw and {fc.get('deconvolved', 0)} deconvolved
 containers yielded {s['series_converted_ok']} verified OME-TIFFs
 ({s['uncompressed_GB']} GB uncompressed, {s['ome_tiff_GB']} GB on disk);
-{fc.get('header_only', 0)} `.vsi` headers lacked pixel data,
+{fc.get('header_only', 0)} `.vsi` or `.oif` headers lacked pixel data,
 {fc.get('duplicate', 0)} were duplicate copies and {fc.get('derived_tif', 0)}
 previously exported TIFFs were not reprocessed. Images were filed by
 acquisition date in local time ({cfg['timezone']}), organism and the

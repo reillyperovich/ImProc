@@ -1009,6 +1009,23 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         self.write_manifest(seconds=-1)                                   # the second before: evidence, and it matches
         self.assertTrue(self.state()[0])
 
+    def test_a_manifest_of_1_1_0_is_evidence_too(self):
+        """KNOWN_ISSUES 49: 1.0.0 to 1.1.0 wrote the start of the run into "record", so their series were converted again."""
+        from lmproc.convert import RESUME_ADOPTED, RESUME_NO_HASH
+        p = self.write_manifest(started_before_conversion=False)
+        for seconds, done in ((5, False), (-5, True)):
+            with open(p, encoding="utf8") as fh:
+                m = json.load(fh)
+            start = (self.converted + dt.timedelta(seconds=seconds)).isoformat(timespec="seconds")
+            m.pop("run", None)
+            m["record"] = dict(tool="ImProc", version="1.1.0", run_id="run-0", created_utc=start)
+            with open(p, "w", encoding="utf8") as fh:
+                json.dump(m, fh)
+            got, why = self.state()
+            self.assertEqual((got, why.startswith(RESUME_ADOPTED if done else RESUME_NO_HASH)), (done, True), why)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(json.load(fh)["output_sha256_from"]["run_id"], "run-0")
+
     def test_the_manifest_of_the_converting_run_is_found_in_superseded(self):
         from lmproc.convert import RESUME_ADOPTED
         first = self.write_manifest(where=os.path.join("_superseded", "20300101T000000Z_abcdef__improc_manifest.json"))
@@ -1505,6 +1522,33 @@ class TestCatalogFailures(unittest.TestCase):
             self.assertEqual(cls, {"bad.lif": "unreadable", "stub.lif": "unreadable", "header.vsi": "header_only"})
             self.assertEqual(res["n_unreadable"], 1)
             self.assertEqual(len(res["denied"]), 1)
+
+    def test_a_file_that_was_cut_short_is_called_incomplete_and_an_oif_without_its_folder_header_only(self):
+        """The reason in catalog_files.csv comes from the file itself first (KNOWN_ISSUES 54, 57)."""
+        from test_complete import czi, lif
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(template_cfg(tmp), sources=[os.path.join(tmp, "src")])
+            os.makedirs(cfg["sources"][0])
+            os.makedirs(cfg["work_dir"])
+            os.makedirs(cfg["config_dir"])
+            for name, data in (("cut.lif", lif()[:-10]), ("zeros.czi", czi()[:-1] + bytes(9000)), ("odd.oib", b"x" * 99),
+                               ("lone.oif", b"[FileInformation]" * 9)):
+                with open(os.path.join(cfg["sources"][0], name), "wb") as fh:
+                    fh.write(data)
+            logs = []
+            with mock.patch.object(cat, "start_jvm"), \
+                    mock.patch.object(cat, "probe_file", side_effect=RuntimeError("java.io.EOFException")):
+                res = cat.build_catalog(cfg, log=lambda *x: logs.append(" ".join(map(str, x))))
+            f = res["files"].set_index("name")
+            self.assertEqual(f.file_class.to_dict(), {"cut.lif": "unreadable", "zeros.czi": "unreadable",
+                                                      "odd.oib": "unreadable", "lone.oif": "header_only"})
+            self.assertEqual(res["n_unreadable"], 3)
+            self.assertRegex(f.reason["cut.lif"], r"^the source file is incomplete: .+; Bio-Formats: .*EOFException")
+            self.assertEqual(f.reason["odd.oib"], "RuntimeError('java.io.EOFException')")
+            self.assertTrue(f.reason["lone.oif"].startswith("no .oif.files companion folder; Bio-Formats: "))
+            self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and "cut.lif" in x]), 1, logs)
+            lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
+            self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
 
     def test_catalog_failures_reach_the_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:

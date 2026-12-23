@@ -29,6 +29,7 @@ import re
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -44,9 +45,9 @@ from lmproc import cli  # noqa: E402
 from lmproc import jobs  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
 
-SLOW, END, KILL, BAD, TRACE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
-                               "LMPROC_TEST_TRACE")
-ORDERS = (SLOW, END, KILL, BAD, TRACE)
+SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
+                                     "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
+ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE)
 _patches = []
 
 
@@ -80,7 +81,8 @@ def _trace(event) -> None:
 
 class Src(core.FakeVendorSource):
     """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, BAD fails to open it,
-    END ends the process and KILL kills it when the second series of the file is read."""
+    END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
+    file is closed, when the worker waits for its next file."""
 
     def __init__(self, path):
         self.path = str(path)
@@ -96,6 +98,8 @@ class Src(core.FakeVendorSource):
 
     def __exit__(self, *a):
         _trace(f"close {os.path.basename(self.path)}")
+        if _ordered(IDLE, self.path):
+            threading.Timer(0.6, os._exit, (4,)).start()
         return False
 
     def used_files(self):
@@ -416,6 +420,23 @@ class TestParentBeforeProjection(JobsCase):
             seen = fh.read().split("\n")
         self.assertLess(seen.index("close parent.vsi"), seen.index("open proj.vsi"), seen)
         self.assertLess(seen.index("open other.vsi"), seen.index("close parent.vsi"), seen)   # others do not wait
+
+    def test_a_worker_that_was_ended_while_it_waited_gets_no_file(self):
+        """KNOWN_ISSUES 42: it was given its next file all the same, whose series were then counted as failed."""
+        os.environ[SLOW], os.environ[IDLE] = "parent.vsi", "other.vsi"
+
+        def rows(root):
+            parent, other, proj = self.rows(root)
+            proj.update(file_class="cs_projection", raw_parent=parent["path"])
+            return [dict(r, raw_parent=r.get("raw_parent", "")) for r in (other, parent, proj)]
+        failed, logs, _ = self.run_convert("two", 2, rows=rows)
+        self.assertEqual(failed["convert"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 3, failed 0")], logs)
+
+    def test_more_jobs_than_source_files_is_said(self):
+        note = "convert: note: 5 jobs were asked for; a source file is converted by one process, and there are 3"
+        self.assertIn(note, self.run_convert("five", 5)[1])
+        self.assertFalse([x for x in self.run_convert("three", 3)[1] if "were asked for" in x])
 
 
 class TestDigestsForTheManifest(JobsCase):

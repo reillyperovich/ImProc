@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 47). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 50). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -33,7 +33,10 @@ more package, h5py** (entry 41).
 | 44 | LmProc `catalog` | [A series with too long output paths is held, the others are converted](#44-a-series-with-too-long-output-paths-is-held-the-others-are-converted) | 1 as before | | the other series are converted |
 | 45 | LmProc `verify` | [Damaged pixel data and renamed files](#45-damaged-pixel-data-and-renamed-files) | 2 → 0 or 1 for a renamed file | | a record where there was a traceback or a refusal |
 | 46 | LmProc `render`, `analyse`, `qa_full_run` | [Series of one name in two output folders](#46-series-of-one-name-in-two-output-folders) | 1 → 0 where no FLIM acquisition has a decay | | complete tables, other counts; new column `out_folder` |
-| 47 | LmProc | [Smaller corrections](#47-smaller-corrections) | | | |
+| 47 | LmProc | [Smaller corrections](#47-smaller-corrections) | 0 → 1 for `check_sources` on one file of another kind | | |
+| 48 | LmProc `catalog` | [Session folders whose names are only numbers](#48-session-folders-whose-names-are-only-numbers) | | the number in place of `images` in the output folder, for sessions that no catalogue holds yet | |
+| 49 | LmProc `catalog` | [An `.oif` without its folder](#49-an-oif-without-its-folder) | 1 → 0 for such a file alone | | `header_only`, in `missing_pixel_data.csv` |
+| 50 | LmProc `convert` | [Series of 1.0.0 to 1.1.0 are not converted again](#50-series-of-100-to-110-are-not-converted-again) | | no second copy in `_superseded/` | |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -196,6 +199,51 @@ list every series, then `qa_full_run`.
   the series was converted (known issue 51; entry 19). In the rare other case the series is converted again.
 - With `second_decoder.enabled: false`, a series of a `.lif` without a LAS X identifier does not fail when the name of another
   series cannot be read (known issue 51).
+- When Bio-Formats cannot open a file and the file itself shows that it was cut short, the reason in `catalog_files.csv` begins
+  with `the source file is incomplete`, and `run.log` has a line `INCOMPLETE` (known issue 54). It was only the message of
+  Bio-Formats. The class `unreadable` and exit code 1 are as before. A script that searches this column for the
+  message of Bio-Formats still finds it, behind the new text.
+- The images of a `.lif` that could not be compared with a copy in another `.lif` have a row in `<work_dir>/duplicates.csv`
+  (`duplicate-check-not-done (kept)`) and a reason in the new column `duplicate_check` of `catalog_series.csv` (known issue 22).
+  They are kept and converted, as before.
+- `python -m lmproc.tools.check_sources <file>` ends with exit code 1 when the file is not of a vendor format; it ended with 0
+  (known issue 57).
+- An output that was made from an incomplete file and that another program held open is moved to `_superseded/` by the next
+  run (known issue 57). It stayed in `tif/`.
+- A worker process that was ended from outside while it waited is given no file. Its next file was counted as failed (known
+  issue 42).
+
+### 48. Session folders whose names are only numbers
+
+**What changed.** The description in the name of an output folder is taken from the name of the session folder, without dates.
+Where nothing was left it was `images`, so several folders named by a number (`20453349`) shared one output folder (known
+issue 28). Now the number is the description, for example `2030_01_05_Ab_20453349`. A dated series in a folder that is
+named by a date only keeps `images`; an undated one gets the name of its folder.
+
+**What you see.** Other proposals in `description_proposed` of `sessions.csv`, for sessions that are new. A proposal `images` that
+is already in `sessions.csv` stays, so an archive that is catalogued keeps its output folders.
+
+**What to do.** Nothing. To rename the folder of an earlier session, write a description into `description_confirmed`.
+
+### 49. An `.oif` without its folder
+
+**What changed.** An Olympus `.oif` whose folder `<name>.oif.files` is not beside it has the class `header_only` and a row in
+`missing_pixel_data.csv`, as the documents said and like a `.vsi` without its pixels (known issue 57). It was `unreadable`
+with a message of Java.
+
+**What you see.** The reason `no .oif.files companion folder`. As for a `.vsi`, such a file alone gives exit code 0.
+
+**What to do.** Look at `missing_pixel_data.csv` after a catalogue, and copy the folder beside the `.oif`.
+
+### 50. Series of 1.0.0 to 1.1.0 are not converted again
+
+**What changed.** A series without a SHA-256 in its record is taken as done on the evidence of its run manifest (entry 19). The
+manifests of 1.0.0 to 1.1.0 give the start of the run in another place, which is read now (known issue 49). Up to 1.3.1
+these series were converted again.
+
+**What you see.** `ACCEPTED AS DONE` once for each such series, and its SHA-256 in the record.
+
+**What to do.** Nothing. `--force` converts them again, with the checks that were added since.
 
 # From 1.3.0 to 1.3.1
 

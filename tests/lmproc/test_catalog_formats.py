@@ -40,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import pandas as pd
 
@@ -381,6 +382,32 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual(o.loc[(b, "Image003"), "action"], "convert")            # only in b
         t = cat.duplicate_series_csv(out)
         self.assertEqual(len(t), 2)
+        self.assertEqual(set(out.duplicate_check), {""})
+
+    def test_a_lif_series_that_could_not_be_compared_is_in_the_tables(self):
+        """KNOWN_ISSUES 22: such an image is kept; up to 1.3.1 only one line of the log said so."""
+        a = os.path.join(self.R1, "mp", "P.lif")
+        b = os.path.join(self.R1, "backup_2029_11", "mp", "P.lif")
+        s = pd.DataFrame([dict(path=p, name=n, ext=".lif", file_class="raw", action="convert", lif_uuid="u-" + n,
+                               lif_index=0, size_x=8, size_y=8, size_z=1, size_c=1, size_t=1, pixel_type="uint8",
+                               acquisition_date="2029-09-23T18:00:00") for p in (a, b) for n in ("I1", "I2")])
+        files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+
+        def sha(path, name, k):
+            if (path, name) in ((b, "I1"), (a, "I2")):               # I2: the block of the canonical copy
+                raise ValueError("block outside the file")
+            return "h"
+        logs = []
+        with mock.patch.object(cat, "lif_block_sha256", sha):
+            out = cat.lif_series_duplicates(s, files, self.cfg, log=logs.append)
+        self.assertEqual(set(out.action), {"convert"})
+        o = out.set_index(["path", "name"]).duplicate_check
+        self.assertEqual((o[(a, "I1")], "block outside the file" in o[(b, "I1")], "block outside the file" in o[(a, "I2")],
+                          f"the same image in {a}" in o[(b, "I2")]), ("", True, True, True))
+        self.assertTrue([x for x in logs if "duplicate check NOT done for 3 series" in x], logs)
+        t = cat.duplicate_series_csv(out)
+        self.assertEqual((t.duplicate_relation.unique().tolist(), len(t)), (["duplicate-check-not-done (kept)"], 3))
+        self.assertTrue(t.reason.str.startswith("not done (kept): ").all())
 
     def test_decoded_series_level(self):
         """cellSens copies with identical DECODED planes but different .ets bytes."""

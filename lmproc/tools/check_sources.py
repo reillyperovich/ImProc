@@ -23,7 +23,7 @@ Output   one line per file that is incomplete, could not be read, ends in a long
 Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the
          original shows that a copy is whole.
 Exit code 0 = no file is incomplete and all could be read; 1 = at least one is, or could not be read, or no vendor file
-         was found (NOT CHECKED); 2 = wrong command line, a path that is not there, --out inside the code repository or
+         was found (NOT CHECKED; a file that is named and is not of these formats is listed and does not count); 2 = wrong command line, a path that is not there, --out inside the code repository or
          without the ending .csv, or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is
          accepted, as on every command line of the toolkit, and changes nothing here.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -92,6 +92,7 @@ def main(argv=None) -> int:
         # an existing file of this name is moved aside: it must never be a source file
         print(f"check_sources: --out ({a.out}) must be the name of a file that ends in .csv", file=sys.stderr)
         return 2
+    from lmproc.catalog import VENDOR_EXT
     unread, rows = [], []
     for p in vendor_files(a.paths, unread):
         r = row(p)
@@ -99,7 +100,8 @@ def main(argv=None) -> int:
         if not a.counts and (r["outcome"] in (complete.INCOMPLETE, ERROR) or r.get("warning")):
             word = {complete.INCOMPLETE: "INCOMPLETE", ERROR: ERROR}.get(r["outcome"], "WARNING")
             print(f"{word} {p}: {r['reason'] if word != 'WARNING' else r['warning']}")
-        elif not a.counts and r["reason"].startswith("none of its"):        # a .vsi without any .ets file
+        elif not a.counts and (r["reason"].startswith("none of its")         # a .vsi without any .ets file
+                               or r["ext"] not in VENDOR_EXT):               # a file that was named
             print(f"NOT CHECKED {p}: {r['reason']}")
     for e in unread:
         print("ERROR a folder could not be listed" + ("" if a.counts else f": {e}"))
@@ -118,11 +120,12 @@ def main(argv=None) -> int:
         print(f"{ext}: {sum(1 for r in rows if r['ext'] == ext)} files: "
               + ", ".join(f"{n} {k}" for k, n in sorted(by[ext].items()) if n))
     bad = sum(1 for r in rows if r["outcome"] in (complete.INCOMPLETE, ERROR))
-    if not rows:
+    none = not any(r["ext"] in VENDOR_EXT for r in rows)
+    if none:
         print("check_sources: NOT CHECKED: no vendor file found")
     else:
         print(f"check_sources: {len(rows)} files, {bad} incomplete or not readable")
-    return 1 if bad or unread or not rows else 0
+    return 1 if bad or unread or none else 0
 
 
 if __name__ == "__main__":
