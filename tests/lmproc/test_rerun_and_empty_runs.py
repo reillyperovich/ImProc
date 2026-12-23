@@ -178,6 +178,56 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
         self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_SOURCE_CHANGED)
 
 
+class TestVerifyOfAFolderWithANotAcceptedOutput(Case):
+    """`python -m improc verify` on the output folder, with the manifests that each run of the command line writes."""
+
+    def run_as_the_command_line(self, name, **kw):
+        root = os.path.join(self.tmp, name)
+        roots = [os.path.join(root, "_pipeline"), root]
+        before = pv.snapshot_roots(roots)
+        failed, logs, root = self.run_convert(name, **kw)
+        pv.write_run_manifests(roots, before, "lmproc", "convert")
+        return failed, logs, root
+
+    def verify(self, root):
+        from improc import cli as icli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = icli.main(["verify", root])
+        return code, out.getvalue()
+
+    def lines(self, text):
+        return [ln.split()[0] + " " + ln.split()[2] for ln in text.splitlines()
+                if ln.strip().startswith(("CHANGED", "MISSING"))]
+
+    def test_verify_names_the_output_as_missing_until_a_conversion_passes(self):
+        for case in ("the output was changed", "the source was replaced"):
+            with self.subTest(case):
+                name = case.split()[1]
+                _, _, root = self.run_as_the_command_line(name)
+                self.assertEqual(self.verify(root)[0], 0)
+                if name == "output":
+                    TestNotAcceptedOutputIsNotShownAsConverted.change_output(self, root)
+                    code, text = self.verify(root)
+                    self.assertEqual((code, self.lines(text)), (1, ["CHANGED 2030_01_01_Ab_test/tif/b_01.ome.tif"]), text)
+                else:
+                    write(self.src("b.vsi"), b"another acquisition " * 40)
+                    later(self.src("b.vsi"))
+                    self.assertEqual(self.verify(root)[0], 0)                # the source is not in the manifest
+                with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
+                    failed, _, _ = self.run_as_the_command_line(name)
+                self.assertEqual(failed["convert"], 1)
+                self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+                code, text = self.verify(root)
+                self.assertEqual((code, self.lines(text)), (1, ["MISSING 2030_01_01_Ab_test/tif/b_01.ome.tif"]), text)
+                self.assertIn("0 data file(s) changed, 1 missing", text)
+                self.assertIn("DIFFERENCES FOUND", text)
+                failed, _, _ = self.run_as_the_command_line(name)           # the next run converts it
+                self.assertEqual(failed["convert"], 0)
+                code, text = self.verify(root)
+                self.assertEqual((code, self.lines(text)), (0, []), text)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 class TestNothingToReadEndsWithAMessage(unittest.TestCase):
     """A catalogue without one image series, and qa_full_run before its tables are there: a message and exit
