@@ -175,7 +175,7 @@ def inherit_names(row: dict, info: dict, read_csmip_plane, chans: list, cfg: dic
         return chans, rec
     pnames = [c.get("name") for c in pj.get("channels") or []]
     cs = np.stack([np.asarray(read_csmip_plane(c)) for c in range(info["size_c"])])
-    mip = parent_mip_from_ome(pj["output"], pj["plane_zct"], pinfo["size_c"])
+    mip = parent_mip_from_ome(p["out_tif"], pj["plane_zct"], pinfo["size_c"])
     d = decide(cs, mip, pnames, float(pc["inherit_min_equal_fraction"]))
     rec["equal_fraction"], rec["reason"] = d["equal_fraction"], d["reason"]
     if not d["inherit"]:

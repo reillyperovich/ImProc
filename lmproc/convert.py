@@ -98,7 +98,9 @@ import datetime as dt
 import hashlib
 import json
 import math
+import ntpath
 import os
+import re
 import threading
 import time
 import uuid
@@ -1061,14 +1063,17 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
 def recorded_sources(row: dict) -> dict:
     """{path now: (path in the record, SHA-256 in the record)} of the source files of this series, from its conversion
     record. Files beside the main file (the .ets files of a .vsi) are looked for beside it, so an archive that was
-    moved as a whole is found. {} when there is no record or it holds none."""
+    moved as a whole is found, also from Windows to Linux: the paths of a record are taken apart by the rules of the
+    system that wrote it. {} when there is no record or it holds none."""
     try:
         rp = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"] + ".conversion.json")
         with open(rp, encoding="utf8") as fh:
             r = json.load(fh)
-        home = os.path.dirname(str(r["source"]))
+        rules = ntpath if re.match(r"[A-Za-z]:[\\/]|\\\\", str(r["source"])) else os.path     # C:\... or \\server\...
+        home = rules.dirname(str(r["source"]))
         now = os.path.dirname(str(row["path"]))
-        return {os.path.normpath(os.path.join(now, os.path.relpath(p, home))): (p, sha)
+        return {os.path.normpath(os.path.join(now, *re.split(r"[\\/]" if rules is ntpath else re.escape(os.sep),
+                                                             rules.relpath(p, home)))): (p, sha)
                 for p, sha in (r.get("source_used_files_sha256") or {}).items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}

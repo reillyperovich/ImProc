@@ -227,6 +227,36 @@ class TestNoOwnFit(TwoFolders):
                               s["flim_chi2_red_range"], s["flim_chi2_red_median_selected_tail"]), (2, 0, 0, None, None))
             fs = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv"))
             self.assertEqual(fs.quality.tolist(), ["NOT FITTED", "NOT FITTED"])
+            self.assertTrue(fs.not_fitted_reason.str.contains("LAS X stored no whole-image decay histogram").all())
+            self.assertEqual(fs.columns[-1], "out_folder")              # docs/UPGRADING.md, entry 46
+
+    def test_the_reason_is_that_of_the_analysis(self):
+        """With `fit.source: ptu` the table said that LAS X stored no histogram, although it had."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp, fits=())
+            f = os.path.join(tmp, "out", "s1", "analysis", self.base + "__flim_summary.json")
+            with open(f, "w", encoding="utf8") as fh:
+                json.dump({"image_path": "FLIM s1", "raw_format": "raw", "channels": {
+                    "0": {"own_fit_skipped": "requires a PTU export"}, "1": {"own_fit_skipped": "requires a PTU export"},
+                    "2": {}}}, fh)
+            self.qa(cfg, rep)
+            fs = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv")).set_index("flim_image").not_fitted_reason
+            self.assertEqual(fs["FLIM s1"], "requires a PTU export")
+            self.assertIn("LAS X stored no whole-image decay histogram", fs["FLIM s2"])
+
+
+class TestOtherRows(TwoFolders):
+    def test_a_catalogue_with_series_that_are_not_converted(self):
+        """A held or skipped series has no output paths (empty cells): a traceback in the version before."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            f = os.path.join(os.path.dirname(rep), "catalog_series.csv")
+            t = pd.read_csv(f)
+            more = [dict(action=a, path="c/z.lif", name="J", series=k, file_class="raw", out_base=b)
+                    for k, (a, b) in enumerate((("hold:NODATE", None), ("skip:duplicate-series", self.base)))]
+            pd.concat([t, pd.DataFrame(more)], ignore_index=True).to_csv(f, index=False)
+            s, _ = self.qa(cfg, rep)
+            self.assertEqual((s["series_to_convert"], s["analysis_ok"]), (2, 2))
 
 
 if __name__ == "__main__":

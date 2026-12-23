@@ -31,6 +31,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import yaml
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -183,6 +184,11 @@ class TestNameOfAnotherSource(Case):
         os.remove(rows[1]["out_tif"])
         self.assertEqual(self.statuses(rows), {"a_01": cv.STATUS_RECORD_UNREADABLE,
                                                "a_02": report.STATUS_OUTPUT_MISSING, "b_01": "ok"})
+        with mock.patch.object(an, "analyse_series", return_value=dict(index=[], skipped=[], spectral_missing=[],
+                                                                      status="ok", errors=[])):
+            self.steps(self.root, rows, ["analyse"])
+        why = pd.read_csv(os.path.join(self.root, "_pipeline", "reports", "analysis_skipped.csv")).set_index("series").reason
+        self.assertIn("status " + cv.STATUS_RECORD_UNREADABLE, why["a_01"])          # the word of the other tables
 
 
 class TestProjectionParent(unittest.TestCase):
@@ -315,9 +321,10 @@ class TestEarlierPngs(dg.Base):
         other = dg.write_series(self.out, "x__DECON", 4000.0)
         self.step([row, other])
         decon = self.pngs("x__DECON")
-        mine = os.path.join(self.out, dg.FOLDER, "png", "x__my own crop.png")
-        with open(mine, "wb") as fh:                                          # not written by render
-            fh.write(core.read_bytes(os.path.join(self.out, dg.FOLDER, "png", decon[0]))[:200])
+        png = os.path.join(self.out, dg.FOLDER, "png")                        # pictures that render did not write:
+        Image.new("L", (4, 4)).save(os.path.join(png, "x__my own crop.png"))
+        with open(os.path.join(png, "x__cut short.png"), "wb") as fh:         # and one that cannot be opened
+            fh.write(core.read_bytes(os.path.join(png, decon[0]))[:200])
         gone = [f for f in self.pngs("x") if "mCherry" in f and "DECON" not in f]
         self.assertTrue(gone)
         dg.write_series(self.out, "x", 4000.0, channels=dg.NO_MCHERRY)
@@ -326,7 +333,7 @@ class TestEarlierPngs(dg.Base):
         now = [f for f in self.pngs("x") if "DECON" not in f]
         self.assertEqual([f for f in now if "mCherry" in f], [])
         self.assertTrue([f for f in now if "GFP" in f])
-        self.assertIn("x__my own crop.png", now)
+        self.assertLessEqual({"x__my own crop.png", "x__cut short.png"}, set(now))
         self.assertEqual(self.pngs("x__DECON"), decon)
         aside = {f.partition("__")[2] for f in self.pngs("x", "_superseded")}
         self.assertLessEqual(set(gone), aside)
@@ -436,6 +443,86 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertNotIn("x__ch02_intensity.pdf", self.figures("analysis"))
         self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
 
+    def leftover(self, *names):
+        """Figures that 1.3.1 left beside those of the last analysis: no <base>__analysis.json lists them."""
+        for n in names:
+            core.tiny_pdf(os.path.join(self.tmp, FOLDER, "analysis", n), 1)
+
+    def test_a_figure_that_no_record_lists_is_left_out_and_named(self):
+        """1.3.1 left it there, so moving aside what the record lists is not enough."""
+        row = self.image(2)
+        self.step(row)
+        self.leftover("x__ch02_intensity.pdf", "x__notes.pdf")               # the second is the user's own
+        failed, logs, pdfs = self.step(row)                                  # nothing is analysed again
+        self.assertEqual((failed["combine"], pdfs.status), (0, "ok"), logs)
+        self.assertEqual(("ch02" in pdfs.inputs, "x__notes.pdf" in pdfs.inputs), (False, True))
+        self.assertEqual(pdfs.detail, "not of the last analysis, left out: x__ch02_intensity.pdf")
+        self.assertTrue([x for x in logs if "left out: x__ch02_intensity.pdf" in x], logs)
+        self.assertEqual(self.step(row)[2].status, "up-to-date")
+        failed, logs, pdfs = self.step(row, force=True)                      # a new analysis moves it aside
+        self.assertEqual([f for f in self.figures("analysis") if "ch02" in f or "notes" in f], ["x__notes.pdf"])
+        self.assertTrue([f for f in self.figures("analysis", "_superseded") if f.endswith("x__ch02_intensity.pdf")])
+
+    def test_a_figure_of_a_longer_name_is_never_that_of_this_series(self):
+        """x__DECON whose __analysis.json is gone: only its conversion record says that there is such a series."""
+        row = self.image(1)
+        with open(os.path.join(os.path.dirname(cv.record_path(row)), "x__DECON.conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(dict(status="ok"), fh)
+        self.step(row)
+        self.leftover("x__DECON__ch00_intensity.pdf")
+        _, logs, pdfs = self.step(row, force=True)
+        self.assertNotIn("DECON", pdfs.inputs)
+        self.assertIn("x__DECON__ch00_intensity.pdf", self.figures("analysis"))
+
+    def test_combine_alone_does_not_take_the_figures_of_an_earlier_conversion(self):
+        """`--steps analyse --combine` runs no analysis: the figures would be those of the earlier image."""
+        self.step(self.image(3))
+        combined = os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf")
+        before = core.read_bytes(combined)
+        row = self.image(2)                                                  # converted again from other planes
+        for force in (False, True):
+            failed, logs, pdfs = self.step(row, combine=True, force=force)
+            self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"), logs)
+            self.assertIn("ANALYSIS_OF_ANOTHER_CONVERSION, run the step analyse", pdfs.detail)
+            self.assertEqual(core.read_bytes(combined), before)
+        self.assertEqual(self.step(row)[2].status, "ok")
+        self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
+
+    def test_an_ome_tiff_that_was_away_for_a_while(self):
+        """The rows of its figures stay in analysis_index.csv, and the row that it is missing goes when it is back."""
+        def tables():
+            t = [pd.read_csv(os.path.join(self.wd, "reports", f"analysis_{n}.csv")) for n in ("index", "skipped")]
+            return len(t[0]), t[1][t[1].kind == "all"].reason.tolist(), len(t[1][t[1].kind != "all"])
+        row = self.image(2)
+        self.step(row)
+        n_index, gone, n_other = tables()
+        self.assertEqual((n_index > 0, gone), (True, []))
+        os.rename(row["out_tif"], row["out_tif"] + ".away")
+        for _ in range(2):                                                   # twice: no row is doubled
+            self.step(row)
+            self.assertEqual(tables(), (n_index, ["conversion recorded as ok but the OME-TIFF is missing"], n_other))
+        os.rename(row["out_tif"] + ".away", row["out_tif"])
+        self.step(row)
+        self.assertEqual(tables(), (n_index, [], n_other))
+
+    def test_a_figure_that_another_program_holds_makes_the_series_fail(self):
+        """The new figures would lie beside one of the earlier image, and all of them would count as current."""
+        self.step(self.image(3))
+        row = self.image(2)
+        real = cv.move_aside
+
+        def held(path):
+            if path.endswith("x__ch02_intensity.pdf"):
+                raise PermissionError(13, "held open", path)
+            return real(path)
+        with mock.patch.object(cv, "move_aside", held):
+            failed, logs, pdfs = self.step(row)
+        self.assertEqual((failed["analyse"], pdfs.status), (1, "not-verified"), logs)
+        t = pd.read_csv(os.path.join(self.wd, "reports", "analysis_skipped.csv"))
+        self.assertIn("x__ch02_intensity.pdf", t[t.kind == "all"].reason.item())
+        failed, logs, pdfs = self.step(row)                                  # closed: the next run makes them
+        self.assertEqual((failed["analyse"], pdfs.status, "ch02" in pdfs.inputs), (0, "ok", False), logs)
+
     def test_an_error_leaves_no_ok_and_no_new_combined_pdf(self):
         self.step(self.image(3))
         combined = os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf")
@@ -465,6 +552,38 @@ class TestEarlierFigures(unittest.TestCase):
         self.step(self.image(2, status="FAILED_VERIFICATION"))
         self.assertEqual((self.figures("analysis"), self.figures("analysis_ALL")), ([], []))
         self.assertTrue(self.figures("analysis_ALL", "_superseded"))
+
+
+class TestCombinedOfTwoFolders(unittest.TestCase):
+    """Two folders with a series of one name, which is all digits; pandas read it as a number."""
+
+    def test_cover_and_rows_are_those_of_the_folder(self):
+        from pypdf import PdfReader
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = ta.base_cfg(tmp)
+            wd, rows, worked = cfg["work_dir"], [], []
+            for folder, label in (("2030_01_01_Ab_one", "construct ONE"), ("2031_12_31_Ab_two", "construct TWO")):
+                row = ta.row_for(tmp, "001", folder=folder, path=f"raw/{folder}.vsi",
+                                 chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+                ta.write_ome(row["out_tif"], np.zeros((1, 32, 48), dtype=np.uint16) + 7, "CYX", PhysicalSizeX=0.25,
+                             PhysicalSizeY=0.25)
+                os.makedirs(os.path.dirname(cv.record_path(row)))
+                with open(cv.record_path(row), "w", encoding="utf8") as fh:
+                    json.dump(dict(status="ok", source=row["path"], source_series=0, plane_sha256=[folder]), fh)
+                rows.append(row)
+                worked.append(dict(out_folder=folder, image="001", construct=label))
+            os.makedirs(os.path.join(wd, "reports"))
+            pd.DataFrame(worked).to_csv(os.path.join(wd, "reports", "worked_up_images.csv"), index=False)
+            core.write_catalog(wd, rows)
+            qa = os.path.join(wd, "reports", "qa_combined_pdfs.csv")
+            for opts in ({}, {}, dict(match="one", force=True)):
+                failed = cli.run_steps(core.ns(**opts), cfg, wd, ["analyse"], ta.VERSIONS, lambda *x, at=None: None)
+                self.assertEqual((failed["analyse"], failed["combine"]), (0, 0))
+                t = pd.read_csv(qa, dtype=str)
+                self.assertEqual(sorted(zip(t.out_folder, t["item"])), [(w["out_folder"], "001") for w in worked], opts)
+            for w in worked:
+                cover = PdfReader(os.path.join(tmp, w["out_folder"], "analysis_ALL", "001__analysis_ALL.pdf")).pages[0]
+                self.assertIn(w["construct"], cover.extract_text())
 
 
 if __name__ == "__main__":

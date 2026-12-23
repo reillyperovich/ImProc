@@ -63,16 +63,24 @@ _WHY = {
 }
 
 
+def conversion_status(row: dict) -> tuple:
+    """(status, record) of a series, as the tables of the run show them: those of the conversion record that names this
+    source and series (lmproc.convert.recorded_conversion; None without one); a record "ok" whose OME-TIFF is not there
+    gives (OUTPUT_MISSING, {})."""
+    status, rec = recorded_conversion(row)
+    if status == "ok" and not os.path.exists(nm.lp(row["out_tif"])):
+        return STATUS_OUTPUT_MISSING, {}
+    return status, rec
+
+
 def _load_reports(series: pd.DataFrame) -> list[dict]:
     """The conversion record of every series to convert, with its catalogue row under "_row". A record is used only for
-    the series that it names (lmproc.convert.recorded_conversion), and an "ok" only while the OME-TIFF is there: for
-    every other series the status says what is wrong and no value of the record gets into a table."""
+    the series that it names, and an "ok" only while the OME-TIFF is there (conversion_status): for every other series
+    the status says what is wrong and no value of the record gets into a table."""
     out = []
     for r in series[series.action == "convert"].itertuples():
         row = r._asdict()
-        status, rec = recorded_conversion(row)
-        if status == "ok" and not os.path.exists(nm.lp(row["out_tif"])):
-            status, rec = STATUS_OUTPUT_MISSING, {}
+        status, rec = conversion_status(row)
         out.append({**rec, "status": status or "NOT_RUN", **({"reason": _WHY[status]} if status in _WHY else {}),
                     "_row": row})
     return out
@@ -182,6 +190,25 @@ def _pixel_size_check_columns(chk) -> dict:
     return out
 
 
+# the columns of conversion_log.csv and of the worked_up_images tables, for a table without a row
+LOG_COLUMNS = ["out_folder", "image", "status", "source", "series", "ome_tiff", "output_MB", "uncompressed_MB",
+               "planes_identical_tifffile", "planes_identical_bioformats", "ome_xml_schema_valid", "second_decoder",
+               "second_decoder_reason", "source_check", "source_check_note", "original_metadata_annotations", "seconds",
+               *_pixel_size_check_columns(None), "status_reason"]
+WORKED_UP_COLUMNS = ["out_folder", "image", "file_class", "acquisition_date", "date_source", "source_relpath",
+                     "source_root", "source_series", "instrument", "construct", "construct_window", "naming_status",
+                     "size_xyzct", "dtype", "pixel_size_um", "z_step_um", "channels", "ome_tiff", "status", "n_png"]
+
+
+def output_now(row: dict, record: dict) -> str:
+    """The file of a conversion record where it is now ("" for a record without an output): the record holds the path of
+    the day of the conversion, and the archive can be on another drive or system since. What follows .../tif/ is the same."""
+    was = str(record.get("output") or "").replace("\\", "/")
+    if "/tif/" not in was:
+        return was
+    return os.path.join(os.path.dirname(row["out_tif"]), *was.rsplit("/tif/", 1)[1].split("/"))
+
+
 def _second_decoder_note(record: dict) -> str:
     """Why the second decoder did not compare the series, or what it noticed in a series that it found equal."""
     rec = (record.get("verification") or {}).get("second_decoder") or {}
@@ -217,7 +244,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         chk = d.get("source_check") or checks.get(r["path"]) or {}
         log_rows.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], status=d["status"], source=r["path"],
-            series=r["series"], ome_tiff=d.get("output", ""), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
+            series=r["series"], ome_tiff=output_now(r, d), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
             uncompressed_MB=round(d.get("uncompressed_bytes", 0) / 1e6, 2),
             planes_identical_tifffile=str(v.get("checks", {}).get("planes_identical", "")),
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
@@ -274,10 +301,11 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             naming_status=r.get("naming_status", ""), size_xyzct=f'{r["size_x"]}x{r["size_y"]}x{r["size_z"]}x{r["size_c"]}x{r["size_t"]}',
             dtype=r["pixel_type"], pixel_size_um=px, z_step_um=pz if pz == pz else "",
             channels="; ".join(f'{c.get("name")} [{c.get("role")}{"/" + c["colour"] if c.get("colour") else ""}]' for c in chans),
-            ome_tiff=os.path.relpath(d.get("output", r["out_tif"]), cfg["output_root"]) if d.get("output") else "",
+            ome_tiff=os.path.relpath(output_now(r, d), cfg["output_root"]) if d.get("output") else "",
             status=d["status"], n_png=n_png))
-    log_df = pd.DataFrame(log_rows)
-    wu_df = pd.DataFrame(wu).sort_values(["out_folder", "image"])
+    # a catalogue in which every series is held or skipped gives tables without a row, with their columns
+    log_df = pd.DataFrame(log_rows) if log_rows else pd.DataFrame(columns=LOG_COLUMNS)
+    wu_df = (pd.DataFrame(wu) if wu else pd.DataFrame(columns=WORKED_UP_COLUMNS)).sort_values(["out_folder", "image"])
     log_df.to_csv(os.path.join(rd, "conversion_log.csv"), index=False)
     # processed images = verified conversions only; the other rows keep the same columns in a second table
     wu_df[wu_df.status == "ok"].to_csv(os.path.join(rd, "worked_up_images.csv"), index=False)
@@ -311,7 +339,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
         if os.path.exists(src) and os.path.getsize(src) > 2:
-            pd.read_csv(src).to_csv(os.path.join(rd, name), index=False)
+            pd.read_csv(src, dtype=str, keep_default_na=False).to_csv(os.path.join(rd, name), index=False)   # 001 stays 001
         elif os.path.exists(src):
             open(os.path.join(rd, name), "w").close()
     def _rows(name):

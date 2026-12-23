@@ -93,6 +93,7 @@ def main(argv=None) -> int:
         print(f"check_sources: --out ({a.out}) must be the name of a file that ends in .csv", file=sys.stderr)
         return 2
     from lmproc.catalog import VENDOR_EXT
+    known = {*VENDOR_EXT, *complete.CHECKS}              # an .ets file that was named is checked by itself
     unread, rows = [], []
     for p in vendor_files(a.paths, unread):
         r = row(p)
@@ -101,7 +102,7 @@ def main(argv=None) -> int:
             word = {complete.INCOMPLETE: "INCOMPLETE", ERROR: ERROR}.get(r["outcome"], "WARNING")
             print(f"{word} {p}: {r['reason'] if word != 'WARNING' else r['warning']}")
         elif not a.counts and (r["reason"].startswith("none of its")         # a .vsi without any .ets file
-                               or r["ext"] not in VENDOR_EXT):               # a file that was named
+                               or r["ext"] not in known):                    # a file that was named
             print(f"NOT CHECKED {p}: {r['reason']}")
     for e in unread:
         print("ERROR a folder could not be listed" + ("" if a.counts else f": {e}"))
@@ -120,7 +121,7 @@ def main(argv=None) -> int:
         print(f"{ext}: {sum(1 for r in rows if r['ext'] == ext)} files: "
               + ", ".join(f"{n} {k}" for k, n in sorted(by[ext].items()) if n))
     bad = sum(1 for r in rows if r["outcome"] in (complete.INCOMPLETE, ERROR))
-    none = not any(r["ext"] in VENDOR_EXT for r in rows)
+    none = not any(r["ext"] in known for r in rows)
     if none:
         print("check_sources: NOT CHECKED: no vendor file found")
     else:

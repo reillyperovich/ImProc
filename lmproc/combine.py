@@ -43,8 +43,12 @@ Rules
     non-ok status with the reason; no input is dropped silently (an item with
     an unreadable input gets no new combined PDF).
   * Only verified items are combined: a series whose conversion.json or
-    __analysis.json records a status other than 'ok' gets status
-    'not-verified' and no new combined PDF.
+    __analysis.json records a status other than 'ok', or whose __analysis.json
+    names other planes than the conversion does now (the figures of an earlier
+    image), gets status 'not-verified' and no new combined PDF.
+  * Only the figures of the last analysis are combined: a figure of a kind that
+    `analyse` makes and that __analysis.json does not list is left out and named
+    in `detail` and in the log.
   Rows go to `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
@@ -71,6 +75,10 @@ GROUPS = [
     ("fast FLIM", re.compile(r"^flim_fastflim")),
 ]
 OTHER = "other"
+# The kinds that `analyse` writes under the name of a series (lmproc/analysis.py, spectral.py, flim.py). A file
+# <base>__<something else> was put there by somebody and is never moved or left out.
+PRODUCTS = re.compile(r"^(ch\d+_intensity|intensity_stats|[zt]_profile|rgb_histogram(_c\d+)?|spectral_windows|"
+                      r"emission_profile|flim_.+)$")
 # QA statuses that are not a failure of the combine step; every other status is counted as failed by lmproc.cli.
 # 'not-verified' (conversion or analysis status not ok: nothing combined) is counted by the analyse step that
 # recorded it; lmproc.cli counts it as a combine failure only for `--steps analyse --combine`, where no
@@ -85,6 +93,11 @@ def group_of(kind: str) -> tuple[int, str]:
         if rx.search(kind):
             return i, label
     return len(GROUPS), OTHER
+
+
+def is_product(kind: str) -> bool:
+    """True for a kind of figure or table that `analyse` writes itself (PRODUCTS)."""
+    return bool(PRODUCTS.match(kind))
 
 
 def item_bases(analysis_dir: str) -> list[str]:
@@ -196,21 +209,30 @@ def combined_dir_of(analysis_dir: str, name: str | None = None) -> str:
 
 
 def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bases: list[str] | None = None,
-                 force: bool = False, combine_code: str = "", out_dir: str | None = None) -> dict:
+                 force: bool = False, combine_code: str = "", out_dir: str | None = None,
+                 listed: list | None = None) -> dict:
     """Build `<out_dir>/<base>__analysis_ALL.pdf` (default out_dir: the
     'analysis_ALL' sibling of `analysis_dir`) from the item's PDFs in
-    `analysis_dir`. Returns one QA row."""
+    `analysis_dir`. `listed` = the files that <base>__analysis.json lists: a figure of a kind that `analyse` makes
+    (is_product) and that is not among them is of an earlier analysis (1.3.1 or before left those of a channel that
+    was gone); it is left out and named in `detail`. Without `listed` nothing is left out. Returns one QA row."""
     import tempfile
     from pypdf import PdfReader, PdfWriter
     meta = dict(meta or {})
     out_dir = out_dir or combined_dir_of(analysis_dir)
     out = os.path.join(out_dir, base + ALL_SUFFIX)
     inputs = item_inputs(analysis_dir, base, all_bases if all_bases is not None else item_bases(analysis_dir))
+    stems = None if listed is None else {os.path.splitext(f)[0] for f in listed}
+    old = [r["file"] for r in inputs
+           if stems is not None and is_product(r["kind"]) and os.path.splitext(r["file"])[0] not in stems]
+    inputs = [r for r in inputs if r["file"] not in old]
+    left_out = "" if not old else "not of the last analysis, left out: " + ", ".join(old)
     row = {"item": base, "out_folder": meta.get("out_folder", ""), "analysis_dir": analysis_dir,
            "n_inputs": len(inputs), "sum_input_pages": None, "combined_pages": None, "expected_pages": None,
            "status": "", "detail": "", "combined_pdf": out, "inputs": "; ".join(r["file"] for r in inputs)}
     if not inputs:
-        row.update(status="no-inputs", detail="no individual analysis PDF for this item")
+        row.update(status="no-inputs", detail="; ".join(filter(None, ["no individual analysis PDF for this item",
+                                                                      left_out])))
         return row
     readers, bad = [], []
     for r in inputs:
@@ -236,7 +258,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
             return row
         ok = row["combined_pages"] == total + 1
         row.update(status="up-to-date" if ok else "page-mismatch",
-                   detail="" if ok else f"combined has {row['combined_pages']} pages, expected {total + 1}")
+                   detail=left_out if ok else f"combined has {row['combined_pages']} pages, expected {total + 1}")
         return row
     # table of contents: page numbers in the combined file (cover = 1)
     toc, page = [], 2
@@ -300,7 +322,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
     row["combined_pages"] = n
     ok = n == total + 1
     row.update(status="ok" if ok else "page-mismatch",
-               detail="" if ok else f"combined has {n} pages, expected {total + 1}")
+               detail=left_out if ok else f"combined has {n} pages, expected {total + 1}")
     return row
 
 
@@ -353,8 +375,8 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
     wpath = os.path.join(rep, "worked_up_images.csv")
     worked = {}
     if os.path.exists(wpath):
-        wdf = pd.read_csv(wpath)
-        worked = {r["image"]: r for r in wdf.to_dict("records")}
+        wdf = pd.read_csv(wpath, dtype={"image": str, "out_folder": str})      # all-digit names stay text
+        worked = {(r["out_folder"], r["image"]): r for r in wdf.to_dict("records")}   # two folders can hold one name
     tree = versions.get("git_tree_lmproc", "")
     code = f"lmproc.combine, lmproc tree {tree[:12]}" + (f" = commit {tree_commits[tree][:12]}"
                                                         if tree_commits and tree in tree_commits else "")
@@ -364,7 +386,7 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             continue
         adir = an.analysis_dir(r, acfg)
         if adir not in bases_cache:
-            bases_cache[adir] = item_bases(adir)
+            bases_cache[adir] = [*item_bases(adir), *an.bases_beside(r)]
         aj = {}
         ajp = os.path.join(adir, r["out_base"] + "__analysis.json")
         if os.path.exists(ajp):
@@ -376,6 +398,8 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
         cst = _conversion_status(r)
         why = [f"{k} status {v}" for k, v in (("conversion", cst), ("analysis", aj.get("status") if aj else None))
                if v is not None and v != "ok"]
+        if not why and an.of_another_conversion(r, aj):
+            why = [f"analysis status {an.STATUS_OF_ANOTHER_CONVERSION}, run the step analyse"]
         if why:                                  # stale figures of an unverified series are never combined
             q = {c: None for c in QA_COLUMNS}
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,
@@ -383,21 +407,21 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             rows.append(q)
             log(f"combine {r['out_base']}: not-verified ({'; '.join(why)}); not combined")
             continue
-        meta = item_meta(r, worked.get(r["out_base"]), aj, tree_commits, organism_names)
+        meta = item_meta(r, worked.get((str(r["out_folder"]), str(r["out_base"]))), aj, tree_commits, organism_names)
         q = combine_item(adir, r["out_base"], meta, bases_cache[adir], force=force, combine_code=code,
-                         out_dir=combined_dir_of(adir, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR))
+                         out_dir=combined_dir_of(adir, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
+                         listed=an.listed_outputs(aj))
         rows.append(q)
+        if "left out" in (q.get("detail") or ""):
+            log(f"combine {r['out_base']}: {q['detail']}"[:1000])
         if q["status"] not in COMBINE_OK:
             log(f"combine {r['out_base']}: {q['status']} {q['detail']}"[:400])
     fp = os.path.join(rep, "qa_combined_pdfs.csv")
     new = pd.DataFrame(rows, columns=QA_COLUMNS)
-    if os.path.exists(fp) and os.path.getsize(fp) > 2:
-        try:
-            old = pd.read_csv(fp)
-            old = old[~old["item"].isin(set(new["item"]))]
-            new = pd.concat([old, new], ignore_index=True)
-        except pd.errors.EmptyDataError:
-            pass
+    from .cli import rows_to_keep
+    old = rows_to_keep(fp, "item", {(str(q.get("out_folder")), str(q["item"])) for q in rows})
+    if len(old):
+        new = pd.concat([old, new], ignore_index=True)
     new.to_csv(fp, index=False)
     st = pd.Series([q["status"] for q in rows]).value_counts().to_dict() if rows else {}
     log(f"combine: {len(rows)} items; status {st}; -> {fp}")

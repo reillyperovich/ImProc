@@ -913,7 +913,8 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         duplicate_of '<canonical .lif>::<image path>', series_pixel_sha256.
     Equal keys with DIFFERENT pixel hashes are kept and flagged
     (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
-    that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check.
+    that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check. So is
+    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED).
     """
     s = series.copy()
     for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
@@ -936,6 +937,12 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
             continue
         hashes = {}
         for i, r in g.iterrows():
+            if pd.isna(r.get("lif_index", 0)):         # probe_file gives it to tile 1 only: nothing to hash
+                tile = r.get("lif_tile", 0)
+                s.at[i, "duplicate_check"] = NOT_COMPARED + (
+                    f"tile {int(tile) + 1} of a tile scan; only tile 1 is compared" if pd.notna(tile) and tile > 0
+                    else "no LAS X entry was found for this series")
+                continue
             try:
                 hashes[i] = lif_block_sha256(r.path, r["name"], int(r.get("lif_index", 0) or 0))
                 n_hashed += 1
@@ -965,7 +972,11 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
         f"{int((s.duplicate_of.str.len() > 0).sum())} series in a second container")
-    n_open = int((s.duplicate_check != "").sum())
+    n_not = int(s.duplicate_check.str.startswith(NOT_COMPARED).sum())
+    n_open = int((s.duplicate_check != "").sum()) - n_not
+    if n_not:
+        log(f"  {n_not} series (tile 2 to N of a tile scan, or without a LAS X entry) not compared with those of another "
+            ".lif file (kept; column duplicate_check)")
     if n_open:
         log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
             "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
@@ -1272,6 +1283,9 @@ NODATE = "NODATE"
 # action of a series whose output files would have paths longer than naming.MAX_OUTPUT_PATH: it is not converted and is
 # listed in path_too_long.csv; the other series are converted (up to 1.3.1 one such series stopped the whole run)
 PATH_TOO_LONG = "hold:PATH_TOO_LONG"
+# duplicate_check of a series whose place in the .lif file is not known, so that nothing could be read and compared:
+# tile 2 to N of a LAS X tile scan (KNOWN_ISSUES 1), or an image that liffile does not name (lif_series_duplicates)
+NOT_COMPARED = "not compared (kept): "
 
 
 def _date_key(d) -> str:

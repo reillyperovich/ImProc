@@ -622,7 +622,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         names = [f"{f}/{b}" for f, b in zip(held.out_folder, held.out_base)]
         log(f"NOT CONVERTED: {len(held)} series would write output paths longer than {MAX_OUTPUT_PATH} characters (Windows "
             f"allows 260) and are held (path_too_long.csv); {how_to_shorten(int(held.max_path_len.max()), cfg['output_root'])}: "
-            + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+            + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+            + ". The series of these sessions that are converted already (with a shorter output_root: every series) get a new "
+            "folder too and are converted again; their files in the earlier folder stay and can be deleted")
         failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
@@ -888,7 +890,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     rep = os.path.join(wd, "reports")
     os.makedirs(rep, exist_ok=True)
     idx, skipped, missing = [], [], []
-    done = set()
+    done = set()                                  # the series whose rows of the three tables are made again
+    noted = set()                                 # the series whose figures stay: only a row "all" is made again
     n_ok = n_skip = n_fail = n_aside = 0
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -900,14 +903,14 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if cst is None:
             why = "not converted (no conversion.json)"
         elif cst == STATUS_RECORD_UNREADABLE:
-            why = "conversion.json unreadable"
+            why = f"conversion.json cannot be read (status {cst})"            # the word of the other tables
         elif cst != "ok":
             why = f"conversion not verified (status {cst})"
         elif not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
             why = "conversion recorded as ok but the OME-TIFF is missing"
         if why:
             skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
-            done.add(key)
+            (noted if cst == "ok" else done).add(key)            # an OME-TIFF that is away can come back
             if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
                 n, held = an.set_aside_products(r, acfg, combined=True)
                 n_aside += n
@@ -917,6 +920,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             continue
         if not a.force and an.already_analysed(r, acfg):
             n_skip += 1
+            noted.add(key)
             continue
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
@@ -960,6 +964,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
         old = rows_to_keep(fp, "series", done)
+        if name == "analysis_skipped.csv" and "kind" in old:
+            old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted).index)]
         (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")

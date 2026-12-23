@@ -209,12 +209,12 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertEqual(rec["status"], "identical", rec["reason"])
         self.assertEqual(len(reads), 6)                  # one slab per channel and time point (5 planes fit)
         self.assertIn("Deflate (1)", rec["filters"])
-        # with slabs of one chunk depth (2 planes): 3 reads per data set, still each chunk once
+        # with the smallest slabs, one row of chunks (2 planes, 4 rows): 3 x 2 reads per data set, still each chunk once
         reads.clear()
         with mock.patch.object(V, "IMS_SLAB_BYTES", 1), mock.patch.object(h5py.Dataset, "__getitem__", counting):
             rec = V.second_decode_ims(self.path, self.info, zct, bf)
         self.assertEqual(rec["status"], "identical", rec["reason"])
-        self.assertEqual(len(reads), 18)
+        self.assertEqual(len(reads), 36)
 
     def test_chunks_never_stored_are_counted(self):
         # only Z 0-1 of every channel is stored: the chunks of Z 2-4 read as zeros and agree with zero planes
@@ -242,11 +242,48 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertIsNone(rec["passed"])
         self.assertIn("other data types", rec["reason"])
 
-    def test_a_file_the_two_readers_cut_differently_is_not_compared(self):
+    def test_an_image_of_another_size_than_the_file_states_fails(self):
+        # Bio-Formats 8.0.0 takes X and Y from the last attribute of the file with these names: a second, smaller data
+        # set crops the first, without an error
         write_ims(self.path, self.data)
-        for change, words in (({"size_z": 4}, "do not cut the file alike"),
-                              ({"size_c": 2}, "do not cut the file alike"),
-                              ({"series": 1}, "Bio-Formats series 1"),
+        for change, words in (({"size_x": 4, "size_y": 3}, "a part of the image is not in the output (axis Y, X)"),
+                              ({"size_z": 4}, "a part of the image is not in the output (axis Z)"),
+                              ({"size_c": 2}, "a part of the image is not in the output (axis C)"),
+                              ({"size_t": 1}, "a part of the image is not in the output (axis T)"),
+                              ({"size_t": 3, "size_x": 6}, "a part of the image is not in the output (axis X)"),
+                              ({"size_x": 9}, "pixels that the file does not hold (axis X)")):
+            rec = V.second_decode_ims(self.path, dict(self.info, **change), self.zct, self.bf)
+            self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False), change)
+            self.assertIn(words, rec["reason"])
+            self.assertIn("do not cut the file alike", rec["reason"])
+            self.assertEqual((rec["n_mismatched"], rec["mismatched_planes"]), (0, []))
+
+    def test_time_points_that_were_planned_and_not_recorded_give_a_warning(self):
+        write_ims(self.path, self.data)
+        rec = V.second_decode_ims(self.path, dict(self.info, size_t=5), self.zct, self.bf)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("the output has 5 time points and the file holds 2", rec["warning"])
+        self.assertIn("the output has 5 time points and the file holds 2", rec["reason"])
+
+    def test_a_layer_of_chunks_larger_than_the_limit_is_read_in_bands(self):
+        write_ims(self.path, self.data, compression="gzip")                 # chunks (2, 4, 4), image (5, 6, 7)
+        reads, orig = [], h5py.Dataset.__getitem__
+
+        def counting(ds, key):
+            if isinstance(key, tuple):
+                reads.append(tuple(k.stop - k.start if k.start is not None else k.stop for k in key))
+            return orig(ds, key)
+        for limit, want in ((100, {(2, 4, 7), (2, 2, 7), (1, 4, 7), (1, 2, 7)}), (2 ** 20, {(5, 6, 7)})):
+            reads.clear()
+            with mock.patch.object(h5py.Dataset, "__getitem__", counting), mock.patch.object(V, "IMS_SLAB_BYTES", limit):
+                rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
+            self.assertEqual(rec["status"], "identical", rec["reason"])
+            self.assertEqual(set(reads), want)                              # whole chunks, each read once
+            self.assertEqual(len(reads), 6 * (6 if limit == 100 else 1))
+
+    def test_a_series_that_cannot_be_paired_is_not_compared(self):
+        write_ims(self.path, self.data)
+        for change, words in (({"series": 1}, "Bio-Formats series 1"),
                               ({"rgb_channel_count": 3}, "several samples per pixel")):
             info = dict(self.info, **change)
             rec = V.second_decode_ims(self.path, info, self.zct, self.bf)

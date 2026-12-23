@@ -409,6 +409,27 @@ class TestDedupeE(unittest.TestCase):
         self.assertEqual((t.duplicate_relation.unique().tolist(), len(t)), (["duplicate-check-not-done (kept)"], 3))
         self.assertTrue(t.reason.str.startswith("not done (kept): ").all())
 
+    def test_tiles_of_a_tile_scan_are_not_called_damaged(self):
+        """Tile 2 to N have no place in the .lif file (KNOWN_ISSUES 1): nothing is read, and the reason says so."""
+        a = os.path.join(self.R1, "mp", "P.lif")
+        b = os.path.join(self.R1, "backup_2029_11", "mp", "P.lif")
+        s = pd.DataFrame([dict(path=p, name="TileScan 1", ext=".lif", file_class="raw", action="convert", lif_entry=0,
+                               lif_tile=k if k < 3 else float("nan"), size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                               pixel_type="uint8", acquisition_date="2029-09-23T18:00:00",
+                               **(dict(lif_uuid="u", lif_index=0) if k == 0 else {})) for p in (a, b) for k in range(4)])
+        files = pd.DataFrame(dict(path=[a, b], root_priority=[0, 0]))
+        logs, read = [], []
+        with mock.patch.object(cat, "lif_block_sha256", lambda *x: read.append(x) or "h"):
+            out = cat.lif_series_duplicates(s, files, self.cfg, log=logs.append)
+        self.assertEqual((len(read), out.action.tolist()), (2, ["convert"] * 4 + ["skip:duplicate-series"] + ["convert"] * 3))
+        self.assertEqual(out.duplicate_check.tolist(), 2 * [
+            "", "not compared (kept): tile 2 of a tile scan; only tile 1 is compared",
+            "not compared (kept): tile 3 of a tile scan; only tile 1 is compared",
+            "not compared (kept): no LAS X entry was found for this series"])
+        text = "\n".join(logs)
+        self.assertEqual(("6 series (tile 2 to N of a tile scan" in text, "NOT done" in text, "cannot hash" in text),
+                         (True, False, False), text)
+
     def test_decoded_series_level(self):
         """cellSens copies with identical DECODED planes but different .ets bytes."""
         a = os.path.join(self.R1, "labdata2", "dec_19_2028", "slide1", "c_01.vsi")

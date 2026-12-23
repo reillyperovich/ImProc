@@ -584,6 +584,35 @@ def input_identity(row: dict) -> dict:
     }
 
 
+# what lmproc.combine and lmproc.tools.qa_full_run say of figures that were made from an earlier conversion
+STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
+
+
+def of_another_conversion(row: dict, record: dict) -> bool:
+    """True when <base>__analysis.json says that its figures were made from other planes than those of the conversion
+    record of this series now: the source was replaced, or the name was given to another image, and `analyse` has not run
+    since. False when one of the two holds no digest of the planes (then nothing shows it)."""
+    was = (record.get("inputs") or {}).get("plane_sha256_digest") if isinstance(record, dict) else None
+    now = input_identity(row)["plane_sha256_digest"]
+    return bool(was and now and was != now)
+
+
+def listed_outputs(record: dict):
+    """The names of the files that <base>__analysis.json lists; None when it holds no list."""
+    try:
+        return [os.path.basename(str(f).replace("\\", "/")) for f in record["outputs"]]
+    except (KeyError, TypeError):
+        return None
+
+
+def bases_beside(row: dict) -> list:
+    """The base names of the conversion records in the folder of this series (and its own): a file <base>__* belongs to
+    the longest of them that fits, so that those of X__DECON are not taken for files of X."""
+    meta, end = meta_dir_of(row), ".conversion.json"
+    found = [f[:-len(end)] for f in os.listdir(meta) if f.endswith(end)] if os.path.isdir(meta) else []
+    return [*found, str(row["out_base"])]
+
+
 def already_analysed(row: dict, acfg: dict) -> bool:
     p = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
     if not os.path.exists(p):
@@ -604,20 +633,25 @@ PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or tabl
 def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
     """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the outputs that
     <base>__analysis.json lists, each with the files of the same stem beside it (a figure is listed once and written as
-    .png, .pdf, .csv and .json), then that file; with `combined` the combined PDF too. The new run writes its own files
-    under the same names, but a figure of a channel that the image no longer has would stay beside them and go into the
-    combined PDF (lmproc/combine.py takes every <base>__*.pdf), and after an error the earlier "ok" would stay too
-    (KNOWN_ISSUES 60). Returns (number moved, [names that could not be moved])."""
-    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    .png, .pdf, .csv and .json); every other file under the name of the series whose kind is one that `analyse` makes
+    (1.3.1 or before left the figures of a channel that was gone, and no record lists them); then the record; with
+    `combined` the combined PDF too. The new run writes its own files under the same names, but a figure of a channel
+    that the image no longer has would stay beside them as a current one, and after an error the earlier "ok" would stay
+    too (KNOWN_ISSUES 60). Returns (number moved, [names that could not be moved])."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of, is_product
     from .convert import move_aside
+    from .naming import files_by_base
     folder, base = analysis_dir(row, acfg), row["out_base"]
     record = os.path.join(folder, base + "__analysis.json")
     try:
         with open(record, encoding="utf8") as fh:
-            names = [os.path.basename(str(f).replace("\\", "/")) for f in json.load(fh).get("outputs") or []]
-    except (OSError, ValueError, TypeError, AttributeError):
+            names = listed_outputs(json.load(fh)) or []
+    except (OSError, ValueError):
         names = []
-    stems = dict.fromkeys(os.path.splitext(f)[0] for f in names if f.startswith(base + "__"))
+    names = [f for f in names if f.startswith(base + "__")] + [
+        f for ext in PRODUCT_EXTS for f in files_by_base(folder, bases_beside(row), ext).get(str(base), ())
+        if is_product(os.path.splitext(f)[0][len(str(base)) + 2:])]
+    stems = dict.fromkeys(os.path.splitext(f)[0] for f in names)
     paths = [os.path.join(folder, stem + ext) for stem in stems for ext in PRODUCT_EXTS] + [record]
     if combined:
         paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
@@ -638,9 +672,7 @@ def write_failure(row: dict, acfg: dict, error: str, versions: dict) -> None:
     from .naming import files_by_base
     out_dir, base = analysis_dir(row, acfg), row["out_base"]
     os.makedirs(out_dir, exist_ok=True)
-    meta, end = meta_dir_of(row), ".conversion.json"
-    bases = [f[:-len(end)] for f in os.listdir(meta) if f.endswith(end)] if os.path.isdir(meta) else []
-    there = [f for ext in PRODUCT_EXTS for f in files_by_base(out_dir, [*bases, base], ext).get(base, ())
+    there = [f for ext in PRODUCT_EXTS for f in files_by_base(out_dir, bases_beside(row), ext).get(base, ())
              if f != base + "__analysis.json"]
     write_json(dict(status="FAILED", series=base, out_folder=row.get("out_folder"), errors=[error], n_outputs=len(there),
                     outputs=[os.path.join(out_dir, f) for f in there], software=versions),
