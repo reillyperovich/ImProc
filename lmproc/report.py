@@ -181,6 +181,12 @@ def _pixel_size_check_columns(chk) -> dict:
     return out
 
 
+def _second_decoder_note(record: dict) -> str:
+    """Why the second decoder did not compare the series, or what it noticed in a series that it found equal."""
+    rec = (record.get("verification") or {}).get("second_decoder") or {}
+    return rec.get("reason") or rec.get("warning") or ""
+
+
 def source_checks(wd: str) -> dict:
     """{path: row} of <work_dir>/source_checks.csv: what the last `convert` found for each source file; {} without it."""
     fp = os.path.join(wd, "source_checks.csv")
@@ -216,7 +222,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
             second_decoder="" if d["status"] == "NOT_RUN" or d["status"] in _WHY else second_decode_status(d),
-            second_decoder_reason=(v.get("second_decoder") or {}).get("reason", ""),
+            second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
             source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),

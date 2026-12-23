@@ -318,6 +318,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         # the second decoder began to read this image and could not: worth a look, no failure
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: not compared by the second decoder: "
                             f"{second.get('reason')}")
+                    if ok and second.get("warning"):
+                        log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")
                 except _Stop:
                     raise
                 except Exception as e:

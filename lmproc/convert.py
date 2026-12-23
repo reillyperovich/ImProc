@@ -811,8 +811,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         ver["bioformats_readback"] = ver_bf
         ver["ome_xml_schema_valid"] = xml_valid
         ver["ome_xml_write_check"] = write_check
-        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give
-        # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
+        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py): every
+        # plane must give the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
         # recorded as "not compared" with the reason; that neither passes nor fails. A disagreement fails the
         # conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
@@ -1098,8 +1098,8 @@ RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-25
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
-# is "not compared" passes when every other check passes: the second decode exists for .lif and .nd2 only, and
-# can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
+# is "not compared" passes when every other check passes: the second decode exists for .lif, .nd2 and .ims only,
+# and can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
 SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
 SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
 

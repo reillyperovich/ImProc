@@ -158,7 +158,7 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
     from .bf import bf_version
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
-                      ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("jpype", "jpype"),
+                      ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("h5py", "h5py"), ("jpype", "jpype"),
                       ("pandas", "pandas"), ("zarr", "zarr")):
         try:
             m = __import__(mod)

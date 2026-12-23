@@ -61,9 +61,10 @@ FUNCTIONS (inputs, outputs, parameters)
     second_decode_ims(path, info, zct, bf_hashes, h5=None) -> record
     ims_layout(h5, info) -> (layout, reason)
     ims_chunks_not_stored(dataset, region) -> (not stored, in region)
-        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, and for a Nikon .nd2
-        (since 1.2.0), the nd2 package, which share no code with Bio-Formats (see READERS below), decode
-        every plane again (one at a time) and each must give the SHA-256 that Bio-Formats gave. Record
+        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, for a Nikon .nd2 (since
+        1.2.0) the nd2 package, and for an Imaris .ims (since after 1.3.1) h5py, which share no code with
+        Bio-Formats (see READERS below), decode every plane again and each must give the SHA-256 that Bio-Formats
+        gave. Record
         {"decoder", "status" ("identical" | "MISMATCH" | "not compared"), "passed" (True | False | None),
         "reason", ...}; any other format, an image or series that the second decoder does not give as the same
         planes, or enabled=False is "not compared" (passed None). `convert` fails on "MISMATCH";
@@ -703,7 +704,7 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 # each frame's offset); it is by the author of tifffile and carries adapted copies of some tifffile helpers. nd2 is
 # pure Python as well (its own parse of the chunk map; raw or inflated bytes of each frame). A misreading of the
 # format that both decoders make is not found. What the readers share: the module docstring, READERS.
-SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2"}   # file extension -> library; other formats: "not compared"
+SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2", ".ims": "h5py"}   # file extension -> library; other formats: "not compared"
 BF_NUMPY_DTYPES = {"uint8": "uint8", "int8": "int8", "uint16": "uint16", "int16": "int16", "uint32": "uint32",
                    "int32": "int32", "float": "float32", "double": "float64"}
 
@@ -1075,7 +1076,7 @@ def _open_ims(path: str):
         import hdf5plugin  # noqa: F401  (registers LZ4 32004 and other filters with HDF5)
     except ImportError:
         pass
-    return h5py.File(path, "r")
+    return h5py.File(path, "r", locking=False)      # read only: no lock on a source file or on a network folder
 
 
 def _ims_text(attrs, key):
@@ -1353,7 +1354,8 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
                          n_series: int | None = None) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
-    for a .nd2 source (since 1.2.0); for any other format, or when switched off by the configuration
+    for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
+    file does not hold every block of the image, because both readers then agree on zeros); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
     comparison (passed None)."""
     ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
@@ -1367,6 +1369,13 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                 "reason": "switched off by the configuration (second_decoder.enabled: false)"}
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes)
+    if ext == ".ims":
+        rec = second_decode_ims(path, info, zct, bf_hashes)
+        if rec.get("chunks_not_stored"):
+            rec["warning"] = (f"{rec['chunks_not_stored']:,} of the {rec['chunks_in_planes']:,} blocks of the image are not "
+                              "stored in the .ims: every reader gives zeros for them. They can be black pixels that "
+                              "were left out, or data that were never written")
+        return rec
     return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence, n_series=n_series)
 
 

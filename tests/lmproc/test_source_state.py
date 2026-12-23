@@ -351,6 +351,17 @@ class TestSecondDecoderThatCannotRead(SourceCase):
             if n:
                 self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: not compared by the second decoder: {why['reason']}")
 
+    def test_a_warning_of_the_second_decoder_is_in_the_log_and_in_the_table(self):
+        """.ims: blocks that the file never stored are zeros for both readers, so the comparison passes."""
+        from lmproc import report as rp
+        got = {"status": "identical", "passed": True, "reason": "", "warning": "4 of the 90 blocks are not stored"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):
+            failed, logs, root = self.run_convert()
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual((failed, len(said)), (0, 3), logs)
+        self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: 4 of the 90 blocks are not stored")
+        self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), got["warning"])
+
 
 class TestReplacedSource(SourceCase):
     """Issue 55: up to 1.3.0 a re-run compared only the output with its record."""

@@ -305,6 +305,29 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertIn("29 Bio-Formats digest(s)", rec["reason"])
 
 
+    def test_the_check_of_convert_uses_it_and_can_be_switched_off(self):
+        write_ims(self.path, self.data)
+        for ext in (".ims", ".IMS", None):                       # the column ext of the catalogue, or the file name
+            rec = V.second_decoder_check(self.path, ext, self.info, self.zct, self.bf)
+            self.assertEqual((rec["status"], rec["passed"]), ("identical", True), rec)
+            self.assertNotIn("warning", rec)
+        rec = V.second_decoder_check(self.path, ".ims", self.info, self.zct, self.bf, enabled=False)
+        self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "h5py"))
+        self.assertIn(".ims: h5py", V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)["reason"])
+
+    def test_blocks_that_were_never_stored_give_a_warning(self):
+        """Both readers give zeros for them, so the comparison passes: the record must say that the data are not there."""
+        part = self.data.copy()
+        part[:, :, 2:] = 0
+        write_ims(self.path, part, stored=(slice(0, 2), slice(None), slice(None)))
+        bf = [sha(part[t, c, z]) for z, c, t in self.zct]
+        rec = V.second_decoder_check(self.path, ".ims", self.info, self.zct, bf)
+        self.assertEqual((rec["status"], rec["passed"]), ("identical", True), rec)
+        self.assertGreater(rec["chunks_not_stored"], 0)
+        self.assertIn(f"{rec['chunks_not_stored']} of the {rec['chunks_in_planes']} blocks of the image are not stored",
+                      rec["warning"])
+
+
 class SecondDecodeImsWithoutAFile(unittest.TestCase):
     """The parts that need no HDF5 file: h5py missing, and a decode error after a disagreement."""
 

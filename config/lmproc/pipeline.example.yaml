@@ -76,8 +76,8 @@ tiff:
   tile_above: 2048
   bigtiff_above_gb: 3.5 # BigTIFF when the uncompressed series exceeds this
 
-# Second decode of the source during convert: for a Leica .lif, liffile, and for a Nikon .nd2, nd2 (neither has
-# code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
+# Second decode of the source during convert: for a Leica .lif, liffile, for a Nikon .nd2, nd2, and for an Imaris .ims,
+# h5py (none has code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
 # gave; a difference fails the conversion. Other formats are recorded as "not compared". false switches it off;
 # every conversion record then says so.
 second_decoder:
