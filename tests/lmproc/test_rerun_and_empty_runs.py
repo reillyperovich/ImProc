@@ -178,7 +178,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
         self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_SOURCE_CHANGED)
 
 
-class TestVerifyOfAFolderWithANotAcceptedOutput(TestNotAcceptedOutputIsNotShownAsConverted):
+class TestVerifyOfAFolderWithANotAcceptedOutput(Case):
     """`python -m improc verify` on the output folder, with the manifests that each run of the command line writes."""
 
     def run_as_the_command_line(self, name, **kw):
@@ -207,7 +207,7 @@ class TestVerifyOfAFolderWithANotAcceptedOutput(TestNotAcceptedOutputIsNotShownA
                 _, _, root = self.run_as_the_command_line(name)
                 self.assertEqual(self.verify(root)[0], 0)
                 if name == "output":
-                    self.change_output(root)
+                    TestNotAcceptedOutputIsNotShownAsConverted.change_output(self, root)
                     code, text = self.verify(root)
                     self.assertEqual((code, self.lines(text)), (1, ["CHANGED 2030_01_01_Ab_test/tif/b_01.ome.tif"]), text)
                 else:
