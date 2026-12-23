@@ -7,9 +7,9 @@ Read this first. Last updated 2026-12-22.
 1. `lmproc` 1.3.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
-   `python -m lmproc.tools.crosscheck_lif`.
+   `python -m lmproc.tools.crosscheck_lif`. After 1.3.0, not released yet: `python -m lmproc.tools.check_sources`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
-   `convert`, `jobs` (the worker processes of `convert`), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
+   `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`, and `tools/`.
 3. `lmproc.qc` 1.3.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
@@ -17,8 +17,8 @@ Read this first. Last updated 2026-12-22.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 601 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped where symbolic links cannot be made): 510 for the core package and 90 for `lmproc.qc`.
+5. Tests: 638 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped where symbolic links cannot be made): 548 for the core package and 90 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -47,6 +47,8 @@ Read this first. Last updated 2026-12-22.
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 15 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
+   | `test_complete` | 18 | the check for incomplete source files, on small files built by the test and cut at every length, and the command `check_sources` |
+   | `test_source_state` | 19 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_collect_versions` | 22 | the commit and the check for local changes that a run records: slow or failing git, no index lock, line endings |
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |

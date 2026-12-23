@@ -1,0 +1,380 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""Is a source file complete? A check of the file itself, without Bio-Formats and without Java (after 1.3.0).
+
+Purpose
+    Bio-Formats can return zeros for the bytes that a file does not hold, instead of an error. `convert` compares its
+    OME-TIFF with that reading, so a source file that was cut short (a copy or a download that stopped) was converted
+    with status "ok" and wrong planes (KNOWN_ISSUES 54). This module asks the file itself, before it is converted.
+
+What is checked
+    1. The numbers that the file holds about itself (function CHECKS[extension]): where its last data end, against
+       the size of the file, and whether a block stands where the file says that one stands.
+         .lif   the chain of blocks: each block gives its own length and that of its pixel data; and that every memory
+                block with pixel data that the XML text names is there;
+         .lsm   the chain of image file directories, and the offset and length of every strip or tile;
+         .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
+                subblock in the directory, and the lengths of those that stand last in the file;
+         .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
+                chain of chunks from the first byte to the last;
+         .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths.
+       A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
+       .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
+       (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
+    2. The bytes at the end of the file, for every format: a long run of zeros (ZERO_RUN bytes or more) is what a copy
+       leaves that reserved the whole size and then stopped. The outcome is then "ends in zeros", with a warning,
+       and never "incomplete", because a complete file can end with black pixels and nothing in the file tells the
+       two apart. Zeros behind everything that check 1 read, such as the empty places that a .czi keeps for
+       attachments, do not count.
+
+What is not checked
+    Damage in the middle of a file, and pixel values. .oib, .oir, .oif and .ims have no check of kind 1: Bio-Formats
+    refused every damaged .oib and .ims in the tests or gave the right planes.
+    A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
+
+Result (check)
+    {"outcome": "complete" | "ends in zeros" | "not closed" | "incomplete" | "not checked", "reason": text (of
+     check 1), "missing_bytes": int or None, "zero_bytes_at_end": int, "warning": text or ""}
+    Only "incomplete" is refused. TO_LOOK_AT are the outcomes with which a series is converted and gets the status
+    "ok" although planes can be missing; the log, the tables and the summary name them.
+
+Inputs, outputs, dependencies
+    Reads a few small parts of the file and writes nothing. Python standard library only.
+
+Layouts
+    .lif, .czi (ZISRAW), .nd2 (chunk map) and .ets as read by liffile, czifile, nd2 and Bio-Formats; TIFF 6.0 for .lsm.
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import glob
+import os
+import re
+import struct
+
+ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
+ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
+LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
+MOST_CHUNKS = 200_000                 # .nd2 without an index: chunks followed before the check gives up
+
+MEMORY = re.compile(r"<Memory\b[^>]*>")                       # .lif: <Memory Size="..." MemoryBlockID="MemBlock_..."/>
+ATTRIBUTE = re.compile(r'(\w+)="([^"]*)"')
+
+COMPLETE, INCOMPLETE, NOT_CHECKED = "complete", "incomplete", "not checked"
+ENDS_IN_ZEROS, NOT_CLOSED = TO_LOOK_AT = "ends in zeros", "not closed"
+
+
+class Incomplete(Exception):
+    """The file does not hold what it says it holds. missing: bytes past its end, None when not known."""
+
+    def __init__(self, reason: str, missing: int | None = None):
+        super().__init__(reason)
+        self.missing = missing
+
+
+class NotClosed(Exception):
+    """Every part of the file is whole, but the program that recorded it did not finish it."""
+
+
+class Unknown(Exception):
+    """A structure that this module does not know: the file is not checked."""
+
+
+def _read(f, at: int, n: int, size: int, what: str) -> bytes:
+    """n bytes at position `at`; Incomplete when the file ends before."""
+    if at < 0:
+        raise Unknown(f"{what}: position {at}")
+    if at + n > size:
+        raise Incomplete(f"{what} should stand at byte {at:,}, the file has {size:,} bytes", at + n - size)
+    f.seek(at)
+    b = f.read(n)
+    if len(b) != n:
+        raise Unknown(f"{what}: {len(b)} of {n} bytes could be read")
+    return b
+
+
+def check_lif(f, size: int) -> tuple:
+    """Leica .lif: blocks from the first byte to the last. Each block: int32 0x70, int32 length, then that many bytes
+    (0x2A ...). The first holds the XML text; each of the others is a memory block: 0x2A, the length of its pixel data
+    (int64, in old files int32), 0x2A, int32 number of characters, name; the pixel data follow the block. The XML
+    text names the memory blocks with their sizes, so a file that ends between two blocks is found too."""
+    at, n, text, names = 0, 0, b"", set()
+    while at < size:
+        what = f"block {n + 1}"
+        if size - at < 8 and n:
+            raise Incomplete(f"the file ends inside the head of {what}")
+        tag, length = struct.unpack("<ii", _read(f, at, 8, size, what))
+        if tag != 0x70 or length < 1:
+            if n == 0:
+                raise Unknown("the first block is not that of a .lif file")
+            raise Incomplete(f"no block stands at byte {at:,}, where {what} should begin")
+        at += 8
+        if n == 0:
+            if _read(f, at, 1, size, what) != b"\x2a":
+                raise Unknown("the first block is not that of a .lif file")
+            if at + length > size:
+                raise Incomplete("the file ends inside its XML text", at + length - size)
+            text = _read(f, at, length, size, what)[5:]
+            at += length
+        else:
+            b = _read(f, at, length, size, what)
+            if b[0] != 0x2A or length < 10:
+                raise Incomplete(f"{what} at byte {at - 8:,} is not a memory block")
+            if b[9:10] == b"\x2a":
+                data, name = struct.unpack("<q", b[1:9])[0], b[14:]
+            elif b[5:6] == b"\x2a":
+                data, name = struct.unpack("<i", b[1:5])[0], b[10:]
+            else:
+                raise Unknown(f"{what} has a head that is not known")
+            if data < 0:
+                raise Unknown(f"{what} has a negative length")
+            at += length
+            name = name.decode("utf-16-le", "replace").rstrip("\0")
+            names.add(name)
+            if at + data > size:
+                raise Incomplete(f"the pixel data of {name} (block {n + 1}) end at byte {at + data:,}, the file has "
+                                 f"{size:,} bytes", at + data - size)
+            at += data
+        n += 1
+    if n == 0:
+        raise Incomplete("the file is empty")
+    gone = {}
+    for tag in MEMORY.findall(text.decode("utf-16-le", "replace")):
+        a = dict(ATTRIBUTE.findall(tag))
+        if a.get("Size", "").isdigit() and int(a["Size"]) and a.get("MemoryBlockID") and a["MemoryBlockID"] not in names:
+            gone[a["MemoryBlockID"]] = int(a["Size"])
+    if gone:
+        first = next(iter(gone))
+        raise Incomplete(f"{len(gone)} memory block(s) with pixel data that the XML text names are not in the file, the "
+                         f"first is {first} ({gone[first]:,} bytes)", sum(gone.values()))
+    return f"{n} blocks, the last one ends at the end of the file", size
+
+
+def check_lsm(f, size: int) -> tuple:
+    """Zeiss .lsm (a classic little-endian TIFF): every image file directory of the chain, and every strip or tile that
+    they name. The lengths of compressed strips are not used: .lsm files hold the lengths before compression there."""
+    if size >= 2 ** 32:
+        raise Unknown("4 GiB or larger: a .lsm holds its positions in 32 bits")
+    if _read(f, 0, 4, size, "the TIFF header") != b"II*\0":
+        raise Unknown("not a classic little-endian TIFF")
+    head = _read(f, 0, 8, size, "the TIFF header")
+    at, n, seen, end = struct.unpack("<I", head[4:])[0], 0, set(), 0
+    kinds = {3: ("H", 2), 4: ("I", 4)}
+
+    def values(entry):
+        typ, count = struct.unpack("<HI", entry[2:8])
+        if typ not in kinds:
+            raise Unknown(f"a strip table of TIFF type {typ}")
+        code, width = kinds[typ]
+        raw = entry[8:8 + width * count] if width * count <= 4 else \
+            _read(f, struct.unpack("<I", entry[8:])[0], width * count, size, f"a strip table of image {n + 1}")
+        return struct.unpack(f"<{count}{code}", raw)
+
+    while at:
+        if at in seen:
+            raise Unknown("the image file directories form a loop")
+        seen.add(at)
+        k = struct.unpack("<H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
+        if k == 0:
+            raise Incomplete(f"image file directory {n + 1} at byte {at:,} is empty")
+        b = _read(f, at + 2, 12 * k + 4, size, f"image file directory {n + 1}")
+        tags = {struct.unpack("<H", b[12 * i:12 * i + 2])[0]: b[12 * i:12 * i + 12] for i in range(k)}
+        compression = values(tags[259])[0] if 259 in tags else 1
+        for offsets, lengths in ((273, 279), (324, 325)):
+            if offsets not in tags:
+                continue
+            pos = values(tags[offsets])
+            cnt = values(tags[lengths]) if lengths in tags and compression == 1 else (1,) * len(pos)
+            for p, c in zip(pos, cnt):
+                if p + c > size:
+                    raise Incomplete(f"the pixel data of image {n + 1} end at byte {p + c:,}, the file has {size:,} bytes",
+                                     p + c - size)
+                end = max(end, p + c)
+        at = struct.unpack("<I", b[-4:])[0]
+        n += 1
+    return f"{n} images, the last pixel data end at byte {end:,}", end
+
+
+def check_czi(f, size: int) -> tuple:
+    """Zeiss .czi (ZISRAW): segments with a head of 32 bytes (16 bytes name, int64 allocated, int64 used). The file
+    header names the positions of the subblock directory and of the metadata; the directory those of all subblocks."""
+    if _read(f, 0, 10, size, "the file header") != b"ZISRAWFILE":
+        raise Unknown("the file does not begin with a ZISRAWFILE segment")
+    head = _read(f, 0, 32 + 80, size, "the file header")
+    # major, minor, 2 reserved (int32), primary GUID, file GUID (16 bytes each), file part (int32), directory (int64),
+    # metadata (int64), update pending (int32), attachment directory (int64)
+    part, directory, metadata = struct.unpack("<iqq", head[32 + 48:32 + 68])
+
+    def segment(pos, name, what):
+        b = _read(f, pos, 32, size, what)
+        if not b.startswith(name):
+            raise Incomplete(f"{what} does not stand at byte {pos:,}, where the file names it")
+        used = struct.unpack("<q", b[24:])[0]
+        if used > 0 and pos + 32 + used > size:
+            raise Incomplete(f"{what} ends at byte {pos + 32 + used:,}, the file has {size:,} bytes", pos + 32 + used - size)
+        return used
+
+    if not directory:
+        raise Unknown("the file header names no subblock directory")
+    used = segment(directory, b"ZISRAWDIRECTORY", "the subblock directory")
+    end = 0
+    if metadata:
+        segment(metadata, b"ZISRAWMETADATA", "the metadata")          # 256 bytes, then the XML text
+        end = metadata + 32 + 256 + struct.unpack("<i", _read(f, metadata + 32, 4, size, "the metadata"))[0]
+        if end > size:
+            raise Incomplete(f"the metadata end at byte {end:,}, the file has {size:,} bytes", end - size)
+    count = struct.unpack("<i", _read(f, directory + 32, 4, size, "the subblock directory"))[0]
+    if count < 0 or used < 128:
+        raise Unknown("a subblock directory that is not known")
+    b = _read(f, directory + 32 + 128, used - 128, size, "the subblock directory")
+    at, positions = 0, []
+    for _ in range(count):
+        if b[at:at + 2] == b"\0\0":
+            raise Incomplete("the subblock directory has an empty entry")
+        if b[at:at + 2] != b"DV" or at + 32 > len(b):
+            raise Unknown("a directory entry that is not known")
+        pos, file_part = struct.unpack("<qi", b[at + 6:at + 18])
+        dims = struct.unpack("<i", b[at + 28:at + 32])[0]
+        if file_part == part:                      # a subblock of another file of a multi-file .czi is not here
+            positions.append(pos)
+        at += 32 + 20 * dims
+    end = max(end, directory + 32 + 128 + at)
+    positions.sort()
+    for pos in positions[-LAST_BLOCKS:]:
+        end = max(end, pos + 32 + segment(pos, b"ZISRAWSUBBLOCK", "a subblock with pixel data"))
+    return f"{count} subblocks, the directory and the metadata stand where the file names them", end
+
+
+def check_nd2(f, size: int) -> tuple:
+    """Nikon .nd2 (since NIS-Elements 3): the last 40 bytes are a signature of 32 bytes and the position of the chunk
+    map, a chunk like any other (int32 0x0ABECEDA, ...). Older .nd2 files (JPEG 2000) are built differently."""
+    if _read(f, 0, 4, size, "the file header") != b"\xda\xce\xbe\x0a":
+        raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
+    end = _read(f, size - 40, 40, size, "the chunk map signature")
+    if not end.startswith(b"ND2 CHUNK MAP SIGNATURE"):
+        images = nd2_chain(f, size)
+        raise NotClosed("the file has no index of its contents (chunk map): the program that recorded it did not finish it, "
+                        f"or a copy stopped between two images. The {images} image blocks in it are whole; the file does not say "
+                        "whether more are missing")
+    pos = struct.unpack("<q", end[32:])[0]
+    if _read(f, pos, 4, size, "the chunk map") != b"\xda\xce\xbe\x0a":
+        raise Incomplete(f"no chunk map stands at byte {pos:,}, where the file names it")
+    return "the chunk map stands where the end of the file names it", size
+
+
+def nd2_chain(f, size: int) -> int:
+    """Follow the chunks of an .nd2 from the first one: int32 0x0ABECEDA, int32 length of the name, int64 length of the
+    data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images.
+    Incomplete: the file ends inside a chunk, there is none where the next should begin, or the index was written (its
+    chunk is there) and its signature is gone."""
+    at, n, images = 0, 0, 0
+    while at < size:
+        b = _read(f, at, min(48, size - at), size, f"chunk {n + 1}")
+        if b[:4] != b"\xda\xce\xbe\x0a" and at % 4096 and (len(b) == 48 or not any(b)):
+            at += -at % 4096                              # the space up to the next chunk
+            continue
+        if b[:4] != b"\xda\xce\xbe\x0a" or len(b) < 48:
+            raise Incomplete(f"the file does not end with its index (chunk map), and no chunk stands at byte {at:,}")
+        name, data = struct.unpack("<Iq", b[4:16])
+        if data < 0:
+            raise Unknown(f"chunk {n + 1} has a negative length")
+        at += 16 + name + data
+        n += 1
+        if at > size:
+            what = b[16:].split(b"!")[0].decode("ascii", "replace")
+            raise Incomplete(f"{what} (chunk {n}) ends at byte {at:,}, the file has {size:,} bytes", at - size)
+        if b[16:].startswith(b"ND2 FILEMAP SIGNATURE"):
+            raise Incomplete("the index of the file (chunk map) is damaged")
+        images += b[16:].startswith(b"ImageDataSeq|")
+        if n > MOST_CHUNKS:
+            raise Unknown(f"no index (chunk map), and more than {MOST_CHUNKS:,} chunks")
+    if not images:
+        raise Incomplete("the file ends before its first image")
+    return images
+
+
+def check_ets(f, size: int) -> tuple:
+    """Olympus/Evident .ets (the pixels of a .vsi): a head that names a table with the position and length of each tile."""
+    if _read(f, 0, 4, size, "the file header") != b"SIS\0":
+        raise Unknown("not an .ets file")
+    b = _read(f, 0, 48, size, "the file header")
+    ndim = struct.unpack("<i", b[12:16])[0]
+    table, count = struct.unpack("<qi", b[32:44])
+    if not 0 < ndim < 32 or count < 0:
+        raise Unknown("an .ets header that is not known")
+    row = 4 + 4 * ndim + 8 + 4 + 4
+    b = _read(f, table, row * count, size, "the table of the tiles")
+    end = table + row * count
+    for i in range(count):
+        pos, n = struct.unpack("<qi", b[row * i + 4 + 4 * ndim:row * i + 16 + 4 * ndim])
+        if pos <= 0 or n < 0:
+            raise Incomplete(f"tile {i + 1} of {count} has no position in the table of the tiles")
+        if pos + n > size:
+            raise Incomplete(f"tile {i + 1} of {count} ends at byte {pos + n:,}, the file has {size:,} bytes", pos + n - size)
+        end = max(end, pos + n)
+    return f"{count} tiles, the last data end at byte {end:,}", end
+
+
+# extension -> check(open file, size): returns (text for "reason", position at which the last data end that the file
+# names), or raises Incomplete or Unknown
+CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets}
+
+
+def zero_run(f, size: int, limit: int = ZERO_LIMIT) -> int:
+    """Number of zero bytes at the end of the file (counted up to `limit`)."""
+    n, step = 0, 4096
+    while n < min(size, limit):
+        k = min(step, size - n)
+        f.seek(size - n - k)
+        b = f.read(k)
+        s = b.rstrip(b"\0")
+        n += len(b) - len(s)
+        if s or not b:
+            break
+        step = min(step * 4, 2 ** 20)
+    return min(n, limit)
+
+
+def check_open(f, size: int, ext: str) -> dict:
+    """check() for an open binary file of `size` bytes."""
+    rec = {"outcome": NOT_CHECKED, "reason": "", "missing_bytes": None, "zero_bytes_at_end": 0, "warning": ""}
+    fn, end = CHECKS.get(ext), size
+    if fn is None:
+        rec["reason"] = f"no check for {ext or 'files without an extension'}"
+    else:
+        try:
+            reason, end = fn(f, size)
+            rec.update(outcome=COMPLETE, reason=reason)
+        except Incomplete as e:
+            rec.update(outcome=INCOMPLETE, reason=str(e), missing_bytes=e.missing)
+        except NotClosed as e:
+            rec.update(outcome=NOT_CLOSED, reason=str(e), warning=str(e))
+        except (Unknown, struct.error, ValueError, OverflowError, MemoryError) as e:
+            rec.update(outcome=NOT_CHECKED, reason=f"structure not known: {e}")
+    rec["zero_bytes_at_end"] = z = zero_run(f, size)
+    if rec["outcome"] != INCOMPLETE and end - (size - z) >= ZERO_RUN:          # zeros that lie inside the data
+        rec["outcome"] = ENDS_IN_ZEROS
+        rec["warning"] = (f"the last {'' if z < ZERO_LIMIT else 'more than '}{z:,} bytes of the file are zero. They can be black "
+                          "pixels, or the unfilled end of a copy that stopped")
+    return rec
+
+
+def pixel_files(path: str) -> list:
+    """The .ets files of a .vsi (folder _<name>_/stack*/); [] for every other file."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    if ext.lower() != ".vsi":
+        return []
+    d = os.path.join(os.path.dirname(path), f"_{stem}_")
+    return sorted(glob.glob(os.path.join(glob.escape(d), "stack*", "*.ets")))
+
+
+def check(path: str) -> dict:
+    """Check the source file `path` (for a .vsi: its .ets files). See the module text for the result; "file" names the
+    file that the result is about."""
+    results = []
+    for p in pixel_files(path) or [path]:
+        size = os.path.getsize(p)
+        with open(p, "rb") as f:
+            results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
+    order = (INCOMPLETE, *TO_LOOK_AT, NOT_CHECKED, COMPLETE)     # the worst result stands for the source
+    return min(results, key=lambda r: order.index(r["outcome"]))

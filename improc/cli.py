@@ -200,7 +200,9 @@ def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], 
 
 
 _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
-_FAILED, _GOOD = ".FAILED.ome.tif", ".ome.tif"      # LmProc convert: a file that failed a check, and one that passed
+# LmProc convert: a file that failed a check is tif/_failed/<base>.ome.tif (up to 1.3.0 tif/<base>.FAILED.ome.tif), one
+# that passed tif/<base>.ome.tif
+_FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
 
 
@@ -252,12 +254,12 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     name, decide between equal values.
 
     One file is replaced by a file of another name: LmProc `convert` writes a series that fails a check as
-    tif/<base>.FAILED.ome.tif, and the run that converts it again moves that file to `_superseded/`. It is left
-    out like every other replaced file when all of this holds: it is gone from its place; its own manifest shows
-    that it is the failed conversion of <base> (it lists the record meta/<base>.conversion.json and none for
-    "<base>.FAILED", which a source of that name would have); and a NEWER manifest lists tif/<base>.ome.tif, which
-    is then checked against its own entry. In every other case the entry is returned, so a file that nothing
-    replaced is still found missing.
+    tif/_failed/<base>.ome.tif (up to 1.3.0 tif/<base>.FAILED.ome.tif), and the run that converts it again moves
+    that file to `_superseded/`. It is left out like every other replaced file when all of this holds: it is gone
+    from its place; its own manifest shows that it is the failed conversion of <base> (it lists the record
+    meta/<base>.conversion.json and, for the older name, none for "<base>.FAILED", which a source of that name
+    would have); and a NEWER manifest lists tif/<base>.ome.tif, which is then checked against its own entry. In
+    every other case the entry is returned, so a file that nothing replaced is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
     taken = set()
@@ -285,14 +287,21 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     def replaced(base, rel, listed) -> bool:
         """Whether `rel` is a failed conversion that is gone and whose good file a newer manifest lists (see
         above). `listed`: the keys of all files of its own manifest."""
-        if not rel.endswith(_FAILED) or os.path.lexists(os.path.join(str(base), rel)):
+        folder, name = os.path.split(rel)
+        if os.path.basename(folder) == _FAILED_DIR and name.endswith(_GOOD):
+            folder, name = os.path.dirname(folder), name[:-len(_GOOD)]
+        elif name.endswith(_FAILED):
+            name = name[:-len(_FAILED)]
+        else:
             return False
-        stem = rel[:-len(_FAILED)]                                          # <folder>/tif/<base>
-        folder, name = os.path.split(stem)
+        if os.path.lexists(os.path.join(str(base), rel)):
+            return False
+        stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         return (_path_key(base, stem + _GOOD) in taken
                 and _path_key(base, record + ".conversion.json") in listed
-                and _path_key(base, record + ".FAILED.conversion.json") not in listed)
+                and (not rel.endswith(_FAILED)
+                     or _path_key(base, record + ".FAILED.conversion.json") not in listed))
 
     out = {m: [] for m in superseded}
     for m, base, keyed, _, _ in sorted(old, key=age, reverse=True):          # `taken`: what newer manifests list

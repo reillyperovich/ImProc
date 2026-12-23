@@ -88,13 +88,19 @@ second_decoder:
 # .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
 # (lmproc.verify.pixel_size_tolerance).
 # On a mismatch:
-#   refuse  the series is converted and its pixels verified, but the result is not verified: the file is named
-#           <base>.FAILED.ome.tif and the run ends with exit code 1 (default)
+#   refuse  the series is converted and its pixels verified, but the result is not verified: the file goes to
+#           tif/_failed/ and the run ends with exit code 1 (default)
 #   ome     the Bio-Formats value stays in the OME-XML and the scale bar (you state that it holds)
 #   vendor  the vendor value is written into the OME-XML and used for the scale bar (you state that it holds)
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
+  # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2 and
+  # the .ets files of a .vsi are checked, lmproc/complete.py):
+  #   refuse   none of its series is converted and the run ends with exit code 1 (default)
+  #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
+  #            black, scrambled or missing. For a file of which no complete copy exists
+  on_incomplete_source: refuse
   # Number of worker processes for convert (also --jobs N on the command line, which takes precedence).
   # 1 (default): source files are converted one after the other in one process. N > 1: up to N source files at a
   # time, each in its own process with its own Java virtual machine (memory: about N times that of one job, plus

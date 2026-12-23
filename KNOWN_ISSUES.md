@@ -367,6 +367,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 53. LmProc `convert`: a source named `<name>.FAILED` beside `<name>` can lose its OME-TIFF
 
+- **Fixed after 1.3.0, in the version that is not released yet**: a file that fails a check goes to `tif/_failed/`
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 29). The points below describe 1.3.0.
 - What happens: a series that fails a check is written as `tif/<name>.FAILED.ome.tif`. This is also the normal output of
   a source file that is itself called `<name>.FAILED` (for example `x.lsm` and `x.FAILED.lsm`, both sorted into one
   output folder). If `<name>` fails a check after `<name>.FAILED` was converted, its failed file takes that place. The
@@ -442,6 +444,24 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` and `.czi`; earlier versions were not tried.
 
+- **Fixed in part after 1.3.0, in the version that is not released yet** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
+  `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
+  - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
+    complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
+    lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
+    methods text say so: look at the last planes of these series, or compare the file with the original;
+  - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif`, `.ims` and the other formats have no such
+    check.
+  - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
+    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`).
+  - On 839 complete public files (`.czi` 315, `.nd2` 318, `.lif` 151, `.lsm` 55) the check refused none. 11 of the
+    `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6 of these `.lif` the zeros begin where a row of the last
+    plane or the last time point begins, as after a recording that was stopped; the others end in black pixels, as far
+    as one can tell. Three more public files are not whole: two `.lif` that are cut short (5 of 47 and 18 of 71 images
+    are whole) are refused; an `.nd2` that the recording program never finished is converted and marked `not closed`,
+    and all its 141 planes are right.
+  - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests.
+- The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes
   instead of an error. `convert` compares the OME-TIFF with that reading, so every check passes. This concerns a copy
   or download that stopped early, and a file of full size whose end was never filled (some programs reserve the
@@ -480,6 +500,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 #### 55. LmProc `convert`: a re-run does not notice that a source file was replaced
 
+- **Fixed after 1.3.0, in the version that is not released yet** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 28). `--force` stays
+  necessary for a file replaced by one with the same size and the same time of change. The points below describe 1.3.0.
 - What happens: a re-run takes a series as done when its OME-TIFF is the file that was verified. It checks that the record
   names the same source path and series, but not that the source file still has the SHA-256 that the record holds. So a
   source file that was replaced under the same path, for example by a complete copy (entry 54), is not converted again.

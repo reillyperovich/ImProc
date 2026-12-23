@@ -1,0 +1,432 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""convert: an incomplete source file, a source file that was replaced, and the place of a file that failed a check
+(KNOWN_ISSUES 54, 55 and 53).
+
+What is tested:
+  - no series of an incomplete source file is converted: one ERROR line, a record with the status
+    REFUSED_INCOMPLETE_SOURCE for each series, each counted as failed, the file never opened by the reader, the
+    other files converted, the same with two worker processes; the whole file is converted by the next run;
+  - an output that an earlier version made from the same incomplete file is moved to _superseded/; an output that was
+    made from the whole file stays, with its record;
+  - convert.on_incomplete_source: convert converts it with a WARNING and keeps the finding in the record; other values
+    of the key are refused before anything starts; an end of zeros is a WARNING and no failure;
+  - a re-run converts a series again when a source file was replaced (also an .ets file of a .vsi), and takes it as
+    done, without reading the source, when nothing changed or the archive was moved; a file with a new time and the
+    same content is read once; a source that is gone, or a record without digests, leaves the series done as before;
+  - a file that fails a check is in tif/_failed/, so the output of a source called <name>.FAILED stays in its place,
+    in either order; the failed file of 1.3.0 is moved aside only when the record of the series names it.
+No Java and no microscope file: the stand-ins of test_convert_jobs, on .czi files that test_complete builds.
+
+    python -m unittest discover -s tests/lmproc -p test_source_state.py -v      (repository root, env lmproc)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
+from improc import provenance as pv  # noqa: E402
+from lmproc import cli  # noqa: E402
+from lmproc import convert as cv  # noqa: E402
+from lmproc import jobs  # noqa: E402
+import test_complete as tc  # noqa: E402
+import test_convert_jobs as cj  # noqa: E402
+import test_core_failure_reporting as core  # noqa: E402
+
+FOLDER = "2030_01_01_Ab_test"
+
+
+class SourceCase(cj.JobsCase):
+    FILES = (("a.czi", 1), ("b.czi", 2))
+
+    def setUp(self):
+        super().setUp()
+        self.whole = {name: tc.czi(2 + i) for i, (name, _) in enumerate(self.FILES)}
+        self.day = 0
+        for name, data in self.whole.items():
+            self.put(name, data)
+
+    def src(self, name):
+        return os.path.join(self.tmp, "src", name)
+
+    def put(self, name, data):
+        """Write a source file; every file written gets a later time of change than the one before."""
+        os.makedirs(os.path.dirname(self.src(name)), exist_ok=True)
+        with open(self.src(name), "wb") as fh:
+            fh.write(data)
+        self.day += 1
+        os.utime(self.src(name), (1.9e9 + 86400 * self.day,) * 2)
+
+    def run_convert(self, name="out", n_jobs=1, policy=None, rows=None, reader=cj.worker_setup, **opts):
+        root = os.path.join(self.tmp, name)
+        wd = os.path.join(root, "_pipeline")
+        core.write_catalog(wd, rows or self.rows(root))
+        logs = []
+        cfg = dict(core.CONVERT_CFG, output_root=root)
+        if policy:
+            cfg["convert"] = {"on_incomplete_source": policy}
+        pv.start_run(None)
+        with mock.patch.object(jobs, "worker_init", reader), reader():
+            failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
+                                   lambda *x, at=None: logs.append(cj.TAG.sub("", " ".join(str(i) for i in x))))
+        return failed["convert"], logs, root
+
+    @staticmethod
+    def tif(root, base):
+        return os.path.join(root, FOLDER, "tif", base + ".ome.tif")
+
+    @staticmethod
+    def record(root, base):
+        with open(os.path.join(root, FOLDER, "meta", base + ".conversion.json"), encoding="utf8") as fh:
+            return json.load(fh)
+
+    @staticmethod
+    def aside(root, base):
+        d = os.path.join(root, FOLDER, "tif", "_superseded")
+        return [os.path.join(d, f) for f in os.listdir(d) if f.endswith(f"__{base}.ome.tif")] if os.path.isdir(d) else []
+
+    def lines(self, logs, start):
+        return [x for x in logs if x.startswith(start)]
+
+    def summary(self, logs):
+        return self.lines(logs, "convert: ok")[0].split(" in ")[0]
+
+
+class TestIncompleteSource(SourceCase):
+    def check_refused(self, n_jobs):
+        self.put("b.czi", self.whole["b.czi"][:-30])
+        os.environ[cj.TRACE] = os.path.join(self.tmp, "trace.txt")
+        failed, logs, root = self.run_convert(n_jobs=n_jobs)
+        self.assertEqual(failed, 2, logs)
+        self.assertIn("ok 1, failed 2, already done 0", self.summary(logs))
+        said = self.lines(logs, "ERROR ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("the source file is incomplete: the subblock directory ends at byte", said[0])
+        self.assertIn("2 series not converted. Copy the file again", said[0])
+        with open(os.environ[cj.TRACE], encoding="utf8") as fh:
+            self.assertEqual(fh.read().split("\n"), ["open a.czi", "close a.czi", ""])      # b.czi: not opened
+        for base in ("b_01", "b_02"):
+            r = self.record(root, base)
+            self.assertEqual((r["status"], r["source_check"]["outcome"], r["source_check"]["missing_bytes"]),
+                             (cv.STATUS_REFUSED_SOURCE, "incomplete", 30))
+            self.assertNotIn("output", r)
+            self.assertFalse(os.path.exists(self.tif(root, base)))
+        self.assertEqual(self.record(root, "a_01")["source_check"]["outcome"], "complete")
+        return root
+
+    def test_refused_and_converted_when_the_whole_file_is_there(self):
+        self.check_refused(1)
+        self.put("b.czi", self.whole["b.czi"])
+        failed, logs, root = self.run_convert()
+        self.assertEqual((failed, self.lines(logs, "ERROR ")), (0, []), logs)
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+        self.assertEqual(self.record(root, "b_02")["status"], "ok")
+
+    def test_the_same_in_worker_processes(self):
+        self.check_refused(2)
+
+    def test_output_made_from_the_same_incomplete_file_is_set_aside(self):
+        """What 1.3.0 left: a verified output with status ok, made from a file that was not whole."""
+        self.put("b.czi", self.whole["b.czi"][:-30])
+        self.assertEqual(self.run_convert(policy="convert")[0], 0)
+        root = os.path.join(self.tmp, "out")
+        for base in ("b_01", "b_02"):
+            r = self.record(root, base)
+            self.assertEqual(r["status"], "ok")
+            del r["source_check"]                                             # a record of 1.3.0 has no such entry
+            with open(os.path.join(root, FOLDER, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
+                json.dump(r, fh)
+        before = core.read_bytes(self.tif(root, "b_01"))
+        failed, logs, _ = self.run_convert()
+        self.assertEqual(failed, 2, logs)
+        self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
+        self.assertEqual(len(self.lines(logs, f"SET ASIDE {FOLDER}/b_0")), 2, logs)
+        self.assertFalse(os.path.exists(self.tif(root, "b_01")))
+        self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])    # moved, not deleted
+        self.assertEqual(self.record(root, "b_01")["output_set_aside"], self.aside(root, "b_01")[0])
+        failed, logs, _ = self.run_convert()                                  # and again: nothing more to set aside
+        self.assertEqual((failed, self.lines(logs, "SET ASIDE")), (2, []), logs)
+
+    def test_output_made_from_the_whole_file_stays(self):
+        _, _, root = self.run_convert()
+        before = self.outputs(root), self.record(root, "b_01")
+        self.put("b.czi", self.whole["b.czi"][:-30])
+        failed, logs, _ = self.run_convert()
+        self.assertEqual(failed, 2, logs)
+        self.assertEqual((self.outputs(root), self.record(root, "b_01")), before)
+        self.assertEqual(len(self.lines(logs, "2 output(s) of an earlier conversion of ")), 1, logs)
+        self.put("b.czi", self.whole["b.czi"])                                # the whole file again: all is done
+        failed, logs, _ = self.run_convert()
+        self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+
+    def test_policy_convert_converts_with_a_warning(self):
+        self.put("b.czi", self.whole["b.czi"][:-30])
+        failed, logs, root = self.run_convert(policy="convert")
+        self.assertEqual(failed, 0)
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("(convert.on_incomplete_source: convert)", said[0])
+        r = self.record(root, "b_01")
+        self.assertEqual((r["status"], r["source_check"]["outcome"]), ("ok", "incomplete"))
+
+    def test_other_values_of_the_key_are_refused_before_anything_starts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(core.template_cfg(tmp)["convert"]["on_incomplete_source"], "refuse")
+            c = core.template_cfg(tmp)
+            c["convert"]["on_incomplete_source"] = "ignore"
+            code, rs, err = core.run_main(["--config", core.write_cfg(tmp, c)])
+            self.assertEqual(code, 2)
+            self.assertIn("'convert.on_incomplete_source' is 'ignore'; valid values: refuse, convert", err)
+            rs.assert_not_called()
+
+    def test_an_end_of_zeros_is_a_warning_said_again_at_the_end(self):
+        """The status of such a series is "ok", so the last lines of the step and a table name it, on every run."""
+        self.put("b.czi", tc.pixels(500) + b"\0" * 9000)                       # under this name: a structure not known
+        for n_jobs, done in ((1, 0), (1, 3), (2, 3)):
+            failed, logs, root = self.run_convert(n_jobs=n_jobs)
+            self.assertEqual(failed, 0)
+            self.assertIn(f"already done {done}", self.summary(logs))
+            said = [x for x in logs if "WARNING " in x]
+            self.assertEqual(len(said), 1, logs)
+            self.assertIn("bytes of the file are zero", said[0])
+            self.assertTrue(logs[-1].startswith("convert: LOOK AT 2 series of 1 source file(s) with the check "
+                                                "'ends in zeros': the last planes can be missing"), logs)
+            r = self.record(root, "b_02")["source_check"]
+            self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 9000))
+            t = pd.read_csv(os.path.join(root, "_pipeline", "source_checks.csv"))
+            self.assertEqual([(os.path.basename(x.path), x.series, x.outcome) for x in t.itertuples()],
+                             [("a.czi", 1, "complete"), ("b.czi", 2, "ends in zeros")])
+        self.put("b.czi", self.whole["b.czi"])
+        self.assertEqual(self.lines(self.run_convert()[1], "convert: LOOK AT"), [])
+
+    def test_the_table_keeps_the_files_that_a_run_did_not_look_at(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p, row = os.path.join(tmp, "source_checks.csv"), dict(series=1, outcome="complete", reason="r", zero_bytes_at_end=0)
+            cli.write_source_checks(p, [dict(row, path="b"), dict(row, path="a", missing_bytes=None)])
+            cli.write_source_checks(p, [dict(row, path="b", outcome="incomplete", missing_bytes=7)])
+            cli.write_source_checks(p, [])
+            t = pd.read_csv(p, dtype=str, keep_default_na=False)
+            self.assertEqual([(x.path, x.outcome, x.missing_bytes) for x in t.itertuples()],
+                             [("a", "complete", ""), ("b", "incomplete", "7")])
+
+
+class TestSecondDecoderThatCannotRead(SourceCase):
+    def test_the_reason_is_in_the_log_and_the_series_passes(self):
+        why = {"status": "not compared", "passed": None, "reason": "liffile cannot decode this image: cut", "exception": "cut"}
+        other = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        for got, n in ((why, 3), (other, 0)):
+            with mock.patch.object(cv, "second_decoder_check", return_value=got):
+                failed, logs, _ = self.run_convert(name=f"out{n}")
+            said = self.lines(logs, "WARNING ")
+            self.assertEqual((failed, len(said)), (0, n), logs)
+            if n:
+                self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: not compared by the second decoder: {why['reason']}")
+
+
+class TestReplacedSource(SourceCase):
+    """Issue 55: up to 1.3.0 a re-run compared only the output with its record."""
+
+    def rerun(self, **kw):
+        """A second run; also the source files that were read for a SHA-256."""
+        read, sha = [], cv.file_sha256
+
+        def counted(p, *a, **k):
+            read.append(os.path.basename(str(p)))
+            return sha(p, *a, **k)
+        with mock.patch.object(cv, "file_sha256", counted):
+            failed, logs, root = self.run_convert(**kw)
+        return failed, logs, root, [x for x in read if not x.endswith(".ome.tif")]
+
+    def test_a_replaced_file_is_converted_again(self):
+        _, _, root = self.run_convert()
+        old = self.record(root, "b_01")["source_used_files_sha256"]
+        self.put("b.czi", tc.czi(3))                                 # another file of the same name and size
+        self.assertEqual(os.path.getsize(self.src("b.czi")), len(self.whole["b.czi"]))
+        failed, logs, _, _ = self.rerun()
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+        said = self.lines(logs, f"NOT ACCEPTED AS DONE {FOLDER}/b_0")
+        self.assertEqual(len(said), 2, logs)
+        self.assertIn(cv.RESUME_SOURCE_CHANGED, said[0])
+        self.assertIn(list(old.values())[0], said[0])
+        self.assertNotEqual(self.record(root, "b_01")["source_used_files_sha256"], old)
+        self.assertEqual(len(self.aside(root, "b_01")), 1)
+
+    def test_the_same_in_worker_processes(self):
+        self.run_convert()
+        self.put("b.czi", tc.czi(3))
+        failed, logs, _ = self.run_convert(n_jobs=2)
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+
+    def test_an_unchanged_source_is_not_read(self):
+        self.run_convert()
+        failed, logs, _, read = self.rerun()
+        self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+        self.assertEqual(read, [])
+
+    def test_a_new_time_and_the_same_content_is_read_once(self):
+        self.run_convert()
+        self.put("b.czi", self.whole["b.czi"])
+        failed, logs, _, read = self.rerun()
+        self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+        self.assertEqual(read, ["b.czi"])
+        self.assertEqual(self.rerun()[3], [])                                 # the digest is in source_hashes.csv
+
+    def test_a_moved_archive_is_not_read(self):
+        """The same files under another source root, with their times: the digests of the old paths are used."""
+        def rows(folder):
+            out = self.rows(os.path.join(self.tmp, "out"))
+            for r in out:
+                r["root"] = os.path.join(self.tmp, folder)
+                r["rel"] = os.path.basename(r["path"])
+                r["path"] = os.path.join(r["root"], r["rel"])
+            return out
+        self.run_convert(rows=rows("src"))
+        os.rename(os.path.join(self.tmp, "src"), os.path.join(self.tmp, "moved"))
+        failed, logs, _, read = self.rerun(rows=rows("moved"))
+        self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+        self.assertEqual(read, [])
+        with open(os.path.join(self.tmp, "moved", "a.czi"), "wb") as fh:      # and a file replaced there is noticed
+            fh.write(tc.czi(1))
+        failed, logs, _, read = self.rerun(rows=rows("moved"))
+        self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))
+
+    def test_a_source_that_is_gone_or_a_record_without_digests_leaves_the_series_done(self):
+        _, _, root = self.run_convert()
+        os.unlink(self.src("a.czi"))
+        r = self.record(root, "b_01")
+        r["source_used_files_sha256"] = {}
+        with open(os.path.join(root, FOLDER, "meta", "b_01.conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(r, fh)
+        self.put("b.czi", tc.czi(3))
+        failed, logs, _, _ = self.rerun()
+        self.assertEqual(failed, 0, logs)
+        self.assertIn("ok 1, failed 0, already done 2", self.summary(logs))   # b_02 has digests
+
+    def test_an_ets_file_of_a_vsi_that_was_replaced(self):
+        row = core.two_channel_row(self.tmp)
+        row["path"] = self.src("v.vsi")
+        self.put("v.vsi", b"II*\0" + tc.pixels(50))
+        self.put("_v_/stack1/frame_t_0.ets", tc.ets())
+        ets = os.path.join(self.tmp, "src", "_v_", "stack1", "frame_t_0.ets")
+        core.write_record(row, status="ok", source=row["path"], source_series=0, source_used_files_sha256={
+            row["path"]: cv.file_sha256(row["path"]), ets: cv.file_sha256(ets)})
+        self.assertEqual(cv.source_state(row, lambda *a: None, cv.file_sha256)[0], "same")
+        self.put("_v_/stack1/frame_t_0.ets", tc.ets())
+        state, why = cv.source_state(row, lambda *a: None, cv.file_sha256)
+        self.assertEqual(state, "changed")
+        self.assertIn("frame_t_0.ets", why)
+        os.unlink(ets)
+        self.assertEqual(cv.source_state(row, lambda *a: None, cv.file_sha256)[0], "not compared")
+
+
+class TestFailedFolder(unittest.TestCase):
+    """Issue 53: x.lsm and x.FAILED.lsm in one folder. Up to 1.3.0 the failed file of x was x.FAILED.ome.tif."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = d.name
+        self.x, self.other = core.two_channel_row(self.tmp, "x"), core.two_channel_row(self.tmp, "x.FAILED")
+        self.other["path"] = "source.FAILED.vsi"
+        self.failed = os.path.join(self.tmp, FOLDER, "tif", "_failed", "x.ome.tif")
+
+    def test_the_output_of_the_other_source_stays_in_either_order(self):
+        for first_x in (True, False):
+            with self.subTest(x_first=first_x):
+                for row, passes in ((self.x, False), (self.other, True))[::1 if first_x else -1]:
+                    core.fake_convert(row, bf_passes=passes)
+                good = core.read_bytes(self.other["out_tif"])
+                rec = core.read_bytes(os.path.join(self.tmp, FOLDER, "meta", "x.FAILED.conversion.json"))
+                self.assertEqual(json.loads(rec)["status"], "ok")
+                self.assertEqual(json.loads(rec)["output_sha256"], cv.file_sha256(self.other["out_tif"]))
+                self.assertTrue(os.path.exists(self.failed))
+                self.assertFalse(os.path.exists(self.x["out_tif"]))
+                rep = core.fake_convert(self.x)                               # x passes now
+                self.assertEqual((rep["status"], os.path.exists(self.failed)), ("ok", False))
+                self.assertEqual(core.read_bytes(self.other["out_tif"]), good)
+                kept = os.listdir(os.path.join(os.path.dirname(self.failed), "_superseded"))
+                self.assertEqual([k.split("__")[1] for k in kept], ["x.ome.tif"])
+                shutil.rmtree(os.path.join(self.tmp, FOLDER))
+                self.setUp()
+
+    def test_the_failed_file_of_1_3_0_is_moved_aside_only_when_the_record_names_it(self):
+        old = self.other["out_tif"]
+        named = dict(status="FAILED_VERIFICATION", output=old)
+        cases = {"the record names it": (named, None, True),
+                 "written on Windows": (dict(named, output="out\\tif\\x.FAILED.ome.tif"), None, True),
+                 "a source of that name has a record": (named, dict(status="ok", output=old), False),
+                 "the record names another file": (dict(status="ok", output=self.x["out_tif"]), None, False),
+                 "no record": (None, None, False)}
+        for name, (mine, others, moved) in cases.items():
+            with self.subTest(name):
+                with open(old, "wb") as fh:
+                    fh.write(b"failed")
+                for row, rec in ((self.x, mine), (self.other, others)):
+                    p = os.path.join(self.tmp, FOLDER, "meta", row["out_base"] + ".conversion.json")
+                    if rec:
+                        core.write_record(row, **rec)
+                    elif os.path.exists(p):
+                        os.unlink(p)
+                self.assertEqual(core.fake_convert(self.x)["status"], "ok")
+                self.assertEqual(os.path.exists(old), not moved)
+
+
+class TestReportColumns(unittest.TestCase):
+    def test_the_table_of_the_conversions_names_the_check_and_the_reason_of_the_second_decoder(self):
+        from lmproc import report as rp
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = core.template_cfg(tmp)
+            rows = []
+            for b in ("whole", "part", "zeros", "refused", "old", "older"):
+                r = core.two_channel_row(cfg["output_root"], b)
+                r.update(path=os.path.join("R", b + ".lif"), size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                         pixel_type="uint16", ext=".lif", series_class="raw", rel=b + ".lif", root="R", session="s",
+                         physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                         date_source="metadata", construct_window="", naming_status="CONFIRMED")
+                rows.append(r)
+            ok = dict(status="ok", output_bytes=1, uncompressed_bytes=2)
+            sd = {"second_decoder": {"status": "not compared", "reason": "liffile could not read the image"}}
+            core.write_record(rows[0], **ok, source_check={"outcome": "complete", "reason": "3 blocks", "warning": ""})
+            core.write_record(rows[1], **ok, verification=sd,
+                              source_check={"outcome": "incomplete", "reason": "30 bytes missing", "warning": ""})
+            core.write_record(rows[2], **ok, source_check={"outcome": "ends in zeros", "reason": "3", "warning": "zeros"})
+            core.write_record(rows[3], status=cv.STATUS_REFUSED_SOURCE, reason="r",
+                              source_check={"outcome": "incomplete", "reason": "cut", "warning": ""})
+            core.write_record(rows[4], **ok)                                 # records of 1.3.0; "old" was looked at again
+            core.write_record(rows[5], **ok)
+            os.makedirs(cfg["work_dir"], exist_ok=True)
+            cli.write_source_checks(os.path.join(cfg["work_dir"], "source_checks.csv"),
+                                    [dict(path=rows[k]["path"], outcome="ends in zeros", reason="3", warning="zeros now")
+                                     for k in (0, 4)])
+            core.write_catalog(cfg["work_dir"], rows)
+            pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                               converted_copy="") for r in rows]).to_csv(
+                os.path.join(cfg["work_dir"], "catalog_files.csv"), index=False)
+            s = rp.build_reports(cfg, core.VERSIONS, log=lambda *x: None)
+            self.assertEqual((s["series_converted_ok"], s["series_failed"]), (5, 1))
+            self.assertEqual(s["source_check_of_series_converted_ok"],
+                             {"complete": 1, "ends_in_zeros": 2, "not_closed": 0, "incomplete": 1, "not_checked": 0,
+                              "not_recorded": 1})
+            with open(os.path.join(cfg["work_dir"], "reports", "METHODS_batch_conversion.md"), encoding="utf-8") as fh:
+                self.assertIn("TODO: 3 of the 5 verified OME-TIFFs come from source files that end in zeros (2), were not "
+                              "closed by the program that recorded them (0) or are incomplete (1).", fh.read())
+            self.assertNotIn("end in zeros", rp.methods_text({**s, "source_check_of_series_converted_ok": {"complete": 5}}, cfg))
+            t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), keep_default_na=False)
+            self.assertEqual({r.image: (r.source_check, r.source_check_note) for r in t.itertuples()},
+                             {"whole": ("complete", ""), "part": ("incomplete", "30 bytes missing"),
+                              "zeros": ("ends in zeros", "zeros"), "refused": ("incomplete", "cut"),
+                              "old": ("ends in zeros", "zeros now"), "older": ("", "")})
+            self.assertEqual(dict(zip(t.image, t.second_decoder_reason))["part"], "liffile could not read the image")
+
+
+if __name__ == "__main__":
+    unittest.main()

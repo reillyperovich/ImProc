@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+lmproc.tools.check_sources -- are the source files of a folder complete? (no conversion, no Java)
+
+Purpose
+    The check that `convert` makes of every source file before it opens it (lmproc/complete.py), for whole folders and
+    without converting anything: to look through an archive, or through a copy before the original is deleted.
+
+How to run (repository root, conda env lmproc)
+    python -m lmproc.tools.check_sources <folder or file> [...] [--out <csv>] [--counts]
+
+Inputs   the vendor files below the folders (the formats of `catalog`: .vsi, .lif, .oif, .oib, .oir, .czi, .nd2, .lsm,
+         .ims), opened read-only. Of each a few small parts are read, so a large file takes no longer than a small one.
+Output   one line per file that is incomplete, could not be read, ends in a long run of zeros or was never closed; then,
+         per format, the number of files with each outcome. --counts prints the numbers only, without a path.
+         --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'ends in zeros' | 'not closed' |
+         'incomplete' | 'not checked' | 'ERROR'), reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets
+         file of a .vsi that the row is about).
+         An earlier table of that name is moved to _superseded/.
+Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the
+         original shows that a copy is whole.
+Exit code 0 = no file is incomplete and all could be read; 1 = at least one is, or could not be read, or no vendor file
+         was found (NOT CHECKED); 2 = wrong command line, a path that is not there, --out inside the code repository, or
+         a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is accepted, as on every
+         command line of the toolkit, and changes nothing here.
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import argparse
+import collections
+import csv
+import os
+import sys
+
+from improc import provenance as _prov
+from lmproc import complete
+from lmproc.jobs import check_source
+
+ERROR = "ERROR"
+COLUMNS = ["path", "ext", "bytes", "outcome", "reason", "missing_bytes", "zero_bytes_at_end", "warning", "file"]
+
+
+def vendor_files(paths: list, unread: list) -> list:
+    """The vendor files named by `paths` or below them, sorted; a folder that cannot be listed goes to `unread`."""
+    from lmproc.catalog import VENDOR_EXT
+    found = set()
+    for p in paths:
+        if os.path.isfile(p):
+            found.add(os.path.abspath(p))
+            continue
+        for d, _, names in os.walk(p, onerror=unread.append):
+            found.update(os.path.abspath(os.path.join(d, n)) for n in names
+                         if os.path.splitext(n)[1].lower() in VENDOR_EXT)
+    return sorted(found)
+
+
+def row(path: str) -> dict:
+    """One row of the table: complete.check(path), or ERROR when the file cannot be read."""
+    try:
+        size = os.path.getsize(path)
+        r = check_source(path)
+        if r["reason"].startswith("the file could not be read"):
+            r["outcome"] = ERROR
+    except OSError as e:
+        size, r = None, {"outcome": ERROR, "reason": str(e)[:300]}
+    return dict(r, path=path, ext=os.path.splitext(path)[1].lower(), bytes=size)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m lmproc.tools.check_sources",
+                                 description="Look for source files that were cut short (no conversion, no Java).")
+    ap.add_argument("paths", nargs="+", metavar="FOLDER", help="folders (with their subfolders) or files")
+    ap.add_argument("--out", help="table of every file (CSV), outside the repository")
+    ap.add_argument("--counts", action="store_true", help="print the numbers only, no path")
+    _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
+    a = ap.parse_args(argv)
+    try:                                                 # the switch of every command line (docs/PROVENANCE.md)
+        _prov.identical_bytes_switch(a.identical_bytes)
+    except ValueError as e:
+        print(f"check_sources: {e}", file=sys.stderr)
+        return 2
+    from lmproc.cli import _inside                       # the test the main command applies to its output folders
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    gone = [p for p in a.paths if not os.path.exists(p)]
+    if gone or (a.out and _inside(a.out, repo)):
+        print(f"check_sources: not found: {', '.join(gone)}" if gone else
+              f"check_sources: --out ({a.out}) is inside the code repository; choose a place outside it", file=sys.stderr)
+        return 2
+    unread, rows = [], []
+    for p in vendor_files(a.paths, unread):
+        r = row(p)
+        rows.append(r)
+        if not a.counts and (r["outcome"] in (complete.INCOMPLETE, ERROR) or r.get("warning")):
+            word = {complete.INCOMPLETE: "INCOMPLETE", ERROR: ERROR}.get(r["outcome"], "WARNING")
+            print(f"{word} {p}: {r['reason'] if word != 'WARNING' else r['warning']}")
+    for e in unread:
+        print("ERROR a folder could not be listed" + ("" if a.counts else f": {e}"))
+    if a.out:
+        from lmproc.convert import move_aside            # an earlier table is moved aside, never overwritten
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+        move_aside(a.out)
+        with open(a.out, "w", newline="", encoding="utf-8") as fh:
+            w = csv.DictWriter(fh, COLUMNS, extrasaction="ignore")
+            w.writeheader()
+            w.writerows(rows)
+    by = collections.defaultdict(collections.Counter)
+    for r in rows:
+        by[r["ext"]][r["outcome"]] += 1
+    for ext in sorted(by):
+        print(f"{ext}: {sum(1 for r in rows if r['ext'] == ext)} files: "
+              + ", ".join(f"{n} {k}" for k, n in sorted(by[ext].items()) if n))
+    bad = sum(1 for r in rows if r["outcome"] in (complete.INCOMPLETE, ERROR))
+    if not rows:
+        print("check_sources: NOT CHECKED: no vendor file found")
+    else:
+        print(f"check_sources: {len(rows)} files, {bad} incomplete or not readable")
+    return 1 if bad or unread or not rows else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

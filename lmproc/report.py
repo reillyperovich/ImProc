@@ -4,7 +4,7 @@
 lmproc.report - STEP 4. Tables that document exactly what happened.
 
 Written to <work_dir>/reports/:
-    conversion_log.csv        one row per series: status, verification, second decoder, size, time,
+    conversion_log.csv        one row per series: status, verification, second decoder, check of the source file, size, time,
                               pixel-size check
     worked_up_images.csv      the final list of processed images (e.g. for a
                               results appendix): folder, image, source, format of
@@ -46,6 +46,7 @@ from collections import Counter
 import pandas as pd
 
 from . import naming as nm
+from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .convert import SECOND_DECODE_NOT_RECORDED, second_decode_status
 
 
@@ -168,6 +169,14 @@ def _pixel_size_check_columns(chk) -> dict:
     return out
 
 
+def source_checks(wd: str) -> dict:
+    """{path: row} of <work_dir>/source_checks.csv: what the last `convert` found for each source file; {} without it."""
+    fp = os.path.join(wd, "source_checks.csv")
+    if not os.path.exists(fp):
+        return {}
+    return {r["path"]: r for r in pd.read_csv(fp, dtype=str, keep_default_na=False).to_dict("records")}
+
+
 def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     wd = cfg["work_dir"]
     rd = os.path.join(wd, "reports")
@@ -175,12 +184,15 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     files = read_catalog_csv(os.path.join(wd, "catalog_files.csv"))
     series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     reps = _load_reports(series)
+    checks = source_checks(wd)
 
     log_rows, wu, ch_rows, corr, csn = [], [], [], [], []
     for d in reps:
         r = d["_row"]
         v = d.get("verification", {})
         bfv = v.get("bioformats_readback", {}).get("checks", {})
+        # lmproc/complete.py; a record written by 1.3.0 or earlier has none: then the last check of the source file
+        chk = d.get("source_check") or checks.get(r["path"]) or {}
         log_rows.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], status=d["status"], source=r["path"],
             series=r["series"], ome_tiff=d.get("output", ""), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
@@ -189,6 +201,9 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
             second_decoder="" if d["status"] == "NOT_RUN" else second_decode_status(d),
+            second_decoder_reason=(v.get("second_decoder") or {}).get("reason", ""),
+            source_check=chk.get("outcome", ""),
+            source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check"))))
@@ -301,6 +316,10 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "second_decode_of_series_converted_ok": {
             k.replace(" ", "_"): int(((log_df.status == "ok") & (log_df.second_decoder == k)).sum())
             for k in ("identical", "not compared", SECOND_DECODE_NOT_RECORDED)},
+        # ... and how many come from a source file that was found complete, or can miss planes (lmproc/complete.py)
+        "source_check_of_series_converted_ok": {
+            (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
+            for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
         "source_formats_of_series_converted_ok": _source_formats(reps),
         "series_failed": int((~log_df.status.isin(["ok", "NOT_RUN"])).sum()),
         "series_not_run": int((log_df.status == "NOT_RUN").sum()),
@@ -359,6 +378,12 @@ def methods_text(s: dict, cfg: dict) -> str:
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "
                  "(status per series in conversion_log.csv, rows in worked_up_images_not_ok.csv); they are not "
                  f"among the {s['series_converted_ok']} verified OME-TIFFs.\n" if (n_fail or n_not_run) else "")
+    src = s.get("source_check_of_series_converted_ok") or {}
+    n_look = [int(src.get(k) or 0) for k in ("ends_in_zeros", "not_closed", "incomplete")]
+    source_line = (f"\nTODO: {sum(n_look)} of the {s['series_converted_ok']} verified OME-TIFFs come from source files that end in "
+                   f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
+                   f"({n_look[2]}). Planes can be missing in them: compare these files with the originals (column source_check "
+                   "of conversion_log.csv).\n" if any(n_look) else "")
     return f"""# Batch conversion of light-microscopy data (generated by lmproc)
 
 Raw light-microscopy files ({formats}) were converted to
@@ -422,4 +447,4 @@ identical content (SHA-256 of every pixel-bearing file) were converted once.
 
 TODO: name the microscope(s). ImProc does not determine which instrument acquired the files; what each file
 records is in `meta/<base>.original_metadata.json`.
-{fail_line}{todo_line}"""
+{fail_line}{source_line}{todo_line}"""

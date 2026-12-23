@@ -5,10 +5,74 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26).
-- From 1.1.0: read both parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
+- From 1.3.0: read [From 1.3.0 to the next version](#from-130-to-the-next-version) (entries 27 to 29). These changes are not
+  released yet.
+- From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
+- From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.3.0 to the next version
+
+Three changes in LmProc `convert`. No setting was removed or renamed, and the one new setting,
+`convert.on_incomplete_source`, has the default `refuse`, so a configuration file of 1.3.0 is accepted as it is. The
+environment files and the lock files are those of 1.3.0.
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 27 | LmProc | [An incomplete source file is refused](#27-an-incomplete-source-file-is-refused) | 0 → 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
+| 28 | LmProc | [A replaced source file is converted again](#28-a-replaced-source-file-is-converted-again) | | the earlier output is moved to `_superseded/` | the images of the present file |
+| 29 | LmProc | [Files that failed a check are in `tif/_failed/`](#29-files-that-failed-a-check-are-in-tif_failed) | | `tif/_failed/<base>.ome.tif` instead of `tif/<base>.FAILED.ome.tif` | |
+
+### 27. An incomplete source file is refused
+
+**What changed.** Before a `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` is opened, `convert` compares the positions and lengths
+that the file itself holds with its size. 1.3.0 and earlier converted a file that was cut short with status `ok`, and planes
+could be black, scrambled or missing (known issue 54).
+
+**What you see.**
+- For such a file one line `ERROR <path>: the source file is incomplete: ...`, no output for any of its series, a
+  `conversion.json` with the status `REFUSED_INCOMPLETE_SOURCE`, and exit code 1.
+- On a re-run of a folder that 1.3.0 or earlier wrote: `SET ASIDE` for each output that was made from the same incomplete
+  file. The OME-TIFF is moved to `tif/_superseded/`; its PNG and analysis files stay where they are. `python -m improc
+  verify` then reports that OME-TIFF as MISSING until the series is converted from a complete file.
+- For a file whose data end with 4096 or more zero bytes, a `WARNING` and a last line `convert: LOOK AT ...`, and `ends
+  in zeros` in the column `source_check`. It is converted as before, with status `ok` and exit code 0: the zeros can be
+  black pixels or the unfilled end of a copy that stopped. Look at the last planes of these series. The same, with `not
+  closed`, for an `.nd2` that the recording program did not finish.
+- `source_check` in every new `conversion.json`; the new table `source_checks.csv` in `work_dir`; the columns
+  `source_check`, `source_check_note` and `second_decoder_reason` in `conversion_log.csv`; a count in `summary.json`;
+  and a `WARNING` line where a second decoder exists but could not read the image.
+
+**What to do.** Copy the file again from where it was first saved, compare the two with a checksum, and run again. To look through
+sources that you converted earlier, use `python -m lmproc.tools.check_sources <folder>`, which converts nothing, or run
+`convert` once more: every source file that is still there is checked, also where the series are already done. If no complete copy exists,
+`convert.on_incomplete_source: convert` converts what is there. Do not use the planes at the end of such a file without
+looking at them.
+
+### 28. A replaced source file is converted again
+
+**What changed.** A re-run compares the source files of a finished series with the SHA-256 in its record. 1.3.0 and earlier
+compared only the output (known issue 55).
+
+**What you see.** `NOT ACCEPTED AS DONE ...: the source file is not the file that was converted`, then a new conversion. A
+source file that has a new time of change and the same content is read once and stays done. An archive that was not
+touched is not read.
+
+**What to do.** Nothing. `--force` is still needed for a file that was replaced by one of the same size and the same time
+of change.
+
+### 29. Files that failed a check are in `tif/_failed/`
+
+**What changed.** The OME-TIFF of a series that failed a check keeps its name and is put into the folder `tif/_failed/`.
+Up to 1.3.0 it was `tif/<base>.FAILED.ome.tif`, which is also the name of the output of a source file called
+`<base>.FAILED` (known issue 53).
+
+**What you see.** No new file ends in `.FAILED.ome.tif`. One that an earlier version wrote stays until its series is converted
+again; it is then moved to `tif/_superseded/`.
+
+**What to do.** A script that looks for `*.FAILED.ome.tif` has to look in `tif/_failed/`. A script that takes every
+`*.ome.tif` below `tif/`, with its subfolders, has to leave out `_failed/`, as it leaves out `_superseded/`.
 
 # From 1.2.0 to 1.3.0
 

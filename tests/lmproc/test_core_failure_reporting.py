@@ -563,7 +563,7 @@ class TestFailedReconversion(unittest.TestCase):
             rep = self.convert(row, bf_passes=False)                     # the --force re-run fails
             self.assertEqual(rep["status"], "FAILED_VERIFICATION")
             self.assertFalse(os.path.exists(row["out_tif"]))
-            self.assertTrue(os.path.exists(row["out_tif"][: -len(".ome.tif")] + ".FAILED.ome.tif"))
+            self.assertTrue(os.path.exists(os.path.join(os.path.dirname(row["out_tif"]), "_failed", "img.ome.tif")))
             sup = os.path.join(os.path.dirname(row["out_tif"]), "_superseded")
             kept = [f for f in os.listdir(sup) if f.endswith("__img.ome.tif")]
             self.assertEqual(len(kept), 1)                               # moved aside, never deleted
@@ -1499,7 +1499,7 @@ class TestReport(unittest.TestCase):
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
-                         output=rows[1]["out_tif"].replace(".ome.tif", ".FAILED.ome.tif"))
+                         output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
                                converted_copy="") for r in rows]).to_csv(os.path.join(wd, "catalog_files.csv"),

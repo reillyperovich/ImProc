@@ -624,7 +624,7 @@ class OmeXmlWriteCheck(unittest.TestCase):
         self.assertEqual(w["given_sha256"], w["read_back_sha256"])
         row, rep = reps["altered"]
         self.assertEqual(rep["status"], "FAILED_VERIFICATION")
-        self.assertTrue(rep["output"].endswith(".FAILED.ome.tif"))
+        self.assertTrue(rep["output"].endswith(os.path.join("_failed", "w.ome.tif")))
         self.assertFalse(os.path.exists(row["out_tif"]))
         w = rep["verification"]["ome_xml_write_check"]
         self.assertFalse(w["passed"])
@@ -916,7 +916,7 @@ class IndependentPixelSizeThroughConvert(unittest.TestCase):
     def test_disagreeing_values_with_refuse_fail_and_record_both_values(self):
         rep = self.convert("refuse", {"vendor_pixel_size": self.vendor(0.52)})
         self.assertEqual(rep["status"], "FAILED_VERIFICATION")
-        self.assertTrue(rep["output"].endswith("refuse.FAILED.ome.tif"))
+        self.assertTrue(rep["output"].endswith(os.path.join("_failed", "refuse.ome.tif")))
         chk = rep["verification"]["pixel_size_check"]
         self.assertEqual((chk["outcome"], chk["policy"], chk["refused"]), ("mismatch", "refuse", True))
         self.assertEqual((chk["axes"]["x"]["bioformats_um"], chk["axes"]["x"]["vendor_um"]), (0.5, 0.52))
