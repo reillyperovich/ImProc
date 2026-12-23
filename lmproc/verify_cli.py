@@ -50,13 +50,14 @@ LAYOUTS THAT `convert` NEVER WRITES
     handled:  sub-resolution pyramids in SubIFDs (only the full resolution is compared, and the record says so);
               BigTIFF; RGB samples stored planar or interleaved.
     refused (exit code 2, the layout named): a data set spread over several OME-TIFF files (TiffData that names
-              another file, or the OME-XML in a companion file); several series (Image elements) in one file;
+              another file, or the OME-XML in a companion file; a file that was renamed names itself, by its own
+              UUID, and is compared, unless a file with its earlier name lies beside it); several series (Image elements) in one file;
               reduced-resolution copies in the main chain of image file directories; an RGB source stored as
               single-sample planes.
 
 EXIT CODE
-    0 verified; 1 not verified (at least one check failed, or the checked file changed during the run), or the run
-    manifest could not be written;
+    0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
+    the checked file changed during the run), or the run manifest could not be written;
     2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a
     refused layout, or an output folder that is refused; nothing is verified.
 
@@ -145,9 +146,13 @@ def inspect_layout(path: str) -> dict:
         }
 
 
-def refusal(layout: dict, info: dict) -> str:
-    """'' when the layout can be compared, else the name of the refused layout and why."""
+def refusal(layout: dict, info: dict, folder: str = "") -> str:
+    """'' when the layout can be compared, else the name of the refused layout and why. folder: that of the file."""
     lay = layout.get("ome") or {}
+    earlier = lay.get("renamed_from")
+    if earlier and folder and os.path.exists(os.path.join(folder, os.path.basename(earlier))):
+        return (f"the file was renamed, its OME-XML gives its name as {earlier}, and a file of that name lies beside it: "
+                "Bio-Formats would read that one in its place. Check a copy in a folder of its own")
     if lay.get("binary_only"):
         return "a data set spread over several files: the OME-XML is in a companion file (BinaryOnly)"
     if lay.get("other_files"):
@@ -309,7 +314,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                           f"{src.series_count - 1})")
         info = src.series_info(series)
         layout = inspect_layout(ome_tiff)
-        why = refusal(layout, info)
+        why = refusal(layout, info, os.path.dirname(os.path.abspath(ome_tiff)))
         if why:
             raise Refused(f"layout refused: {why}")
         used = {}
@@ -318,25 +323,39 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                 used[f] = _sha256_file(f)
         except OSError:
             used = {source: _sha256_file(source)}
-        hashes, zct, band = decode_source(src, series)
+        try:
+            hashes, zct, band = decode_source(src, series)
+        except Exception as err:
+            raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
+                          [:400]) from None
         written = V.pixel_sizes_written(info)                  # no vendor enrichment: the Bio-Formats values
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
     names = list(info["ome_channel_names"])
     t_src = time.time() - t0
-    ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
-                                 plane_zct=zct, source_gaps_not_compared=True)
+    broken = []                                            # readers that cannot decode the pixel data of the file
+    try:
+        ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
+                                     plane_zct=zct, source_gaps_not_compared=True)
+    except Exception as err:                               # the header was read above: damaged pixel data
+        ver = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
+        broken.append(("tifffile", ver["error"]))
     try:
         ver_bf = V.verify_with_bioformats(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                           plane_zct=zct, source_gaps_not_compared=True)
     except Exception as err:
-        raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
-            from None
+        if not broken:
+            raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
+                from None
+        ver_bf = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
+        broken.append(("Bio-Formats", ver_bf["error"]))
     schema = _schema_valid(ome_tiff)
     after = _sha256_file(ome_tiff)
     unchanged = before == after
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
-    rows = (_rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
+    rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
+             for reader, error in broken]
+            + _rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]

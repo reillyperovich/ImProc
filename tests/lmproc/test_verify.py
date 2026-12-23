@@ -211,6 +211,32 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(rec["status"], "refused")
         self.assertIn("unreadable", rec["reason"])
 
+    def test_damaged_pixel_data_exit_1_with_a_record(self):
+        """KNOWN_ISSUES 33: the header can be read, the compressed pixel data cannot. A traceback until then."""
+        import tifffile
+        f = write_copy(self.copy_path("damaged"), self.data, compression="zlib")
+        with tifffile.TiffFile(f) as tf:
+            page = tf.pages[2]
+            at, n = page.dataoffsets[0], page.databytecounts[0]
+        with open(f, "r+b") as fh:
+            fh.seek(at)
+            fh.write(b"\xff" * n)
+        code, rec, rows = self.run_verify(f, via_cli=True)
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+        self.assertIn("pixel data can be decoded", [r["fact"] for r in self.failed(rows)])
+        self.assertTrue(rec["verification"]["tifffile"]["error"])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "out", f"run{self.n:02d}", "improc_manifest.json")))
+
+    def test_a_source_that_cannot_be_decoded_exits_2(self):
+        from unittest import mock
+
+        from lmproc import verify_cli
+        f = write_copy(self.copy_path("source_damaged"), self.data)
+        with mock.patch.object(verify_cli, "decode_source", side_effect=RuntimeError("java.io.EOFException")):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("cannot decode series 0: RuntimeError: java.io.EOFException", rec["reason"])
+
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
         self.assertEqual(code, 2)
@@ -280,6 +306,40 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("several OME-TIFF files", rec["reason"])
         self.assertIn("part2.ome.tif", rec["reason"])
+
+    def renamed(self, folder, data):
+        """A copy of a file with the planes `data` that calls itself original.ome.tif, under the name renamed.ome.tif."""
+        uid = "urn:uuid:00000000-0000-4000-8000-00000000000a"
+
+        def own_name(xml):
+            xml = re.sub(r"<UUID[^>]*>[^<]*</UUID>", "", re.sub(r' UUID="[^"]*"', "", xml))
+            xml = re.sub(r"<TiffData([^>]*?)(/>|></TiffData>)",
+                         rf'<TiffData\1><UUID FileName="original.ome.tif">{uid}</UUID></TiffData>', xml)
+            return xml.replace("<OME ", f'<OME UUID="{uid}" ', 1)
+        f = rewrite_description(write_copy(self.copy_path(folder), data), own_name)
+        os.rename(f, os.path.join(os.path.dirname(f), "renamed.ome.tif"))
+        return os.path.join(os.path.dirname(f), "renamed.ome.tif")
+
+    def test_a_renamed_file_is_compared(self):
+        """KNOWN_ISSUES 35: its OME-XML gives the earlier name with the file's own UUID."""
+        code, rec, rows = self.run_verify(self.renamed("ren1", self.data))
+        self.assertEqual((code, self.failed(rows)), (0, []))
+        self.assertEqual(rec["layout"]["ome"]["renamed_from"], "original.ome.tif")
+        changed = self.data.copy()
+        changed[1, 0, 3, 3] += 1                             # both readers look at the renamed file itself
+        code, rec, rows = self.run_verify(self.renamed("ren2", changed))
+        self.assertEqual((code, {r["reader"] for r in self.failed(rows)}), (1, {"tifffile", "Bio-Formats"}))
+
+    def test_a_renamed_file_beside_one_with_its_earlier_name_is_refused(self):
+        """Bio-Formats reads the file that the OME-XML names, so a changed file would pass one of the two readers."""
+        import shutil
+        changed = self.data.copy()
+        changed[1, 0, 3, 3] += 1
+        f = self.renamed("ren3", changed)
+        shutil.copy(self.renamed("ren4", self.data), os.path.join(os.path.dirname(f), "original.ome.tif"))
+        code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("Check a copy in a folder of its own", rec["reason"])
 
     def test_rgb_planar_and_interleaved_are_handled_single_sample_planes_refused(self):
         rgb = np.random.default_rng(12).integers(0, 255, size=(20, 24, 3), dtype=np.uint8)
@@ -395,6 +455,13 @@ class PlaneLayout(unittest.TestCase):
         self.assertEqual(ome_plane_layout(self.xml(td), "a.ome.tif")["other_files"], ["b.ome.tif"])
         self.assertEqual(ome_plane_layout(self.xml(td), "b.ome.tif")["other_files"], [])
         self.assertEqual(ome_plane_layout(self.xml("", images=2))["images"], 2)
+        own = self.xml(td).replace("<OME ", '<OME UUID="urn:uuid:x" ', 1)               # renamed, not another file
+        self.assertIn('UUID="urn:uuid:x"', own)
+        lay = ome_plane_layout(own, "a.ome.tif")
+        self.assertEqual((lay["other_files"], lay["renamed_from"]), ([], "b.ome.tif"))
+        two = own.replace(td, td + td.replace("b.ome.tif", "c.ome.tif"))                 # one UUID, two names
+        lay = ome_plane_layout(two, "a.ome.tif")
+        self.assertEqual((lay["other_files"], lay["renamed_from"]), (["b.ome.tif", "c.ome.tif"], ""))
         x = self.xml("").replace("<Image", '<BinaryOnly MetadataFile="m.companion.ome" UUID="urn:uuid:y"/><Image', 1)
         self.assertTrue(ome_plane_layout(x)["binary_only"])
 

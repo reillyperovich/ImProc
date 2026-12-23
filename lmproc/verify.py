@@ -357,14 +357,15 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
     """The layout of the planes of an OME-TIFF as its OME-XML describes it.
 
     Returns {"images": number of Image elements, "binary_only": True when the OME-XML is in a companion file,
-    "other_files": file names (or UUIDs) of other files that TiffData refers to, "dimension_order",
+    "other_files": file names (or UUIDs) of other files that TiffData refers to, "renamed_from": the name that the
+    file gives itself (the UUID is its own) when that is not file_name, else "", "dimension_order",
     "plane_ifd": {(z, c, t): IFD index} for the first image, "planes": number of planes, "error": text or ""}.
     TiffData rules of the OME-TIFF specification: IFD defaults to 0, FirstZ/C/T to 0; PlaneCount defaults to 1
     when IFD is given, else to every remaining plane; without TiffData, IFD i holds plane i in DimensionOrder.
     C counts channels (an RGB channel with three samples is one)."""
     import xml.etree.ElementTree as ET
-    out = {"images": 0, "binary_only": False, "other_files": [], "dimension_order": None, "plane_ifd": {},
-           "planes": 0, "error": ""}
+    out = {"images": 0, "binary_only": False, "other_files": [], "renamed_from": "", "dimension_order": None,
+           "plane_ifd": {}, "planes": 0, "error": ""}
     try:
         root = ET.fromstring(xml)
     except Exception as err:
@@ -390,12 +391,15 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
     if not tds:
         out["plane_ifd"] = {_zct_of_index(i, order, sizes): i for i in range(n)}
         return out
+    own_names = set()
     for td in tds:
         uu = next((e for e in td if tag(e) == "UUID"), None)
         if uu is not None:
             fn = (uu.get("FileName") or "").strip()
             val = (uu.text or "").strip()
-            if fn and file_name and fn != file_name:
+            if fn and file_name and fn != file_name and val and val == root_uuid:
+                own_names.add(fn)                              # its own UUID under another name: it was renamed
+            elif fn and file_name and fn != file_name:
                 out["other_files"].append(fn)
             elif not fn and val and root_uuid and val != root_uuid:
                 out["other_files"].append(val)
@@ -407,6 +411,10 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
         for k in range(pc):
             if start + k < n:
                 out["plane_ifd"][_zct_of_index(start + k, order, sizes)] = ifd + k
+    if len(own_names) == 1:
+        out["renamed_from"] = own_names.pop()
+    else:                                                      # one UUID for files of several names: not one file
+        out["other_files"] += own_names
     out["other_files"] = sorted(set(out["other_files"]))
     return out
 
