@@ -59,10 +59,25 @@ def later(path, seconds=5):
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + seconds * 1_000_000_000))
 
 
+HELD = "LMPROC_TEST_HELD_FILE"                    # names the file that held_reader() refuses to move
+
+
+def held_reader():
+    """tj.worker_setup(), and one file that cannot be moved, as on Windows while another program holds it open."""
+    ctx, real, held = tj.worker_setup(), os.replace, os.path.normcase(os.environ[HELD])
+
+    def replace(src, dst):
+        if held in (os.path.normcase(src), os.path.normcase(dst)):
+            raise PermissionError(13, "the file is in use")
+        return real(src, dst)
+    ctx.enter_context(mock.patch.object(os, "replace", replace))
+    return ctx
+
+
 class Case(tj.JobsCase):
     """The convert step on real files with the stand-in reader; `cfg` is added to the configuration."""
 
-    def run_convert(self, name, n_jobs=1, rows=None, force=False, cfg=None):
+    def run_convert(self, name, n_jobs=1, rows=None, force=False, cfg=None, reader=tj.worker_setup):
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, self.rows(root) if rows is None else rows(root))
@@ -73,7 +88,7 @@ class Case(tj.JobsCase):
 
         cfg = dict(core.CONVERT_CFG, output_root=root, **(cfg or {}))
         pv.start_run(None)
-        with mock.patch.object(jobs, "worker_init", tj.worker_setup), tj.worker_setup():
+        with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
         return failed, logs, root
 
@@ -181,6 +196,38 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
         with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
             failed, logs, root = self.run_convert("o")
         self.check_failed(failed, logs, root, changed, "the reader failed")
+
+    def test_an_output_that_another_program_holds_open(self):
+        """Windows refuses to move it: it stays under its name, and the tables do not say ok, whether the conversion
+        fails before it writes its file or when it puts the file in place."""
+        for case, n_jobs, status in (("the reader failed", 1, cv.STATUS_FAILED_NOT_CONVERTED),
+                                     ("in place", 1, "NOT_RUN"), ("in place", 2, "NOT_RUN")):
+            with self.subTest(case=case, jobs=n_jobs):
+                name = f"{case[-6:]}{n_jobs}"
+                _, _, root = self.run_convert(name)
+                row = self.row(root, "b_01")
+                changed = self.change_output(root)
+                os.environ[HELD] = row["out_tif"]
+                fails = mock.patch.object(cv, "convert_series", side_effect=RuntimeError(case))
+                with fails if status != "NOT_RUN" else contextlib.nullcontext():
+                    failed, logs, root = self.run_convert(name, n_jobs, reader=held_reader)
+                del os.environ[HELD]
+                self.assertEqual(failed["convert"], 1, logs)
+                self.assertEqual(core.read_bytes(row["out_tif"]), changed)
+                self.assertFalse(cv.already_done(row))
+                self.assertEqual(self.statuses(root)["b_01"], status)
+                if status != "NOT_RUN":
+                    rec = self.record(root, "b_01")
+                    self.assertIsNone(rec["output_moved_to"])
+                    self.assertIn("could not be moved aside", rec["reason"])
+                    self.assertIn(case, rec["error"])
+                said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+                self.assertEqual(len(said), 1, logs)
+                self.assertIn("could not be moved to _superseded/", said[0])
+                failed, logs, root = self.run_convert(name)                 # the file is free again
+                self.assertEqual(failed["convert"], 0, logs)
+                self.assertEqual(self.record(root, "b_01")["status"], "ok")
+                self.assertEqual([core.read_bytes(p) for p in self.superseded(root, "b_01")], [changed])
 
     def test_a_conversion_that_passes_leaves_the_usual_record(self):
         _, _, root = self.run_convert("o")

@@ -8,7 +8,7 @@ Purpose
     without converting anything: to look through an archive, or through a copy before the original is deleted.
 
 How to run (repository root, conda env lmproc)
-    python -m lmproc.tools.check_sources <folder or file> [...] [--out <csv>] [--counts]
+    python -m lmproc.tools.check_sources <folder or file> [...] [--out <table>.csv] [--counts]
 
 Inputs   the vendor files below the folders (the formats of `catalog`: .vsi, .lif, .oif, .oib, .oir, .czi, .nd2, .lsm,
          .ims), opened read-only. Of each a few small parts are read, so a large file takes no longer than a small one.
@@ -17,13 +17,14 @@ Output   one line per file that is incomplete, could not be read, ends in a long
          --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'ends in zeros' | 'not closed' |
          'incomplete' | 'not checked' | 'ERROR'), reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets
          file of a .vsi that the row is about).
-         An earlier table of that name is moved to _superseded/.
+         An earlier table of that name is moved to _superseded/. The name must end in .csv, so that it can never be
+         that of a source file.
 Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the
          original shows that a copy is whole.
 Exit code 0 = no file is incomplete and all could be read; 1 = at least one is, or could not be read, or no vendor file
-         was found (NOT CHECKED); 2 = wrong command line, a path that is not there, --out inside the code repository, or
-         a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is accepted, as on every
-         command line of the toolkit, and changes nothing here.
+         was found (NOT CHECKED); 2 = wrong command line, a path that is not there, --out inside the code repository or
+         without the ending .csv, or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty. --identical-bytes is
+         accepted, as on every command line of the toolkit, and changes nothing here.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
@@ -70,7 +71,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.check_sources",
                                  description="Look for source files that were cut short (no conversion, no Java).")
     ap.add_argument("paths", nargs="+", metavar="FOLDER", help="folders (with their subfolders) or files")
-    ap.add_argument("--out", help="table of every file (CSV), outside the repository")
+    ap.add_argument("--out", help="table of every file, a name that ends in .csv, outside the repository")
     ap.add_argument("--counts", action="store_true", help="print the numbers only, no path")
     _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
@@ -85,6 +86,10 @@ def main(argv=None) -> int:
     if gone or (a.out and _inside(a.out, repo)):
         print(f"check_sources: not found: {', '.join(gone)}" if gone else
               f"check_sources: --out ({a.out}) is inside the code repository; choose a place outside it", file=sys.stderr)
+        return 2
+    if a.out and (os.path.isdir(a.out) or not a.out.lower().endswith(".csv")):
+        # an existing file of this name is moved aside: it must never be a source file
+        print(f"check_sources: --out ({a.out}) must be the name of a file that ends in .csv", file=sys.stderr)
         return 2
     unread, rows = [], []
     for p in vendor_files(a.paths, unread):

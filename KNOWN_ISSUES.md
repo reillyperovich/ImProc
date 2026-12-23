@@ -339,6 +339,27 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   also in 1.2.0.
 - What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
+#### 56. LmProc and `improc verify`: smaller points found by the last review of 1.3.1
+
+Found by reading the code; none was seen in use, and none writes wrong pixels into a file.
+
+- **A series with the name of another one.** When the catalogue gives an output name to another source file or series
+  than before, and the new conversion fails, the earlier record with status `ok` stays, so the tables give the new
+  series as converted. The run ends with exit code 1 and `run.log` has the `ERROR` line. Also in 1.3.0. Until fixed: after
+  exit code 1, compare the column `source` of the record with the file you expect.
+- **A `.vsi` of which one `.ets` file is gone and another was replaced** is taken as done: the comparison of the source
+  files stops at the first one that is not there. 1.3.0 did not compare them.
+- **Pixel files of a `.vsi` with the extension `.ETS`, or in a deeper folder,** are not looked at by the check of source
+  files where the file system tells capitals apart (Linux).
+- **With `--jobs`, in a folder in which 1.3.0 or earlier left the failed file of `x`:** when a new source called `x.FAILED`
+  is converted for the first time in the same run, its new file can be taken for that failed file and moved to
+  `_superseded/`. The record then says `ok` and the file is not under its name. The next run converts it again.
+- **`python -m improc verify`** can report the failed file of a source called `x.FAILED` as MISSING although a later run
+  converted it, when there is also a source called `x.FAILED.FAILED`.
+- **`python -m lmproc.tools.qa_full_run`** ends in a traceback (exit code 1) when every series was refused, or when the
+  catalogue holds no series and tables of an earlier run are there. Its message about missing tables does not name the step
+  `convert`, which has to run first in a new folder.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -480,7 +501,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   series was found` and exit code 1 (entry 31). Up to 1.3.0 the run ended in a traceback with `AttributeError`.
 - **52.** LmProc `convert`: an output that a re-run does not accept is moved to `_superseded/` before the new
   conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes (entry 30). Up to 1.3.0
-  the tables still gave the series as `ok` when the new conversion failed, and only `run.log` named it. An output of
+  the tables still gave the series as `ok` when the new conversion failed, and only `run.log` named it. An output that
+  cannot be moved, because another program holds it open, stays in its place, and the tables do not say `ok`. An output of
   1.2.0 or earlier whose record holds no SHA-256 stays in its place with status `ok` when its source file cannot be
   opened; nothing shows that it was changed.
 - **53.** LmProc `convert`: a file that fails a check goes to `tif/_failed/<base>.ome.tif` (entry 29). Up to 1.3.0 it
@@ -488,7 +510,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   take the place of a good file. Tested with two real `.czi` files on Linux; on Windows by the unit tests only.
 - **55.** LmProc `convert`: a re-run compares each source file with the SHA-256 in the record and converts a
   replaced file again (entry 28). `--force` stays necessary for a file replaced by one with the same size and the
-  same time of change.
+  same time of change; it reads every source file again, so the record holds the SHA-256 of the present file.
 - In part: **54** (a source file that is shorter than its own tables say is refused; entries 27 and 32). What stays
   open is under its number above.
 

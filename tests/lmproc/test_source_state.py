@@ -21,11 +21,13 @@ No Java and no microscope file: the stand-ins of test_convert_jobs, on .czi file
     python -m unittest discover -s tests/lmproc -p test_source_state.py -v      (repository root, env lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import datetime as dt
 import json
 import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -156,6 +158,27 @@ class TestIncompleteSource(SourceCase):
         failed, logs, _ = self.run_convert()                                  # and again: nothing more to set aside
         self.assertEqual((failed, self.lines(logs, "SET ASIDE")), (2, []), logs)
 
+    def test_an_output_of_the_incomplete_file_that_another_program_holds_open(self):
+        """Windows refuses to move it: the run goes on, and the record does not say ok."""
+        self.put("a.czi", self.whole["a.czi"][:-30])
+        self.assertEqual(self.run_convert(policy="convert")[0], 0)
+        root = os.path.join(self.tmp, "out")
+        held, real = self.tif(root, "a_01"), os.replace
+
+        def replace(src, dst):
+            if os.path.normcase(src) == os.path.normcase(held):
+                raise PermissionError(13, "the file is in use")
+            return real(src, dst)
+        with mock.patch.object(os, "replace", replace):
+            failed, logs, _ = self.run_convert()
+        self.assertIn("ok 0, failed 1, already done 2", self.summary(logs))
+        self.assertTrue(os.path.exists(held))
+        r = self.record(root, "a_01")
+        self.assertEqual((r["status"], "output_set_aside" in r), (cv.STATUS_REFUSED_SOURCE, False))
+        self.assertIn("in use", r["output_not_moved"])
+        self.assertEqual(self.lines(logs, "SET ASIDE"), [])
+        self.assertIn("could not be moved to _superseded/", self.lines(logs, f"WARNING {FOLDER}/a_01")[0])
+
     def test_output_made_from_the_whole_file_stays(self):
         _, _, root = self.run_convert()
         before = self.outputs(root), self.record(root, "b_01")
@@ -280,6 +303,31 @@ class TestReplacedSource(SourceCase):
         self.assertEqual(read, ["b.czi"])
         self.assertEqual(self.rerun()[3], [])                                 # the digest is in source_hashes.csv
 
+    def test_force_reads_a_source_that_was_replaced_by_one_of_the_same_size_and_time(self):
+        """No later run can see such a file. --force converts it, and the record holds the SHA-256 of what was read."""
+        for n_jobs in (1, 2):
+            with self.subTest(jobs=n_jobs):
+                self.put("b.czi", self.whole["b.czi"])
+                name = f"o{n_jobs}"
+                _, _, root = self.run_convert(name)
+                st, data = os.stat(self.src("b.czi")), bytearray(self.whole["b.czi"])
+                data[200] ^= 1                                                # inside the file header, not looked at
+                with open(self.src("b.czi"), "wb") as fh:
+                    fh.write(data)
+                os.utime(self.src("b.czi"), ns=(st.st_atime_ns, st.st_mtime_ns))
+                failed, logs, _ = self.run_convert(name)
+                self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+                failed, logs, _ = self.run_convert(name, n_jobs, force=True)
+                self.assertIn("ok 3, failed 0, already done 0", self.summary(logs))
+                now = cv.file_sha256(self.src("b.czi"))
+                for base in ("b_01", "b_02"):
+                    self.assertEqual(list(self.record(root, base)["source_used_files_sha256"].values()), [now])
+                rows = pd.read_csv(os.path.join(root, "_pipeline", "source_hashes.csv"))
+                self.assertEqual(rows[rows.path == self.src("b.czi")].sha256.tolist()[1:], [now])     # one row more
+                self.assertEqual(int((rows.path == self.src("a.czi")).sum()), 1)                    # the same file: none
+                failed, logs, _ = self.run_convert(name)
+                self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
+
     def test_a_moved_archive_is_not_read(self):
         """The same files under another source root, with their times: the digests of the old paths are used."""
         def rows(folder):
@@ -326,6 +374,24 @@ class TestReplacedSource(SourceCase):
         self.assertIn("frame_t_0.ets", why)
         os.unlink(ets)
         self.assertEqual(cv.source_state(row, lambda *a: None, cv.file_sha256)[0], "not compared")
+
+
+class TestMovedAsideInTheSameSecond(unittest.TestCase):
+    def test_every_file_is_kept(self):
+        class Noon(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2030, 1, 1, 12, tzinfo=tz)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(cv, "dt", types.SimpleNamespace(datetime=Noon, timezone=dt.timezone)):
+            p, kept = os.path.join(tmp, "x.conversion.json"), []
+            for text in "abc":
+                with open(p, "w", encoding="utf8") as fh:
+                    fh.write(text)
+                kept.append(cv.move_aside(p))
+            self.assertEqual([os.path.basename(k) for k in kept],
+                             [f"20300101T120000Z{n}__x.conversion.json" for n in ("", "_2", "_3")])
+            self.assertEqual([core.read_bytes(k) for k in kept], [b"a", b"b", b"c"])
 
 
 class TestFailedFolder(unittest.TestCase):

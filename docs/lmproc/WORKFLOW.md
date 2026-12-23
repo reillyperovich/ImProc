@@ -10,7 +10,7 @@ python -m lmproc --config <pipeline.yaml> --steps <comma-separated names>
 python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file> --out <folder>
 python -m lmproc.tools.qa_full_run --config <pipeline.yaml> [--match "<regex>"] [--match-base "<regex>"] [--limit N]
 python -m lmproc.tools.crosscheck_lif --catalog <work_dir>/catalog_series.csv --out <csv>
-python -m lmproc.tools.check_sources <folder> [--out <csv>] [--counts]
+python -m lmproc.tools.check_sources <folder> [--out <table>.csv] [--counts]
 python -m lmproc.qc --list-steps
 ```
 
@@ -394,7 +394,7 @@ the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the
 because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
 that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
 when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
-`--force` converts every selected series again without this check.
+`--force` converts every selected series again without this check, and reads its source files again for their SHA-256.
 
 Since 1.3.1, the source files are compared too, with the SHA-256 in the record
 (`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
@@ -648,13 +648,13 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `reports/analysis_index.csv` is not there (one line `qa_full_run: NOT VERIFIED: ...` names the table and the step
   that writes it; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
-- **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <csv>]
+- **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv]
   [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for
   whole folders and without converting: for an archive, or for a copy before the original is deleted. Prints each file
   that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per format; `--counts` prints the
   numbers only. Exit code 0 when no file is incomplete and all could be read; 1 otherwise, and when no vendor file was
-  found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find every damage: only a checksum of the original
-  shows that a copy is whole.
+  found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find every damage: only a checksum of the
+  original shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
   code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
   with the function that `convert` runs (section 3.2,
