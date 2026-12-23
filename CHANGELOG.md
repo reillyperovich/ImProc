@@ -3,6 +3,57 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 43. Each fix has tests that fail without it.
+
+### Added
+- **A second decoder for Imaris `.ims` in `convert`: h5py** (UPGRADING, entry 41). Every plane of resolution level 0 is read
+  again from the HDF5 datasets and must have the SHA-256 that Bio-Formats gave, as for `.lif` (liffile) and `.nd2` (nd2).
+  h5py uses the HDF5 library written in C; Bio-Formats 8.0.0 uses the HDF5 reader of netCDF-Java. Chunks of the image that
+  the file does not hold are counted (`chunks_not_stored`), because both readers give zeros for them; a `WARNING` and the
+  column `second_decoder_reason` name them. On 7 public `.ims` files: the 5 that Bio-Formats 8.0.0 can open were equal in all 67
+  planes; the 2 others are compressed with LZ4, which Bio-Formats 8.0.0 cannot read (known issue 27). New
+  dependency h5py 3.16.0 (BSD-3-Clause) in `environment-lmproc.yml`, both lock files and the pip extra `bioformats`. The file
+  is opened without a lock, and only for reading.
+- **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
+  of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). The 7 public files are complete by this check, and
+  every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
+  message rather than a new protection.
+- **New setting `convert.on_suspect_source`** (`convert`, the default, or `refuse`; known issue 54). With `refuse`, a file that
+  ends in zeros or was never closed is not converted: status `REFUSED_SUSPECT_SOURCE`, exit code 1. An output that an earlier
+  run made and that is unchanged stays, so a file that was found whole is converted once with `convert`.
+- **A `.vsi` whose stack folders hold no `.ets` file is named** (known issue 57): by `check_sources`, with the reason, when no
+  stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
+  and the exit code are as before.
+- `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
+
+### Fixed
+- **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
+  UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
+  `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
+  another image, and `ok` in the tables. The status is now `RECORD_OF_ANOTHER_SOURCE`. A record that cannot be read is
+  `UNREADABLE`, where `report` ended in a traceback.
+- **LmProc `convert --force`: an output that is not the image of the series, or not the file that was verified, does not stay
+  `ok` when the new conversion fails** (known issue 59; UPGRADING, entry 38).
+- **LmProc `render` and `analyse`: what a run does not make again is moved to `_superseded/`** (known issues 31 and 60;
+  UPGRADING, entry 37). PNGs of a channel or variant that is gone, of an image that is not verified, and of a
+  display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
+  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. `python -m improc verify` knows these moves.
+- **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
+  UPGRADING, entry 39).
+- **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders
+  (known issue 29; UPGRADING, entry 40).
+- **LmProc `report`: the methods paragraph names the versions that made the files** (known issue 48; UPGRADING, entry 42).
+- **LmProc `report`: a series whose OME-TIFF is gone is `OUTPUT_MISSING`**, not `ok` (UPGRADING, entry 36). This also closes the
+  case of known issue 57 in which a record could not be moved.
+- **LmProc `analyse`: `fit.source: ptu` requires a PTU export** (known issue 23; UPGRADING, entry 43). `analyse_lif_flim` now
+  has tests that run the whole function, on a stand-in for the `.lif`.
+- LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
+  `X__DECON` are not counted for `X` as well.
+- LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same).
+
 ## 1.3.1 - 2026-12-23
 
 ### Added

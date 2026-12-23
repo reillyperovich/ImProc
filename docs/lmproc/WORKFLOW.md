@@ -26,13 +26,13 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Guarantee | How it is enforced |
 |---|---|
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
-| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif` source, liffile decodes every plane a second time and must give the same hash (since after 1.1.0) |
+| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2` or an Imaris `.ims` source, a second decoder (liffile, nd2, h5py) decodes every plane again and must give the same hash |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
 | Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
-| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
+| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi` or `.ims`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
-| Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number |
+| Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
 | The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
@@ -294,7 +294,16 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    Y or X sizes; a loop other than T, position and Z; several RGB channels in one file, whose samples Bio-Formats
    may order otherwise; another data type) and a file that nd2 cannot open or decode. The record names the pairing
    (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
-   `nd2_sha256`. The key `second_decoder.enabled: false` switches the second decode off;
+   `nd2_sha256`. For an Imaris `.ims` (after 1.3.1), h5py (Python, on the HDF5 library; see the end of this section) reads
+   the planes of resolution level 0 from the HDF5 datasets that the Imaris 5.5 layout names
+   (`DataSet/ResolutionLevel 0/TimePoint t/Channel c/Data`). A dataset can be larger than the image, because Imaris stores
+   whole chunks: the image sizes are taken from the attributes of `DataSetInfo/Image`, and only that part is compared.
+   Recorded as `not compared`, with the reason: every series but the first (the smaller resolution levels), sizes or a data
+   type other than those of Bio-Formats, a layout that is not this one, a compression filter that is not installed, and a
+   file that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image
+   the file holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for
+   a chunk that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a
+   `WARNING` in `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false` switches the second decode off;
    each record then says so. A series that no second decoder compared (any other format, the second decode
    switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log` counts these
    apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"), and so
@@ -355,9 +364,13 @@ itself, without Java and by reading a few small parts of it:
 
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
   every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
-  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks; `.vsi`:
+  subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks; `.ims`
+  (after 1.3.1): the end of all data that the head of an HDF5 file gives; `.vsi`:
   the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that
   begin with a dot are left out).
+* A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
+  file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
+  and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (after 1.3.1).
 * A file that is shorter than these say, or that has no block where it names one, is *incomplete*. None of its series is
   converted: one `ERROR` line in `run.log` gives the reason, each series gets a `conversion.json` with the status
   `REFUSED_INCOMPLETE_SOURCE` and is counted as failed, and the exit code is 1. An output that an earlier run made from
@@ -370,8 +383,8 @@ itself, without Java and by reading a few small parts of it:
   at. Such a `.vsi` is refused by `convert` when Bio-Formats can still open it, or when it was cut short after the
   catalogue was made and `convert` runs alone. For a file that is `unreadable`, `python -m lmproc.tools.check_sources`
   (section 3.6) says whether it is incomplete.
-* A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif`, `.ims` and every
-  other format.
+* A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif` and every other
+  format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
   or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
@@ -385,6 +398,11 @@ itself, without Java and by reading a few small parts of it:
   existed.
 * For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
   `WARNING`. Planes can then be black, scrambled or missing.
+* `convert.on_suspect_source: refuse` (after 1.3.1; default `convert`) does not convert a file that *ends in zeros* or is
+  *not closed*: its series get the status `REFUSED_SUSPECT_SOURCE` and are counted as failed, and the exit code is 1. An
+  output that an earlier run made and that is accepted as done stays, with status `ok`; an output that is not the file of
+  its record is moved to `_superseded/`. A file that you compared with the original and found whole is converted once with
+  `convert` (`--match` selects it), and later runs with `refuse` leave its outputs as they are.
 
 The check finds a file that was cut short. It does not find damage in the middle of a file or, in a `.lif` or `.lsm`, an
 unfilled end (a warning only). Two more cases are not found: a `.lsm` with compressed pixel data (LZW or Deflate) that
@@ -414,9 +432,20 @@ file that was replaced by one with the same size and the same time of change is 
 series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done. A recorded file
 that is not there does not end the comparison: the others are still compared.
 
-An output whose record has status `ok` and is the record of another source file or series (the catalogue gave the name
-to another series) is handled like a changed output: moved to `_superseded/` before the new conversion, with the
-status `FAILED_NOT_CONVERTED` until it passes.
+**Whose files these are.** An output whose record is the record of another source file or series (a new catalogue gave the
+name to this one) is handled like a changed output: moved to `_superseded/` before the new conversion, with the
+status `FAILED_NOT_CONVERTED` until it passes. Until `convert` has run, no later step uses it (after 1.3.1): `render`,
+`analyse`, the combined PDF, `report`, `qa_full_run` and the channel names of a cellSens projection take a record only for the
+source file and series that it names, and give the series the status `RECORD_OF_ANOTHER_SOURCE` otherwise. `--force`
+asks the same questions of the present output as a run without it, and moves one that is not accepted before
+the new conversion; one that is accepted is converted again and replaced when the new one passes.
+
+PNGs and analysis files follow the image (after 1.3.1). `render` moves the PNGs of a series that this run did not make again
+to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
+and those on another range than its display group's. `analyse` moves the files that the last analysis of the series
+listed to `analysis/_superseded/` before it analyses the series again or when the series is not verified any more; a series
+whose analysis ends with an error gets the status `FAILED` in `<base>__analysis.json`, and no combined PDF is made of it. A
+series that is analysed already for the same OME-TIFF is left as it is. Nothing is deleted.
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -530,6 +559,14 @@ read-back, so for those files the second decoder and read-back (a) share a codec
 in both. A frame that the chunk map does not list is returned as zeros, so a plane that Bio-Formats decodes from
 such a file differs and fails. Not traced function by function as liffile was (TODO).
 
+**The second decoder of `.ims`** (after 1.3.1): h5py 3.16.0, BSD-3-Clause, a Python interface to the HDF5 library (C, by The
+HDF Group), which its wheel holds (HDF5 2.0.0). Bio-Formats 8.0.0 reads an `.ims` through the HDF5 reader of netCDF-Java,
+which is written in Java, and inflates with `java.util.zip` (read in the bytecode of the jar with `javap`, 2026-12-23): the
+two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
+the datasets and cuts the image out of the chunks. On 5 public `.ims` files all 67 planes were equal. Some `.ims` are
+compressed with LZ4: h5py needs the package hdf5plugin for them, which is optional and not pinned, because Bio-Formats
+8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27).
+
 What follows from this:
 
 - liffile and Bio-Formats share no code and no codec. A `.lif` stores its pixels uncompressed, and each reads them
@@ -583,7 +620,8 @@ its members as `<out_folder>/<out_base>`, the two columns of `catalog_series.csv
 the first time point and the maximum over time each take the range of the same projection of the reference) or from
 `fixed` grey values `[lo, hi]` given by channel name. `fixed` may be combined with `reference` (the fixed channels then
 take their grey values, the others the reference's range) or stand alone (every channel then needs fixed values).
-Channels are matched by name and role. A member is **not rendered** when it is a colour-camera image, has another
+Channels are matched by name and role; of two channels with the same name and role, the first takes the range of the
+first and the second that of the second, in the order of the file (one range for both up to 1.3.1). A member is **not rendered** when it is a colour-camera image, has another
 pixel type than the reference (or, without a reference, the first member; from `meta/<base>.conversion.json`), lacks a
 channel of the group, has a channel for which the group states no range, or has a maximum-over-time projection that
 the reference lacks; a member that the catalogue does not list as a series to convert is not rendered either. Each
@@ -630,7 +668,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check), and `status_reason`: why the series is not `ok`. Two statuses are of the table, not of a record: `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all after 1.3.1) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -642,8 +680,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
-| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, versions |
-| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and versions; it does not name the microscope and ends with a `TODO` line for it |
+| `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series) |
+| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and from the versions that made the OME-TIFFs (`versions_of_conversions`; several versions each with its number of series); it does not name the microscope and ends with a `TODO` line for it |
 
 ### 3.6 Tools (`lmproc/tools/`)
 
@@ -658,7 +696,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   has converted counts as not ok, with conversion status `NOT_CONVERTED`, and the message names how many of the
   series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
   `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
-  converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`), or when
+  converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; a record of
+  another source file or series counts as not ok, `RECORD_OF_ANOTHER_SOURCE`), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
   names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
@@ -667,8 +706,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders
   and without converting: for an archive, for a copy before the original is deleted, or for a file that `catalog` calls
   `unreadable`. Prints each file that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per
-  format; `--counts` prints the numbers only. A file that is `not checked` (another format, or a `.vsi` without any `.ets`
-  file) is counted and not named, and is no failure. Exit code 0 when no file is incomplete and all could be read; 1
+  format; `--counts` prints the numbers only. A file that is `not checked` is counted and is no failure; it is not
+  named, except a `.vsi` whose stack folders hold no `.ets` file (a line `NOT CHECKED <path>: ...`, after 1.3.1). Exit code 0 when no file is incomplete and all could be read; 1
   otherwise, and when no vendor file was found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find
   every damage: only a checksum of the original shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
@@ -799,7 +838,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
 - PNGs and MIP panels are auto-scaled per image and are not comparable in brightness between images; for
   side-by-side figures use fixed ranges or the OME-TIFFs. Maximum projections hide depth; the OME-TIFF has every plane.
 - Bio-Formats is the only open decoder of cellSens `.vsi`/`.ets`; its decode of those files cannot be checked by a
-  second decoder. For `.lif` and `.nd2`, `convert` compares Bio-Formats with liffile and with nd2 plane by plane
+  second decoder. For `.lif`, `.nd2` and `.ims`, `convert` compares Bio-Formats with liffile, nd2 and h5py plane by plane
   (section 3.2, step 3 (e)); each pair shares no code but interprets the same format, so a misreading that both
   make is not found (section 3.2, "What the three readers share"); every other format is recorded as
   `not compared`. The second

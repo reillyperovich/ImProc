@@ -42,7 +42,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
-| `<base>__analysis.json` | status (`ok`, or `partial` when the spectral or FLIM part raised an error), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) |
+| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) |
 | `../analysis_ALL/<base>__analysis_ALL.pdf` | cover page and every analysis PDF of the series, copied page by page, with bookmarks (section 6) |
 
 In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`;
