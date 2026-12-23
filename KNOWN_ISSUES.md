@@ -339,6 +339,17 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   also in 1.2.0.
 - What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
+#### 57. LmProc: two small points of the check of source files
+
+Found by reading the code; neither was seen in use, and neither gives an image with status `ok`.
+
+- **An output that was made from an incomplete file and that another program holds open** cannot be moved to
+  `_superseded/` (Windows). Its record then says `REFUSED_INCOMPLETE_SOURCE` and the run names the file in a `WARNING`, but
+  later runs do not try again: the OME-TIFF stays in `tif/`. Until fixed: close the other program and move the file by hand.
+- **`python -m lmproc.tools.check_sources <file>`** with one file that is not a vendor file (a text file, for example) prints
+  `not checked` for it and ends with exit code 0. For a folder that holds only such files it ends with exit code 1, as it
+  should. Until fixed: read the line, not only the exit code, or give the folder.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -499,11 +510,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   use, and none wrote wrong pixels into a file. Each is fixed and has a unit test on files built by the test.
   - An output name that the catalogue now gives to another source file or series: the output with the earlier record
     is moved to `_superseded/` before the new conversion, so the tables no longer give the new series as `ok` when
-    that conversion fails.
+    that conversion fails or the new source file is refused as incomplete.
   - A `.vsi` of which one `.ets` file is gone and another was replaced is converted again. A series of which every
     recorded source file is gone stays done, as before.
   - Pixel files of a `.vsi` with the extension `.ETS`, or in a deeper folder of `_<stem>_`, are looked at by the check of
-    source files.
+    source files. So are those in a folder that is a link, and those beside one that cannot be read.
   - With `--jobs`, the new output of a source called `x.FAILED` is no longer taken for the failed file that 1.3.0 left of
     `x`. What stays: while the catalogue holds a series with the output name `x.FAILED`, a failed file that 1.3.0 left
     of `x` under that name is not moved by the conversion of `x`. The conversion of `x.FAILED` moves it to

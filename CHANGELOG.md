@@ -105,6 +105,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - LmProc, check of source files: the pixel files of a `.vsi` are taken from every folder below `_<stem>_`, with the
     extension in small or capital letters. Before, a file called `frame_t.ETS` (where the file system tells capitals
     apart) or one in a deeper folder was not looked at, and a `.vsi` with such a file cut short was given as complete.
+    Folders that are links are looked into, and names that begin with a dot are left out. A `.vsi` of which one `.ets`
+    file cannot be read is still refused when another one was cut short; one with a folder that cannot be listed is
+    `not checked`, no longer `complete`.
+  - LmProc `convert`: when the catalogue gives an output name to a source file that is incomplete, the output of the
+    earlier source file is moved to `_superseded/` and the record has the status `REFUSED_INCOMPLETE_SOURCE`. Before,
+    the earlier record stayed, and the tables gave the incomplete file as `ok`.
   - LmProc `convert`: the failed file that 1.3.0 or earlier left of a series `x`, `tif/x.FAILED.ome.tif`, is moved to
     `_superseded/` only when the catalogue gives that name to no series. With `--jobs` above 1, the new output of a
     source called `x.FAILED` could be moved away between its writing and the writing of its record.
@@ -115,7 +121,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     catalogue without series (`qa_full_run: NOT VERIFIED: ...`, exit code 1); both ended in a traceback. The message
     about a missing table names every step from the first one whose table is missing to `analyse`, so `convert` is no
     longer left out.
-- `README.md` gave 600 unit tests for LmProc; version 1.3.0 has 601.
+- `KNOWN_ISSUES.md`, entry 57: two small points of the check of source files that stay open.
+- `README.md` gave 600 unit tests for LmProc; version 1.3.0 has 601, this version 675.
 
 ## 1.3.0 - 2026-12-22
 

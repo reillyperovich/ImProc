@@ -191,6 +191,28 @@ class TestIncompleteSource(SourceCase):
         failed, logs, _ = self.run_convert()
         self.assertIn("ok 0, failed 0, already done 3", self.summary(logs))
 
+    def test_an_output_name_that_passed_to_an_incomplete_file(self):
+        """The catalogue gives the names of b.czi to c.czi, which was cut short. The image of b.czi is not that of
+        c.czi: it is moved aside, and the tables do not give c.czi as converted."""
+        _, _, root = self.run_convert()
+        before = core.read_bytes(self.tif(root, "b_01"))
+        self.put("c.czi", self.whole["b.czi"][:-30])
+        rows = self.rows(root)
+        for r in rows:
+            if r["out_base"].startswith("b_"):
+                r["path"] = self.src("c.czi")
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertEqual(failed, 2, logs)
+        self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
+        said = self.lines(logs, f"SET ASIDE {FOLDER}/b_01: ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("the image of another source file or series", said[0])
+        for base in ("b_01", "b_02"):
+            r = self.record(root, base)
+            self.assertEqual((r["status"], r["source"]), (cv.STATUS_REFUSED_SOURCE, self.src("c.czi")))
+            self.assertFalse(os.path.exists(self.tif(root, base)))
+        self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])    # moved, not deleted
+
     def test_policy_convert_converts_with_a_warning(self):
         self.put("b.czi", self.whole["b.czi"][:-30])
         failed, logs, root = self.run_convert(policy="convert")

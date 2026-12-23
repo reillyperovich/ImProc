@@ -399,6 +399,56 @@ class TestPaths(PathCase):
                 r = co.check(v)
                 self.assertEqual((r["outcome"], r["file"]), ("incomplete", bad))
 
+    def test_an_ets_file_in_a_folder_that_is_a_link_is_checked(self):
+        v = self.put("a.vsi", b"II*\0" + pixels(300))
+        self.put("_a_/stack1/frame_t_0.ets", ets())
+        self.put("elsewhere/frame_t_0.ets", ets()[:-7])
+        link = os.path.join(self.tmp, "_a_", "stack2")
+        try:
+            os.symlink(os.path.join(self.tmp, "elsewhere"), link, target_is_directory=True)
+        except OSError as e:                                                 # Windows without the privilege
+            self.skipTest(f"a symbolic link cannot be made here: {e}")
+        r = co.check(v)
+        self.assertEqual((r["outcome"], r["file"]), ("incomplete", os.path.join(link, "frame_t_0.ets")))
+        self.put("elsewhere/frame_t_0.ets", ets())
+        os.symlink(os.path.join(self.tmp, "_a_"), os.path.join(self.tmp, "elsewhere", "back"),
+                   target_is_directory=True)                                 # a link to a folder above it: no endless walk
+        self.assertEqual(co.check(v)["outcome"], "complete")
+        self.assertEqual(len(co.pixel_files(v, [])), 2)
+
+    def test_the_side_files_of_macos_are_no_ets_files(self):
+        v = self.put("a.vsi", b"II*\0" + pixels(300))
+        self.put("_a_/stack1/frame_t_0.ets", ets())
+        self.put("_a_/stack1/._frame_t_0.ets", b"\0\5\x16\7" + b"\0" * 4092)
+        self.assertEqual(co.check(v)["outcome"], "complete")
+
+    def test_an_incomplete_ets_file_is_found_beside_one_that_cannot_be_read(self):
+        """Without an incomplete file the error is raised: a source of which a part was not read is never complete."""
+        v = self.put("a.vsi", b"II*\0" + pixels(300))
+        locked = self.put("_a_/stack1/frame_t_0.ets", ets())
+        other = self.put("_a_/stack2/frame_t_0.ets", ets()[:-7])
+        real_open, real_scandir = open, os.scandir
+
+        def no_open(p, *a, **k):
+            if p == locked:
+                raise PermissionError(13, "the file is in use")
+            return real_open(p, *a, **k)
+
+        def no_list(p):
+            if os.path.basename(p) == "stack1":
+                raise PermissionError(13, "access is denied")
+            return real_scandir(p)
+        for name, change in (("a file", mock.patch("builtins.open", no_open)),
+                             ("a folder", mock.patch.object(os, "scandir", no_list))):
+            with self.subTest(name):
+                self.put("_a_/stack2/frame_t_0.ets", ets()[:-7])
+                with change:
+                    r = co.check(v)
+                self.assertEqual((r["outcome"], r["file"]), ("incomplete", other))
+                self.put("_a_/stack2/frame_t_0.ets", ets())
+                with change, self.assertRaises(PermissionError):
+                    co.check(v)
+
     def test_a_file_is_not_changed(self):
         p = self.put("a.czi", czi())
         before = os.stat(p).st_mtime_ns

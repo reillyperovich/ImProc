@@ -355,7 +355,8 @@ itself, without Java and by reading a few small parts of it:
 * `.lif`: the chain of its blocks, and that every memory block with pixel data that the XML text names is there; `.lsm`:
   every image file directory and the place of every strip; `.czi`: the subblock directory, the metadata and the last 32
   subblocks; `.nd2`: the index (chunk map) that the last 40 bytes name, and without it the chain of all chunks; `.vsi`:
-  the tile table of every `.ets` file.
+  the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that
+  begin with a dot are left out).
 * A file that is shorter than these say, or that has no block where it names one, is *incomplete*. None of its series is
   converted: one `ERROR` line in `run.log` gives the reason, each series gets a `conversion.json` with the status
   `REFUSED_INCOMPLETE_SOURCE` and is counted as failed, and the exit code is 1. An output that an earlier run made from

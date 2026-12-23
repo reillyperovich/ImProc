@@ -542,11 +542,24 @@ def has_output(row: dict) -> bool:
     return os.path.exists(rec) and os.path.exists(row["out_tif"])
 
 
+def is_of_another_series(row: dict) -> bool:
+    """Whether the record under the output name of this series has status "ok" and is that of another source file or
+    series (the catalogue gave the name to this one since; see resume_state)."""
+    try:
+        with open(record_path(row), encoding="utf8") as fh:
+            r = json.load(fh)
+        return r.get("status") == "ok" and (not _same_source(r.get("source"), row)
+                                            or r.get("source_series") != int(row["series"]))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool) -> str:
     """Record that a series was not converted because its source file is incomplete; return what became of an earlier
     output: "none" (there was none), "set aside", "held" (it could not be moved and is still under its name) or "kept".
 
-    set_aside: the output was made from this same incomplete file, so it can hold wrong planes. It is moved to
+    set_aside: the output was made from this same incomplete file, so it can hold wrong planes, or it is the image of
+    another source file or series. It is moved to
     _superseded/ like every replaced file and the record says why. Otherwise an earlier output stays with its
     record, untouched: it was made from another state of the source file, which may have been complete."""
     had = has_output(row)
