@@ -382,7 +382,7 @@ def check_open(f, size: int, ext: str) -> dict:
             rec.update(outcome=INCOMPLETE, reason=str(e), missing_bytes=e.missing)
         except NotClosed as e:
             rec.update(outcome=NOT_CLOSED, reason=str(e), warning=str(e))
-        except (Unknown, struct.error, ValueError, OverflowError, MemoryError) as e:
+        except (Unknown, struct.error, ValueError, IndexError, OverflowError, MemoryError) as e:
             rec.update(outcome=NOT_CHECKED, reason=f"structure not known: {e}")
     rec["zero_bytes_at_end"] = z = zero_run(f, size)
     if rec["outcome"] != INCOMPLETE and end - (size - z) >= ZERO_RUN:          # zeros that lie inside the data

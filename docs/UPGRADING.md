@@ -64,7 +64,8 @@ source file that has a new time of change and the same content is read once and 
 touched is not read.
 
 **What to do.** Nothing. `--force` is still needed for a file that was replaced by one of the same size and the same time
-of change.
+of change. `--force` now reads every selected source file again for its SHA-256, which takes time for large files; up to
+1.3.0 it used the SHA-256 of an earlier run when path, size and time were the same.
 
 ### 29. Files that failed a check are in `tif/_failed/`
 
@@ -95,9 +96,12 @@ that the file was moved to. When it fails, or the run is stopped: no file under 
 and, after a failure, `error`), the series counted as failed in `summary.json`, no new PNG and no analysis for it,
 and exit code 1 as before.
 
-**What to do.** Make the source readable, or give more Java heap, and run again. The file as it was is at the path
-under `output_moved_to`; nothing is deleted. A script that reads the column `status` has to count the new value as
-failed.
+On Windows a file that another program holds open cannot be moved. It then stays under its name, `run.log` says that it
+could not be moved, the new conversion fails with exit code 1, and the tables do not give the series as `ok`.
+
+**What to do.** Make the source readable, close the program that holds the output open, or give more Java heap, and run
+again. The file as it was is at the path under `output_moved_to`; nothing is deleted. A script that reads the column
+`status` has to count the new value as failed.
 
 **`python -m improc verify`.** While a series has the status `FAILED_NOT_CONVERTED`, `verify` on the output folder
 gives the line `MISSING  data  .../tif/<base>.ome.tif`, `DIFFERENCES FOUND` and exit code 1: the manifest of the

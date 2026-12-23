@@ -196,6 +196,14 @@ class TestDamagedFiles(unittest.TestCase):
                                0.9 * len(data), (name, seen))
             self.assertLessEqual(seen.get("not closed", 0), 2, (name, seen))   # after each of the two images
 
+    def test_zeros_from_any_byte_on_never_raise(self):
+        """A copy of full size whose end was not filled gives a result, wherever the zeros begin (also inside a tag of a
+        .lsm): an exception would end the run for every other file."""
+        for ext, data in ((".lif", lif()), (".lsm", lsm()), (".lsm", lsm("lzw")), (".czi", czi()), (".ets", ets())):
+            for n in range(len(data)):
+                self.assertIn(look(data[:n] + bytes(len(data) - n), ext)["outcome"],
+                              ("complete", "incomplete", "not checked", "ends in zeros", "not closed"), (ext, n))
+
     def test_missing_bytes_of_a_cut_image(self):
         r = look(lif((700, 900))[:-250], ".lif")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", 250), r)
@@ -427,6 +435,19 @@ class TestCheckSourcesTool(PathCase):
         self.assertIn("NOT CHECKED", out)
         self.assertEqual(self.run_tool(os.path.join(self.tmp, "absent"))[0], 2)
         self.assertEqual(self.run_tool(self.tmp, "--out", os.path.join(os.path.dirname(co.__file__), "t.csv"))[0], 2)
+
+    def test_out_is_never_a_source_file_or_a_folder(self):
+        data = czi()
+        p = self.put("s/a.czi", data)
+        os.makedirs(os.path.join(self.tmp, "d.csv"))
+        for out in (p, os.path.join(self.tmp, "d.csv"), os.path.join(self.tmp, "s"), os.path.join(self.tmp, "new.txt")):
+            code, _, err = self.run_tool(p, "--out", out)
+            self.assertEqual(code, 2, out)
+            self.assertIn("must be the name of a file that ends in .csv", err)
+        with open(p, "rb") as fh:
+            self.assertEqual(fh.read(), data)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["d.csv", "s"])
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "s")), ["a.czi"])
 
     def test_a_file_that_cannot_be_read(self):
         self.put("s/a.czi", czi())

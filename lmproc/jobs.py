@@ -100,12 +100,14 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, known, 
     made from another state of the file is left as it is."""
     from .convert import source_state, write_refusal_record
     reason = f"the source file is incomplete: {found['reason']}"
-    aside, kept = [], 0
+    aside, held, kept = [], [], 0
     for r in records:
         same = source_state(r, known, digest)[0] == "same"
         got = write_refusal_record(r, reason, found, versions, set_aside=same)
         if got == "set aside":
             aside.append(f"{r['out_folder']}/{r['out_base']}")
+        elif got == "held":
+            held.append(f"{r['out_folder']}/{r['out_base']}")
         kept += got == "kept"
     emit("fail", len(records))
     log(f"ERROR {path}: {reason}. {len(records)} series not converted. Copy the file again from where it was first saved "
@@ -113,6 +115,9 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, known, 
     for name in aside:
         log(f"SET ASIDE {name}: an earlier run made this output from the incomplete file, so planes can be wrong; "
             "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
+    for name in held:
+        log(f"WARNING {name}: an earlier run made this output from the incomplete file, so planes can be wrong, and it could "
+            "not be moved to _superseded/ (is it open in another program?). Its record no longer says ok; do not use it")
     if kept:
         log(f"{kept} output(s) of an earlier conversion of {path} are left as they are: they were not made from the file "
             "as it is now, or their records do not show from which file")
@@ -132,17 +137,22 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     def log(text):
         emit("log", dt.datetime.now(), text)
 
+    read_now = set()                              # what --force has read here: it trusts no digest of an earlier run
+
     def digest(f):
-        """SHA-256 of a source file; read once per run, and not again in later runs while size and time stay."""
+        """SHA-256 of a source file; read once per run, and not again in later runs while size and time stay. With
+        --force the file is read in any case: it can have been replaced by one of the same size and time."""
         st = os.stat(f)
         k = (f, st.st_size, st.st_mtime)
-        if k not in hcache:
+        if k not in hcache or (force and k not in read_now):
             hcache[k] = file_sha256(f)
+            read_now.add(k)
             emit("hash", dict(path=f, bytes=st.st_size, mtime=st.st_mtime, sha256=hcache[k]))
         return hcache[k]
 
     def known(f, size, mtime):
-        return hcache.get((f, size, mtime))
+        k = (f, size, mtime)
+        return hcache.get(k) if not force or k in read_now else None
 
     # Is the source file complete? Asked before Bio-Formats opens it, which can give zeros for bytes that are not there
     # (lmproc/complete.py).

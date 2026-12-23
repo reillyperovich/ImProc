@@ -645,7 +645,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
         counts = dict(ok=0, fail=0, skip=0, retried=0)
         checked = []                              # what lmproc/complete.py found, one row per source file
-        hash_rows = set(hcache)                   # the rows that source_hashes.csv holds
+        hash_rows = dict(hcache)                  # what source_hashes.csv holds: its last row for a file counts
 
         def apply(i, event, tag=""):
             """The effect of one event of source file i (lmproc/jobs.py); only this process writes shared files."""
@@ -659,9 +659,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
             elif kind == "hash":
                 row = event[1]
                 k = (row["path"], row["bytes"], row["mtime"])
-                if k in hash_rows:
+                if hash_rows.get(k) == row["sha256"]:
                     return                        # two workers hashed the same file: one row, as with one job
-                hash_rows.add(k)
+                hash_rows[k] = row["sha256"]
                 hcache[k] = row["sha256"]
                 pd.DataFrame([row]).to_csv(hpath, mode="a", header=not os.path.exists(hpath), index=False)
             elif kind in ("ok", "retried"):

@@ -776,6 +776,7 @@ class TestVerifyCommand(Isolated):
         for _ in self.for_both_names():
             name = Path(self.BAD).name
             for where, content, lost in (("_superseded/20300102T000000Z__" + name, b"bad", False),
+                                         ("_superseded/20300102T000000Z_2__" + name, b"bad", False),
                                          ("_superseded/20300102T000000Z__" + name, b"BAD", True),
                                          ("_superseded/20300102T000000Z__" + name, b"ba", True),
                                          ("_superseded/20300102T000000Z__x2" + name[1:], b"bad", True),

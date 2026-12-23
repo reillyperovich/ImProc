@@ -33,7 +33,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
   right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
-  Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only).
+  Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only). `--out`
+  writes a table; its name must end in `.csv`, so that it can never be that of a source file.
+- `KNOWN_ISSUES.md`, entry 56: smaller points found by the last review of this version.
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
   has a `WARNING` line where the second decoder began to read an image and could not.
 - `KNOWN_ISSUES.md`, entry 54, names two more limits of the check of source files: a `.lsm` with compressed pixel
@@ -58,6 +60,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `.lsm` whose pixel data were compressed for the test, with LZW and with Deflate: not refused, all 60 planes right.
 
 ### Fixed
+- LmProc: files that are moved to `_superseded/` never take the place of one another. Two files of the same name that were
+  moved within one second got the same name there, and the second replaced the first. The second is now called
+  `<UTC time>_2__<name>`.
+- LmProc `convert --force` reads every source file again. Up to 1.3.0 the SHA-256 of an earlier run was used for a
+  file of the same path, size and time of change, so after a replacement by such a file the record held the SHA-256
+  of the earlier one.
 - **LmProc `convert`: a re-run converts a series again when its source file was replaced** (known issue 55; UPGRADING, entry
   28). The source files are compared with the SHA-256 in the record; a file is read for it only when
   `source_hashes.csv` holds no SHA-256 for its path, size and time of change. Up to 1.3.0 such a series was "already done".
@@ -71,7 +79,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   series as failed. Up to 1.3.0 the file and its record with status `ok` stayed, and only `run.log` named the series.
   The line `NOT ACCEPTED AS DONE` now gives the path that the file was moved to; up to 1.3.0 it said that the file
   is moved also when it was not. An output whose record holds no SHA-256 (1.2.0 or earlier) is moved only when its
-  source file can be opened, so a folder whose source files are on another disk keeps its files.
+  source file can be opened, so a folder whose source files are on another disk keeps its files. An output that cannot
+  be moved, because another program holds it open (Windows), stays under its name; the tables do not give it as `ok`.
 - **LmProc `catalog`: sources without one readable file end with a message** (known issue 46; UPGRADING, entry 31):
   `catalog FAILED: no image series was found ...` in `run.log`, `catalog_no_series` under `failed` in the last
   lines, and exit code 1, in place of a traceback that ended with `AttributeError`. The other steps, `report` included,

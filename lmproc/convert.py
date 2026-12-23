@@ -125,12 +125,17 @@ def _rgba_int(rgb):
 
 def move_aside(path: str):
     """Rule: no file is ever deleted. An existing file that would be
-    replaced is moved to <dir>/_superseded/<UTC time>__<name>."""
+    replaced is moved to <dir>/_superseded/<UTC time>__<name>, or to
+    <UTC time>_2__<name>, _3 ... when a file of that name was already moved there in the same second."""
     if not os.path.exists(path):
         return None
     d = os.path.join(os.path.dirname(path), "_superseded")
     os.makedirs(d, exist_ok=True)
-    dst = os.path.join(d, dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "__" + os.path.basename(path))
+    stamp, name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"), os.path.basename(path)
+    dst, n = os.path.join(d, f"{stamp}__{name}"), 1
+    while os.path.lexists(dst):                   # os.replace would overwrite it
+        n += 1
+        dst = os.path.join(d, f"{stamp}_{n}__{name}")
     os.replace(path, dst)
     return dst
 
@@ -473,11 +478,21 @@ def write_not_accepted_record(row: dict, why: str, versions: dict):
 
     The output is moved to _superseded/, the record too, and a record with STATUS_FAILED_NOT_CONVERTED, the reason
     and no "output" is written. A conversion that passes replaces it; one that fails, or a run that is stopped,
-    leaves it, so that no table shows the series as converted (KNOWN_ISSUES 52). Nothing is deleted."""
-    moved = move_aside(row["out_tif"])
+    leaves it, so that no table shows the series as converted (KNOWN_ISSUES 52). Nothing is deleted.
+
+    An output that cannot be moved (on Windows, a file that another program holds open) stays under its name. The
+    record is written all the same, and the error is raised again for the line in run.log."""
+    moved, held = None, None
+    try:
+        moved = move_aside(row["out_tif"])
+    except OSError as e:
+        held = e
+    what = "The file was moved aside" if held is None else f"The file could not be moved aside ({held!r})"[:300]
     _write_no_output_record(row, STATUS_FAILED_NOT_CONVERTED,
-                            f"{why}. The file was moved aside and the conversion that replaces it has not passed.",
+                            f"{why}. {what} and the conversion that replaces it has not passed.",
                             versions, output_moved_to=moved)
+    if held is not None:
+        raise held
     return moved
 
 
@@ -517,7 +532,7 @@ def has_output(row: dict) -> bool:
 
 def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool) -> str:
     """Record that a series was not converted because its source file is incomplete; return what became of an earlier
-    output: "none" (there was none), "set aside" or "kept".
+    output: "none" (there was none), "set aside", "held" (it could not be moved and is still under its name) or "kept".
 
     set_aside: the output was made from this same incomplete file, so it can hold wrong planes. It is moved to
     _superseded/ like every replaced file and the record says why. Otherwise an earlier output stays with its
@@ -525,10 +540,15 @@ def write_refusal_record(row: dict, reason: str, source_check: dict, versions: d
     had = has_output(row)
     if had and not set_aside:
         return "kept"
-    moved = move_aside(row["out_tif"]) if had else None
+    moved, held = None, None
+    try:
+        moved = move_aside(row["out_tif"]) if had else None
+    except OSError as e:                          # on Windows, a file that another program holds open
+        held = f"{e!r}"[:300]
     _write_no_output_record(row, STATUS_REFUSED_SOURCE, reason, versions, source_check=source_check,
-                            **({"output_set_aside": moved} if moved else {}))
-    return "set aside" if had else "none"
+                            **({"output_set_aside": moved} if moved else {}),
+                            **({"output_not_moved": held} if held else {}))
+    return "held" if held else "set aside" if had else "none"
 
 
 def write_heap_failure_record(row: dict, reason: str, error: str, step: str, jvm_heap, jvm_max_heap_bytes: int,
