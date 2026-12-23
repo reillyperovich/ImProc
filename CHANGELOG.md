@@ -8,9 +8,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Zenodo DOI of version 1.3.0, [10.5281/zenodo.25541389](https://doi.org/10.5281/zenodo.25541389), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
-- `KNOWN_ISSUES.md`, entries 54 and 55, both found after the release and both open: a source file that was cut short can
-  be converted with status `ok` and wrong planes, and a re-run does not notice that a source file was replaced.
-  Neither is new in 1.3.0. Both are fixed in this version, entry 54 in part (see below).
+- `KNOWN_ISSUES.md`, entries 54 and 55, both found after the release of 1.3.0: a source file that was cut short can be
+  converted with status `ok` and wrong planes, and a re-run does not notice that a source file was replaced. Neither
+  was new in 1.3.0. Both are fixed in this version, entry 54 in part (see below).
 - **LmProc `convert` checks that a source file is complete before it is converted** (known issue 54; UPGRADING, entry
   27). New module `lmproc/complete.py`: it reads the positions and lengths that a `.lif`, `.lsm`, `.czi`, `.nd2` or the
   `.ets` files of a `.vsi` hold about themselves, a few small parts of the file, without Java. A file that is shorter
@@ -40,7 +40,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   data that is cut inside its last block, and an `.nd2` without index that is cut between two chunks or has less than
   4096 zero bytes after its last chunk. `docs/lmproc/WORKFLOW.md` and `docs/UPGRADING.md`, entry 30, say what
   `python -m improc verify` reports for a series with the status `FAILED_NOT_CONVERTED`: its OME-TIFF as MISSING and
-  exit code 1, until a run converts the series. This is tested now; the code of `verify` is unchanged.
+  exit code 1, until a run converts the series. This is tested now.
 
 ### Changed
 - The version is 1.3.1. It enters the `conversion_id` and the OME `UUID`, so a file written by 1.3.1 never has the

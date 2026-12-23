@@ -78,7 +78,7 @@ SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrume
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were
 run on public vendor files on 64-bit Windows workstations, on Linux (Ubuntu 26.04 under WSL 2) and on a Linux cluster
-with Slurm.
+with Slurm, and that of 1.3.1 on a 64-bit Windows workstation and on Linux.
 
 ## Dependencies
 

@@ -111,7 +111,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   readings agree for 16-bit data and can differ for 8-bit and 32-bit data. Where they differ, the samples move
   between channels from row to row.
 - What the user sees (since 1.2.0): `convert` decodes every `.nd2` series a second time with the `nd2` package and
-  compares every plane (CHANGELOG.md, "Added"). Such a series is written as `<base>.FAILED.ome.tif` with status
+  compares every plane (CHANGELOG.md, "Added"). Such a series is written as `tif/_failed/<base>.ome.tif` with status
   `FAILED_VERIFICATION`; `verification.second_decoder` has status `MISMATCH` and lists the planes with both
   digests; the run ends with exit code 1. 1.1.0 converted the same series with status `ok`.
 - Found so far: in the public `.nd2` test files converted for 1.2.0, one series, of an 8-bit RGB file
@@ -132,10 +132,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - What happens: Bio-Formats 8.0.0 gives some dichroics of a `.czi` file an ID without the `Dichroic:` prefix that the
   OME schema requires. `convert` builds the OME-XML of the output with Bio-Formats, checks it against the OME schema
   with Bio-Formats' validator before writing, and does not verify a conversion whose OME-XML is not valid.
-- What the user sees: `<base>.FAILED.ome.tif` with status `FAILED_VERIFICATION`,
+- What the user sees: `tif/_failed/<base>.ome.tif` with status `FAILED_VERIFICATION`,
   `verification.ome_xml_schema_valid: false` and exit code 1. The pixels are written and both read-backs find every
   plane unchanged; only the metadata is refused. Found in two public `.czi` files so far.
-- Until fixed: the planes of such a `.FAILED.ome.tif` are verified, but its OME-XML is not valid OME, and software
+- Until fixed: the planes of such a file in `tif/_failed/` are verified, but its OME-XML is not valid OME, and software
   that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
 
 #### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
@@ -432,7 +432,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
     `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
     right.
-  - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests.
+  - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests. The check of a
+    compressed `.lsm` was not tried on a file that a microscope compressed.
 - The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes
   instead of an error. `convert` compares the OME-TIFF with that reading, so every check passes. This concerns a copy
@@ -479,10 +480,12 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   series was found` and exit code 1 (entry 31). Up to 1.3.0 the run ended in a traceback with `AttributeError`.
 - **52.** LmProc `convert`: an output that a re-run does not accept is moved to `_superseded/` before the new
   conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes (entry 30). Up to 1.3.0
-  the tables still gave the series as `ok` when the new conversion failed, and only `run.log` named it.
+  the tables still gave the series as `ok` when the new conversion failed, and only `run.log` named it. An output of
+  1.2.0 or earlier whose record holds no SHA-256 stays in its place with status `ok` when its source file cannot be
+  opened; nothing shows that it was changed.
 - **53.** LmProc `convert`: a file that fails a check goes to `tif/_failed/<base>.ome.tif` (entry 29). Up to 1.3.0 it
   was `tif/<base>.FAILED.ome.tif`, which is also the output name of a source called `<base>.FAILED`, so it could
-  take the place of a good file.
+  take the place of a good file. Tested with two real `.czi` files on Linux; on Windows by the unit tests only.
 - **55.** LmProc `convert`: a re-run compares each source file with the SHA-256 in the record and converts a
   replaced file again (entry 28). `--force` stays necessary for a file replaced by one with the same size and the
   same time of change.
@@ -564,8 +567,9 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
-- No check asks whether a source file is complete. What Bio-Formats returns for a file that was cut short is taken as the
-  image (entry 54).
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi`, and the answer rests on what
+  the file says about itself (entry 54 gives the limits). Of a damaged file that this check does not find, and of every
+  other format, what Bio-Formats returns is taken as the image.
 - A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
@@ -577,4 +581,4 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `emproc/sem/hitachi.py`); in `lmproc/flim.py` only the failure paths were read (every exception handler,
   fallback value, skipped channel and early return, and `analyse_lif_flim`), not the fitting. The findings, their
   fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); those not fixed are entries 21 to 23
-  (entry 20 is decided; see "Closed in earlier releases"). The modules changed for 1.3.0 were not read again as a whole for this question; each change has its own tests.
+  (entry 20 is decided; see "Closed in earlier releases"). The modules changed for 1.3.0 and 1.3.1 were not read again as a whole for this question; each change has its own tests.

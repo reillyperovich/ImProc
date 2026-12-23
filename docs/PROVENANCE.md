@@ -429,7 +429,7 @@ well as under the name given above.
 ## Version history of the format
 
 * `improc-provenance/1`, `improc-manifest/1`: ImProc 1.0.0 (2026-12-07); unchanged in 1.0.1 and 1.1.0.
-* `improc-provenance/2`, `improc-manifest/2`: ImProc 1.2.0, unchanged in 1.3.0. The record has a fixed key order: the keys
+* `improc-provenance/2`, `improc-manifest/2`: ImProc 1.2.0, unchanged in 1.3.0 and 1.3.1. The record has a fixed key order: the keys
   that are the same in every run, `conversion_id` for conversions, then `run_id`, `install_id`, `created_utc` and
   `config_sha256`, which a run with `--identical-bytes` leaves out. The four run keys are also in the manifest's new
   `run` block, with `identical_bytes`. Each file entry of the manifest gains `class`, and the manifest gains

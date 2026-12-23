@@ -24,7 +24,7 @@ environment files and the lock files are those of 1.3.0.
 | 29 | LmProc | [Files that failed a check are in `tif/_failed/`](#29-files-that-failed-a-check-are-in-tif_failed) | | `tif/_failed/<base>.ome.tif` instead of `tif/<base>.FAILED.ome.tif` | |
 | 30 | LmProc | [An output that is not accepted is moved before it is converted again](#30-an-output-that-is-not-accepted-is-moved-before-it-is-converted-again) | | the output is in `_superseded/` earlier | failed in the tables, where they said `ok`, when the new conversion fails |
 | 31 | LmProc | [Nothing to read: a message in place of a traceback](#31-nothing-to-read-a-message-in-place-of-a-traceback) | 1 as before | | |
-| 32 | LmProc | [A compressed `.lsm` with an unfilled block is refused](#32-a-compressed-lsm-with-an-unfilled-block-is-refused) | 0 ? 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
+| 32 | LmProc | [A compressed `.lsm` with an unfilled block is refused](#32-a-compressed-lsm-with-an-unfilled-block-is-refused) | 0 → 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
 | 33 | all | [The version, and the identifiers made from it](#33-the-version-and-the-identifiers-made-from-it) | | | other file SHA-256, same planes |
 
 ### 27. An incomplete source file is refused
@@ -101,8 +101,9 @@ failed.
 
 **`python -m improc verify`.** While a series has the status `FAILED_NOT_CONVERTED`, `verify` on the output folder
 gives the line `MISSING  data  .../tif/<base>.ome.tif`, `DIFFERENCES FOUND` and exit code 1: the manifest of the
-earlier run lists the file, and it is no longer under its name. The line does not give the cause; the record and
-`conversion_log.csv` do. After a run that converts the series, `verify` finds no difference and the exit code is 0.
+earlier run lists the file, and it is no longer under its name. The line ends with the path in `_superseded/` that the
+file was moved to. It does not give the cause; the record and `conversion_log.csv` do. After a run that converts the
+series, `verify` finds no difference and the exit code is 0.
 
 ### 31. Nothing to read: a message in place of a traceback
 
