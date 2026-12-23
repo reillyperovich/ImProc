@@ -243,6 +243,19 @@ def _superseded_times(manifest: Path, doc: dict) -> tuple:
     return created, stamp
 
 
+def moved_aside(base: Path, entry: dict) -> Path | None:
+    """Where a later run put the file of this manifest entry: a file `_superseded/<UTC>__<name>` beside its place with
+    the size and the SHA-256 of the entry (LmProc moves every file that it replaces there). None: there is none, so
+    nothing shows that the file still exists."""
+    place = Path(base) / entry["path"]
+    aside = place.parent / "_superseded"
+    for p in sorted(aside.iterdir()) if aside.is_dir() else ():
+        if (_STAMP.match(p.name) and p.name.partition("__")[2] == place.name and p.is_file()
+                and p.stat().st_size == entry["size"] and pv.file_sha256(p) == entry["sha256"]):
+            return p
+    return None
+
+
 def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     """{superseded manifest: its entries that no newer manifest lists}, for the default check of a folder.
 
@@ -258,8 +271,12 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     that file to `_superseded/`. It is left out like every other replaced file when all of this holds: it is gone
     from its place; its own manifest shows that it is the failed conversion of <base> (it lists the record
     meta/<base>.conversion.json and, for the older name, none for "<base>.FAILED", which a source of that name
-    would have); and a NEWER manifest lists tif/<base>.ome.tif, which is then checked against its own entry. In
-    every other case the entry is returned, so a file that nothing replaced is still found missing.
+    would have); and
+      - a NEWER manifest lists tif/<base>.ome.tif, or for the older name tif/_failed/<base>.ome.tif (the series
+        failed again), which is then checked against its own entry; or
+      - the later run wrote no file for the series (it stopped with an error), and the failed file itself lies in
+        `_superseded/` with the size and the SHA-256 of its entry (moved_aside).
+    In every other case the entry is returned, so a file that is lost is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
     taken = set()
@@ -284,9 +301,10 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         first, second = (created, stamp) if by_created else (stamp or created, created)
         return (first or _EARLIEST, second or _EARLIEST, m.stat().st_mtime_ns, m.as_posix())
 
-    def replaced(base, rel, listed) -> bool:
-        """Whether `rel` is a failed conversion that is gone and whose good file a newer manifest lists (see
-        above). `listed`: the keys of all files of its own manifest."""
+    def replaced(base, entry, listed) -> bool:
+        """Whether `entry` is a failed conversion that a later run moved aside (see above). `listed`: the keys of all
+        files of its own manifest."""
+        rel = entry["path"]
         folder, name = os.path.split(rel)
         if os.path.basename(folder) == _FAILED_DIR and name.endswith(_GOOD):
             folder, name = os.path.dirname(folder), name[:-len(_GOOD)]
@@ -298,15 +316,17 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             return False
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
+        if (_path_key(base, record + ".conversion.json") not in listed
+                or (rel.endswith(_FAILED) and _path_key(base, record + ".FAILED.conversion.json") in listed)):
+            return False
         return (_path_key(base, stem + _GOOD) in taken
-                and _path_key(base, record + ".conversion.json") in listed
-                and (not rel.endswith(_FAILED)
-                     or _path_key(base, record + ".FAILED.conversion.json") not in listed))
+                or _path_key(base, os.path.join(folder, _FAILED_DIR, name + _GOOD)) in taken
+                or moved_aside(base, entry) is not None)
 
     out = {m: [] for m in superseded}
     for m, base, keyed, _, _ in sorted(old, key=age, reverse=True):          # `taken`: what newer manifests list
         listed = {key for key, _ in keyed}
-        out[m] = [e for key, e in keyed if key not in taken and not replaced(base, e["path"], listed)]
+        out[m] = [e for key, e in keyed if key not in taken and not replaced(base, e, listed)]
         taken |= listed
     return out
 
@@ -319,9 +339,11 @@ def verify(args) -> int:
 
     A folder without --include-superseded: every current manifest is checked in full, and a file that only
     manifests of earlier runs list (kept in `_superseded` folders) is checked once, as it lies in the output
-    folder, against the newest of them that lists it; a failed conversion that a later run replaced by a good one
+    folder, against the newest of them that lists it; a failed conversion that a later run moved aside
     is not looked for (earlier_entries). With --include-superseded every manifest
-    is checked in full instead, so a file that a later run replaced is reported for the earlier manifest."""
+    is checked in full instead, so a file that a later run replaced is reported for the earlier manifest.
+    A missing file that lies in `_superseded/` beside its place with the listed SHA-256 (moved_aside) is counted as
+    missing, and its line says where it is."""
     target = Path(args.target)
     earlier: dict = {}
     if target.is_dir():
@@ -354,14 +376,18 @@ def verify(args) -> int:
         return (f"({sum(r['class'] == pv.DATA for r in rows)} data, "
                 f"{sum(r['class'] == pv.RUN_RECORD for r in rows)} run-record)")
 
-    def report(rows) -> None:
+    def report(rows, m) -> None:
         for r in rows:
             counts["files"] += 1
             if r["status"] == "same":
                 continue
             if r["status"] == "missing":
                 counts["missing"] += 1
-                print(f"  MISSING  {r['class']:<10s} {r['path']}")
+                base = pv.manifest_base(m)
+                aside = next((p for e in pv.manifest_entries(m)[1] if e["path"] == r["path"]
+                              for p in [moved_aside(base, e)] if p), None)
+                print(f"  MISSING  {r['class']:<10s} {r['path']}"
+                      + (f"  (a later run moved it to {aside.relative_to(base).as_posix()})" if aside else ""))
             elif r["class"] == pv.RUN_RECORD:
                 counts["record_changed"] += 1
                 print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
@@ -377,7 +403,7 @@ def verify(args) -> int:
                   file=sys.stderr)
             return 2
         print(f"manifest {shown(m)}: {len(rows)} files {classes(rows)}")
-        report(rows)
+        report(rows, m)
     for m in sorted(earlier):
         base = pv.manifest_base(m)
         try:
@@ -390,7 +416,7 @@ def verify(args) -> int:
         print(f"manifest {shown(m)}: {len(rows)} of {listed} files checked (listed in no newer manifest) "
               f"{classes(rows)}")
         counts["earlier"] += len(rows)
-        report(rows)
+        report(rows, m)
     bad = counts["data_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "

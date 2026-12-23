@@ -34,8 +34,10 @@ installed)
       folders, also when both list the file, a missing file, the archived layout, a manifest without
       run.created_utc, a folder with superseded manifests only, an unreadable superseded manifest); a file that a
       later run replaced is reported only with --include-superseded, which checks every superseded manifest in
-      full; so is _failed/<base>.ome.tif (1.3.0: <base>.FAILED.ome.tif) once a newer manifest lists <base>.ome.tif, and nothing else that is
-      missing or changed is hidden by that;
+      full; so is _failed/<base>.ome.tif (1.3.0: <base>.FAILED.ome.tif) once a newer manifest lists <base>.ome.tif
+      (for the name of 1.3.0 also _failed/<base>.ome.tif: the series failed again after an upgrade), or when the file
+      itself lies in _superseded/ beside its place, and nothing else that is missing or changed is hidden by that;
+      a missing file that lies in _superseded/ is named with that place;
     * a manifest that cannot be written: write_run_manifests returns it in `.failed` (and still writes the
       others).
 How to run (repository root; either environment)
@@ -741,6 +743,78 @@ class TestVerifyCommand(Isolated):
                     code, so, _ = verify_cli(out)
                     self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
                     shutil.rmtree(out)
+
+    def test_failed_file_of_1_3_0_whose_series_fails_again_is_not_missing(self):
+        """An output folder of 1.3.0 with a failed series, run again by a later version, which gives the failed file
+        another name: x.FAILED.ome.tif is moved to _superseded/, _failed/x.ome.tif is written. Every other file is
+        still looked for, the new failed file and one of a source named "x.FAILED" too."""
+        old, new = self.BAD_1_3_0, self.BAD
+        for name, first, change, expected in (
+                ("nothing is lost", {old: b"b", self.REC: b"failed"}, None, []),
+                ("another file is lost", {old: b"b", self.REC: b"failed", "s/tif/y.ome.tif": b"y"}, "s/tif/y.ome.tif",
+                 ["s/tif/y.ome.tif"]),
+                ("the new failed file is lost", {old: b"b", self.REC: b"failed"}, new, [new]),
+                ("no record of x", {old: b"b"}, None, [old]),
+                ("a source named x.FAILED", {old: b"b", self.REC: b"failed", "s/meta/x.FAILED.conversion.json": b"ok"},
+                 None, [old])):
+            with self.subTest(name):
+                out = self.dir / "out"
+                shutil.rmtree(out, ignore_errors=True)
+                self.later_run(out, first, created="2030-01-01T00:00:00+00:00")
+                self.assertEqual(verify_cli(out)[0], 0)
+                (out / old).unlink()
+                self.later_run(out, {new: b"b2", self.REC: b"failed again"}, created="2030-01-02T00:00:00+00:00")
+                if change:
+                    (out / change).unlink()
+                code, so, se = verify_cli(out)
+                self.assertEqual((code, self.flagged(so)), (int(bool(expected)), expected), so + se)
+
+    def test_failed_file_that_a_run_without_output_moved_aside(self):
+        """The later run moved the failed file aside and then stopped with an error (the Java heap ran out), so no
+        newer manifest lists a file of the series. The failed file itself, with the SHA-256 of the manifest, shows
+        that it is not lost; a copy with another content, of another file or in another folder does not."""
+        for _ in self.for_both_names():
+            name = Path(self.BAD).name
+            for where, content, lost in (("_superseded/20300102T000000Z__" + name, b"bad", False),
+                                         ("_superseded/20300102T000000Z__" + name, b"BAD", True),
+                                         ("_superseded/20300102T000000Z__" + name, b"ba", True),
+                                         ("_superseded/20300102T000000Z__x2" + name[1:], b"bad", True),
+                                         ("_superseded/" + name, b"bad", True),
+                                         ("other/20300102T000000Z__" + name, b"bad", True),
+                                         (None, None, True)):
+                with self.subTest(name=self.BAD, where=where, content=content):
+                    out = self.dir / "out"
+                    shutil.rmtree(out, ignore_errors=True)
+                    self.later_run(out, {self.BAD: b"bad", self.REC: b"failed"}, created="2030-01-01T00:00:00+00:00")
+                    (out / self.BAD).unlink()
+                    if where:
+                        aside = (out / self.BAD).parent / where
+                        aside.parent.mkdir()
+                        aside.write_bytes(content)
+                    self.later_run(out, {self.REC: b"heap"}, created="2030-01-02T00:00:00+00:00")
+                    code, so, se = verify_cli(out)
+                    self.assertEqual((code, self.flagged(so)), (int(lost), [self.BAD] * lost), so + se)
+                    self.assertNotIn("moved it to", so)
+
+    def test_good_file_that_a_later_run_set_aside_is_missing_and_the_line_says_where_it_is(self):
+        """A verified output whose series has no output any more (a re-run did not accept it and could not replace it):
+        the folder no longer holds it, exit code 1; the line names the place of the file, when it is that file."""
+        for content, note in ((b"good", True), (b"GOOD", False)):
+            with self.subTest(content=content):
+                out = self.dir / "out"
+                shutil.rmtree(out, ignore_errors=True)
+                self.later_run(out, {self.GOOD: b"good", self.REC: b"ok"}, created="2030-01-01T00:00:00+00:00")
+                (out / self.GOOD).unlink()
+                aside = out / "s/tif/_superseded/20300102T000000Z__x.ome.tif"
+                aside.parent.mkdir()
+                aside.write_bytes(content)
+                code, so, _ = verify_cli(out)                               # the current manifest lists it
+                self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
+                self.later_run(out, {self.REC: b"not converted"}, created="2030-01-02T00:00:00+00:00")
+                for so in (so, verify_cli(out)[1]):                         # ... and that of an earlier run
+                    self.assertEqual("(a later run moved it to s/tif/_superseded/20300102T000000Z__x.ome.tif)" in so,
+                                     note, so)
+                    self.assertIn("0 data file(s) changed, 1 missing", so)
 
     def test_good_file_replaced_by_a_failed_conversion_is_missing(self):
         """The other way round: the file that passed was moved aside and a failed one lies in its place. The folder

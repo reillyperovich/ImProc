@@ -37,7 +37,8 @@ could be black, scrambled or missing (known issue 54).
   `conversion.json` with the status `REFUSED_INCOMPLETE_SOURCE`, and exit code 1.
 - On a re-run of a folder that 1.3.0 or earlier wrote: `SET ASIDE` for each output that was made from the same incomplete
   file. The OME-TIFF is moved to `tif/_superseded/`; its PNG and analysis files stay where they are. `python -m improc
-  verify` then reports that OME-TIFF as MISSING until the series is converted from a complete file.
+  verify` then reports that OME-TIFF as MISSING, with the place where it is now, until the series is converted from a
+  complete file.
 - For a file whose data end with 4096 or more zero bytes, a `WARNING` and a last line `convert: LOOK AT ...`, and `ends
   in zeros` in the column `source_check`. It is converted as before, with status `ok` and exit code 0: the zeros can be
   black pixels or the unfilled end of a copy that stopped. Look at the last planes of these series. The same, with `not
@@ -71,7 +72,8 @@ Up to 1.3.0 it was `tif/<base>.FAILED.ome.tif`, which is also the name of the ou
 `<base>.FAILED` (known issue 53).
 
 **What you see.** No new file ends in `.FAILED.ome.tif`. One that an earlier version wrote stays until its series is converted
-again; it is then moved to `tif/_superseded/`.
+again; it is then moved to `tif/_superseded/`. `python -m improc verify` does not report it as missing, also when the
+series fails again. The `verify` of 1.3.0 does: use the version that converted the folder last.
 
 **What to do.** A script that looks for `*.FAILED.ome.tif` has to look in `tif/_failed/`. A script that takes every
 `*.ome.tif` below `tif/`, with its subfolders, has to leave out `_failed/`, as it leaves out `_superseded/`.

@@ -38,7 +38,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **The OME-TIFF of a series that fails a check is written to `tif/_failed/<base>.ome.tif`**, no longer to
-  `tif/<base>.FAILED.ome.tif` (UPGRADING, entry 29). `python -m improc verify` knows both places.
+  `tif/<base>.FAILED.ome.tif` (UPGRADING, entry 29). `python -m improc verify` knows both places: a failed file that a
+  re-run moved to `_superseded/` is not reported as MISSING, also when the series failed again under the new name.
+- `python -m improc verify`: the line of a MISSING file says where it is when a later run moved it to `_superseded/` and
+  its SHA-256 is still the listed one. Such a file still gives exit code 1: the folder no longer holds that output.
 
 ### Fixed
 - **LmProc `convert`: a re-run converts a series again when its source file was replaced** (known issue 55; UPGRADING, entry

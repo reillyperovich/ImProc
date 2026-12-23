@@ -212,10 +212,14 @@ against the newest manifest that lists it:
   later run replaced, and lists, is checked against that later manifest only.
 * LmProc `convert` writes a series that fails a check as `tif/_failed/<base>.ome.tif` (up to 1.3.0
   `tif/<base>.FAILED.ome.tif`). When a later run converts it, that file is moved to the `_superseded/` folder beside it
-  and `tif/<base>.ome.tif` is written. The failed file is then not looked for. This holds only while it is gone from its
-  place, its own manifest lists the record of `<base>` (and, for the older name, none of a source named
-  `<base>.FAILED`), and a newer manifest lists `<base>.ome.tif`, which is checked like every other file. The other way
-  round (the file that passed was replaced by a failed one) is reported as MISSING.
+  and `tif/<base>.ome.tif` is written, or `tif/_failed/<base>.ome.tif` when it fails again. The failed file is then not
+  looked for. This holds only while it is gone from its place, its own manifest lists the record of `<base>` (and, for
+  the older name, none of a source named `<base>.FAILED`), and a newer manifest lists one of these two files, which is
+  checked like every other file. When the later run stopped with an error and wrote neither, the failed file itself must
+  lie in that `_superseded/` folder, with the size and the SHA-256 of its manifest.
+* The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
+  none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
+  `(a later run moved it to ...)`.
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
 * Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are
