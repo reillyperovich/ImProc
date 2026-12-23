@@ -713,17 +713,17 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
+        left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
+        if left:
+            log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "
+                "tif/_staging/. No step reads them; they can be deleted when no run is active: " + ", ".join(list(left)[:5])
+                + (", ..." if len(left) > 5 else ""))
         # the series that passed only when they were converted once more are named (lmproc/jobs.py)
         after_retry = f" ({counts['retried']} after a retry for Java heap)" if counts["retried"] else ""
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
-        left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
-        if left:
-            log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "
-                "tif/_staging/. No step reads them; they can be deleted when no run is active: " + ", ".join(list(left)[:5])
-                + (", ..." if len(left) > 5 else ""))
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
             if look and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse":

@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 47. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 50. Each fix has tests that fail without it.
 
 ### Added
 - **A second decoder for Imaris `.ims` in `convert`: h5py** (UPGRADING, entry 41). Every plane of resolution level 0 is read
@@ -66,6 +66,23 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 - LmProc `qa_full_run`: no traceback when no FLIM acquisition has a decay to fit (known issue 50).
 - LmProc `convert`: a run manifest of the same second as the conversion is no evidence for a record of 1.2.0, and with
   `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).
+- **LmProc `catalog`: a file that Bio-Formats cannot open because it was cut short is called incomplete** (known issue 54;
+  UPGRADING, entry 47): in the reason in `catalog_files.csv` and in a line `INCOMPLETE` of `run.log`, by the check that `convert`
+  makes. The file class stays `unreadable`, and the exit code 1.
+- **LmProc `catalog`: session folders whose names are only numbers do not share one output folder** (known issue 28;
+  UPGRADING, entry 48).
+- **LmProc `catalog`: an `.oif` without its folder `.oif.files` is `header_only`** and listed in `missing_pixel_data.csv`, like a
+  `.vsi` without its pixels (known issue 57; UPGRADING, entry 49).
+- **LmProc `convert`: series that 1.0.0 to 1.1.0 converted are taken as done on the evidence of their run manifest** (known
+  issue 49; UPGRADING, entry 50).
+- LmProc `catalog`: the images of a `.lif` whose check for duplicates could not be made are in `<work_dir>/duplicates.csv` and in the new
+  column `duplicate_check` of `catalog_series.csv` (known issue 22).
+- LmProc `convert`: with `--jobs`, a worker process that was ended while it waited gets no file, and a note says when there
+  are fewer source files than jobs (known issue 42); files that a stopped conversion left in `tif/_staging/` are named (known
+  issue 45); an output made from an incomplete file that could not be moved, because another program held it open, is
+  moved by the next run (known issue 57).
+- LmProc `check_sources`: a file that is named and is not of a vendor format is listed, and exit code 1 when there is no
+  other (known issue 57).
 - LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
   `X__DECON` are not counted for `X` as well.
 - LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same).

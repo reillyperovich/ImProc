@@ -126,9 +126,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `.lif`, `.oif` with its `<name>.oif.files` folder, `.oib`, `.oir`, `.czi`, `.nd2`), `deconvolved` (stem ends with one
    of `deconvolved_suffixes`), `cs_projection` (cellSens projection saved as its own `.vsi`, stem matching
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
-   thumbnail), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited by a person; classified by extension only),
-   `unreadable` (Bio-Formats could not open it; message recorded; it can be cut short, which
-   `python -m lmproc.tools.check_sources` tells, section 3.6), `sidecar` (`.ets`, `.lifext`, files of a
+   thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
+   by a person; classified by extension only), `unreadable` (Bio-Formats could not open it; message recorded, behind
+   `the source file is incomplete: ...` when the file itself shows that it was cut short, after 1.3.1), `sidecar`
+   (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.
    * Exclusions (`exclude_paths`, `exclude_dir_names`, `exclude_files`) match whole path components: `<x>/_temp` prunes
      `<x>/_temp/a` but not `<x>/_temp2`. The scan never enters `output_root`; that is a second safeguard, not a
@@ -146,7 +147,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    (a2) same pixel files with a different header (`duplicates.by_pixels`); (b) same relative path below the session
    folder on several roots with different content: both kept and flagged (`same_rel_path: flag`); (c) series level:
    LAS X images present in another `.lif` (memory-block SHA-256, `lif_series`) and series with identical decoded
-   planes in another container (`decoded_series`). Canonical copy: a `duplicates.prefer` path, then
+   planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
+   `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
+   `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
+   say why (after 1.3.1). Canonical copy: a `duplicates.prefer` path, then
    `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path without a `backup_patterns`
    component, then the shortest path, then source-root order. Hashes are cached in `<work_dir>/content_hashes.csv`
    (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
@@ -211,7 +215,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    code, unlike the description, is not cleaned, so use letters only), and the cover page of the combined PDF
    names the organism only for a code of two letters. The description is the session
    folder's own name with date and organism tokens removed (the user's words); names shorter than four characters are
-   extended with the words shared by the file names. A file directly in a source folder (no session folder) is its
+   extended with the words shared by the file names. A folder whose name holds no word is `images`; when its name is a number
+   that is not a date, or its images are undated, the number is the description (after 1.3.1), so that such folders do not
+   share an output folder. A file directly in a source folder (no session folder) is its
    own session, named after the file's stem (`name_session_rule` `own-file`); two such files share an output folder
    only if their stems give the same description. If an image's own session folder is dated with a different date,
    the description comes from the one session folder whose name carries the acquisition date. Rows without
@@ -380,12 +386,12 @@ itself, without Java and by reading a few small parts of it:
   the same incomplete file (same SHA-256) is moved to `_superseded/`; one that was made from an earlier state of the file
   is left as it is.
 * `convert` asks this only of files that `catalog` could open. A file that was cut short so that Bio-Formats cannot open
-  it is `unreadable` in `catalog_files.csv`, with the message of Bio-Formats and exit code 1; it has no series, no
-  `conversion.json` and no row in `source_checks.csv`, and nothing in the run says that it was cut short. **Expect this
-  for a `.vsi` with an `.ets` file that was cut short**, because the tile table was at the end of every `.ets` file looked
+  it is `unreadable` in `catalog_files.csv`, with exit code 1; it has no series, no `conversion.json` and no row in
+  `source_checks.csv`. After 1.3.1 `catalog` makes the same check of such a file: the reason in the table and a line
+  `INCOMPLETE` in `run.log` say that it was cut short, before the message of Bio-Formats. **Expect this for a `.vsi`
+  with an `.ets` file that was cut short**, because the tile table was at the end of every `.ets` file looked
   at. Such a `.vsi` is refused by `convert` when Bio-Formats can still open it, or when it was cut short after the
-  catalogue was made and `convert` runs alone. For a file that is `unreadable`, `python -m lmproc.tools.check_sources`
-  (section 3.6) says whether it is incomplete.
+  catalogue was made and `convert` runs alone.
 * A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif` and every other
   format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
@@ -456,18 +462,19 @@ is taken as done only when a run manifest of `output_root` (`improc_manifest.jso
 SHA-256 that the record has now, its run started before the time of the conversion (in whole seconds; the same second is not
 accepted), and it lists the OME-TIFF with the size and the SHA-256 that the file has now. The SHA-256 is then written into
 the record (`output_sha256`, with `output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and
-the log says "ACCEPTED AS DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
-outputs were moved without it, the record was edited, or it was written by 1.0.0 to 1.1.0, known issue 49), the series
-is converted again as above. Keep the manifests
-of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
-of the run, so a change of the file between its checks and the end of that run is not seen.
+the log says "ACCEPTED AS DONE" once for the series. The manifest of a later run is not evidence. Manifests of 1.0.0 to
+1.1.0, which hold the start of the run in `record`, count as well (after 1.3.1). If no manifest qualifies (it was deleted,
+the outputs were moved without it, or the record was edited), the series is converted again as above. Keep the manifests
+of a folder converted with 1.2.0 or earlier until the first re-run with this version. Limit: the manifest was written at
+the end of the run, so a change of the file between its checks and the end of that run is not seen.
 
 **Worker processes** (`--jobs N` or `convert.jobs: N`; default 1). With N above 1, `convert` runs up to N source
 files at a time, each in its own worker process; the number of processes is never larger than the number of source
-files to convert. A worker opens one source file, converts and verifies its series one after another with the same
-code and every check of a run with one job (steps 1 to 4 above, the resume rule included), and closes it. Nothing
-is shared between workers: each starts its own Java virtual machine with the heap of `jvm_heap`, and writes only the
-files of its own series (`<folder>/tif/`, `<folder>/meta/`, `_superseded/`). `jvm_heap` (`1g` in the template) must
+files to convert (after 1.3.1 a note in `run.log` says so when more were asked for). A worker opens one source file,
+converts and verifies its series one after another with the same code and every check of a run with one job (steps 1
+to 4 above, the resume rule included), and closes it. Nothing is shared between workers: each starts its own Java
+virtual machine with the heap of `jvm_heap`, and writes only the files of its own series (`<folder>/tif/`,
+`<folder>/meta/`, `_superseded/`). `jvm_heap` (`1g` in the template) must
 hold the metadata of the whole source file while one series is built from it: when the OME-XML of a file has more
 characters than the heap has bytes / 100, `run.log` has a `WARNING` line for that file before its series, with a
 suggested `jvm_heap` of at least 2 x characters x 100 bytes (a rule of thumb; on a `.lif` of about 1000
@@ -677,7 +684,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
 | `csmip_channel_names.csv` | channel-name decision for every cellSens projection |
-| `missing_pixel_data.csv` | `.vsi` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
+| `missing_pixel_data.csv` | `.vsi` and `.oif` headers without pixel data (class `header_only`), and the copy used; unreadable files are in `<work_dir>/catalog_files.csv` |
 | `derived_not_reprocessed.csv` | exported or edited TIFFs and LAS X derived series, with the parent acquisition |
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
@@ -711,7 +718,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   and without converting: for an archive, for a copy before the original is deleted, or for a file that `catalog` calls
   `unreadable`. Prints each file that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per
   format; `--counts` prints the numbers only. A file that is `not checked` is counted and is no failure; it is not
-  named, except a `.vsi` whose stack folders hold no `.ets` file (a line `NOT CHECKED <path>: ...`, after 1.3.1). Exit code 0 when no file is incomplete and all could be read; 1
+  named, except a `.vsi` whose stack folders hold no `.ets` file, and a file given by its name that is not of a vendor format (a
+  line `NOT CHECKED <path>: ...`, after 1.3.1). Exit code 0 when no file is incomplete and all could be read; 1
   otherwise, and when no vendor file was found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find
   every damage: only a checksum of the original shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
