@@ -31,6 +31,7 @@ Written to <work_dir>/reports/:
     scale_bar_missing.csv     every PNG WITHOUT a bar and the reason
     sessions_status.csv       sessions.csv rows; unconfirmed ones = TODO
     access_denied.csv         source folders that could not be read
+    path_too_long.csv         series held because their output paths would be too long
     metadata_corrections.csv  every OME field filled or corrected, per series
     summary.json              counts, bytes, versions (of this run, and of the
                               conversions: versions_of_conversions)
@@ -307,7 +308,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
 
     # PNG manifest pieces written by render step; catalogue lists
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
-                 "access_denied.csv", "excluded_paths.csv"):
+                 "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
         if os.path.exists(src) and os.path.getsize(src) > 2:
             pd.read_csv(src).to_csv(os.path.join(rd, name), index=False)
@@ -327,6 +328,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "series_classes": {k: int(v) for k, v in scl.items()},
         "series_actions": {k: int(v) for k, v in series.action.value_counts().items()},
         "series_nodate": int((fdi.status == "NODATE").sum()) if len(fdi) else 0,
+        "series_held_path_too_long": _rows("path_too_long.csv"),
         "sessions_todo": n_todo,
         "pngs_with_scale_bar": _rows("scale_bars.csv"),
         "pngs_without_scale_bar": _rows("scale_bar_missing.csv"),
@@ -422,6 +424,9 @@ def methods_text(s: dict, cfg: dict) -> str:
     formats = ", ".join(f"{n} {format_name(ext)}" for ext, n in
                         (s.get("source_formats_of_series_converted_ok") or {}).items()) or "none converted"
     n_fail, n_not_run = int(s.get("series_failed") or 0), int(s.get("series_not_run") or 0)
+    n_held = int(s.get("series_held_path_too_long") or 0)
+    held_line = (f"\nNOT CONVERTED: {n_held} series, because their output paths would be too long for Windows "
+                 "(path_too_long.csv).\n" if n_held else "")
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "
                  "(status per series in conversion_log.csv, rows in worked_up_images_not_ok.csv); they are not "
                  f"among the {s['series_converted_ok']} verified OME-TIFFs.\n" if (n_fail or n_not_run) else "")
@@ -494,4 +499,4 @@ identical content (SHA-256 of every pixel-bearing file) were converted once.
 
 TODO: name the microscope(s). ImProc does not determine which instrument acquired the files; what each file
 records is in `meta/<base>.original_metadata.json`.
-{fail_line}{source_line}{todo_line}"""
+{fail_line}{held_line}{source_line}{todo_line}"""

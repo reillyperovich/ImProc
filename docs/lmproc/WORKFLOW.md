@@ -224,13 +224,16 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    multi-image container, file name, sub-folders (deepest first), session folder. Two different primary labels at one
    level give `AMBIGUOUS: <a> / <b>`. The annotation never changes pixels, roles or colours.
 8. **Names and paths.** Output base names are unique in a folder: clashes get the cleaned parent-folder name as a
-   prefix, then a copy tag. A catalogue whose longest output path would exceed 250 characters (Windows `MAX_PATH` is
-   260) stops with exit code 1 and a message, without a traceback: how long the longest path is, by how many
-   characters to shorten `output_root`, and the output base names of the affected series. Shorten `output_root`
-   (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
+   prefix, then a copy tag. A series whose longest output path would exceed 250 characters (Windows `MAX_PATH` is 260) is
+   held: `action` `hold:PATH_TOO_LONG`, a row in `path_too_long.csv` with the number of characters too many, a line `NOT
+   CONVERTED` in `run.log` that says by how many characters to shorten `output_root`, and exit code 1 in every run that
+   selects it. The other series are converted (after 1.3.1; before, one such series stopped the run). The length is that of
+   the longest name of a PNG (with the names of the channels of the series), of an analysis file or of a file in `meta/`.
+   When every series to convert is too long, the run stops with the same advice, before anything is converted. Shorten
+   `output_root` (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
 
 Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denied.csv`, `excluded_paths.csv`,
-`duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`,
+`duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`, `path_too_long.csv`,
 `content_hashes.csv`; to `<config_dir>`: `sessions.csv`. **Review `sessions.csv` and re-run `catalog` before
 converting**: the folder names are fixed from it.
 
@@ -450,10 +453,10 @@ series that is analysed already for the same OME-TIFF is left as it is. Nothing 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
 `<output_root>/_superseded/`) is the manifest of the run that converted it: it lists the `conversion.json` with the
-SHA-256 that the record has now, its run started no later than the conversion, and it lists the OME-TIFF with the
-size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
-`output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and the log says "ACCEPTED AS
-DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
+SHA-256 that the record has now, its run started before the time of the conversion (in whole seconds; the same second is not
+accepted), and it lists the OME-TIFF with the size and the SHA-256 that the file has now. The SHA-256 is then written into
+the record (`output_sha256`, with `output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and
+the log says "ACCEPTED AS DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
 outputs were moved without it, the record was edited, or it was written by 1.0.0 to 1.1.0, known issue 49), the series
 is converted again as above. Keep the manifests
 of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
@@ -679,7 +682,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
-| `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
+| `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv`, `path_too_long.csv` | copies of the tables of `catalog` and `render` |
 | `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series) |
 | `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and from the versions that made the OME-TIFFs (`versions_of_conversions`; several versions each with its number of series); it does not name the microscope and ends with a `TODO` line for it |
 
@@ -695,7 +698,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `qa_full_run` the same options to check only the series that the run selected. Without them, a series that no run
   has converted counts as not ok, with conversion status `NOT_CONVERTED`, and the message names how many of the
   series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
-  `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
+  `series_to_convert` (in the scope) and `conversion_not_run`. A series is its output folder and its base name, also in
+  these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; a record of
   another source file or series counts as not ok, `RECORD_OF_ANOTHER_SOURCE`), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
@@ -775,6 +779,7 @@ SHA-256 before and after the run is recorded and must be equal.
    | BigTIFF | handled |
    | RGB samples interleaved, or planar (separate) | handled: planar samples are compared after reordering to interleaved, the order in which the source is decoded |
    | a data set spread over several OME-TIFF files (a `TiffData` that names another file, or the OME-XML in a companion file) | refused |
+   | one file that was renamed: `TiffData` gives its earlier name with the UUID of the file itself | handled (after 1.3.1); refused when a file with the earlier name lies beside it, because Bio-Formats reads that one |
    | several series (`Image` elements) in one file | refused |
    | reduced-resolution copies in the main chain of image file directories | refused: the planes cannot be told from their copies |
    | an RGB source stored as single-sample planes | refused: the samples of one source plane are spread over several image file directories |
@@ -811,8 +816,8 @@ nothing written): `<name>.verify.json` (inputs and the SHA-256 of every source f
 and after, versions, expected values, both read-back records, layout, outcome, exit code), `<name>.verify.csv` (one
 row per check: `reader`, `fact`, `source_value`, `file_value`, `outcome` = `pass`, `FAIL`, `not compared: <why>` or
 `harmless: <class>`) and `improc_manifest.json`; `<name>` is the file name without `.ome.tif`. An earlier output of the
-same name is moved to `_superseded/`. Exit code 0 verified; 1 not verified (a check failed, or the file changed
-during the run), or the run manifest could not be written; 2 wrong command line, unreadable input, a refused layout or a refused output folder, nothing
+same name is moved to `_superseded/`. Exit code 0 verified; 1 not verified (a check failed, the pixel data of the
+file cannot be decoded, or the file changed during the run), or the run manifest could not be written; 2 wrong command line, unreadable input, a refused layout or a refused output folder, nothing
 verified. Needs Java and the Bio-Formats jar.
 
 ## 4. Outputs

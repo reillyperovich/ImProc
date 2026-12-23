@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 43). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 47). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -30,6 +30,10 @@ more package, h5py** (entry 41).
 | 41 | LmProc `convert` | [Imaris `.ims`: a second decoder, a check for cut files, a new package](#41-imaris-ims-a-second-decoder-a-check-for-cut-files-a-new-package) | 0 → 1 for a wrong plane or a cut file | | a failed series where a plane was wrong |
 | 42 | LmProc `report` | [The methods paragraph names the versions of the conversions](#42-the-methods-paragraph-names-the-versions-of-the-conversions) | | | other versions in the text after an upgrade |
 | 43 | LmProc `analyse` | [`fit.source: ptu` requires a PTU export](#43-fitsource-ptu-requires-a-ptu-export) | | no `<base>__flim_fits.csv` without an export | no lifetimes where they came from another decay than the one asked for |
+| 44 | LmProc `catalog` | [A series with too long output paths is held, the others are converted](#44-a-series-with-too-long-output-paths-is-held-the-others-are-converted) | 1 as before | | the other series are converted |
+| 45 | LmProc `verify` | [Damaged pixel data and renamed files](#45-damaged-pixel-data-and-renamed-files) | 2 → 0 or 1 for a renamed file | | a record where there was a traceback or a refusal |
+| 46 | LmProc `render`, `analyse`, `qa_full_run` | [Series of one name in two output folders](#46-series-of-one-name-in-two-output-folders) | 1 → 0 where no FLIM acquisition has a decay | | complete tables, other counts; new column `out_folder` |
+| 47 | LmProc | [Smaller corrections](#47-smaller-corrections) | | | |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -144,6 +148,54 @@ code 0, and only the column `decay_source` said so.
 
 **What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
 used `ptu` before, look at `decay_source` in the tables that you have.
+
+### 44. A series with too long output paths is held, the others are converted
+
+**What changed.** A series that would write a path longer than 250 characters (Windows allows 260) gets the action
+`hold:PATH_TOO_LONG` in `catalog_series.csv` and is not converted; every other series is (known issue 61). Up to 1.3.1 one such
+series stopped the run. The length is that of the longest name that the series will really have, where an assumed channel
+name of 30 characters was counted, so some series that were refused are now converted.
+
+**What you see.** A line `NOT CONVERTED` in `run.log` with the number of characters too many, the table `path_too_long.csv` in
+`<work_dir>` and in `reports/`, `series_held_path_too_long` in `summary.json`, and exit code 1 as long as the run selects such a
+series. When every series to convert is too long, the run stops before `convert`, as before.
+
+**What to do.** Shorten `output_root` by the number that the line gives, or the descriptions of these sessions in
+`sessions.csv`, and run all steps again.
+
+### 45. Damaged pixel data and renamed files
+
+**What changed.** `python -m lmproc verify` writes a record with the outcome `not verified` and exit code 1 when the header of the
+file can be read and its pixel data cannot (known issue 33); up to 1.3.1 it ended with a traceback, also with exit code 1.
+A single-file OME-TIFF that was renamed is compared, because the UUID that stands beside the earlier name is its own (known
+issue 35); it was refused with exit code 2.
+
+**What you see.** A row `pixel data can be decoded` with `FAIL` and the message of the reader; `renamed_from` in the layout of the
+record. A renamed file is refused only when a file with its earlier name lies beside it, because Bio-Formats would read that
+one in its place.
+
+**What to do.** Nothing. In the refused case, check a copy in a folder of its own.
+
+### 46. Series of one name in two output folders
+
+**What changed.** The base name of an output is unique in its folder only. `render`, `analyse` and `qa_full_run` now tell such
+series apart by the folder (known issue 50). Up to 1.3.1, `render` or `analyse` of one of them alone (`--match`, or a series
+converted again) dropped the rows of the other from the tables of the step, and `qa_full_run` with `--match`, `--match-base` or `--limit` counted the figures,
+FLIM fits and skipped items of both. The files themselves were not concerned.
+
+**What you see.** A last column `out_folder` in `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`,
+`png_skipped.csv` and `flim_fit_summary.csv`, and `out_folder` in the lists of `qa_summary.json`. A run in which no FLIM acquisition has a decay to fit
+ends with its tables, where it ended with `AttributeError`.
+
+**What to do.** If your archive holds one name in two folders, run `--steps render,analyse --force` once, so that the tables
+list every series, then `qa_full_run`.
+
+### 47. Smaller corrections
+
+- A record of 1.2.0 is taken as done on the evidence of a run manifest only when that run started before the second in which
+  the series was converted (known issue 51; entry 19). In the rare other case the series is converted again.
+- With `second_decoder.enabled: false`, a series of a `.lif` without a LAS X identifier does not fail when the name of another
+  series cannot be read (known issue 51).
 
 # From 1.3.0 to 1.3.1
 

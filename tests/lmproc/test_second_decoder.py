@@ -512,7 +512,7 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         frames, loops = nd2_frames(data, data.shape[0], data.shape[1])
         return lambda path: StandInNd2(frames, loops)
 
-    def convert(self, base, data, ext=".lif", cfg=None):
+    def convert(self, base, data, ext=".lif", cfg=None, uid="u-1"):
         from lmproc import channels as ch
         from lmproc.bf import Source
         from lmproc.convert import convert_series
@@ -521,7 +521,7 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
             info = src.series_info(0)
             row = series_row(os.path.join(self.tmp, "out", base), base=base)
             row.update(channels=json.dumps(ch.classify_generic(info)), enrich=json.dumps({}), path=self.src_path,
-                       ext=ext, lif_uuid="u-1")
+                       ext=ext, lif_uuid=uid)
             return convert_series(src, row, cfg or self.cfg, {}, {"lmproc": "test"})
 
     def test_agreement_converts_and_is_recorded(self):
@@ -574,6 +574,15 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         rep = self.convert("off", other, cfg=dict(self.cfg, second_decoder={"enabled": False}))
         self.assertEqual(rep["status"], "ok")
         self.assertIn("switched off", rep["verification"]["second_decoder"]["reason"])
+
+    def test_switched_off_the_names_of_the_other_series_are_not_read(self):
+        """KNOWN_ISSUES 51: a name that cannot be read failed a series without LAS X id, although nothing was compared."""
+        off = dict(self.cfg, second_decoder={"enabled": False})
+        with mock.patch("lmproc.convert.lif_series_occurrence", side_effect=OSError("name of series 7")) as names:
+            self.assertEqual(self.convert("off_no_id", self.data, cfg=off, uid=None)["status"], "ok")
+            names.assert_not_called()
+            with self.assertRaises(OSError):                      # switched on, the image is found by these names
+                self.convert("on_no_id", self.data, uid=None)
 
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml

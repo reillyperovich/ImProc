@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 43. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 47. Each fix has tests that fail without it.
 
 ### Added
 - **A second decoder for Imaris `.ims` in `convert`: h5py** (UPGRADING, entry 41). Every plane of resolution level 0 is read
@@ -28,6 +28,8 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
   and the exit code are as before.
 - `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
+- `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
+  column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
 ### Fixed
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
@@ -50,6 +52,20 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   case of known issue 57 in which a record could not be moved.
 - **LmProc `analyse`: `fit.source: ptu` requires a PTU export** (known issue 23; UPGRADING, entry 43). `analyse_lif_flim` now
   has tests that run the whole function, on a stand-in for the `.lif`.
+- **LmProc `catalog`: one series with too long output paths does not stop the run** (known issue 61; UPGRADING, entry 44). It
+  is held (`hold:PATH_TOO_LONG`, `path_too_long.csv`, a line `NOT CONVERTED`, exit code 1) and the others are converted. The
+  length is that of the names that the series will have, not of an assumed longest channel name.
+- **LmProc `verify`: damaged pixel data give a record** (known issue 33; UPGRADING, entry 45): outcome `not verified`, exit code 1,
+  with the reader and its message, where a traceback ended the run without a record. A source that Bio-Formats cannot decode
+  is refused with exit code 2 and a record.
+- **LmProc `verify`: a single file that was renamed is compared** (known issue 35; UPGRADING, entry 45), because the UUID beside
+  the earlier name is its own.
+- **LmProc `qa_full_run`, `analyse` and `render`: a series is its output folder and its name** (known issue 50; UPGRADING,
+  entry 46). With two folders that hold a series of one name, `analyse` and `render` of one of them alone dropped the
+  other's rows from their tables, and `qa_full_run --match` counted the figures, fits and skipped items of both.
+- LmProc `qa_full_run`: no traceback when no FLIM acquisition has a decay to fit (known issue 50).
+- LmProc `convert`: a run manifest of the same second as the conversion is no evidence for a record of 1.2.0, and with
+  `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).
 - LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
   `X__DECON` are not counted for `X` as well.
 - LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same).

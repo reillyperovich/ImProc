@@ -220,9 +220,17 @@ MAX_OUTPUT_PATH = 250   # characters: Windows refuses longer paths (MAX_PATH 260
 
 
 class OutputPathTooLong(ValueError):
-    """The catalogue would give a series an output path longer than MAX_OUTPUT_PATH characters. The message says
-    how long the longest one is, by how many characters to shorten output_root, and which series; the command line
-    ends the run with it and exit code 1, without a traceback."""
+    """The catalogue would give every series to convert an output path longer than MAX_OUTPUT_PATH characters: the
+    output_root itself is too long. The message says how long the longest one is, by how many characters to shorten
+    output_root, and which series; the command line ends the run with it and exit code 1, without a traceback. When
+    only some series are concerned, they are held and the others are converted (catalog.PATH_TOO_LONG)."""
+
+
+def how_to_shorten(longest: int, output_root) -> str:
+    """What to do about output paths of up to `longest` characters."""
+    return (f"the longest is {longest} characters, with an output_root of {len(str(output_root))} characters. Shorten "
+            f"output_root by at least {longest - MAX_OUTPUT_PATH} characters, or shorten the descriptions of these sessions "
+            "in sessions.csv (description_confirmed), and run the catalog step again")
 
 
 def lp(path: str) -> str:

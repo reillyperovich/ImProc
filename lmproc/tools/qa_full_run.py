@@ -19,6 +19,8 @@ Scope
     record) and the exit code is 1. Give qa_full_run the same --match, --match-base and --limit as the run to check
     only the series the run selected: they choose the same series in the same way (lmproc.cli.select_todo, then the
     first N), from the same catalogue. The scope is written into qa_summary.json.
+    A series is its output folder and base name (two folders can hold the same base name): figures, FLIM fits and
+    skipped items are counted for the series in the scope only.
 
 Inputs (from the configuration: work_dir)
     <work_dir>/catalog_series.csv, <work_dir>/scale_bars.csv, <work_dir>/scale_bar_missing.csv (optional),
@@ -34,7 +36,8 @@ Writes
                                  configured chi2_red range), resolution flag (sub-bin), headline
                                  lifetime +- SE (statistical and systematics-aware), plus the
                                  number of candidate fits and of sub-bin candidates. A run without
-                                 any FLIM acquisition gives the header only and FLIM counts of 0.
+                                 any FLIM acquisition gives the header only and FLIM counts of 0; an
+                                 acquisition without an own fit has one row with the reason.
   reports/qa_scale_bars.csv      every PNG on disk under each converted series' png/ folder and
                                  every analysis figure (PNG/PDF): has_bar, reason if none.
   reports/qa_series_status.csv   every catalogue series to convert (in the scope given): conversion status
@@ -86,6 +89,32 @@ def read_png_table(path: str, columns: list) -> pd.DataFrame:
     except (FileNotFoundError, pd.errors.EmptyDataError):
         return pd.DataFrame(columns=columns)
     return t if "png" in t.columns else pd.DataFrame(columns=columns)
+
+
+def median_or_none(values: pd.Series):
+    """The median; None without a value (json would write NaN, which is not JSON)."""
+    return float(values.median()) if values.notna().any() else None
+
+
+def folder_of_rows(table, series: pd.DataFrame, analysis_dir_of) -> list:
+    """The output folder of every row of analysis_index.csv or analysis_skipped.csv: its column out_folder. A row
+    without it (written by 1.3.1 or before) is that of the only folder with its base name, else of the folder in
+    whose analysis folder its file lies; None when neither tells (a skipped item of 1.3.1 with a name that several
+    folders hold)."""
+    folders: dict = {}
+    for r in series.to_dict("records"):
+        folders.setdefault(str(r["out_base"]), {})[os.path.normcase(os.path.abspath(analysis_dir_of(r)))] = \
+            str(r["out_folder"])
+    out = []
+    for r in table.to_dict("records"):
+        named, own, f = r.get("out_folder"), folders.get(str(r["series"]), {}), r.get("file")
+        if isinstance(named, str) and named:
+            out.append(named)
+        elif len(set(own.values())) == 1:
+            out.append(next(iter(own.values())))
+        else:
+            out.append(own.get(os.path.normcase(os.path.dirname(os.path.abspath(f)))) if isinstance(f, str) else None)
+    return out
 
 
 def main(argv=None):
@@ -148,19 +177,29 @@ def main(argv=None):
         T = T.head(a.limit)
     scope = {"match": a.match, "match_base": a.match_base, "limit": a.limit or None}
     scoped = any(scope.values())
-    AI = pd.read_csv(os.path.join(rd, "analysis_index.csv"), dtype={"series": str})
-    ASk = pd.read_csv(os.path.join(rd, "analysis_skipped.csv"), dtype={"series": str}) \
+    from lmproc import analysis as an
+    acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    text = {"series": str, "out_folder": str}
+    AI = pd.read_csv(os.path.join(rd, "analysis_index.csv"), dtype=text)
+    ASk = pd.read_csv(os.path.join(rd, "analysis_skipped.csv"), dtype=text) \
         if os.path.exists(os.path.join(rd, "analysis_skipped.csv")) else pd.DataFrame()
+    if not len(ASk):
+        ASk = pd.DataFrame(columns=["series", "kind", "channel", "reason"])
+    AI["out_folder"] = pd.Series(folder_of_rows(AI, S, lambda r: an.analysis_dir(r, acfg)), index=AI.index, dtype=object)
+    ASk["out_folder"] = pd.Series(folder_of_rows(ASk, S, lambda r: an.analysis_dir(r, acfg)), index=ASk.index,
+                                  dtype=object)
     if scoped:                                           # the analysis outputs of the series in the scope only
-        in_scope = set(T.out_base.astype(str))
-        AI = AI[AI.series.isin(in_scope)]
-        ASk = ASk[ASk.series.isin(in_scope)] if len(ASk) else ASk
+        in_scope = set(zip(T.out_folder.astype(str), T.out_base.astype(str)))
+        bases = {b for _, b in in_scope}                 # a mask is a Series: an empty list would select no column
+        AI = AI[pd.Series([k in in_scope for k in zip(AI.out_folder, AI.series)], index=AI.index, dtype=bool)]
+        ASk = ASk[pd.Series([k in in_scope or (k[0] is None and k[1] in bases)
+                             for k in zip(ASk.out_folder, ASk.series)], index=ASk.index, dtype=bool)]
     SB = read_png_table(os.path.join(wd, "scale_bars.csv"), ["png"])
     SBM = read_png_table(os.path.join(wd, "scale_bar_missing.csv"), ["png", "reason"])
 
     # ---- FLIM fit summary ----------------------------------------------------
     rows = []
-    for f in AI[AI.kind == "fits"].file:
+    for f, folder in AI[AI.kind == "fits"][["file", "out_folder"]].itertuples(index=False):
         if not os.path.exists(f):
             continue
         F = pd.read_csv(f)
@@ -181,31 +220,30 @@ def main(argv=None):
                                  headline=r.headline_lifetime, headline_ns=r.headline_lifetime_ns,
                                  headline_se_ns=r.headline_lifetime_ns_se, headline_se_sys_ns=r.headline_lifetime_ns_se_sys,
                                  tau_amp_ns=r.tau_amp_ns, tau_int_ns=r.tau_int_ns, aic=r.aic, bic=r.bic,
-                                 n_candidates=len(g), n_candidates_sub_bin=n_sub, fits_csv=f))
+                                 n_candidates=len(g), n_candidates_sub_bin=n_sub, fits_csv=f, out_folder=folder))
     # FLIM acquisitions analysed (one __flim_summary.json each) without own fits: give the reason
-    fitted = {r["series"] for r in rows}
-    for sj in AI[AI.kind == "summary"].file:
+    fitted = {(r["out_folder"], r["series"]) for r in rows}
+    for sj, folder in AI[AI.kind == "summary"][["file", "out_folder"]].itertuples(index=False):
         if not (isinstance(sj, str) and sj.endswith("__flim_summary.json") and os.path.exists(sj)):
             continue
         base = os.path.basename(sj).split("__flim")[0]
-        if base in fitted:
+        if (folder, base) in fitted:
             continue
         d = json.load(open(sj, encoding="utf8"))
         rows.append(dict(series=base, flim_image=d.get("image_path", ""), channel="", fit_type="none",
                          quality="NOT FITTED",
-                         resolution_flag="",
+                         resolution_flag="", out_folder=folder,
                          not_fitted_reason=("LAS X stored no whole-image decay histogram for this acquisition "
                                             "(FlimData/LifetimeDecays empty) and raw photons ('%s') are not decodable: "
                                             "own decay fit and IRF-calibrated phasor not possible; LAS X maps and "
                                             "Fast FLIM are reported" % d.get("raw_format"))))
+    # The columns that the summary below reads are there without any FLIM acquisition (header only, every count 0; e.g.
+    # only TauContrast acquisitions, for which no FLIM analysis is written) and when no acquisition has an own fit.
     FS = pd.DataFrame(rows)
-    if not len(FS):
-        # Run without any FLIM acquisition (e.g. only TauContrast acquisitions, for which no FLIM
-        # analysis is written): keep the columns the summary below reads, so the table is written with
-        # its header and every FLIM count is 0. With >= 1 row nothing changes.
-        FS = pd.DataFrame(columns=["series", "flim_image", "channel", "fit_type", "quality", "resolution_flag",
-                                   "poor", "sub_bin", "chi2_red"])
-    FS["poor"] = FS.get("poor", False)
+    for c in ["series", "flim_image", "channel", "fit_type", "quality", "resolution_flag", "poor", "sub_bin", "chi2_red",
+              "out_folder"]:
+        if c not in FS.columns:
+            FS[c] = pd.Series(dtype=float if c == "chi2_red" else object)
     FS.to_csv(os.path.join(rd, "flim_fit_summary.csv"), index=False)
 
     # ---- scale bars -------------------------------------------------------------
@@ -230,19 +268,16 @@ def main(argv=None):
     QA.to_csv(os.path.join(rd, "qa_scale_bars.csv"), index=False)
 
     # ---- series status ----------------------------------------------------------
-    from lmproc import analysis as an
     from lmproc.convert import recorded_conversion
-    acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     st = []
-    an_done = set(AI.series)
     for r in T.itertuples():
         cs = recorded_conversion(r._asdict())[0] or "NOT_CONVERTED"
         # the folder lmproc.analysis writes to (analysis.output_root, else <session>/analysis)
         aj = os.path.join(an.analysis_dir(r._asdict(), acfg), r.out_base + "__analysis.json")
         ast = json.load(open(aj, encoding="utf8")).get("status") if os.path.exists(aj) else "NOT_ANALYSED"
-        sk = ASk[ASk.series == r.out_base] if len(ASk) else ASk
+        sk = ASk[(ASk.series == r.out_base) & ((ASk.out_folder == str(r.out_folder)) | ASk.out_folder.isna())]
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
-                       n_analysis_outputs=int((AI.series == r.out_base).sum()),
+                       n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
                        reason="" if cs == "ok" and ast == "ok" else f"conversion={cs}; analysis={ast}"))
     ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",
@@ -253,25 +288,24 @@ def main(argv=None):
     summ = dict(scope=scope, series_in_catalogue_to_convert=len(T_all),
                 series_to_convert=len(T), conversion_ok=int((ST.conversion == "ok").sum()),
                 conversion_not_run=n_not_run,
-                conversion_not_ok=ST[ST.conversion != "ok"][["series", "conversion"]].to_dict("records"),
+                conversion_not_ok=ST[ST.conversion != "ok"][["out_folder", "series", "conversion"]].to_dict("records"),
                 analysis_ok=int((ST.analysis == "ok").sum()),
-                analysis_not_ok=ST[ST.analysis != "ok"][["series", "analysis"]].to_dict("records"),
+                analysis_not_ok=ST[ST.analysis != "ok"][["out_folder", "series", "analysis"]].to_dict("records"),
                 png_files=int((QA.kind == "png").sum()), png_with_bar=int(((QA.kind == "png") & QA.has_bar).sum()),
                 png_without_bar=QA[(QA.kind == "png") & ~QA.has_bar][["file", "reason"]].to_dict("records"),
                 analysis_figures=int(QA.kind.str.startswith("analysis").sum()),
                 analysis_figures_with_bar=int((QA.kind.str.startswith("analysis") & QA.has_bar).sum()),
                 analysis_image_panels_without_bar=QA[QA.reason == "IMAGE PANEL WITHOUT SCALE BAR"][["file"]].to_dict("records"),
                 scale_bar_missing_csv_rows=len(SBM),
-                flim_acquisitions_analysed=int(FS.series.nunique()) if len(FS) else 0,
-                flim_acquisitions_fitted=int(FS[FS.fit_type != "none"].series.nunique()) if len(FS) else 0,
-                flim_acquisitions_not_fitted=FS[FS.fit_type == "none"][["series", "flim_image"]].to_dict("records") if len(FS) else [],
+                flim_acquisitions_analysed=len(set(zip(FS.out_folder, FS.series))),
+                flim_acquisitions_fitted=len(fitted),
+                flim_acquisitions_not_fitted=FS[FS.fit_type == "none"][["out_folder", "series", "flim_image"]].to_dict("records"),
                 flim_fit_rows=int((FS.fit_type != "none").sum()), flim_poor=int((FS.poor == True).sum()),  # noqa: E712
                 flim_selected_sub_bin=int((FS.get("sub_bin") == True).sum()),  # noqa: E712
-                flim_chi2_red_range=[float(FS.chi2_red.min()), float(FS.chi2_red.max())] if len(FS) else None,
-                flim_chi2_red_median_selected_reconvolution=(
-                    float(FS[FS.fit_type == "reconvolution"].chi2_red.median()) if len(FS) else None),
-                flim_chi2_red_median_selected_tail=(
-                    float(FS[FS.fit_type == "tail"].chi2_red.median()) if len(FS) else None))
+                flim_chi2_red_range=(
+                    [float(FS.chi2_red.min()), float(FS.chi2_red.max())] if FS.chi2_red.notna().any() else None),
+                flim_chi2_red_median_selected_reconvolution=median_or_none(FS[FS.fit_type == "reconvolution"].chi2_red),
+                flim_chi2_red_median_selected_tail=median_or_none(FS[FS.fit_type == "tail"].chi2_red))
     json.dump(summ, open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8"), indent=1, default=str)
     print(json.dumps({k: (v if not isinstance(v, list) else len(v)) for k, v in summ.items()}, default=str))
     # Exit code, as for the pipeline: 0 = every series in the scope converted and analysed with status ok,

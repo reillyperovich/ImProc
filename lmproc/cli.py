@@ -56,8 +56,9 @@ render, analyse or combine; a member of a display group that cannot be rendered 
 report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
 at all, since 1.3.1 with a message and no traceback), the run stopped with an exception (counts per
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
-the catalogue would give a series an output path longer than 250 characters (since 1.2.0 with a message that says
-by how many characters to shorten output_root, and no traceback);
+an output path would be longer than 250 characters: the series concerned are held, listed in path_too_long.csv and not
+converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
+that says by how many characters to shorten output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
@@ -79,7 +80,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import OutputPathTooLong
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, how_to_shorten
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -568,7 +569,8 @@ def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -
 def run_steps(a, cfg, wd, steps, versions, log):
     """The steps (split out of main() so a crash is logged to run.log).
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
-    folders), catalog_no_series = 1 when the catalogue holds no image series at all, convert, render, analyse,
+    folders), catalog_no_series = 1 when the catalogue holds no image series at all, path_too_long (series held for
+    the length of their output paths), convert, render, analyse,
     combine (series), report (failed series in the report's summary), and
     nothing_selected = 1 when a series step was requested but no series is selected or none is to convert."""
     failed = {}
@@ -613,6 +615,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
     todo = series[series.action == "convert"]
     n_convertible = len(todo)
     todo = select_todo(todo, a.match, getattr(a, "match_base", None))
+    from .catalog import PATH_TOO_LONG
+    held = series[series.action == PATH_TOO_LONG]
+    held = select_todo(held, a.match, getattr(a, "match_base", None)) if len(held) else held
+    if len(held):                                 # said in every run: these images are not converted
+        names = [f"{f}/{b}" for f, b in zip(held.out_folder, held.out_base)]
+        log(f"NOT CONVERTED: {len(held)} series would write output paths longer than {MAX_OUTPUT_PATH} characters (Windows "
+            f"allows 260) and are held (path_too_long.csv); {how_to_shorten(int(held.max_path_len.max()), cfg['output_root'])}: "
+            + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+        failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
@@ -731,8 +742,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         for m in sorted(m for m in plans if m not in conv_rows):     # a member the catalogue does not have
             alls.append(dict(base=m, variant=GROUP_SKIP_VARIANT, reason=plans[m]["skip"]))
             n_gskip += 1
+        done = {("", str(x["base"])) for x in alls}          # the series of this run, for rows_to_keep()
         for r in todo.to_dict("records"):
-            made, converted = [], True
+            done.add((str(r["out_folder"]), str(r["out_base"])))
+            made, converted, n_skipped = [], True, len(alls)
             try:
                 # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                 # nor for a member of a display group that cannot be rendered on its group's range
@@ -757,21 +770,17 @@ def run_steps(a, cfg, wd, steps, versions, log):
             except Exception as e:
                 log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                 n_rfail += 1
+            for x in alls[n_skipped:]:
+                x["out_folder"] = r["out_folder"]
             if converted:                         # png/ keeps, under the name of the series, only what was made now
                 n, held = earlier.set_aside(r, made)
                 n_aside += n
                 not_moved += [f"{r['out_folder']}/{f}" for f in held]
-        done = set(todo.out_base)
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
             fp = os.path.join(wd, name)
-            new = pd.DataFrame(rows_)
-            if os.path.exists(fp) and os.path.getsize(fp) > 2:      # keep rows of images not re-rendered
-                old = pd.read_csv(fp)
-                if "base" in old:
-                    old = old[~old.base.isin(done)]
-                new = pd.concat([old, new], ignore_index=True)
-            new.to_csv(fp, index=False)
+            new, old = pd.DataFrame(rows_), rows_to_keep(fp, "base", done)          # rows of images not re-rendered
+            (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
         log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         if n_rskip:
@@ -825,12 +834,32 @@ def write_source_checks(path: str, rows: list) -> None:
     new.sort_values("path", kind="stable").to_csv(path, index=False)
 
 
+def rows_to_keep(fp: str, column: str, done: set) -> pd.DataFrame:
+    """The rows of the table `fp` of earlier runs that this run did not make again. done: the series of this run, each
+    (output folder, base name), because two folders can hold the same base name; `column` holds the base name. A row
+    without an out_folder (some tables of 1.3.1 or before) is taken for that of a series of this run when the name
+    fits, as those versions did. An empty table when there is none."""
+    if not (os.path.exists(fp) and os.path.getsize(fp) > 2):
+        return pd.DataFrame()
+    try:
+        old = pd.read_csv(fp, dtype={column: str, "out_folder": str})                    # all-digit names stay text
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+    if column not in old:
+        return old
+    names = {b for _, b in done}
+    folders = old["out_folder"] if "out_folder" in old else [None] * len(old)
+    return old[pd.Series([(f, b) not in done if isinstance(f, str) else b not in names
+                          for f, b in zip(folders, old[column])], index=old.index, dtype=bool)]
+
+
 def run_analyse(a, cfg, wd, series, todo, versions, log):
     """STEP 'analyse' (after convert): intensity, spectral and FLIM analysis
     figures per converted series (lmproc/analysis.py). Resumable; respects
     --match/--limit/--force. Writes <work_dir>/reports/analysis_index.csv,
     analysis_skipped.csv and spectral_missing.csv (rows of series not
-    re-analysed in this run are kept). Returns the number of series that failed: an exception, or a status
+    re-analysed in this run are kept; a series is its output folder and base name, columns out_folder and
+    series: two folders can hold the same base name). Returns the number of series that failed: an exception, or a status
     other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
     from .convert import STATUS_RECORD_UNREADABLE, recorded_conversion
@@ -844,6 +873,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
+        key = (str(r["out_folder"]), str(base))
+        n_rows = [len(t) for t in (idx, skipped, missing)]
         cst, _ = recorded_conversion(r)           # checked BEFORE the file test: a failed conversion is in tif/_failed/
         why = None
         if cst is None:
@@ -855,8 +886,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         elif not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
             why = "conversion recorded as ok but the OME-TIFF is missing"
         if why:
-            skipped.append(dict(series=base, kind="all", channel="", reason=why))
-            done.add(base)
+            skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+            done.add(key)
             if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
                 n, held = an.set_aside_products(r, acfg, combined=True)
                 n_aside += n
@@ -879,7 +910,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             idx += res["index"]
             skipped += res["skipped"]
             missing += res["spectral_missing"]
-            done.add(base)
+            done.add(key)
             if res.get("status", "ok") == "ok":
                 n_ok += 1
                 log(f"analyse OK {r['out_folder']}/{base}: {len(res['index'])} outputs, {len(res['skipped'])} skipped")
@@ -892,26 +923,24 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             import traceback
             n_fail += 1
             skipped.append(dict(series=base, kind="all", channel="", reason=f"ERROR {e!r}"[:400]))
-            done.add(base)
+            done.add(key)
             log(f"analyse ERROR {base}: {e!r}\n" + traceback.format_exc()[-1500:])
             try:
                 an.write_failure(r, acfg, f"{e!r}"[:400], versions)
             except OSError as e2:
                 log(f"analyse: {base}__analysis.json could not be written: {e2!r}"[:300])
-    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes"]),
-                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason"]),
-                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason"])):
+        for t, n in zip((idx, skipped, missing), n_rows):
+            for x in t[n:]:
+                x["out_folder"] = key[0]
+    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes",
+                                                           "out_folder"]),
+                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason", "out_folder"]),
+                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason",
+                                                                 "out_folder"])):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
-        if os.path.exists(fp) and os.path.getsize(fp) > 2:
-            try:
-                old = pd.read_csv(fp)
-                if "series" in old:
-                    old = old[~old.series.isin(done)]
-                new = pd.concat([old, new], ignore_index=True)
-            except pd.errors.EmptyDataError:
-                pass
-        new.to_csv(fp, index=False)
+        old = rows_to_keep(fp, "series", done)
+        (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; {len(idx)} outputs indexed, "
