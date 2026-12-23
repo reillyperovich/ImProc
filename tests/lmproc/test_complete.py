@@ -110,13 +110,13 @@ def ets(tiles=4) -> bytes:
     return out
 
 
-def lsm(compression=None, pages=3) -> bytes:
+def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
     """A classic TIFF as an .lsm file is one."""
     import tifffile
     b = io.BytesIO()
     with tifffile.TiffWriter(b, bigtiff=False, byteorder="<") as tw:
         for i in range(pages):
-            tw.write(RNG.integers(1, 255, size=(24, 30), dtype=np.uint8), rowsperstrip=8, compression=compression,
+            tw.write(RNG.integers(1, 255, size=shape, dtype=np.uint8), rowsperstrip=8, compression=compression,
                      metadata=None, contiguous=False)
     return b.getvalue()
 
@@ -234,6 +234,61 @@ class TestDamagedFiles(unittest.TestCase):
             self.assertEqual(look(data, ".nd2")["outcome"], "not checked")
         for name, n in ((b"ImageDataSeq|9!", 5000), (b"ImageDataSeq|9!", 9000)):   # whole chunks, the last one black
             self.assertEqual(look(data + nd2_chunk(name, b"\0" * n), ".nd2")["outcome"], "ends in zeros")
+
+    def test_an_nd2_whose_unfilled_end_is_short(self):
+        """A limit: zeros from the end of a whole chunk to the end of the file, less than up to the next multiple of
+        4096, are the space that an .nd2 leaves between two chunks. Not refused, but never "complete"."""
+        data = nd2(3, closed=False)
+        r = look(data + b"\0" * 300, ".nd2")
+        self.assertEqual(r["outcome"], "not closed", r)
+        self.assertNotEqual(r["warning"], "")
+        r = look(data + b"\0" * (-len(data) % 4096 + 4096), ".nd2")           # one block more: a chunk is missing
+        self.assertEqual(r["outcome"], "incomplete", r)
+
+    def strips_of(self, data):
+        """(position, image number) of every strip, in the order of the file."""
+        import tifffile
+        with tifffile.TiffFile(io.BytesIO(data)) as tf:
+            return sorted((at, i + 1) for i, page in enumerate(tf.pages) for at in page.dataoffsets)
+
+    def test_a_compressed_lsm_with_a_strip_that_was_not_filled(self):
+        """Its lengths cannot be used, but compressed data never begin with zeros: zeros from any strip on are found."""
+        data = lsm("zlib")
+        for at, image in self.strips_of(data)[1:]:
+            with self.subTest(at=at):
+                r = look(data[:at] + b"\0" * (len(data) - at), ".lsm")
+                self.assertEqual(r["outcome"], "incomplete", r)      # (or a directory behind it is named as empty)
+                r = look(data[:at] + b"\0" * co.ZERO_START + data[at + co.ZERO_START:], ".lsm")   # a hole, the rest is there
+                self.assertEqual(r["outcome"], "incomplete", r)
+                self.assertIn(f"image {image} at byte {at:,}", r["reason"])
+        for kind in ("zlib", "lzw"):
+            self.assertEqual(look(lsm(kind), ".lsm")["outcome"], "complete", kind)
+        plain, (at, _) = lsm(), self.strips_of(lsm())[-1]
+        self.assertNotEqual(look(plain[:at] + b"\0" * 16 + plain[at + 16:], ".lsm")["outcome"], "incomplete")   # black pixels
+
+    def test_a_compressed_lsm_with_zeros_inside_its_last_strip(self):
+        """Zeros that begin inside the last compressed strip: a warning as for every format, since nothing tells where
+        that strip ends. Before, the strip counted as one byte long and the zeros behind it as outside the data."""
+        import tifffile
+        b = io.BytesIO()
+        with tifffile.TiffWriter(b, bigtiff=False, byteorder="<") as tw:
+            for i in range(2):
+                tw.write(RNG.integers(1, 255, size=(64, 400), dtype=np.uint8), rowsperstrip=64, compression="zlib",
+                         metadata=None, contiguous=False)
+        data = b.getvalue()
+        at, _ = self.strips_of(data)[-1]
+        self.assertGreater(len(data) - at, 3 * co.ZERO_RUN)
+        self.assertEqual(look(data, ".lsm")["outcome"], "complete")
+        r = look(data[:at + 100] + b"\0" * (len(data) - at - 100), ".lsm")
+        self.assertEqual(r["outcome"], "ends in zeros", r)
+        self.assertIn("unfilled end of a copy that stopped", r["warning"])
+
+    def test_a_compressed_lsm_cut_inside_its_last_strip_is_not_found(self):
+        """The limit that KNOWN_ISSUES 54 names: only the first byte of a compressed strip is known to be needed."""
+        data = lsm("zlib")
+        at, _ = self.strips_of(data)[-1]
+        self.assertEqual(look(data[:at], ".lsm")["outcome"], "incomplete")
+        self.assertEqual(look(data[:at + 1], ".lsm")["outcome"], "complete")
 
     def test_a_lif_file_that_ends_between_two_blocks(self):
         """Its chain of blocks is whole: only the XML text knows of the others."""

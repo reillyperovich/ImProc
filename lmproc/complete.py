@@ -13,7 +13,9 @@ What is checked
          .lif   the chain of blocks: each block gives its own length and that of its pixel data; and that every memory
                 block with pixel data that the XML text names is there. What follows the last of them does not count:
                 some .lif files are filled with zeros up to a multiple of 4096;
-         .lsm   the chain of image file directories, and the offset and length of every strip or tile;
+         .lsm   the chain of image file directories, and the offset and length of every strip or tile; of a
+                compressed strip (LZW, Deflate) only that it begins inside the file and not with zeros: a file cut
+                inside its last compressed strip is NOT found;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
                 subblock in the directory, and the lengths of those that stand last in the file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
@@ -56,6 +58,8 @@ import struct
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
 LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
+ZERO_START = 16                       # .lsm: a compressed strip that begins with this many zero bytes was not filled
+ZERO_START_IN = (5, 8, 32946)         # ... for these TIFF compressions (LZW, Deflate)
 MOST_CHUNKS = 200_000                 # .nd2 without an index at its end: chunks followed before the check gives up
 
 MEMORY = re.compile(r"<Memory\b[^>]*>")                       # .lif: <Memory Size="..." MemoryBlockID="MemBlock_..."/>
@@ -158,7 +162,9 @@ def check_lif(f, size: int) -> tuple:
 
 def check_lsm(f, size: int) -> tuple:
     """Zeiss .lsm (a classic little-endian TIFF): every image file directory of the chain, and every strip or tile that
-    they name. The lengths of compressed strips are not used: .lsm files hold the lengths before compression there."""
+    they name. The lengths of compressed strips are not used: .lsm files hold the lengths before compression there.
+    Of a compressed strip only two things can be told without decoding it: that its first byte is in the file, and
+    that it does not begin with ZERO_START zero bytes, which neither LZW nor Deflate data do (an unfilled place)."""
     if size >= 2 ** 32:
         raise Unknown("4 GiB or larger: a .lsm holds its positions in 32 bits")
     if _read(f, 0, 4, size, "the TIFF header") != b"II*\0":
@@ -166,6 +172,7 @@ def check_lsm(f, size: int) -> tuple:
     head = _read(f, 0, 8, size, "the TIFF header")
     at, n, seen, end = struct.unpack("<I", head[4:])[0], 0, set(), 0
     kinds = {3: ("H", 2), 4: ("I", 4)}
+    packed, marks = [], set()                    # compressed strips (position, image); where anything known begins
 
     def values(entry):
         typ, count = struct.unpack("<HI", entry[2:8])
@@ -180,6 +187,7 @@ def check_lsm(f, size: int) -> tuple:
         if at in seen:
             raise Unknown("the image file directories form a loop")
         seen.add(at)
+        marks.add(at)
         k = struct.unpack("<H", _read(f, at, 2, size, f"image file directory {n + 1}"))[0]
         if k == 0:
             raise Incomplete(f"image file directory {n + 1} at byte {at:,} is empty")
@@ -196,9 +204,22 @@ def check_lsm(f, size: int) -> tuple:
                     raise Incomplete(f"the pixel data of image {n + 1} end at byte {p + c:,}, the file has {size:,} bytes",
                                      p + c - size)
                 end = max(end, p + c)
+                marks.add(p)
+                if compression in ZERO_START_IN:
+                    packed.append((p, n + 1))
         at = struct.unpack("<I", b[-4:])[0]
         n += 1
-    return f"{n} images, the last pixel data end at byte {end:,}", end
+    for p, image in packed:
+        if size - p >= ZERO_START and not any(_read(f, p, ZERO_START, size, f"the pixel data of image {image}")):
+            raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
+                             "this place of the file was not filled")
+    if packed:
+        # where the last compressed strip ends is not known: up to the next thing that is known, or the end of the
+        # file, so that zeros there are reported (check 2)
+        last = max(p for p, _ in packed)
+        end = max(end, min((m for m in marks if m > last), default=size))
+    return f"{n} images, the last pixel data {'end' if not packed else 'begin'} at byte " \
+           f"{end if not packed else max(p for p, _ in packed):,}", end
 
 
 def check_czi(f, size: int) -> tuple:

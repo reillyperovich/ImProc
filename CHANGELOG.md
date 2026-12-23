@@ -35,6 +35,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only).
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
   has a `WARNING` line where the second decoder began to read an image and could not.
+- `KNOWN_ISSUES.md`, entry 54, names two more limits of the check of source files: a `.lsm` with compressed pixel
+  data that is cut inside its last block, and an `.nd2` without index that is cut between two chunks or has less than
+  4096 zero bytes after its last chunk. `docs/lmproc/WORKFLOW.md` and `docs/UPGRADING.md`, entry 30, say what
+  `python -m improc verify` reports for a series with the status `FAILED_NOT_CONVERTED`: its OME-TIFF as MISSING and
+  exit code 1, until a run converts the series. This is tested now; the code of `verify` is unchanged.
 
 ### Changed
 - **The OME-TIFF of a series that fails a check is written to `tif/_failed/<base>.ome.tif`**, no longer to
@@ -42,6 +47,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   re-run moved to `_superseded/` is not reported as MISSING, also when the series failed again under the new name.
 - `python -m improc verify`: the line of a MISSING file says where it is when a later run moved it to `_superseded/` and
   its SHA-256 is still the listed one. Such a file still gives exit code 1: the folder no longer holds that output.
+- **The check of source files reads more of a `.lsm` with compressed pixel data** (LZW or Deflate; known issue 54;
+  UPGRADING, entry 32). Of each block of pixel data only the first byte was looked for. Now a block that begins with
+  16 zero bytes is an unfilled place and the file is refused (`REFUSED_INCOMPLETE_SOURCE`, exit code 1), and zeros
+  inside the last block count for `ends in zeros`. A file that is cut inside its last block is still not found. A
+  `.lsm` without compression is checked as before. Tried on files built by the tests only.
 
 ### Fixed
 - **LmProc `convert`: a re-run converts a series again when its source file was replaced** (known issue 55; UPGRADING, entry

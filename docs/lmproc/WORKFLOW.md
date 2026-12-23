@@ -377,7 +377,11 @@ itself, without Java and by reading a few small parts of it:
   `WARNING`. Planes can then be black, scrambled or missing.
 
 The check finds a file that was cut short. It does not find damage in the middle of a file or, in a `.lif` or `.lsm`, an
-unfilled end (a warning only). Only a checksum of the original file does.
+unfilled end (a warning only). Two more cases are not found: a `.lsm` with compressed pixel data (LZW or Deflate) that
+is cut inside its last block of pixel data (status `ok`, no warning; a block that begins with 16 zero bytes is refused),
+and an `.nd2` without index that is cut exactly between two chunks, or that has zeros after its last whole chunk which
+end before the next multiple of 4096 bytes (status `ok`, marked `not closed`). Only a checksum of the original file
+finds these.
 
 Re-run: a series is skipped ("already done") only when its record is the record of this series, has status `ok`, and
 the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
@@ -385,9 +389,11 @@ output that differs from its record is not taken as done: the log names it ("NOT
 reason), the series is converted and verified again, and the present file and its sidecars are moved to
 `_superseded/`. Since 1.3.1 the OME-TIFF and its record are moved before the new conversion begins, and a record with
 the status `FAILED_NOT_CONVERTED` (with `reason` and `output_moved_to`) stands in until a conversion passes: when the
-new conversion fails or the run is stopped, every table gives the series as failed. An output whose record holds no
-SHA-256 (next paragraphs) is moved only when its source file can be opened; otherwise it stays with its record, the log
-says so, and the exit code is 1.
+new conversion fails or the run is stopped, every table gives the series as failed. `python -m improc verify` on
+the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the place in `_superseded/` where it is,
+because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
+that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
+when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
 `--force` converts every selected series again without this check.
 
 Since the version after 1.3.0, the source files are compared too, with the SHA-256 in the record

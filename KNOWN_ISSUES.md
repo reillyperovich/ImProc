@@ -458,6 +458,19 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
     lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
     methods text say so: look at the last planes of these series, or compare the file with the original;
+  - a `.lsm` with compressed pixel data (LZW or Deflate) that is cut inside the last block of pixel data in the file is
+    still converted with status `ok` and exit code 0, with no warning: the tables of the file give the place where
+    each block begins, and the length of a compressed block only for the first plane. The file is refused when it is
+    cut before the place where its last block begins, and when a block begins with 16 zero bytes (that place was never
+    filled; compressed data do not begin so). Zeros further inside a block are seen only as `ends in zeros`, when 4096
+    or more of them reach the end of the file. A `.lsm` without compression has no such limit. Tried only on files
+    built by the tests: no public `.lsm` with compressed data was at hand;
+  - an `.nd2` that the recording program did not finish has no index, so the file does not say how many images it
+    should have. It is refused when it ends inside a chunk, or when zeros begin where a chunk should begin and reach
+    the next multiple of 4096 bytes. It is converted with status `ok` and exit code 0, and marked `not closed` with a
+    `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
+    its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
+    nothing else says so. An `.nd2` with its index is not concerned;
   - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif`, `.ims` and the other formats have no such
     check.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
