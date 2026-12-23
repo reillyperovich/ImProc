@@ -8,7 +8,8 @@ Reads the source folders (read-only) and writes, into <work_dir>:
                          class and the reason for it
     catalog_series.csv   one row per image series: dimensions, dtype, pixel
                          size, channel table, dates, action (convert / skip:...
-                         / hold:NODATE), output folder and file names
+                         / hold:NODATE / hold:PATH_TOO_LONG), output folder
+                         and file names
     access_denied.csv    folders that could not be listed (e.g. ACL denied);
                          recorded, never treated as absent
     excluded_paths.csv   folders pruned by exclude_paths / exclude_dir_names
@@ -17,6 +18,8 @@ Reads the source folders (read-only) and writes, into <work_dir>:
     derived_not_reprocessed.csv  edited TIFFs + LAS X derived series, listed
                          with their parent acquisition, NOT converted
     folder_date_issues.csv folder-name dates matching no image + NODATE series
+    path_too_long.csv    series that are not converted because their output
+                         paths would be too long for Windows, and by how much
     sessions.csv         (in config_dir) proposed (session folder, date) ->
                          organism code + description; a human confirms/edits
                          this file and re-runs `catalog`, which keeps the edits
@@ -1215,6 +1218,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     pd.concat([dfile.assign(level="container"), dser.assign(level="series")], ignore_index=True).to_csv(
         os.path.join(wd, "duplicates.csv"), index=False)
     folder_date_issues(series).to_csv(os.path.join(wd, "folder_date_issues.csv"), index=False)
+    path_too_long_table(series).to_csv(os.path.join(wd, "path_too_long.csv"), index=False)
     # n_unreadable and the denied folders are failures of the step (lmproc.cli counts them in the exit code).
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi header without its .ets pixel folder (header_only).
@@ -1233,6 +1237,9 @@ def construct_label(r, cfg) -> tuple:
 
 
 NODATE = "NODATE"
+# action of a series whose output files would have paths longer than naming.MAX_OUTPUT_PATH: it is not converted and is
+# listed in path_too_long.csv; the other series are converted (up to 1.3.1 one such series stopped the whole run)
+PATH_TOO_LONG = "hold:PATH_TOO_LONG"
 
 
 def _date_key(d) -> str:
@@ -1273,6 +1280,35 @@ def unique_out_bases(s: pd.DataFrame) -> pd.DataFrame:
                              f"{s.at[i, 'out_folder']}/{s.at[i, 'out_base']}  <- {s.at[i, 'path']} series "
                              f"{s.at[i, 'series']}" for i in left))
     return s
+
+
+def longest_output(r, out_root: str, merges=()) -> int:
+    """Characters of the longest path that render, analyse or convert writes for this catalogue row (r.out_folder,
+    r.out_base): the PNG names with the names of its own channels, the longest name of an analysis file, and the
+    longest name in meta/. Up to 1.3.1 every channel counted as one with a name of 30 characters in a time series."""
+    try:
+        chans = json.loads(r.channels)
+    except (AttributeError, TypeError, ValueError):
+        chans = None
+    if r.file_class == "cs_projection" or not chans:      # the names can come from the parent image (lmproc/csmip.py)
+        chans = [dict(index=0, name="x" * 30, colour="magenta")]
+    variants = ["rgb", *map(str, merges)] + [
+        f"ch{int(c.get('index') or 0):02d}_{nm.safe(c.get('name') or 'unnamed', 30)}_{c.get('colour') or 'grey'}" for c in chans]
+    size_t = getattr(r, "size_t", None)
+    end = ".png" if size_t in (0, 1) else "__Tmax.png"    # an unknown number of time points counts as several
+    names = [("png", f"__{v}{end}") for v in variants] + [
+        ("analysis", "__flim_lasx_components_ch00.json"), ("analysis_ALL", "__analysis_ALL.pdf"),
+        ("meta", ".original_metadata.json")]
+    return max(len(os.path.join(out_root, r.out_folder, sub, r.out_base + end_)) for sub, end_ in names)
+
+
+def path_too_long_table(series: pd.DataFrame) -> pd.DataFrame:
+    """path_too_long.csv: the series that are held because of the length of their output paths."""
+    cols = ["session", "path", "series", "name", "out_folder", "out_base", "max_path_len"]
+    if series.empty or "action" not in series:
+        return pd.DataFrame(columns=cols + ["characters_too_many"])
+    held = series[series.action == PATH_TOO_LONG]
+    return held.reindex(columns=cols).assign(characters_too_many=held.max_path_len.astype(int) - nm.MAX_OUTPUT_PATH)
 
 
 def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> pd.DataFrame:
@@ -1510,17 +1546,14 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
     s["out_png_dir"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "png")
                                if r.action == "convert" else "", axis=1)
     # Windows MAX_PATH guard (260): longest file this series will produce
-    s["max_path_len"] = s.apply(lambda r: max(
-        len(os.path.join(r.out_png_dir, r.out_base + "__ch00_" + "x" * 30 + "_magenta__Tmax.png")),
-        len(os.path.join(out_root, r.out_folder, "meta", r.out_base + ".original_metadata.json")))
-        if r.action == "convert" else 0, axis=1)
-    too_long = s[s.max_path_len > nm.MAX_OUTPUT_PATH]
-    if len(too_long):
-        longest = int(too_long.max_path_len.max())
+    merges = (cfg.get("render") or {}).get("merges") or {}
+    s["max_path_len"] = s.apply(lambda r: longest_output(r, out_root, merges) if r.action == "convert" else 0, axis=1)
+    too_long = s.max_path_len > nm.MAX_OUTPUT_PATH
+    if too_long.any() and too_long.sum() == (s.action == "convert").sum():
         raise nm.OutputPathTooLong(
-            f"{len(too_long)} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
-            f"(Windows allows 260); the longest is {longest} characters, with an output_root of {len(out_root)} "
-            f"characters. Shorten output_root by at least {longest - nm.MAX_OUTPUT_PATH} characters, or shorten the "
-            "descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog step again. "
-            "Output base names of these series:\n" + "\n".join(too_long.out_base))
+            f"{int(too_long.sum())} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
+            f"(Windows allows 260), which is every series to convert; {nm.how_to_shorten(int(s.max_path_len.max()), out_root)}. "
+            "Output base names of these series:\n" + "\n".join(s.out_base[too_long]))
+    s.loc[too_long, "action"] = PATH_TOO_LONG             # the names stay, for path_too_long.csv; no output path does
+    s.loc[too_long, ["out_tif", "out_png_dir"]] = ""
     return s

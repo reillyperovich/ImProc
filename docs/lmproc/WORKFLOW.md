@@ -224,13 +224,16 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    multi-image container, file name, sub-folders (deepest first), session folder. Two different primary labels at one
    level give `AMBIGUOUS: <a> / <b>`. The annotation never changes pixels, roles or colours.
 8. **Names and paths.** Output base names are unique in a folder: clashes get the cleaned parent-folder name as a
-   prefix, then a copy tag. A catalogue whose longest output path would exceed 250 characters (Windows `MAX_PATH` is
-   260) stops with exit code 1 and a message, without a traceback: how long the longest path is, by how many
-   characters to shorten `output_root`, and the output base names of the affected series. Shorten `output_root`
-   (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
+   prefix, then a copy tag. A series whose longest output path would exceed 250 characters (Windows `MAX_PATH` is 260) is
+   held: `action` `hold:PATH_TOO_LONG`, a row in `path_too_long.csv` with the number of characters too many, a line `NOT
+   CONVERTED` in `run.log` that says by how many characters to shorten `output_root`, and exit code 1 in every run that
+   selects it. The other series are converted (after 1.3.1; before, one such series stopped the run). The length is that of
+   the longest name of a PNG (with the names of the channels of the series), of an analysis file or of a file in `meta/`.
+   When every series to convert is too long, the run stops with the same advice, before anything is converted. Shorten
+   `output_root` (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
 
 Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denied.csv`, `excluded_paths.csv`,
-`duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`,
+`duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`, `path_too_long.csv`,
 `content_hashes.csv`; to `<config_dir>`: `sessions.csv`. **Review `sessions.csv` and re-run `catalog` before
 converting**: the folder names are fixed from it.
 
@@ -679,7 +682,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `duplicates.csv` | duplicate copies with the canonical copy, the content key and the rule |
 | `folder_date_issues.csv` | folder-name dates matching none of the folder's dated images (`FOLDER_DATE_MISMATCH`) and undated series (`NODATE`) |
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
-| `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv` | copies of the tables of `catalog` and `render` |
+| `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv`, `path_too_long.csv` | copies of the tables of `catalog` and `render` |
 | `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series) |
 | `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and from the versions that made the OME-TIFFs (`versions_of_conversions`; several versions each with its number of series); it does not name the microscope and ends with a `TODO` line for it |
 

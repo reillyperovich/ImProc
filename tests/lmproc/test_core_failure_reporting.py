@@ -22,9 +22,9 @@ reported as success (exit code 0 or status 'ok'). Each test fails on the code be
   C5   cli       the missing-template hint clones the release of the installed code
   M1   cli       a run manifest (improc_manifest.json) that cannot be written: exit code 1, also when every
                  step succeeded (since 1.2.0; until 1.1.0 the run ended with exit code 0)
-  P1   catalog   output paths over 250 characters: OutputPathTooLong (a ValueError) with the longest length, the
-                 characters to cut from output_root and the series; cli ends with exit code 1, the message in
-                 run.log and no traceback (until then: an uncaught ValueError and its traceback)
+  P1   catalog   output paths over 250 characters: the series concerned are held and listed, the others are converted,
+                 exit code 1; when every series is concerned, OutputPathTooLong (a ValueError) with the longest
+                 length, the characters to cut from output_root and the series, without a traceback
 
 Synthetic data only, generated here; no network. One test (B11, Bio-Formats units) needs Java and skips cleanly
 without it; every other test runs without Java (Bio-Formats objects are replaced by small stand-ins).
@@ -235,8 +235,8 @@ NO_SPECTRAL = {"index": [], "skipped": [], "missing": []}
 
 
 class TestOutputPathTooLong(unittest.TestCase):
-    """P1. A catalogue whose output paths would pass the Windows limit stops with a message that says what to do,
-    without a traceback."""
+    """P1. Series whose output paths would pass the Windows limit are held, and the others are converted; a catalogue
+    in which every series would pass it stops with a message that says what to do, without a traceback."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="lmproc_longpath_")
@@ -251,25 +251,74 @@ class TestOutputPathTooLong(unittest.TestCase):
         self.cfg["output_root"] = root
         return cat.assign_dates_and_names(pd.DataFrame(self.rows), self.cfg, all_sessions=["2030_01_05_assay"])
 
-    def test_the_message_gives_the_longest_path_the_characters_to_cut_and_the_series(self):
-        ok = self.names(self.short_root)                     # the same names with a short root: no stop
-        conv = ok[ok.action == "convert"]
-        lengths = dict(zip(conv.out_base, conv.max_path_len))
+    def lengths(self):
+        """{output base name: longest path} with a short output_root, where nothing is too long."""
+        ok = self.names(self.short_root)
+        self.assertEqual(set(ok.action), {"convert"})
+        return dict(zip(ok.out_base, ok.max_path_len))
+
+    def test_only_the_series_that_are_too_long_are_held(self):
+        lengths = self.lengths()
         long_root = self.short_root + os.sep + "x" * (nm.MAX_OUTPUT_PATH - max(lengths.values()) + 20)
         grow = len(long_root) - len(self.short_root)         # every path grows by the root's extra characters
         over = sorted(b for b, n in lengths.items() if n + grow > nm.MAX_OUTPUT_PATH)
         self.assertEqual(len(over), 2, lengths)              # the two long names pass the limit, "short" does not
-        longest = max(lengths.values()) + grow
+        s = self.names(long_root)
+        held = s[s.action == cat.PATH_TOO_LONG]
+        self.assertEqual(sorted(held.out_base), over)
+        self.assertEqual(set(held.out_tif) | set(held.out_png_dir), {""})             # no file is made for them
+        self.assertEqual(s.out_base[s.action == "convert"].tolist(), ["short"])
+        t = cat.path_too_long_table(s)
+        self.assertEqual(sorted(t.out_base), over)
+        self.assertEqual(int(t.characters_too_many.max()), max(lengths.values()) + grow - nm.MAX_OUTPUT_PATH)
+        cut = long_root[:len(long_root) - int(t.characters_too_many.max())]
+        self.assertEqual(set(self.names(cut).action), {"convert"})                    # cut by exactly that much
+        self.assertEqual(len(cat.path_too_long_table(self.names(cut))), 0)
+
+    def test_when_every_series_is_too_long_the_message_gives_the_longest_path_and_the_characters_to_cut(self):
+        lengths = self.lengths()
+        long_root = self.short_root + os.sep + "x" * (nm.MAX_OUTPUT_PATH - min(lengths.values()) + 20)
+        longest = max(lengths.values()) + len(long_root) - len(self.short_root)
         with self.assertRaises(nm.OutputPathTooLong) as cm:
             self.names(long_root)
         self.assertIsInstance(cm.exception, ValueError)      # callers that caught ValueError still do
         msg = str(cm.exception)
-        self.assertIn(f"2 series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters", msg)
+        self.assertIn(f"3 series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters", msg)
         self.assertIn(f"the longest is {longest} characters, with an output_root of {len(long_root)} characters", msg)
         self.assertIn(f"Shorten output_root by at least {longest - nm.MAX_OUTPUT_PATH} characters", msg)
-        self.assertEqual(msg.split("Output base names of these series:\n")[1].splitlines(), over)
-        cut = long_root[:len(long_root) - (longest - nm.MAX_OUTPUT_PATH)]
-        self.names(cut)                                       # cut by exactly that much: no stop
+        self.assertEqual(sorted(msg.split("Output base names of these series:\n")[1].splitlines()), sorted(lengths))
+
+    def test_the_length_is_that_of_the_names_that_can_be_written(self):
+        """Up to 1.3.1 each image counted as a time series with a channel name of 30 characters."""
+        chans = json.dumps([dict(index=0, name="GFP", role="FL", colour="green")])
+        row = dict(out_folder="F", out_base="b", channels=chans, file_class="raw", size_t=1)
+        length = lambda **kw: cat.longest_output(types.SimpleNamespace(**{**row, **kw}), "R", ("merge_all",))   # noqa: E731
+        name = lambda *p: len(os.path.join("R", "F", *p))                                                 # noqa: E731
+        self.assertEqual(length(), name("analysis", "b__flim_lasx_components_ch00.json"))
+        long = json.dumps([dict(index=1, name="Alexa Fluor 647 antibody no. 12345", role="FL", colour="magenta")])
+        self.assertEqual(length(channels=long), name("png", "b__ch01_Alexa_Fluor_647_antibody_no._1_magenta.png"))
+        self.assertEqual(length(channels=long, size_t=5), length(channels=long) + len("__Tmax"))
+        unknown = name("png", "b__ch00_" + "x" * 30 + "_magenta.png")
+        for kw in (dict(channels="[]"), dict(channels=None), dict(file_class="cs_projection")):
+            self.assertEqual(length(**kw), unknown, kw)      # the names are known only at the conversion
+
+    def test_a_run_converts_the_others_and_says_so(self):
+        """In every run, also without the step catalog; --match selects among the held series too."""
+        with tempfile.TemporaryDirectory() as tmp:
+            wd = os.path.join(tmp, "_pipeline")
+            held = dict(converted_row(tmp), action=cat.PATH_TOO_LONG, out_base="long_name", out_tif="", out_png_dir="",
+                        path="/src/long.vsi", max_path_len=263)
+            write_catalog(wd, [converted_row(tmp), held])
+            for opts, n in (({}, 1), (dict(match_base="long_name"), 1), (dict(match="no-such-source"), 0)):
+                logs = []
+                failed = cli.run_steps(ns(**opts), dict(template_cfg(tmp), output_root=tmp), wd, ["render"], VERSIONS,
+                                       lambda *x: logs.append(" ".join(map(str, x))))
+                said = [x for x in logs if x.startswith("NOT CONVERTED: 1 series would write output paths longer than 250")]
+                self.assertEqual((failed.get("path_too_long", 0), len(said)), (n, n), opts)
+                if n:
+                    self.assertIn("Shorten output_root by at least 13 characters", said[0])
+                    self.assertIn("long_name", said[0])
+                self.assertEqual(failed.get("nothing_selected", 0), 1 if opts else 0)
 
     def test_cli_ends_with_exit_code_1_and_the_message_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:

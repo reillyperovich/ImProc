@@ -56,8 +56,9 @@ render, analyse or combine; a member of a display group that cannot be rendered 
 report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
 at all, since 1.3.1 with a message and no traceback), the run stopped with an exception (counts per
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
-the catalogue would give a series an output path longer than 250 characters (since 1.2.0 with a message that says
-by how many characters to shorten output_root, and no traceback);
+an output path would be longer than 250 characters: the series concerned are held, listed in path_too_long.csv and not
+converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
+that says by how many characters to shorten output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
@@ -79,7 +80,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import OutputPathTooLong
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, how_to_shorten
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -568,7 +569,8 @@ def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -
 def run_steps(a, cfg, wd, steps, versions, log):
     """The steps (split out of main() so a crash is logged to run.log).
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
-    folders), catalog_no_series = 1 when the catalogue holds no image series at all, convert, render, analyse,
+    folders), catalog_no_series = 1 when the catalogue holds no image series at all, path_too_long (series held for
+    the length of their output paths), convert, render, analyse,
     combine (series), report (failed series in the report's summary), and
     nothing_selected = 1 when a series step was requested but no series is selected or none is to convert."""
     failed = {}
@@ -613,6 +615,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
     todo = series[series.action == "convert"]
     n_convertible = len(todo)
     todo = select_todo(todo, a.match, getattr(a, "match_base", None))
+    from .catalog import PATH_TOO_LONG
+    held = series[series.action == PATH_TOO_LONG]
+    held = select_todo(held, a.match, getattr(a, "match_base", None)) if len(held) else held
+    if len(held):                                 # said in every run: these images are not converted
+        names = [f"{f}/{b}" for f, b in zip(held.out_folder, held.out_base)]
+        log(f"NOT CONVERTED: {len(held)} series would write output paths longer than {MAX_OUTPUT_PATH} characters (Windows "
+            f"allows 260) and are held (path_too_long.csv); {how_to_shorten(int(held.max_path_len.max()), cfg['output_root'])}: "
+            + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
+        failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
     # `report` can say something without a series to convert, but nothing about a catalogue without any series

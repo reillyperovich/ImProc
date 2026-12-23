@@ -134,10 +134,10 @@ def move_aside(path: str):
     os.makedirs(d, exist_ok=True)
     stamp, name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"), os.path.basename(path)
     dst, n = os.path.join(d, f"{stamp}__{name}"), 1
-    while os.path.lexists(dst):                   # os.replace would overwrite it
+    while os.path.lexists(lp(dst)):               # os.replace would overwrite it
         n += 1
         dst = os.path.join(d, f"{stamp}_{n}__{name}")
-    os.replace(path, dst)
+    os.replace(lp(path), lp(dst))                 # 30 characters longer than the path: it can pass the limit of Windows
     return dst
 
 
