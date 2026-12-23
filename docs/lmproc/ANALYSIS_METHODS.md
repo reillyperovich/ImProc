@@ -45,10 +45,11 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) |
 | `../analysis_ALL/<base>__analysis_ALL.pdf` | cover page and every analysis PDF of the series, copied page by page, with bookmarks (section 6) |
 
-In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`;
-every image panel has a bar length or the reason it has none), `analysis_skipped.csv` (`series`, `kind`, `channel`,
-`reason`) and `spectral_missing.csv` (`series`, `source`, `channel`, `field`, `reason`). Rows of series not analysed
-in the current run are kept.
+In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`,
+`out_folder`; every image panel has a bar length or the reason it has none), `analysis_skipped.csv` (`series`, `kind`,
+`channel`, `reason`, `out_folder`) and `spectral_missing.csv` (`series`, `source`, `channel`, `field`, `reason`,
+`out_folder`). A series is its output folder and its base name (`out_folder` after 1.3.1). Rows of series not analysed in the
+current run are kept.
 
 Every figure is written as a vector PDF and a 300-dpi PNG, with the Okabe and Ito colour-blind-safe palette (the
 saturation line uses the orange-red alarm hue `#D55E00`, never a data colour in that panel), units on every axis,

@@ -164,28 +164,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `<config_dir>/sessions.csv` (for example the folder's own name) and run `catalog` again; each folder then gets
   its own output folder.
 
-#### 33. `lmproc verify`: a TIFF whose pixel data cannot be decoded stops the run without a record
-
-- What happens: `python -m lmproc verify` refuses a file that tifffile cannot open (exit code 2, with a record). A
-  file whose header tifffile reads but whose compressed pixel data are damaged raises an error during the
-  read-back, outside that refusal.
-- What the user sees: a Python traceback and exit code 1, with no verification record and no run manifest in the
-  `--out` folder. The file is never reported as verified.
-- New in 1.2.0 (the command is new).
-- Until fixed: read exit code 1 with no record in the `--out` folder as "not verified: the pixel data cannot be
-  decoded".
-
-#### 35. `lmproc verify`: a single-file OME-TIFF that has been renamed is refused as a multi-file data set
-
-- What happens: the OME-XML that `convert` writes names its own file (the `FileName` of the `UUID` in each
-  `TiffData`). `lmproc verify` takes a `FileName` other than the name of the file it checks as a sign that the
-  planes are in another file, and refuses the layout, even when the UUID is the file's own.
-- What the user sees: exit code 2 and "layout refused: a data set spread over several OME-TIFF files: TiffData
-  refers to <original name>"; nothing is verified.
-- New in 1.2.0 (the command is new).
-- Until fixed: check a copy that has the file's original name (the `FileName` in its OME-XML, which is the name
-  `convert` gave it).
-
 #### 42. LmProc `convert`: limits of worker processes (`--jobs`)
 
 - What happens: `--jobs N` (or `convert.jobs: N`) above 1 converts N source files at a time in worker processes
@@ -259,31 +237,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   wrong; the run takes the time of a new conversion and the disk space of both.
 - New in 1.3.0: 1.2.0 accepted such series by their size alone (known issue 38).
 - Until fixed: nothing has to be done. To keep the earlier files as they are, use a new `output_root`.
-
-#### 50. LmProc `qa_full_run`: FLIM series without a decay, and series of the same name in two folders
-
-- What happens and what the user sees:
-  - When every FLIM acquisition that is checked is one for which the source holds no whole-image decay, the tool
-    stops with a traceback that ends in `AttributeError: 'bool' object has no attribute 'sum'` and exit code 1, and
-    `qa_summary.json` is not written. Present in 1.2.0 as well.
-  - With `--match`, `--match-base` or `--limit` (new in 1.3.0), the figures, FLIM fits and skipped items are chosen by
-    the output base name only. When two output folders hold a series of the same name and only one is selected, those
-    of the other are counted too. The conversion and analysis status of each series, and the exit code, are right.
-- No output of the pipeline is affected: the tool only reads them and writes tables to `<work_dir>/reports/`.
-- Until fixed: for the second point, check the whole run, or count per folder with the column `file` of
-  `qa_scale_bars.csv`.
-
-#### 51. LmProc `convert`: two small points in its checks
-
-- A record of 1.2.0 is accepted on the evidence of a manifest whose run started no later than the conversion
-  (UPGRADING, entry 19). Both times are in whole seconds, so the manifest of a second run that started in the same second
-  as the conversion would be accepted too. For a wrong result, the first run would have to end, its OME-TIFF change
-  without a change of size, and the second run start, all within that second. Not seen; found by reading the code.
-- With `second_decoder.enabled: false`, the names of all series of a `.lif` are still read for a series without a LAS X
-  identifier, although nothing is compared. If the name of another series cannot be read, the series is
-  reported as failed. `catalog` reads the same names before, so such a file is normally found there. Not seen; in part
-  also in 1.2.0.
-- What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
 #### 57. LmProc: small points of the check of source files, of `catalog` and of the records
 
@@ -457,7 +410,17 @@ entry given.
 - **30.** LmProc `render`: in a display group, two channels with the same name and role each have their own range (entry 39).
 - **31.** LmProc `render`: PNGs that a run did not make again are moved to `png/_superseded/`, also those of a
   display-group member that cannot be rendered on the group's range (entry 37).
+- **33.** LmProc `verify`: a file whose pixel data cannot be decoded is `not verified`, with a record and exit code 1 (entry
+  45). Up to 1.3.1 the command ended with a traceback and without a record.
+- **35.** LmProc `verify`: a single-file OME-TIFF that was renamed is compared (entry 45). It was refused as a data set of
+  several files.
 - **48.** LmProc `report`: the methods paragraph and `summary.json` name the versions that made the OME-TIFFs (entry 42).
+- **50.** LmProc `qa_full_run`: series of the same name in two output folders are counted apart, and a run in which no FLIM
+  acquisition has a decay ends with its tables and not with a traceback. Found in the same place: when `analyse` ran again
+  for the series of one of the two folders, the rows of the other were dropped from `analysis_index.csv`,
+  `analysis_skipped.csv` and `spectral_missing.csv` (entry 46).
+- **51.** LmProc `convert`: the manifest of a run that started in the second of the conversion is no evidence for a record of
+  1.2.0, and with `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (entry 47).
 - **58.** LmProc, found while the entries above were fixed, also in 1.3.1 and earlier: a new catalogue can give an output name
   to another source file or series than before. Until `convert` ran again, `render`, `analyse`, `report` and
   `qa_full_run` took the files under that name for the new series: a PNG with the new name showed the other image, and
@@ -470,6 +433,10 @@ entry given.
   ones and went into the combined PDF (for example a third channel that the new image does not have), and when the
   analysis of a series ended with an error, its earlier `<base>__analysis.json` still said `ok`. Now the earlier files are
   moved to `analysis/_superseded/` first, and an error gives the status `FAILED` (entry 37).
+- **61.** LmProc `catalog`: one series whose output paths would be longer than 250 characters stopped the whole run, and the
+  length was that of a PNG with an assumed channel name of 30 characters, which many series never write. Seen on a
+  workstation, also in 1.3.1 and earlier. Now the length is that of the real names, such a series is held and named, and
+  the others are converted (entry 44).
 - In part: **54** (an `.ims` that was cut short is refused, and a setting that refuses the files that end in zeros) and
   **57** (a `.vsi` whose stack folders hold no `.ets` file is named; a series whose record says `ok` and whose OME-TIFF is
   gone is `OUTPUT_MISSING` in the tables; a cellSens projection with a record from before 1.0.0). What stays open is

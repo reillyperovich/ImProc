@@ -454,9 +454,9 @@ Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is n
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
 `<output_root>/_superseded/`) is the manifest of the run that converted it: it lists the `conversion.json` with the
 SHA-256 that the record has now, its run started before the time of the conversion (in whole seconds; the same second is not
-accepted), and it lists the OME-TIFF with the size and the SHA-256 that the file has now. The SHA-256 is then written into the record (`output_sha256`, with
-`output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and the log says "ACCEPTED AS
-DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
+accepted), and it lists the OME-TIFF with the size and the SHA-256 that the file has now. The SHA-256 is then written into
+the record (`output_sha256`, with `output_sha256_from` naming the manifest; the earlier record goes to `_superseded/`) and
+the log says "ACCEPTED AS DONE" once for the series. The manifest of a later run is not evidence. If no manifest qualifies (it was deleted, the
 outputs were moved without it, the record was edited, or it was written by 1.0.0 to 1.1.0, known issue 49), the series
 is converted again as above. Keep the manifests
 of a folder converted with 1.2.0 until the first re-run with this version. Limit: the manifest was written at the end
@@ -698,7 +698,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `qa_full_run` the same options to check only the series that the run selected. Without them, a series that no run
   has converted counts as not ok, with conversion status `NOT_CONVERTED`, and the message names how many of the
   series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
-  `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
+  `series_to_convert` (in the scope) and `conversion_not_run`. A series is its output folder and its base name, also in
+  these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; a record of
   another source file or series counts as not ok, `RECORD_OF_ANOTHER_SOURCE`), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
@@ -778,6 +779,7 @@ SHA-256 before and after the run is recorded and must be equal.
    | BigTIFF | handled |
    | RGB samples interleaved, or planar (separate) | handled: planar samples are compared after reordering to interleaved, the order in which the source is decoded |
    | a data set spread over several OME-TIFF files (a `TiffData` that names another file, or the OME-XML in a companion file) | refused |
+   | one file that was renamed: `TiffData` gives its earlier name with the UUID of the file itself | handled (after 1.3.1); refused when a file with the earlier name lies beside it, because Bio-Formats reads that one |
    | several series (`Image` elements) in one file | refused |
    | reduced-resolution copies in the main chain of image file directories | refused: the planes cannot be told from their copies |
    | an RGB source stored as single-sample planes | refused: the samples of one source plane are spread over several image file directories |
@@ -814,8 +816,8 @@ nothing written): `<name>.verify.json` (inputs and the SHA-256 of every source f
 and after, versions, expected values, both read-back records, layout, outcome, exit code), `<name>.verify.csv` (one
 row per check: `reader`, `fact`, `source_value`, `file_value`, `outcome` = `pass`, `FAIL`, `not compared: <why>` or
 `harmless: <class>`) and `improc_manifest.json`; `<name>` is the file name without `.ome.tif`. An earlier output of the
-same name is moved to `_superseded/`. Exit code 0 verified; 1 not verified (a check failed, or the file changed
-during the run), or the run manifest could not be written; 2 wrong command line, unreadable input, a refused layout or a refused output folder, nothing
+same name is moved to `_superseded/`. Exit code 0 verified; 1 not verified (a check failed, the pixel data of the
+file cannot be decoded, or the file changed during the run), or the run manifest could not be written; 2 wrong command line, unreadable input, a refused layout or a refused output folder, nothing
 verified. Needs Java and the Bio-Formats jar.
 
 ## 4. Outputs
