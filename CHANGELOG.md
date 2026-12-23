@@ -9,6 +9,8 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 [docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 43. Each fix has tests that fail without it.
 
 ### Added
+- Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - **A second decoder for Imaris `.ims` in `convert`: h5py** (UPGRADING, entry 41). Every plane of resolution level 0 is read
   again from the HDF5 datasets and must have the SHA-256 that Bio-Formats gave, as for `.lif` (liffile) and `.nd2` (nd2).
   h5py uses the HDF5 library written in C; Bio-Formats 8.0.0 uses the HDF5 reader of netCDF-Java. Chunks of the image that
