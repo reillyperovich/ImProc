@@ -385,7 +385,9 @@ output that differs from its record is not taken as done: the log names it ("NOT
 reason), the series is converted and verified again, and the present file and its sidecars are moved to
 `_superseded/`. Since 1.3.1 the OME-TIFF and its record are moved before the new conversion begins, and a record with
 the status `FAILED_NOT_CONVERTED` (with `reason` and `output_moved_to`) stands in until a conversion passes: when the
-new conversion fails or the run is stopped, every table gives the series as failed.
+new conversion fails or the run is stopped, every table gives the series as failed. An output whose record holds no
+SHA-256 (next paragraphs) is moved only when its source file can be opened; otherwise it stays with its record, the log
+says so, and the exit code is 1.
 `--force` converts every selected series again without this check.
 
 Since the version after 1.3.0, the source files are compared too, with the SHA-256 in the record

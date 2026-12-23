@@ -81,7 +81,9 @@ again; it is then moved to `tif/_superseded/`.
 **What changed.** When a re-run does not take a series with status `ok` as done (the output or the source file is not
 the file of the record, or the record holds no SHA-256), the OME-TIFF and its record are moved to `_superseded/` before
 the new conversion begins, and a record with the new status `FAILED_NOT_CONVERTED` takes the place of the record. A
-conversion that passes writes the usual record. Up to 1.3.0 the file and its record stayed until the new file was
+conversion that passes writes the usual record. An output whose record holds no SHA-256 (1.2.0 or earlier) is moved only
+when its source file can be opened: a folder whose source files are not there keeps its files and records, and the
+exit code is 1. Up to 1.3.0 the file and its record stayed until the new file was
 written, so a new conversion that failed left the series as `ok` in every table (known issue 52).
 
 **What you see.** Nothing new when the new conversion passes, except that the line `NOT ACCEPTED AS DONE` gives the path
@@ -101,7 +103,8 @@ failed.
 (known issue 46 for `catalog`). Both now end with one line that gives the cause.
 
 **What you see.** `catalog FAILED: no image series was found ...` in `run.log`, and `catalog_no_series` under `failed` in
-the last lines; `qa_full_run: NOT VERIFIED: ...` with the table that is missing and the step that writes it. The
+the last lines. The other steps that were asked for are not run (`NOT VERIFIED: the catalogue has no image series`).
+`qa_full_run: NOT VERIFIED: ...` with the table that is missing and the step that writes it. The
 exit code is 1 in both cases, as it was. `qa_full_run` writes none of its tables then.
 
 **What to do.** For `catalog`, read the column `reason` of `catalog_files.csv` and check `sources` in the

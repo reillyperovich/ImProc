@@ -53,10 +53,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with the error under `error`: `conversion_log.csv`, `summary.json`, `render`, `analyse` and `report` then give the
   series as failed. Up to 1.3.0 the file and its record with status `ok` stayed, and only `run.log` named the series.
   The line `NOT ACCEPTED AS DONE` now gives the path that the file was moved to; up to 1.3.0 it said that the file
-  is moved also when it was not.
+  is moved also when it was not. An output whose record holds no SHA-256 (1.2.0 or earlier) is moved only when its
+  source file can be opened, so a folder whose source files are on another disk keeps its files.
 - **LmProc `catalog`: sources without one readable file end with a message** (known issue 46; UPGRADING, entry 31):
   `catalog FAILED: no image series was found ...` in `run.log`, `catalog_no_series` under `failed` in the last
-  lines, and exit code 1, in place of a traceback that ended with `AttributeError`.
+  lines, and exit code 1, in place of a traceback that ended with `AttributeError`. The other steps, `report` included,
+  are not run.
 - **`python -m lmproc.tools.qa_full_run` without the tables it reads ends with a message** (UPGRADING, entry 31):
   `qa_full_run: NOT VERIFIED: ...` names the table that is missing (`catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv`) and the step that writes it, and the exit code is 1. It writes no table then. Up to

@@ -360,7 +360,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the file is moved to `_superseded/` before the new
   conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). The points below describe 1.3.0.
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). An output of 1.2.0 or earlier whose record holds no SHA-256 stays in
+  its place with status `ok` when its source file cannot be opened; nothing shows that it was changed. The points below
+  describe 1.3.0.
 - What happens: a re-run of `convert` finds that an OME-TIFF is not the file that was verified and converts the series
   again. If that fails (the source cannot be opened, or the Java heap runs out), the changed file and its earlier
   record, with status `ok`, stay where they are. `render`, `analyse` and `report` go by the record.
