@@ -194,13 +194,31 @@ def _range_channels(chans):
     return [c for c in chans if c.get("role") in RANGE_ROLES]
 
 
+def _slots(chans) -> dict:
+    """{channel index: (name, role, k)} of the channels that have a display range; k = 0, 1, ... counts those of one
+    name and role in the order of the file. Two channels can carry one name (unnamed channels, one dye on two
+    detectors), and each needs its own range (KNOWN_ISSUES 30)."""
+    out, n = {}, {}
+    for c in sorted(_range_channels(chans), key=lambda c: c["index"]):
+        key = (c["name"], c["role"])
+        n[key] = n.get(key, -1) + 1
+        out[c["index"]] = (*key, n[key])
+    return out
+
+
+def _slot_name(slot) -> str:
+    """How a channel is named in a message: "name (role)", with its number when it is not the first of that name."""
+    name, role, k = slot
+    return f"{name} ({role})" if k == 0 else f"{name} ({role}) no. {k + 1}"
+
+
 def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
     """Resolve render.display_groups against the converted series.
     `rows`: {member_id: catalogue row} of every series to convert (not only those selected for this run).
     Returns {member_id: plan}; a plan is a dict with 'group', 'reference' (member id or None), 'fixed'
-    ({channel name: (lo, hi)}), 'ranges' ({projection tag: {(name, role): (lo, hi, percentiles)}} of the
-    reference), 'channels' (the (name, role) pairs the group sets), 'pixel_type' (that of the reference or of
-    the first member) and, when the member cannot be rendered on the group's range, 'skip' (the reason)."""
+    ({channel name: (lo, hi)}), 'ranges' ({projection tag: {(name, role, k): (lo, hi, percentiles)}} of the
+    reference; k: see _slots), 'channels' (the (name, role, k) the group sets), 'pixel_type' (that of the reference
+    or of the first member) and, when the member cannot be rendered on the group's range, 'skip' (the reason)."""
     plans = {}
     for g, spec in (groups or {}).items():
         members, ref = list(spec["members"]), spec.get("reference")
@@ -226,8 +244,8 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
             if any(c.get("role") == "RGB" for c in pm["channels"]):
                 why = f"the reference {ref} is a colour-camera image (native values, no display range)"
             else:
-                chans = _range_channels(pm["channels"])
-                base["channels"] = [(c["name"], c["role"]) for c in chans]
+                chans, slots = _range_channels(pm["channels"]), _slots(pm["channels"])
+                base["channels"] = list(slots.values())
                 for tag in ("t0", "tmax"):
                     if tag not in d.files:
                         continue
@@ -237,9 +255,9 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
                         if c["index"] < P.shape[0]:
                             pct = cfg_render["tl_percentiles"] if c["role"] == "TL" else cfg_render["fl_percentiles"]
                             lo, hi = display_range(P[c["index"]], pct)
-                            rng_[(c["name"], c["role"])] = (lo, hi, list(pct))
+                            rng_[slots[c["index"]]] = (lo, hi, list(pct))
                     base["ranges"][tag] = rng_
-                unknown = [n for n in fixed if n not in {nm_ for nm_, _ in base["channels"]}]
+                unknown = [n for n in fixed if n not in {slot[0] for slot in base["channels"]}]
                 if unknown:
                     why = f"fixed grey values for channel(s) {unknown} that the reference {ref} does not have"
         for m in members:
@@ -256,10 +274,10 @@ def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
     if ptype != plan["pixel_type"]:
         return (f"display group {g}: pixel type {ptype or 'not recorded'} differs from {plan['pixel_type']} of "
                 f"{plan['reference'] or 'the first member'}")
-    have = [(c["name"], c["role"]) for c in _range_channels(chans)]
+    have = list(_slots(chans).values())
     if plan["channels"] is not None:                       # a reference sets the channels of the group
-        missing = [f"{n} ({r})" for n, r in plan["channels"] if (n, r) not in have]
-        extra = [f"{n} ({r})" for n, r in have if (n, r) not in plan["channels"]]
+        missing = [_slot_name(x) for x in plan["channels"] if x not in have]
+        extra = [_slot_name(x) for x in have if x not in plan["channels"]]
         if missing:
             return f"display group {g}: lacks channel(s) {', '.join(missing)} of the reference {plan['reference']}"
         if extra:
@@ -269,7 +287,7 @@ def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
             return (f"display group {g}: the reference {plan['reference']} has no maximum-over-time projection "
                     "(Tmax) to take the range from")
     else:                                                  # fixed grey values only
-        names = [n for n, _ in have]
+        names = [slot[0] for slot in have]
         missing = [n for n in plan["fixed"] if n not in names]
         extra = [n for n in names if n not in plan["fixed"]]
         if missing:
@@ -478,7 +496,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
 
         # per-channel display ranges (shared by all variants of this projection): the image's own percentiles,
         # or, for a member of a display group, the range of the group's reference or its fixed grey values
-        v, rng = {}, {}
+        v, rng, slots = {}, {}, _slots(chans)
         for chn in chans:
             c = chn["index"]
             if chn["role"] in RANGE_ROLES and c < P.shape[0]:
@@ -489,7 +507,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 elif chn["name"] in display["fixed"]:
                     (lo, hi), used_pct, how_, ref_ = display["fixed"][chn["name"]], None, RANGE_FIXED, ""
                 else:
-                    lo, hi, used_pct = display["ranges"][tag][(chn["name"], chn["role"])]
+                    lo, hi, used_pct = display["ranges"][tag][slots[c]]
                     how_, ref_ = RANGE_REFERENCE, display["reference"]
                 v[c] = scale(P[c], lo, hi)
                 rng[c] = dict(channel=c, name=chn["name"], role=chn["role"], lo=lo, hi=hi,
