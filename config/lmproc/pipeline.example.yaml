@@ -101,6 +101,13 @@ convert:
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists
   on_incomplete_source: refuse
+  # A source file that can be incomplete although nothing in it proves it: it ends in 4096 or more zero bytes ("ends in
+  # zeros": black pixels, or the unfilled end of a copy that stopped), or its recording was never closed ("not closed"):
+  #   convert  it is converted, and the last lines of convert, the tables and the methods text name it (default; about
+  #            one in ten of the complete .lif files that were looked at ends in zeros)
+  #   refuse   it is not converted (status REFUSED_SUSPECT_SOURCE) and the run ends with exit code 1. An output that an
+  #            earlier run made and that is unchanged stays: a file that you found whole is converted once with "convert"
+  on_suspect_source: convert
   # Number of worker processes for convert (also --jobs N on the command line, which takes precedence).
   # 1 (default): source files are converted one after the other in one process. N > 1: up to N source files at a
   # time, each in its own process with its own Java virtual machine (memory: about N times that of one job, plus

@@ -106,6 +106,7 @@ import uuid
 import numpy as np
 
 from .bf import Source, bf_version, start_jvm
+from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
@@ -473,6 +474,8 @@ def _read_plane(src, *a):
 STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 # ... because its source file is incomplete (lmproc/complete.py; write_refusal_record)
 STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
+# ... because its source file can be incomplete, and convert.on_suspect_source is "refuse"
+STATUS_REFUSED_SUSPECT = "REFUSED_SUSPECT_SOURCE"
 # ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
 # (write_not_accepted_record)
 STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
@@ -554,12 +557,50 @@ def is_of_another_series(row: dict) -> bool:
         return False
 
 
-def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool) -> str:
-    """Record that a series was not converted because its source file is incomplete; return what became of an earlier
-    output: "none" (there was none), "set aside", "held" (it could not be moved and is still under its name) or "kept".
+# What the steps after `convert` say of a series whose record cannot be used (recorded_conversion); no record holds them.
+STATUS_RECORD_OF_ANOTHER = "RECORD_OF_ANOTHER_SOURCE"
+STATUS_RECORD_UNREADABLE = "UNREADABLE"
 
-    set_aside: the output was made from this same incomplete file, so it can hold wrong planes, or it is the image of
-    another source file or series. It is moved to
+
+def names_another_series(row: dict, record: dict) -> bool:
+    """Whether a conversion record names another source file or another series than this catalogue row. A record that
+    names no source, or a row without a path, is no evidence for that."""
+    if record.get("source") is None or not (row.get("path") or row.get("rel")):
+        return False
+    return not _same_source(record["source"], row) or (record.get("source_series") is not None
+                                                       and record["source_series"] != int(row["series"]))
+
+
+def recorded_conversion(row: dict) -> tuple:
+    """(status, record) of the conversion of this series, for every step that reads what `convert` left:
+    (None, {})                      no record: the series was not converted;
+    (the status of the record, it)  the record is that of this source file and series;
+    (STATUS_RECORD_OF_ANOTHER, {})  the record under the name is that of another source file or series: a new catalogue
+                                    gave the name to this one, and `convert` has not run since. What lies in tif/, meta/
+                                    and png/ under the name shows the other image, so none of it may be used for this
+                                    series, whatever its status is (KNOWN_ISSUES 58);
+    (STATUS_RECORD_UNREADABLE, {})  the record cannot be read."""
+    path = lp(record_path(row))
+    if not os.path.exists(path):
+        return None, {}
+    try:
+        with open(path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        if names_another_series(row, rec):
+            return STATUS_RECORD_OF_ANOTHER, {}
+        return rec.get("status"), rec
+    except (OSError, ValueError, TypeError, AttributeError):
+        return STATUS_RECORD_UNREADABLE, {}
+
+
+def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool,
+                         status: str = STATUS_REFUSED_SOURCE) -> str:
+    """Record that a series was not converted because its source file is incomplete (or can be: STATUS_REFUSED_SUSPECT);
+    return what became of an earlier output: "none" (there was none), "set aside", "held" (it could not be moved and is
+    still under its name) or "kept".
+
+    set_aside: the output was made from this same incomplete file, so it can hold wrong planes, or it is not the file
+    that was verified, or it is the image of another source file or series. It is moved to
     _superseded/ like every replaced file and the record says why. Otherwise an earlier output stays with its
     record, untouched: it was made from another state of the source file, which may have been complete."""
     had = has_output(row)
@@ -570,7 +611,7 @@ def write_refusal_record(row: dict, reason: str, source_check: dict, versions: d
         moved = move_aside(row["out_tif"]) if had else None
     except OSError as e:                          # on Windows, a file that another program holds open
         held = f"{e!r}"[:300]
-    _write_no_output_record(row, STATUS_REFUSED_SOURCE, reason, versions, source_check=source_check,
+    _write_no_output_record(row, status, reason, versions, source_check=source_check,
                             **({"output_set_aside": moved} if moved else {}),
                             **({"output_not_moved": held} if held else {}))
     return "held" if held else "set aside" if had else "none"
@@ -845,14 +886,14 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
 def _same_source(recorded, row: dict) -> bool:
     """True when a conversion record names the source file of this catalogue row. With the row's path relative
     to its source root (`rel`) the comparison is on that relative path, so an archive that was moved to another
-    drive or folder is not converted again; without it, on the full path. Case and separators as the platform
-    compares paths."""
-    norm = lambda p: os.path.normcase(os.path.normpath(str(p)))
+    drive or folder is not converted again; without it, on the full path. Case as the platform compares paths; the
+    separators / and \\ are the same, so a record that was written on Windows is recognized on Linux."""
+    norm = lambda p: os.path.normcase(os.path.normpath(str(p))).replace("\\", "/")
     rec = norm(recorded)
     rel = row.get("rel")
     if isinstance(rel, str) and rel.strip():
         tail = norm(rel)
-        return rec == tail or rec.endswith(os.sep + tail)
+        return rec == tail or rec.endswith("/" + tail)
     return rec == norm(row.get("path"))
 
 
@@ -957,9 +998,6 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     try:
         with open(rp, encoding="utf8") as fh:
             r = json.load(fh)
-        if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
-            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
-            return False, "converted before the channel-name rule of cellSens projections"
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
             # an "ok" record under this output name is the conversion of another series: the output is not the
             # image of this one, and the command line moves it aside before it converts (RESUME_OTHER_SERIES)
@@ -967,6 +1005,9 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
                 return False, (f"{RESUME_OTHER_SERIES}: it is the conversion of series {r.get('source_series')} of "
                                f"{r.get('source')}")
             return False, f"the record has status {r.get('status')!r} and belongs to a different source or series"
+        if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
+            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            return False, "converted before the channel-name rule of cellSens projections"
         if r.get("status") != "ok":
             return False, f"the record has status {r.get('status')!r}"
         size = os.path.getsize(row["out_tif"])

@@ -340,7 +340,8 @@ class ConfigError(ValueError):
 # values of convert.on_pixel_size_mismatch (lmproc.verify.PIXEL_SIZE_POLICIES; repeated here so that the check of
 # a configuration needs no Java and no import of the conversion code; a test keeps the two equal)
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")
-INCOMPLETE_SOURCE_POLICIES = ("refuse", "convert")                # values of convert.on_incomplete_source (lmproc/jobs.py)
+SOURCE_POLICIES = {"on_incomplete_source": "refuse",       # convert.<key>: default; both take the same two values
+                   "on_suspect_source": "convert"}         # (lmproc/jobs.py)
 STEPS = ("catalog", "convert", "render", "analyse", "report")     # 'analyze' is accepted as 'analyse'
 
 
@@ -429,11 +430,10 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     if policy not in PIXEL_SIZE_POLICIES:
         problems.append(f"'convert.on_pixel_size_mismatch' is {policy!r}; valid values: "
                         + ", ".join(PIXEL_SIZE_POLICIES))
-    policy = (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") \
-        if isinstance(cfg.get("convert") or {}, dict) else None
-    if policy not in INCOMPLETE_SOURCE_POLICIES:
-        problems.append(f"'convert.on_incomplete_source' is {policy!r}; valid values: "
-                        + ", ".join(INCOMPLETE_SOURCE_POLICIES))
+    for key, default in SOURCE_POLICIES.items():
+        policy = (cfg.get("convert") or {}).get(key, default) if isinstance(cfg.get("convert") or {}, dict) else None
+        if policy not in ("refuse", "convert"):
+            problems.append(f"'convert.{key}' is {policy!r}; valid values: refuse, convert")
     outs = [("work_dir", cfg.get("work_dir")), ("output_root", cfg.get("output_root")),
             ("config_dir", cfg.get("config_dir")),
             ("analysis.output_root", (cfg.get("analysis") or {}).get("output_root"))]
@@ -707,15 +707,21 @@ def run_steps(a, cfg, wd, steps, versions, log):
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
-            if look:
+            if look and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse":
+                log(f"convert: LOOK AT {len(look)} source file(s) with the check '{outcome}': convert.on_suspect_source is "
+                    "refuse, so their series are not converted; an output that an earlier run made and that is accepted "
+                    "keeps the status ok (source_checks.csv; column source_check of conversion_log.csv)")
+            elif look:
                 log(f"convert: LOOK AT {sum(x['series'] for x in look)} series of {len(look)} source file(s) with the check "
                     f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
                     "source_check of conversion_log.csv)")
         failed["convert"] = n_fail
 
     if "render" in steps:
-        from .render import GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, member_id, plan_display_groups, render_series
+        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, plan_display_groups,
+                             render_series)
         allp, alls, bars, nobars = [], [], [], []
+        earlier, n_aside, not_moved = EarlierPngs(), 0, []
         n_rfail = n_rskip = n_rmiss = n_gskip = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
@@ -726,11 +732,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
             alls.append(dict(base=m, variant=GROUP_SKIP_VARIANT, reason=plans[m]["skip"]))
             n_gskip += 1
         for r in todo.to_dict("records"):
+            made, converted = [], True
             try:
                 # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                 # nor for a member of a display group that cannot be rendered on its group's range
                 p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
-                                      display=plans.get(member_id(r)))
+                                      display=plans.get(member_id(r)), made=made)
                 allp += p
                 alls += s_
                 n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
@@ -740,6 +747,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 cst = conversion_status(r)
                 if cst is None:                   # no conversion record: the series was not converted
                     log(f"render: no projection for {r['out_base']} (not converted)")
+                    converted = False
                 else:                             # recorded as converted, yet a file is missing: a failure
                     log(f"render ERROR {r['out_base']}: conversion recorded as {cst} but {e!r}"[:400])
                     alls.append(dict(base=r["out_base"], variant="all",
@@ -749,6 +757,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
             except Exception as e:
                 log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                 n_rfail += 1
+            if converted:                         # png/ keeps, under the name of the series, only what was made now
+                n, held = earlier.set_aside(r, made)
+                n_aside += n
+                not_moved += [f"{r['out_folder']}/{f}" for f in held]
         done = set(todo.out_base)
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
@@ -767,6 +779,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_gskip:
             log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
                 f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
+        if n_aside:
+            log(f"render: {n_aside} earlier PNG(s) of these series moved to png/_superseded/, because this run did not "
+                "make them again (an image that is not verified, or a channel or variant that is no longer there)")
+        for f in not_moved:
+            log(f"WARNING render: the earlier PNG {f} is not a current output and could not be moved to "
+                "png/_superseded/ (is it open in another program?); do not use it")
         if n_rfail:
             log(f"render: {n_rfail} series FAILED (run.log; a missing file is also listed in png_skipped.csv)")
         failed["render"] = n_rfail + n_gskip
@@ -815,37 +833,36 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     re-analysed in this run are kept). Returns the number of series that failed: an exception, or a status
     other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
+    from .convert import STATUS_RECORD_UNREADABLE, recorded_conversion
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     acfg = an.settings(cfg, repo)
     rep = os.path.join(wd, "reports")
     os.makedirs(rep, exist_ok=True)
     idx, skipped, missing = [], [], []
     done = set()
-    n_ok = n_skip = n_fail = 0
+    n_ok = n_skip = n_fail = n_aside = 0
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
-        rp = os.path.join(an.meta_dir_of(r), base + ".conversion.json")
-        if not os.path.exists(rp):
-            skipped.append(dict(series=base, kind="all", channel="", reason="not converted (no conversion.json)"))
+        cst, _ = recorded_conversion(r)           # checked BEFORE the file test: a failed conversion is in tif/_failed/
+        why = None
+        if cst is None:
+            why = "not converted (no conversion.json)"
+        elif cst == STATUS_RECORD_UNREADABLE:
+            why = "conversion.json unreadable"
+        elif cst != "ok":
+            why = f"conversion not verified (status {cst})"
+        elif not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
+            why = "conversion recorded as ok but the OME-TIFF is missing"
+        if why:
+            skipped.append(dict(series=base, kind="all", channel="", reason=why))
             done.add(base)
-            continue
-        try:
-            with open(rp, encoding="utf8") as fh:
-                cst = json.load(fh).get("status")
-            if cst != "ok":       # checked BEFORE the file test: a failed conversion is in tif/_failed/
-                skipped.append(dict(series=base, kind="all", channel="",
-                                    reason=f"conversion not verified (status {cst})"))
-                done.add(base)
-                continue
-            if not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
-                skipped.append(dict(series=base, kind="all", channel="",
-                                    reason="conversion recorded as ok but the OME-TIFF is missing"))
-                done.add(base)
-                continue
-        except ValueError:
-            skipped.append(dict(series=base, kind="all", channel="", reason="conversion.json unreadable"))
-            done.add(base)
+            if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
+                n, held = an.set_aside_products(r, acfg, combined=True)
+                n_aside += n
+                for f in held:
+                    log(f"WARNING analyse {r['out_folder']}/{base}: {f} is not a current output and could not be moved to "
+                        "_superseded/ (is it open in another program?); do not use it")
             continue
         if not a.force and an.already_analysed(r, acfg):
             n_skip += 1
@@ -877,6 +894,10 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             skipped.append(dict(series=base, kind="all", channel="", reason=f"ERROR {e!r}"[:400]))
             done.add(base)
             log(f"analyse ERROR {base}: {e!r}\n" + traceback.format_exc()[-1500:])
+            try:
+                an.write_failure(r, acfg, f"{e!r}"[:400], versions)
+            except OSError as e2:
+                log(f"analyse: {base}__analysis.json could not be written: {e2!r}"[:300])
     for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes"]),
                               ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason"]),
                               ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason"])):
@@ -891,6 +912,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             except pd.errors.EmptyDataError:
                 pass
         new.to_csv(fp, index=False)
+    if n_aside:
+        log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; {len(idx)} outputs indexed, "
         f"{len(skipped)} skipped items, {len(missing)} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail

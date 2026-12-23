@@ -334,15 +334,10 @@ def item_meta(row: dict, worked: dict | None = None, analysis_json: dict | None 
 
 
 def _conversion_status(row: dict):
-    """Status recorded in meta/<base>.conversion.json; None without a record, 'UNREADABLE' if not parsable."""
-    p = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"] + ".conversion.json")
-    if not os.path.exists(p):
-        return None
-    try:
-        with open(p, encoding="utf8") as fh:
-            return json.load(fh).get("status")
-    except (ValueError, OSError):
-        return "UNREADABLE"
+    """Status of the conversion of this series (lmproc.convert.recorded_conversion): None without a record,
+    'UNREADABLE' if not parsable, 'RECORD_OF_ANOTHER_SOURCE' for that of another source file or series."""
+    from .convert import recorded_conversion
+    return recorded_conversion(row)[0]
 
 
 def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, log=print,

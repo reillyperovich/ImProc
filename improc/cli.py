@@ -202,7 +202,7 @@ def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], 
 _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # LmProc convert: a file that failed a check is tif/_failed/<base>.ome.tif (up to 1.3.0 tif/<base>.FAILED.ome.tif), one
 # that passed tif/<base>.ome.tif
-_FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
+_FAILED_DIR, _FAILED, _GOOD, _RECORD = "_failed", ".FAILED.ome.tif", ".ome.tif", ".conversion.json"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
 
 
@@ -259,6 +259,20 @@ def moved_aside(base: Path, entry: dict) -> Path | None:
     return None
 
 
+def from_a_series(base: Path, rel: str) -> bool:
+    """Whether `rel` is a file that LmProc `render` or `analyse` made for a series: <folder>/<any>/<name>__<rest>, where
+    <folder>/meta/ holds the conversion record of <name>, in no folder that `convert` writes (tif/, meta/)."""
+    folder, name = os.path.split(rel)
+    session, kind = os.path.split(folder)
+    if not session or kind in ("tif", "meta", _FAILED_DIR):
+        return False
+    try:
+        records = [f[:-len(_RECORD)] for f in os.listdir(os.path.join(str(base), session, "meta")) if f.endswith(_RECORD)]
+    except OSError:
+        return False
+    return any(name.startswith(b + "__") for b in records)
+
+
 def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     """{superseded manifest: its entries that no newer manifest lists}, for the default check of a folder.
 
@@ -279,6 +293,9 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         failed again), which is then checked against its own entry; or
       - the later run wrote no file for the series (it stopped with an error), and the failed file itself lies in
         `_superseded/` with the size and the SHA-256 of its entry (moved_aside).
+    A file that LmProc made from an OME-TIFF (a PNG, a figure, a table; from_a_series) and moved aside, because a later
+    run did not make it again, is left out too: it is gone from its place and lies in `_superseded/` beside it with the
+    size and the SHA-256 of its entry.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
     Raises UnreadableManifest for a manifest that cannot be read, is not a manifest or lists no file."""
@@ -314,6 +331,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             folder, name = os.path.dirname(folder), name[:-len(_GOOD)]
         elif name.endswith(_FAILED):
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
+        elif from_a_series(base, rel):
+            return not os.path.lexists(os.path.join(str(base), rel)) and moved_aside(base, entry) is not None
         else:
             return False
         if os.path.lexists(os.path.join(str(base), rel)):

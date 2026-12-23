@@ -351,6 +351,44 @@ def save_png(path, arr, text: dict):
     _prov.embed_png(nm.lp(path), "lmproc", "render")      # iTXt chunk only; IDAT unchanged
 
 
+class EarlierPngs:
+    """The PNGs that earlier runs left in the PNG folders. Under the name of a series only the PNGs may stay that this
+    run made for it: one of an image that is not verified any more, of a channel or a variant that the series no longer
+    has, or on another display range than its group's looks like a current output (KNOWN_ISSUES 31)."""
+
+    def __init__(self):
+        self._names = {}                         # folder -> names, read once (a folder can hold thousands)
+
+    def set_aside(self, row: dict, made=()) -> tuple:
+        """Move the PNGs of this series that are not in `made` (paths) to png/_superseded/; nothing is deleted. A PNG
+        belongs to the series when it says so: its text "OME-TIFF" names the file of this series. Every other file
+        stays. Returns (number moved, [names that could not be moved])."""
+        from .convert import move_aside
+        folder = row["out_png_dir"]
+        if folder not in self._names:
+            self._names[folder] = os.listdir(nm.lp(folder)) if os.path.isdir(nm.lp(folder)) else []
+        made = {os.path.basename(p) for p in made}
+        n, held = 0, []
+        for f in self._names[folder]:
+            if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
+                continue
+            p = nm.lp(os.path.join(folder, f))
+            try:
+                with Image.open(p) as im:
+                    of = str(im.info.get("OME-TIFF") or "")
+                if of.replace("\\", "/").rsplit("/", 1)[-1] != os.path.basename(row["out_tif"]):
+                    continue
+            except FileNotFoundError:
+                continue
+            except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
+                continue
+            try:
+                n += move_aside(p) is not None
+            except OSError:                       # on Windows, a file that another program holds open
+                held.append(f)
+        return n, held
+
+
 def _num_or_none(v):
     try:
         v = float(v)
@@ -369,20 +407,16 @@ NOT_VERIFIED_VARIANT = "all (conversion not verified)"   # `variant` of the png_
 
 def conversion_status(row: dict):
     """Status recorded by STEP 2 in meta/<base>.conversion.json ("ok", "FAILED_VERIFICATION", ...);
-    None when the series has no conversion record, "UNREADABLE" when the record cannot be parsed."""
-    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
-    p = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
-    if not os.path.exists(p):
-        return None
-    try:
-        with open(p, encoding="utf8") as fh:
-            return json.load(fh).get("status")
-    except (ValueError, OSError):
-        return "UNREADABLE"
+    None when the series has no conversion record, "UNREADABLE" when the record cannot be parsed,
+    "RECORD_OF_ANOTHER_SOURCE" when it is the record of another source file or series
+    (lmproc.convert.recorded_conversion)."""
+    from .convert import recorded_conversion
+    return recorded_conversion(row)[0]
 
 
 def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None,
-                  bars_missing: list | None = None, display: dict | None = None) -> tuple[list, list]:
+                  bars_missing: list | None = None, display: dict | None = None,
+                  made: list | None = None) -> tuple[list, list]:
     """Write all PNG variants for one converted series.
     Returns (png_rows, skipped_rows) for the manifest. When `bars` /
     `bars_missing` lists are given, one row per PNG is appended to them
@@ -390,7 +424,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     series' display group (plan_display_groups), or None for a series in no
     group (rendered on its own percentiles, as before). A member that cannot
     be rendered on its group's range returns no PNG and one skipped row with
-    variant GROUP_SKIP_VARIANT."""
+    variant GROUP_SKIP_VARIANT. `made`: a list that receives the path of every
+    PNG as soon as it is written, also when a later one fails."""
     rc = cfg["render"]
     base = row["out_base"]
     # A conversion that failed verification is never rendered: its PNG would look like a good one. STEP 2
@@ -476,6 +511,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 bars.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx, png=fn, **rec))
             save_png(fn, arr, {**common, "Variant": variant, "Projection": proj_txt,
                                "Channels": used, **sb_txt, **more})
+            if made is not None:
+                made.append(fn)
             sb_cols = dict(scale_bar_um=rec.get("scale_bar_um"), scale_bar_px=rec.get("scale_bar_px"),
                            um_per_px_png=rec.get("um_per_px_png"))
             for u, x in zip(used, how):

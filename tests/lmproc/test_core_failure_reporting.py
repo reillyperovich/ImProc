@@ -1521,6 +1521,7 @@ class TestReport(unittest.TestCase):
                 rows.append(r)
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
+            open(rows[0]["out_tif"], "wb").close()             # only a series whose OME-TIFF is there counts as ok
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
@@ -1550,7 +1551,6 @@ class TestReport(unittest.TestCase):
             clean = " ".join(rp.methods_text(dict(s, series_failed=0, series_not_run=0), cfg).split())
             self.assertNotIn("failed verification and", clean)
 
-    def test_no_microscope_is_named(self):
     def test_the_versions_are_those_of_the_conversions(self):
         """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""
         from lmproc import report as rp
@@ -1593,6 +1593,7 @@ class TestReport(unittest.TestCase):
         s, text = text_of((old,), ("FAILED_VERIFICATION",))                  # nothing converted: the versions of this run
         self.assertIn("(ImProc `lmproc` 9.9.9,", text)
 
+    def test_no_microscope_is_named(self):
         """Known issue 47: the texts name the format of the source files and never a microscope model."""
         from lmproc import report as rp
         sources = ["a.czi", "b.lif", "b.lif", "bx53_c.vsi", "d.oib", "failed.nd2"]      # b.lif holds two series
@@ -1608,6 +1609,8 @@ class TestReport(unittest.TestCase):
                          size_t=1, pixel_type="uint16", ext=os.path.splitext(name)[1], series_class="raw")
                 write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
                              output_bytes=100, uncompressed_bytes=200)
+                if name != "failed.nd2":
+                    open(r["out_tif"], "wb").close()           # only a series whose OME-TIFF is there counts as ok
                 rows.append(r)
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")

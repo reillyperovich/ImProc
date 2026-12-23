@@ -92,21 +92,28 @@ def check_source(path: str) -> dict:
                 "missing_bytes": None, "zero_bytes_at_end": 0, "warning": "", "file": path}
 
 
-def refuse_source(path: str, records: list, found: dict, versions: dict, known, digest, emit, log) -> None:
+def refuse_source(path: str, records: list, found: dict, versions: dict, made_from_it, emit, log,
+                  suspect: bool = False) -> None:
     """No series of an incomplete source file is converted; each is counted as failed.
 
     An output that an earlier run made from this same incomplete file can hold wrong planes, although its record says
     "ok" (up to 1.3.0 nothing asked whether the file was complete): it is moved to _superseded/. So is the output of
     another source file or series whose name the catalogue gave to this one: its record would show this series as
-    converted. An output that was made from another state of the file is left as it is."""
-    from .convert import is_of_another_series, source_state, write_refusal_record
-    reason = f"the source file is incomplete: {found['reason']}"
+    converted. An output that was made from another state of the file is left as it is.
+
+    made_from_it(row): whether the output under the name of the series was made from the file as it is now.
+    suspect: the file can be incomplete and convert.on_suspect_source is "refuse"; `records` are then the series without
+    an output that is accepted, and made_from_it says which outputs are not the file that was verified."""
+    from .convert import STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, write_refusal_record
+    reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
+              f"the source file is incomplete: {found['reason']}")
     aside, held, kept = [], [], 0                 # aside, held: (name, what the output is)
     for r in records:
         other = is_of_another_series(r)
-        same = other or source_state(r, known, digest)[0] == "same"
-        got = write_refusal_record(r, reason, found, versions, set_aside=same)
+        got = write_refusal_record(r, reason, found, versions, set_aside=other or made_from_it(r),
+                                   status=STATUS_REFUSED_SUSPECT if suspect else STATUS_REFUSED_SOURCE)
         what = ("this output is the image of another source file or series" if other else
+                "this output is not the file that was verified" if suspect else
                 "an earlier run made this output from the incomplete file, so planes can be wrong")
         if got == "set aside":
             aside.append((f"{r['out_folder']}/{r['out_base']}", what))
@@ -115,7 +122,10 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, known, 
         kept += got == "kept"
     emit("fail", len(records))
     log(f"ERROR {path}: {reason}. {len(records)} series not converted. Copy the file again from where it was first saved "
-        "and compare the two. If no complete file exists, convert.on_incomplete_source: convert converts what is there")
+        "and compare the two. " + (
+            "If the file is whole, convert it once with convert.on_suspect_source: convert (--match selects it); later "
+            "runs then leave its outputs as they are" if suspect else
+            "If no complete file exists, convert.on_incomplete_source: convert converts what is there"))
     for name, what in aside:
         log(f"SET ASIDE {name}: {what}; "
             "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
@@ -166,12 +176,15 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         warning=found["warning"]))
     if found["outcome"] == complete.INCOMPLETE:
         if ((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")) == "refuse":
-            refuse_source(path, records, found, versions, known, digest, emit, log)
+            refuse_source(path, records, found, versions, lambda r: source_state(r, known, digest)[0] == "same", emit, log)
             return
         log(f"WARNING {path}: the source file is incomplete: {found['reason']}. It is converted all the same "
             "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing")
     elif found["warning"]:
         log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
+    # a file that can be incomplete, and a configuration that does not convert such files
+    refuse_suspect = (found["outcome"] in complete.TO_LOOK_AT
+                      and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse")
 
     def not_accepted(r, why):
         """An output with an "ok" record that is not taken as done is named, never passed over. The file is moved
@@ -184,26 +197,37 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
 
-    rows = []
+    rows, refused = [], []                        # refused: (row, why there is no output to accept)
     unproven = []                                 # (row, why) of the outputs whose record holds no SHA-256: see below
     for r in records:
-        done, why = (False, "") if force else resume_state(r, cfg.get("output_root"))
+        # --force asks the same questions of the present output: it converts a good one again too, but one that is not
+        # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
+        # new conversion does not pass (KNOWN_ISSUES 59)
+        done, why = resume_state(r, cfg.get("output_root"))
         if done:
             state, text = source_state(r, known, digest)
             if state == "changed":
                 done, why = False, text
+        if done and force and not refuse_suspect:
+            rows.append(r)
+            continue
         if done and why.startswith(RESUME_ADOPTED):
             log(f"ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; "
                 "the SHA-256 is now in conversion.json")
         if done:
             emit("second", recorded_second_decode(r))
+        elif refuse_suspect:
+            refused.append((r, why))
         else:
             rows.append(r)
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES)):
                 not_accepted(r, why)
             elif why.startswith(RESUME_NO_HASH):
                 unproven.append((r, why))
-    emit("skip", len(records) - len(rows))
+    emit("skip", len(records) - len(rows) - len(refused))
+    if refused:
+        changed = [id(r) for r, why in refused if why.startswith(RESUME_CHANGED)]
+        refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
     if not rows:
         return
 

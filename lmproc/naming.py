@@ -233,6 +233,28 @@ def lp(path: str) -> str:
     return path
 
 
+def owner_of(name: str, bases) -> str | None:
+    """The output base name that a file `<base>__<rest>` belongs to: the longest of `bases` that fits, so that a file of
+    the series X__DECON is never taken for one of the series X. None when none fits."""
+    hits = [b for b in bases if name.startswith(str(b) + "__")]
+    return max(hits, key=len) if hits else None
+
+
+def files_by_base(folder: str, bases, ext: str) -> dict:
+    """{base: [names]} of the files `<base>__*<ext>` directly in `folder` (owner_of), names sorted; {} without it."""
+    import os
+    out: dict = {}
+    if not os.path.isdir(lp(folder)):
+        return out
+    bases = set(map(str, bases))
+    for f in sorted(os.listdir(lp(folder))):
+        if f.lower().endswith(ext):
+            b = owner_of(f, bases)
+            if b is not None:
+                out.setdefault(b, []).append(f)
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # One resolver for the image names of a Leica .lif (module doc, IMAGE NAMES OF A LEICA .lif)
 # ---------------------------------------------------------------------------------------------------------------
