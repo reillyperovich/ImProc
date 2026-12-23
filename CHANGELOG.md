@@ -24,11 +24,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are marked `ends in zeros` in `conversion_log.csv`, in `source_checks.csv` (new, one row per source file), in
   `summary.json`, in the methods text and in the last lines of `convert`. 7 copies that 1.3.0 converted with the right
   planes are refused too, because other data are missing in them. Bytes behind the last data that a file names are no
-  reason to refuse it: some `.lif` files are filled with zeros up to a multiple of 4096 bytes. On 839 complete public
-  files (`.czi` 315, `.nd2` 318, `.lif` 151, `.lsm` 55) the check refused none. 11 of the `.lif` and 2 of the `.lsm` are
-  marked `ends in zeros`. In 6 of these `.lif` the zeros begin where a row of the last plane or the last time point
-  begins, as after a recording that was stopped; the others end in black pixels, as far as one can tell. Three more
-  public files are not whole: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole) are refused; an
+  reason to refuse it. On 1,314 complete public files (`.lif` 499, `.czi` 398, `.nd2` 318, `.lsm` 99) the check refused
+  none. 12 of these `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the `.lif` and 3 of
+  the `.lsm` are marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last plane or the last
+  time point begins, as after a recording that was stopped; in the others nothing points to that. Five more public files
+  are not whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole), and two `.czi`
+  of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
   `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
   right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
@@ -51,7 +52,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   UPGRADING, entry 32). Of each block of pixel data only the first byte was looked for. Now a block that begins with
   16 zero bytes is an unfilled place and the file is refused (`REFUSED_INCOMPLETE_SOURCE`, exit code 1), and zeros
   inside the last block count for `ends in zeros`. A file that is cut inside its last block is still not found. A
-  `.lsm` without compression is checked as before. Tried on files built by the tests only.
+  `.lsm` without compression is checked as before. None of 1,075 public `.lsm` is compressed, so this was tried on a real
+  `.lsm` whose pixel data were compressed for the test, with LZW and with Deflate: not refused, all 60 planes right.
 
 ### Fixed
 - **LmProc `convert`: a re-run converts a series again when its source file was replaced** (known issue 55; UPGRADING, entry
