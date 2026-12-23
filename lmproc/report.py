@@ -32,7 +32,8 @@ Written to <work_dir>/reports/:
     sessions_status.csv       sessions.csv rows; unconfirmed ones = TODO
     access_denied.csv         source folders that could not be read
     metadata_corrections.csv  every OME field filled or corrected, per series
-    summary.json              counts, bytes, versions
+    summary.json              counts, bytes, versions (of this run, and of the
+                              conversions: versions_of_conversions)
     METHODS_batch_conversion.md  methods paragraph generated from the above; it
                               does not name the microscope (a TODO line asks for it)
 """
@@ -328,7 +329,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "uncompressed_GB": round(log_df.uncompressed_MB.sum() / 1e3, 2),
         "png_files": int(wu_df.n_png.sum()),
         "csmip_channel_names": {k: int(v) for k, v in pd.Series([x["status"] for x in csn], dtype=object).value_counts().items()},
-        "versions": versions, "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
+        "versions": versions, "versions_of_conversions": _conversion_versions(reps),
+        "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
     }
     with open(os.path.join(rd, "summary.json"), "w", encoding="utf8") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -363,7 +365,8 @@ def _source_formats(rows: list[dict]) -> dict:
 
 
 def methods_text(s: dict, cfg: dict) -> str:
-    v = s["versions"]
+    v = {**s["versions"], **{k: _version_text((s.get("versions_of_conversions") or {}).get(k), s["versions"].get(k))
+                             for k in CONVERSION_VERSIONS}}
     fc = s["file_classes"]
     t, r = cfg["tiff"], cfg["render"]
     from .scalebar import settings as _sbs
@@ -376,6 +379,30 @@ def methods_text(s: dict, cfg: dict) -> str:
                         (s.get("source_formats_of_series_converted_ok") or {}).items()) or "none converted"
     n_fail, n_not_run = int(s.get("series_failed") or 0), int(s.get("series_not_run") or 0)
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "
+# The versions that made the OME-TIFFs. A report can be written by a later version than the conversions (KNOWN_ISSUES 48).
+CONVERSION_VERSIONS = ("lmproc", "git_commit", "bioformats", "jpype", "liffile", "tifffile", "imagecodecs")
+
+
+def _conversion_versions(reps: list[dict]) -> dict:
+    """{program: {version: number of series}} of the series converted ok, from their conversion records."""
+    out = {}
+    for k in CONVERSION_VERSIONS:
+        n = Counter(str((d.get("versions") or {}).get(k) or "not recorded") for d in reps if d["status"] == "ok")
+        out[k] = dict(sorted(n.items()))
+    return out
+
+
+def _version_text(found: dict, of_this_run) -> str:
+    """The version for the methods paragraph; several versions each with its number of series; without any series
+    converted ok, that of this run."""
+    if not found:
+        return str(of_this_run)
+    if len(found) == 1:
+        return next(iter(found))
+    each = [f"{v} ({n} series)" for v, n in found.items()]
+    return ", ".join(each[:-1]) + " and " + each[-1]
+
+
                  "(status per series in conversion_log.csv, rows in worked_up_images_not_ok.csv); they are not "
                  f"among the {s['series_converted_ok']} verified OME-TIFFs.\n" if (n_fail or n_not_run) else "")
     src = s.get("source_check_of_series_converted_ok") or {}

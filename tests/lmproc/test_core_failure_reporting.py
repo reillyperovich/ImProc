@@ -1551,6 +1551,48 @@ class TestReport(unittest.TestCase):
             self.assertNotIn("failed verification and", clean)
 
     def test_no_microscope_is_named(self):
+    def test_the_versions_are_those_of_the_conversions(self):
+        """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""
+        from lmproc import report as rp
+        now = {"lmproc": "9.9.9", "git_commit": "c" * 40, "bioformats": "8.9.9", "jpype": "1.9", "liffile": "2099.9.9",
+               "tifffile": "2099.1.1", "imagecodecs": "2099.2.2", "pillow": "99.0"}
+        old = dict(now, lmproc="1.2.0", git_commit="a" * 40, bioformats="8.0.0", tifffile="2026.1.1")
+
+        def text_of(made, statuses=("ok", "ok", "ok")):
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg = template_cfg(tmp)
+                wd, rows = cfg["work_dir"], []
+                for i, (v, st) in enumerate(zip(made, statuses)):
+                    r = converted_row(cfg["output_root"], base=f"img_{i}", path=os.path.join("R", "s", "a.lif"), series=i)
+                    r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                             physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                             date_source="metadata", rel="s/a.lif", root="R", session="s", construct_window="",
+                             naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                             pixel_type="uint16", ext=".lif", series_class="raw")
+                    write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
+                                 **({} if v is None else {"versions": v}))
+                    open(r["out_tif"], "wb").close()
+                    rows.append(r)
+                write_catalog(wd, rows)
+                pd.DataFrame([dict(path=rows[0]["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                                   converted_copy="")]).to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
+                s = rp.build_reports(cfg, now, log=lambda *x: None)
+                with open(os.path.join(wd, "reports", "METHODS_batch_conversion.md"), encoding="utf8") as fh:
+                    return s, " ".join(fh.read().split())
+        s, text = text_of((old, old, old))
+        self.assertIn(f"(ImProc `lmproc` 1.2.0, git {'a' * 40})", text)
+        self.assertIn("Files were read with Bio-Formats 8.0.0 (", text)
+        self.assertIn("by tifffile 2026.1.1 with", text)
+        self.assertNotIn("9.9.9)", text)
+        self.assertIn("Pillow 99.0", text)                                   # the PNGs are those of this run
+        self.assertEqual((s["versions"]["lmproc"], s["versions_of_conversions"]["lmproc"]), ("9.9.9", {"1.2.0": 3}))
+        s, text = text_of((old, now, None))                                  # a series each; one record without versions
+        self.assertIn("`lmproc` 1.2.0 (1 series), 9.9.9 (1 series) and not recorded (1 series), git", text)
+        s, text = text_of((old, now, now), ("FAILED_VERIFICATION", "ok", "ok"))          # only what was converted ok
+        self.assertEqual(s["versions_of_conversions"]["bioformats"], {"8.9.9": 2})
+        s, text = text_of((old,), ("FAILED_VERIFICATION",))                  # nothing converted: the versions of this run
+        self.assertIn("(ImProc `lmproc` 9.9.9,", text)
+
         """Known issue 47: the texts name the format of the source files and never a microscope model."""
         from lmproc import report as rp
         sources = ["a.czi", "b.lif", "b.lif", "bx53_c.vsi", "d.oib", "failed.nd2"]      # b.lif holds two series
