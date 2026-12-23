@@ -251,6 +251,51 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
             failed, logs, root = self.run_convert("o")
         self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_SOURCE_CHANGED)
 
+    def test_an_output_name_given_to_another_series_whose_conversion_fails(self):
+        """A new catalogue gives the name a_01 to another series, or to a series of another source file: the output
+        under that name is not its image, whatever its record says."""
+        def other_series(root):
+            out = self.rows(root)
+            [r for r in out if r["out_base"] == "a_01"][0]["series"] = 1
+            return [r for r in out if r["out_base"] != "a_02"]
+
+        def other_source(root):
+            out = self.rows(root)
+            [r for r in out if r["out_base"] == "a_01"][0]["path"] = self.src("n.vsi")
+            return out
+
+        write(self.src("n.vsi"), b"another file " * 40)
+        for name, rows, others in (("s", other_series, 4), ("f", other_source, 5)):
+            with self.subTest(case=rows.__name__):
+                _, _, root = self.run_convert(name)
+                good = core.read_bytes(self.row(root, "a_01")["out_tif"])
+                with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
+                    failed, logs, root = self.run_convert(name, rows=rows)
+                self.assertEqual(failed["convert"], 1, logs)
+                rec = self.record(root, "a_01")
+                self.assertEqual(rec["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+                self.assertIn(cv.RESUME_OTHER_SERIES, rec["reason"])
+                self.assertIn("the reader failed", rec["error"])
+                self.assertFalse(os.path.exists(self.row(root, "a_01")["out_tif"]))
+                self.assertEqual([core.read_bytes(p) for p in self.superseded(root, "a_01")], [good])
+                self.assertEqual(len([x for x in logs if "NOT ACCEPTED AS DONE" in x]), 1, logs)
+                st = {r["_row"]["out_base"]: r["status"] for r in report._load_reports(pd.DataFrame(rows(root)))}
+                self.assertEqual(st.pop("a_01"), cv.STATUS_FAILED_NOT_CONVERTED)
+                self.assertEqual(list(st.values()), ["ok"] * others)
+                failed, logs, root = self.run_convert(name, rows=rows)      # the next run converts it
+                self.assertEqual(failed["convert"], 0, logs)
+                self.assertEqual(self.record(root, "a_01")["status"], "ok")
+
+    def test_a_record_of_another_series_that_is_not_ok_is_left_to_the_conversion(self):
+        _, _, root = self.run_convert("o")
+        row = self.row(root, "a_01")
+        rec = dict(self.record(root, "a_01"), status="FAILED_VERIFICATION")
+        write(cv.record_path(row), json.dumps(rec).encode())
+        row["series"] = 1
+        done, why = cv.resume_state(row, root)
+        self.assertFalse(done)
+        self.assertFalse(why.startswith(cv.RESUME_OTHER_SERIES), why)
+
 
 class TestVerifyOfAFolderWithANotAcceptedOutput(Case):
     """`python -m improc verify` on the output folder, with the manifests that each run of the command line writes."""
@@ -363,7 +408,7 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
                                        steps_result={"catalog": 0, "catalog_no_series": 1})
         self.assertEqual(code, 1)
 
-    def qa(self, present):
+    def qa(self, present, catalog_series=None):
         from lmproc.tools import qa_full_run
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -374,8 +419,14 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
             core.write_catalog(wd, [core.converted_row(out)])
         if "empty catalog" in present:
             write(os.path.join(wd, "catalog_series.csv"), b"")
+        if catalog_series is not None:
+            write(os.path.join(wd, "catalog_series.csv"), catalog_series)
         if "render" in present:
             pd.DataFrame(columns=["png", "bar_um"]).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+        if "render without a bar" in present:             # as the render step writes it when no PNG has a scale bar
+            pd.DataFrame([]).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+        if "blank scale_bars.csv" in present:
+            write(os.path.join(wd, "scale_bars.csv"), b"")
         if "analyse" in present:
             pd.DataFrame(columns=["series", "kind", "file"]).to_csv(
                 os.path.join(wd, "reports", "analysis_index.csv"), index=False)
@@ -407,6 +458,37 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("NOT VERIFIED", err)
         self.assertIn("holds no series", err)
+
+    def test_qa_full_run_on_a_catalogue_written_without_series(self):
+        """The table that the catalog step writes then: read here from a catalog step that found no file."""
+        _, _, cfg = self.catalog([])
+        with open(os.path.join(cfg["work_dir"], "catalog_series.csv"), "rb") as fh:
+            written = fh.read()
+        code, err, wd = self.qa(("render", "analyse"), catalog_series=written)
+        self.assertEqual(code, 1)
+        self.assertIn("NOT VERIFIED", err)
+        self.assertIn("holds no series", err)
+        self.assertEqual(os.listdir(os.path.join(wd, "reports")), ["analysis_index.csv"])
+
+    def test_qa_full_run_names_every_step_that_is_needed(self):
+        for present, steps in (((), "catalog,convert,render,analyse"), (("catalog",), "convert,render,analyse"),
+                               (("catalog", "render"), "analyse"), (("render", "analyse"), "catalog,convert,render,analyse")):
+            with self.subTest(present=present):
+                code, err, _ = self.qa(present)
+                self.assertEqual(code, 1)
+                self.assertIn(f"--steps {steps}` first", err)
+
+    def test_qa_full_run_with_a_scale_bar_table_without_a_row(self):
+        """No PNG with a scale bar: the table has no column name, or is blank. The series are still checked."""
+        for kind in ("render without a bar", "blank scale_bars.csv"):
+            with self.subTest(kind):
+                code, err, wd = self.qa(("catalog", kind, "analyse"))
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(code, 1)                                    # the series is not analysed
+                st = pd.read_csv(os.path.join(wd, "reports", "qa_series_status.csv"))
+                self.assertEqual(list(st.series), ["img_01"])
+                with open(os.path.join(wd, "reports", "qa_summary.json"), encoding="utf8") as fh:
+                    self.assertEqual(json.load(fh)["png_files"], 0)
 
 
 if __name__ == "__main__":

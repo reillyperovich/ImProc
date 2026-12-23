@@ -744,6 +744,23 @@ class TestVerifyCommand(Isolated):
                     self.assertEqual((code, self.flagged(so)), (1, [self.BAD]), so)
                     shutil.rmtree(out)
 
+    def test_failed_file_of_a_series_named_x_FAILED_beside_one_named_x_FAILED_FAILED(self):
+        """The present place of a failed file (_failed/) belongs to one series only, whatever its name ends in: the
+        record of a series "x.FAILED.FAILED" says nothing about the failed file of the series "x.FAILED"."""
+        out = self.dir / "out"
+        bad, rec = "s/tif/_failed/x.FAILED.ome.tif", "s/meta/x.FAILED.conversion.json"
+        self.later_run(out, {bad: b"bad", rec: b"failed", "s/tif/x.FAILED.FAILED.ome.tif": b"other",
+                             "s/meta/x.FAILED.FAILED.conversion.json": b"ok"}, created="2030-01-01T00:00:00+00:00")
+        aside = out / "s/tif/_failed/_superseded/20300102T000000Z__x.FAILED.ome.tif"
+        aside.parent.mkdir()
+        (out / bad).rename(aside)
+        self.later_run(out, {"s/tif/x.FAILED.ome.tif": b"good", rec: b"ok"}, created="2030-01-02T00:00:00+00:00")
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+        (out / "s/tif/x.FAILED.FAILED.ome.tif").unlink()                     # the other series is still looked for
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (1, ["s/tif/x.FAILED.FAILED.ome.tif"]), so + se)
+
     def test_failed_file_of_1_3_0_whose_series_fails_again_is_not_missing(self):
         """An output folder of 1.3.0 with a failed series, run again by a later version, which gives the failed file
         another name: x.FAILED.ome.tif is moved to _superseded/, _failed/x.ome.tif is written. Every other file is

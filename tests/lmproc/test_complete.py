@@ -389,6 +389,16 @@ class TestPaths(PathCase):
         r = co.check(v)                                                      # before a file that was found complete
         self.assertEqual((r["outcome"], r["file"]), ("ends in zeros", zeros))
 
+    def test_an_ets_file_in_capitals_or_in_a_deeper_folder_is_checked(self):
+        for name in ("_a_/stack1/FRAME_T.ETS", "_a_/stack1/level2/frame_t.ets", "_a_/frame_t.ets"):
+            with self.subTest(name):
+                self.tmp = tempfile.mkdtemp(dir=self.tmp)
+                v = self.put("a.vsi", b"II*\0" + pixels(300))
+                self.put("_a_/stack1/frame_t_0.ets", ets())
+                bad = self.put(name, ets()[:-7])
+                r = co.check(v)
+                self.assertEqual((r["outcome"], r["file"]), ("incomplete", bad))
+
     def test_a_file_is_not_changed(self):
         p = self.put("a.czi", czi())
         before = os.stat(p).st_mtime_ns

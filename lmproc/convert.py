@@ -147,14 +147,26 @@ def failed_path(out_tif: str) -> str:
     return os.path.join(os.path.dirname(out_tif), "_failed", os.path.basename(out_tif))
 
 
-def failed_path_1_3_0(row: dict) -> str | None:
+def path_key(path: str) -> str:
+    """One spelling of a path, to ask whether two paths name the same file."""
+    return os.path.normcase(os.path.abspath(path))
+
+
+CATALOGUE_OUTPUTS = "_catalogue_outputs"         # key of the configuration in the convert step: see failed_path_1_3_0
+
+
+def failed_path_1_3_0(row: dict, outputs_of_the_catalogue=()) -> str | None:
     """The file that 1.3.0 or earlier left for this series when it failed a check, tif/<base>.FAILED.ome.tif; None
     when it is not there or can be the output of a source file called <base>.FAILED, which is never touched: the
-    record of this series must name the file and say that it is not verified, and no record of a series
-    <base>.FAILED may exist."""
+    record of this series must name the file and say that it is not verified, no record of a series
+    <base>.FAILED may exist, and the catalogue may give the name to no series (outputs_of_the_catalogue: path_key
+    of the output of every series; the command line passes it as cfg[CATALOGUE_OUTPUTS]). The record of a series
+    is written after its output is in place, so with several workers a missing record does not show that no other
+    worker has just written that output."""
     old = row["out_tif"][: -len(".ome.tif")] + ".FAILED.ome.tif"
     meta = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"])
-    if not os.path.exists(old) or os.path.exists(meta + ".FAILED.conversion.json"):
+    if not os.path.exists(old) or os.path.exists(meta + ".FAILED.conversion.json") or \
+            path_key(old) in outputs_of_the_catalogue:
         return None
     try:
         with open(meta + ".conversion.json", encoding="utf8") as fh:
@@ -604,7 +616,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     os.makedirs(stage, exist_ok=True)
     tmp = os.path.join(stage, os.path.basename(out_tif))
     proj_tmp = os.path.join(stage, base + ".proj.npz")
-    for p in (tmp, proj_tmp, failed_path(out_tif), failed_path_1_3_0(row)):
+    for p in (tmp, proj_tmp, failed_path(out_tif),
+              failed_path_1_3_0(row, cfg.get(CATALOGUE_OUTPUTS) or ())):
         if p:
             move_aside(p)                   # never delete
 
@@ -934,7 +947,12 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             # converted before the CSMIP channel-name rule (lmproc/csmip.py)
             return False, "converted before the channel-name rule of cellSens projections"
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
-            return False, "the record belongs to a different source or series"
+            # an "ok" record under this output name is the conversion of another series: the output is not the
+            # image of this one, and the command line moves it aside before it converts (RESUME_OTHER_SERIES)
+            if r.get("status") == "ok":
+                return False, (f"{RESUME_OTHER_SERIES}: it is the conversion of series {r.get('source_series')} of "
+                               f"{r.get('source')}")
+            return False, f"the record has status {r.get('status')!r} and belongs to a different source or series"
         if r.get("status") != "ok":
             return False, f"the record has status {r.get('status')!r}"
         size = os.path.getsize(row["out_tif"])
@@ -995,25 +1013,30 @@ def source_state(row: dict, known, digest) -> tuple:
 
     known(path, size, mtime) gives a SHA-256 that an earlier run computed for a file of this path, size and time of
     change (source_hashes.csv), or None; digest(path) reads the file. A file is read only when no earlier digest
-    fits, so an archive that nobody touched, or that was moved with its times, costs no reading. "not compared": the
-    record holds no digest, or a file is not there now; such a series is taken as done, as before."""
+    fits, so an archive that nobody touched, or that was moved with its times, costs no reading. Every recorded file
+    is looked at: "changed" when one that can be read differs, also beside one that is not there. "not compared":
+    the record holds no digest, or a file is not there now and no other differs; such a series is taken as done, as
+    before."""
     recorded = recorded_sources(row)
     if not recorded:
         return "not compared", "the record holds no SHA-256 of the source"
+    not_read = None
     for path, (was, want) in recorded.items():
         try:
             st = os.stat(path)
             got = known(path, st.st_size, st.st_mtime) or known(was, st.st_size, st.st_mtime) or digest(path)
         except OSError as e:
-            return "not compared", f"{path}: {e.strerror or e}"
+            not_read = not_read or f"{path}: {e.strerror or e}"
+            continue
         if got != want:
             return "changed", f"{RESUME_SOURCE_CHANGED}: {path} has SHA-256 {got}, the record has {want}"
-    return "same", ""
+    return ("not compared", not_read) if not_read else ("same", "")
 
 
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
+RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

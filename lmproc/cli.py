@@ -634,7 +634,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import second_decode_counts
+        from .convert import CATALOGUE_OUTPUTS, path_key, second_decode_counts
         from .jobs import convert_file, run_jobs
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
@@ -643,6 +643,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
+        # the output names of every series of the catalogue, also of those that this run does not convert: a file
+        # under one of them is never taken for what an earlier version left of another series (convert.py)
+        cfg_convert = dict(cfg)
+        if "out_tif" in series.columns:
+            cfg_convert[CATALOGUE_OUTPUTS] = frozenset(path_key(p) for p in series.out_tif.dropna().astype(str))
         counts = dict(ok=0, fail=0, skip=0, retried=0)
         checked = []                              # what lmproc/complete.py found, one row per source file
         hash_rows = dict(hcache)                  # what source_hashes.csv holds: its last row for a file counts
@@ -672,7 +677,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         n_jobs = min(convert_jobs(a, cfg), len(files))
         if n_jobs <= 1:
             for i, (path, records) in enumerate(files):
-                convert_file(path, records, a.force, cfg, versions, hcache, lambda *e, _i=i: apply(_i, e))
+                convert_file(path, records, a.force, cfg_convert, versions, hcache, lambda *e, _i=i: apply(_i, e))
         else:
             threads = int((cfg.get("tiff") or {}).get("threads", 8))
             cores = os.cpu_count() or 1
@@ -692,7 +697,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     log(tag + f"{files[i][0]}: {len(files[i][1])} series")
                 apply(i, event, tag)
 
-            run_jobs(files, n_jobs, a.force, cfg, versions, hcache, apply_tagged, init=_jobs.worker_init)
+            run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
         # the series that passed only when they were converted once more are named (lmproc/jobs.py)
         after_retry = f" ({counts['retried']} after a retry for Java heap)" if counts["retried"] else ""

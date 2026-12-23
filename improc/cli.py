@@ -309,10 +309,11 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         files of its own manifest."""
         rel = entry["path"]
         folder, name = os.path.split(rel)
+        name_of_1_3_0 = False
         if os.path.basename(folder) == _FAILED_DIR and name.endswith(_GOOD):
             folder, name = os.path.dirname(folder), name[:-len(_GOOD)]
         elif name.endswith(_FAILED):
-            name = name[:-len(_FAILED)]
+            name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             return False
         if os.path.lexists(os.path.join(str(base), rel)):
@@ -320,7 +321,7 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         if (_path_key(base, record + ".conversion.json") not in listed
-                or (rel.endswith(_FAILED) and _path_key(base, record + ".FAILED.conversion.json") in listed)):
+                or (name_of_1_3_0 and _path_key(base, record + ".FAILED.conversion.json") in listed)):
             return False
         return (_path_key(base, stem + _GOOD) in taken
                 or _path_key(base, os.path.join(folder, _FAILED_DIR, name + _GOOD)) in taken

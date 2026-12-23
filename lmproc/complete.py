@@ -50,7 +50,6 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
-import glob
 import os
 import re
 import struct
@@ -393,12 +392,14 @@ def check_open(f, size: int, ext: str) -> dict:
 
 
 def pixel_files(path: str) -> list:
-    """The .ets files of a .vsi (folder _<name>_/stack*/); [] for every other file."""
+    """The .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
+    letters and at any depth (as lmproc.dedupe takes them); [] for every other file."""
     stem, ext = os.path.splitext(os.path.basename(path))
     if ext.lower() != ".vsi":
         return []
     d = os.path.join(os.path.dirname(path), f"_{stem}_")
-    return sorted(glob.glob(os.path.join(glob.escape(d), "stack*", "*.ets")))
+    return sorted(os.path.join(folder, n) for folder, _, names in os.walk(d) for n in names
+                  if n.lower().endswith(".ets"))
 
 
 def check(path: str) -> dict:
