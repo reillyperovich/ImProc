@@ -9,6 +9,10 @@ The test builds a minimal synthetic work folder (one converted and analysed seri
 with a scale bar, one analysis figure, no FLIM rows), runs the script and checks that every
 QA table is written and that every FLIM count is 0. Synthetic data only; no Java needed.
 
+TestSameNameInTwoFolders and TestNoOwnFit (KNOWN_ISSUES 50): two output folders that hold a series of the same base
+name are counted apart, by the tool and by the index tables of the step analyse; a run whose FLIM acquisitions have no
+decay to fit ends with its tables instead of a traceback.
+
 Run:  python -m unittest discover -s tests/lmproc -p test_qa_no_flim.py -v      (repository root, env lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -79,6 +83,122 @@ class TestQaWithoutFlim(unittest.TestCase):
             self.assertIn("fit_type", fs.columns)
             self.assertTrue(os.path.exists(os.path.join(rep, "qa_scale_bars.csv")))
             self.assertTrue(os.path.exists(os.path.join(rep, "qa_series_status.csv")))
+
+
+class TwoFolders(unittest.TestCase):
+    """Two folders of one run, each with a converted and analysed series `img_01`."""
+    base = "img_01"
+
+    def make(self, tmp, columns=("out_folder",), fits=("s1",)):
+        out = os.path.join(tmp, "out")
+        wd = os.path.join(out, "_pipeline")
+        os.makedirs(os.path.join(wd, "reports"))
+        rows, index, skipped, bars = [], [], [], []
+        for folder, src in (("s1", "a/x.lif"), ("s2", "b/y.lif")):
+            for d in ("tif", "png", "meta", "analysis"):
+                os.makedirs(os.path.join(out, folder, d))
+
+            def p(sub, name, folder=folder):
+                return os.path.join(out, folder, sub, self.base + name)
+            for name in (p("meta", ".conversion.json"), p("analysis", "__analysis.json")):
+                with open(name, "w", encoding="utf8") as fh:
+                    json.dump({"status": "ok"}, fh)
+            for name in (p("tif", ".ome.tif"), p("png", "__merge_all.png"), p("analysis", "__ch00_intensity.png")):
+                open(name, "wb").close()
+            with open(p("analysis", "__flim_summary.json"), "w", encoding="utf8") as fh:
+                json.dump({"image_path": "FLIM " + folder, "raw_format": "raw"}, fh)
+            rows.append(dict(action="convert", path=src, name="I", series=0, out_folder=folder, out_base=self.base,
+                             out_tif=p("tif", ".ome.tif"), out_png_dir=os.path.join(out, folder, "png"), file_class="raw"))
+            bars.append(dict(png=p("png", "__merge_all.png"), bar_um=10.0))
+            index += [dict(series=self.base, kind="intensity", file=p("analysis", "__ch00_intensity.png"),
+                           scale_bar_um=10.0, notes="", out_folder=folder),
+                      dict(series=self.base, kind="summary", file=p("analysis", "__flim_summary.json"), scale_bar_um="",
+                           notes="", out_folder=folder)]
+            if folder in fits:
+                pd.DataFrame([dict(channel=1, fit_type="tail", selected=True, resolution_flag="ok", detector="HyD",
+                                   model="1exp", irf_model="", n_exp=1, satellite=False, n_photons=10, chi2_red=1.5,
+                                   quality="good", headline_lifetime="tau", headline_lifetime_ns=2.0,
+                                   headline_lifetime_ns_se=0.1, headline_lifetime_ns_se_sys=0.1, tau_amp_ns=2.0,
+                                   tau_int_ns=2.0, aic=1.0, bic=1.0)]).to_csv(p("analysis", "__flim_fits.csv"), index=False)
+                index.append(dict(series=self.base, kind="fits", file=p("analysis", "__flim_fits.csv"), scale_bar_um="",
+                                  notes="", out_folder=folder))
+            skipped.append(dict(series=self.base, kind="spectral", channel="", reason="no " + folder, out_folder=folder))
+        pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+        pd.DataFrame(bars).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+        drop = [c for c in ("out_folder",) if c not in columns]                 # tables of 1.3.1 or before
+        for name, t in (("analysis_index.csv", index), ("analysis_skipped.csv", skipped)):
+            pd.DataFrame(t).drop(columns=drop).to_csv(os.path.join(wd, "reports", name), index=False)
+        cfg = os.path.join(tmp, "pipeline.yaml")
+        with open(cfg, "w", encoding="utf8") as fh:
+            yaml.safe_dump({"work_dir": wd, "output_root": out}, fh)
+        return cfg, os.path.join(wd, "reports")
+
+    def qa(self, cfg, rep, *extra):
+        r = subprocess.run([sys.executable, "-m", "lmproc.tools.qa_full_run", "--config", cfg, *extra], cwd=REPO,
+                           capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
+        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:
+            text = fh.read()
+        self.assertNotIn("NaN", text)
+        return json.loads(text), pd.read_csv(os.path.join(rep, "qa_series_status.csv")).set_index("out_folder")
+
+
+class TestSameNameInTwoFolders(TwoFolders):
+    def test_the_series_of_the_other_folder_is_not_counted(self):
+        for columns in (("out_folder",), ()):
+            with self.subTest(columns=columns), tempfile.TemporaryDirectory() as tmp:
+                cfg, rep = self.make(tmp, columns)
+                s, st = self.qa(cfg, rep, "--match", "y[.]lif$")                              # s2, the one without a fit
+                self.assertEqual((s["series_to_convert"], s["analysis_figures"], s["flim_acquisitions_analysed"],
+                                  s["flim_acquisitions_fitted"], s["flim_fit_rows"]), (1, 1, 1, 0, 0))
+                self.assertEqual([x["flim_image"] for x in s["flim_acquisitions_not_fitted"]], ["FLIM s2"])
+                self.assertEqual(int(st.n_analysis_outputs["s2"]), 2)
+                qa = pd.read_csv(os.path.join(rep, "qa_scale_bars.csv"))
+                self.assertFalse([f for f in qa.file if "s1" in f.replace(os.sep, "/").split("/")])
+                if columns:                                 # without the column the two cannot be told apart
+                    self.assertEqual(st.skipped_items["s2"], "spectral:no s2")
+
+    def test_the_whole_run_counts_both(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            s, st = self.qa(*self.make(tmp))
+            self.assertEqual((s["flim_acquisitions_analysed"], s["flim_acquisitions_fitted"], s["analysis_figures"]),
+                             (2, 1, 2))
+            self.assertEqual(st.n_analysis_outputs.to_dict(), {"s1": 3, "s2": 2})
+            self.assertEqual(st.skipped_items.to_dict(), {"s1": "spectral:no s1", "s2": "spectral:no s2"})
+
+    def test_a_new_analysis_of_one_keeps_the_rows_of_the_other(self):
+        """run_analyse with --match: the index rows of the series of the same name in the other folder were lost."""
+        import argparse
+        from unittest import mock
+
+        from lmproc import analysis as an
+        from lmproc import cli
+        for columns, kept in ((("out_folder",), ["s1", "s1", "s1", "s2"]), ((), ["s2"])):
+            with self.subTest(columns=columns), tempfile.TemporaryDirectory() as tmp:
+                cfg, rep = self.make(tmp, columns)
+                series = pd.read_csv(os.path.join(os.path.dirname(rep), "catalog_series.csv"))
+                new = dict(index=[dict(series=self.base, file="new.png", kind="intensity", channel=0, scale_bar_um=1.0,
+                                       notes="")], skipped=[], spectral_missing=[], status="ok", errors=[])
+                with open(cfg, encoding="utf8") as fh:
+                    conf = yaml.safe_load(fh)
+                with mock.patch.object(an, "analyse_series", return_value=new):
+                    failed = cli.run_analyse(argparse.Namespace(force=True), conf, conf["work_dir"], series,
+                                             series[series.out_folder == "s2"], {}, lambda line: None)
+                self.assertEqual(failed, 0)
+                idx = pd.read_csv(os.path.join(rep, "analysis_index.csv"))
+                self.assertEqual(sorted(idx.out_folder), kept)          # rows without the column: by name, as before
+                self.assertEqual(idx[idx.out_folder == "s2"].file.tolist(), ["new.png"])
+
+
+class TestNoOwnFit(TwoFolders):
+    def test_no_acquisition_has_a_decay_to_fit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp, fits=())
+            s, _ = self.qa(cfg, rep)                                    # AttributeError until 1.3.1
+            self.assertEqual((s["flim_acquisitions_analysed"], s["flim_acquisitions_fitted"], s["flim_poor"],
+                              s["flim_chi2_red_range"], s["flim_chi2_red_median_selected_tail"]), (2, 0, 0, None, None))
+            fs = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv"))
+            self.assertEqual(fs.quality.tolist(), ["NOT FITTED", "NOT FITTED"])
 
 
 if __name__ == "__main__":

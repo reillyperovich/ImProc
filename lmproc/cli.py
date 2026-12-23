@@ -841,7 +841,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     figures per converted series (lmproc/analysis.py). Resumable; respects
     --match/--limit/--force. Writes <work_dir>/reports/analysis_index.csv,
     analysis_skipped.csv and spectral_missing.csv (rows of series not
-    re-analysed in this run are kept). Returns the number of series that failed: an exception, or a status
+    re-analysed in this run are kept; a series is its output folder and base name, columns out_folder and
+    series: two folders can hold the same base name). Returns the number of series that failed: an exception, or a status
     other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
     from .convert import STATUS_RECORD_UNREADABLE, recorded_conversion
@@ -855,6 +856,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
+        key = (str(r["out_folder"]), str(base))
+        n_rows = [len(t) for t in (idx, skipped, missing)]
         cst, _ = recorded_conversion(r)           # checked BEFORE the file test: a failed conversion is in tif/_failed/
         why = None
         if cst is None:
@@ -866,8 +869,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         elif not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
             why = "conversion recorded as ok but the OME-TIFF is missing"
         if why:
-            skipped.append(dict(series=base, kind="all", channel="", reason=why))
-            done.add(base)
+            skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+            done.add(key)
             if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
                 n, held = an.set_aside_products(r, acfg, combined=True)
                 n_aside += n
@@ -890,7 +893,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             idx += res["index"]
             skipped += res["skipped"]
             missing += res["spectral_missing"]
-            done.add(base)
+            done.add(key)
             if res.get("status", "ok") == "ok":
                 n_ok += 1
                 log(f"analyse OK {r['out_folder']}/{base}: {len(res['index'])} outputs, {len(res['skipped'])} skipped")
@@ -903,22 +906,31 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             import traceback
             n_fail += 1
             skipped.append(dict(series=base, kind="all", channel="", reason=f"ERROR {e!r}"[:400]))
-            done.add(base)
+            done.add(key)
             log(f"analyse ERROR {base}: {e!r}\n" + traceback.format_exc()[-1500:])
             try:
                 an.write_failure(r, acfg, f"{e!r}"[:400], versions)
             except OSError as e2:
                 log(f"analyse: {base}__analysis.json could not be written: {e2!r}"[:300])
-    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes"]),
-                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason"]),
-                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason"])):
+        for t, n in zip((idx, skipped, missing), n_rows):
+            for x in t[n:]:
+                x["out_folder"] = key[0]
+    done_bases = {b for _, b in done}
+    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes",
+                                                           "out_folder"]),
+                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason", "out_folder"]),
+                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason",
+                                                                 "out_folder"])):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
         if os.path.exists(fp) and os.path.getsize(fp) > 2:
             try:
-                old = pd.read_csv(fp)
-                if "series" in old:
-                    old = old[~old.series.isin(done)]
+                old = pd.read_csv(fp, dtype={"series": str, "out_folder": str})      # all-digit names stay text
+                if "series" in old and "out_folder" in old:                   # a row without it is of 1.3.1 or before
+                    old = old[pd.Series([(f, s) not in done if isinstance(f, str) else s not in done_bases
+                                         for f, s in zip(old.out_folder, old.series)], index=old.index, dtype=bool)]
+                elif "series" in old:
+                    old = old[~old.series.isin(done_bases)]
                 new = pd.concat([old, new], ignore_index=True)
             except pd.errors.EmptyDataError:
                 pass
