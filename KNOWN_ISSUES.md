@@ -339,9 +339,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   also in 1.2.0.
 - What the user sees: nothing in the first case; an `ERROR` line and exit code 1 in the second.
 
-#### 57. LmProc: two small points of the check of source files
+#### 57. LmProc: small points of the check of source files, of `catalog` and of the records
 
-Found by reading the code; neither was seen in use, and neither gives an image with status `ok`.
+Found by reading the code and in tests on a workstation. None writes a wrong image, and none loses a file.
 
 - **An output that was made from an incomplete file and that another program holds open** cannot be moved to
   `_superseded/` (Windows). Its record then says `REFUSED_INCOMPLETE_SOURCE` and the run names the file in a `WARNING`, but
@@ -349,6 +349,21 @@ Found by reading the code; neither was seen in use, and neither gives an image w
 - **`python -m lmproc.tools.check_sources <file>`** with one file that is not a vendor file (a text file, for example) prints
   `not checked` for it and ends with exit code 0. For a folder that holds only such files it ends with exit code 1, as it
   should. Until fixed: read the line, not only the exit code, or give the folder.
+- **A `.vsi` whose stack folders hold no `.ets` file** is only counted as `not checked` by `check_sources`: no line names
+  it, and the exit code is 0. Its pixels can be missing, or lie in the `.vsi` itself. `catalog` tells the two apart: a
+  `.vsi` without pixels has the class `header_only` and is listed in `missing_pixel_data.csv`. Until fixed: look there, or
+  for `not checked` in the table that `check_sources --out` writes.
+- **An `.oif` without its folder `<name>.oif.files`** is `unreadable` in `catalog_files.csv`, with a Java message
+  (`FileNotFoundException`), and the exit code is 1. It should be `header_only` with the reason `no .oif.files companion folder`,
+  and be listed in `missing_pixel_data.csv`, where it is not. Also in 1.3.0.
+- **A `<name>.conversion.json` that cannot be moved to `_superseded/`**, because another program holds it open or `meta/`
+  cannot be written to: when an output is not accepted (entry 52) and its new conversion fails too, the earlier record
+  stays, and the tables give the series as `ok` until the next run, although its OME-TIFF was moved to `_superseded/`. The
+  run names the series in `NOT ACCEPTED AS DONE` and `ERROR` lines and ends with exit code 1, and the next run converts
+  it. In 1.3.0 the changed OME-TIFF stayed in `tif/` as well.
+- **A cellSens projection with a record from before 1.0.0**, under a name that the catalogue now gives to another source: when
+  the new source cannot be opened, the earlier record stays with status `ok`. Every release writes the field that such a record
+  lacks (`channel_name_inheritance`). Also in 1.3.0.
 
 ### vEmProc (volume EM)
 
@@ -410,6 +425,13 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 - **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
   `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
+  - **a file that was cut short so that Bio-Formats cannot open it is called `unreadable`, not incomplete.** `catalog` opens
+    every file first. It lists such a file as `unreadable` in `catalog_files.csv` with the message of Bio-Formats, and the
+    exit code is 1. No wrong image is written, but `convert` never sees the file, so there is no status
+    `REFUSED_INCOMPLETE_SOURCE` and no word that the file was cut short. This is the usual case for a `.vsi` with a cut
+    `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end, so a copy that stopped
+    early has lost it (two real `.vsi` tried, both `unreadable`: `EOFException`, `newPosition > limit`). Until fixed: run
+    `python -m lmproc.tools.check_sources` on every file that the catalogue calls `unreadable`; it gave both as `INCOMPLETE`;
   - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
     complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
     lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
@@ -443,8 +465,10 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
     `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
     right.
-  - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests. The check of a
-    compressed `.lsm` was not tried on a file that a microscope compressed.
+  - The check of `.vsi` was tried on complete public `.ets` files, on small files built by the tests, and on a Windows
+    workstation: it called none of 1,582 real files incomplete, 1,238 of them `.vsi` (240 of these have no `.ets` file and are
+    `not checked`, entry 57), and it found the two `.vsi` of which an `.ets` file was cut for the test. The check of a compressed
+    `.lsm` was not tried on a file that a microscope compressed.
 - The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes
   instead of an error. `convert` compares the OME-TIFF with that reading, so every check passes. This concerns a copy
@@ -489,7 +513,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 
 - **46.** LmProc `catalog`: sources without one file that can be read end with the line `catalog FAILED: no image
   series was found` and exit code 1 (entry 31). Up to 1.3.0 the run ended in a traceback with `AttributeError`.
-- **52.** LmProc `convert`: closed, with one case left as it was (entry 30).
+- **52.** LmProc `convert`: closed, with one case left as it was (entry 30) and one rare case under 57.
   - Fixed: an output that a re-run does not accept is moved to `_superseded/` before the new conversion, and its
     record has the status `FAILED_NOT_CONVERTED` until a conversion passes. When the new conversion fails,
     `conversion_log.csv` and `summary.json` give the series as failed, the line `NOT ACCEPTED AS DONE` in `run.log` gives
@@ -602,9 +626,10 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi`, and the answer rests on what
-  the file says about itself (entry 54 gives the limits). Of a damaged file that this check does not find, and of every
-  other format, what Bio-Formats returns is taken as the image.
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi`, and the answer rests on
+  what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
+  Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
+  image.
 - A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
