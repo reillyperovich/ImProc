@@ -245,14 +245,17 @@ def _superseded_times(manifest: Path, doc: dict) -> tuple:
 
 def moved_aside(base: Path, entry: dict) -> Path | None:
     """Where a later run put the file of this manifest entry: a file `_superseded/<UTC>__<name>` beside its place with
-    the size and the SHA-256 of the entry (LmProc moves every file that it replaces there). None: there is none, so
-    nothing shows that the file still exists."""
+    the size and the SHA-256 of the entry (LmProc moves every file that it replaces there). None: there is none, or it
+    cannot be read, so nothing shows that the file still exists."""
     place = Path(base) / entry["path"]
     aside = place.parent / "_superseded"
-    for p in sorted(aside.iterdir()) if aside.is_dir() else ():
-        if (_STAMP.match(p.name) and p.name.partition("__")[2] == place.name and p.is_file()
-                and p.stat().st_size == entry["size"] and pv.file_sha256(p) == entry["sha256"]):
-            return p
+    try:
+        for p in sorted(aside.iterdir()) if aside.is_dir() else ():
+            if (_STAMP.match(p.name) and p.name.partition("__")[2] == place.name and p.is_file()
+                    and p.stat().st_size == entry["size"] and pv.file_sha256(p) == entry["sha256"]):
+                return p
+    except OSError:
+        pass
     return None
 
 
@@ -377,15 +380,16 @@ def verify(args) -> int:
                 f"{sum(r['class'] == pv.RUN_RECORD for r in rows)} run-record)")
 
     def report(rows, m) -> None:
+        base, entries = pv.manifest_base(m), {}
+        if any(r["status"] == "missing" for r in rows):
+            entries = {e["path"]: e for e in pv.manifest_entries(m)[1]}
         for r in rows:
             counts["files"] += 1
             if r["status"] == "same":
                 continue
             if r["status"] == "missing":
                 counts["missing"] += 1
-                base = pv.manifest_base(m)
-                aside = next((p for e in pv.manifest_entries(m)[1] if e["path"] == r["path"]
-                              for p in [moved_aside(base, e)] if p), None)
+                aside = moved_aside(base, entries[r["path"]])
                 print(f"  MISSING  {r['class']:<10s} {r['path']}"
                       + (f"  (a later run moved it to {aside.relative_to(base).as_posix()})" if aside else ""))
             elif r["class"] == pv.RUN_RECORD:

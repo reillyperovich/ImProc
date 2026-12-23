@@ -815,6 +815,10 @@ class TestVerifyCommand(Isolated):
                     self.assertEqual("(a later run moved it to s/tif/_superseded/20300102T000000Z__x.ome.tif)" in so,
                                      note, so)
                     self.assertIn("0 data file(s) changed, 1 missing", so)
+                with mock.patch.object(Path, "iterdir", side_effect=PermissionError("no access")):
+                    code, so, se = verify_cli(out)                          # a folder that cannot be read shows nothing
+                self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so + se)
+                self.assertNotIn("moved it to", so)
 
     def test_good_file_replaced_by_a_failed_conversion_is_missing(self):
         """The other way round: the file that passed was moved aside and a failed one lies in its place. The folder
