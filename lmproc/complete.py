@@ -391,24 +391,41 @@ def check_open(f, size: int, ext: str) -> dict:
     return rec
 
 
-def pixel_files(path: str) -> list:
+def pixel_files(path: str, not_listed: list) -> list:
     """The .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
-    letters and at any depth (as lmproc.dedupe takes them); [] for every other file."""
+    letters and at any depth (as lmproc.dedupe takes them); [] for every other file. A folder that is a link is looked
+    into, once. A name that begins with a dot is left out, as Bio-Formats does: "._frame_t_0.ets" is what macOS writes
+    beside a file on some disks, and holds no pixels. The error of a folder that cannot be listed goes to `not_listed`."""
     stem, ext = os.path.splitext(os.path.basename(path))
-    if ext.lower() != ".vsi":
-        return []
     d = os.path.join(os.path.dirname(path), f"_{stem}_")
-    return sorted(os.path.join(folder, n) for folder, _, names in os.walk(d) for n in names
-                  if n.lower().endswith(".ets"))
+    if ext.lower() != ".vsi" or not os.path.isdir(d):
+        return []
+    found, seen = [], set()
+    for folder, below, names in os.walk(d, onerror=not_listed.append, followlinks=True):
+        real = os.path.realpath(folder)
+        if real in seen:                                         # a link to a folder that was looked into
+            below.clear()
+            continue
+        seen.add(real)
+        below.sort()
+        found += [os.path.join(folder, n) for n in names if n.lower().endswith(".ets") and not n.startswith(".")]
+    return sorted(found)
 
 
 def check(path: str) -> dict:
     """Check the source file `path` (for a .vsi: its .ets files). See the module text for the result; "file" names the
-    file that the result is about."""
-    results = []
-    for p in pixel_files(path) or [path]:
-        size = os.path.getsize(p)
-        with open(p, "rb") as f:
-            results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
+    file that the result is about. OSError when a file cannot be read or a folder of .ets files cannot be listed,
+    unless another .ets file is incomplete: that is enough to say that the source is."""
+    results, errors = [], []
+    for p in pixel_files(path, errors) or [path]:
+        try:
+            size = os.path.getsize(p)
+            with open(p, "rb") as f:
+                results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
+        except OSError as e:
+            errors.append(e)
     order = (INCOMPLETE, *TO_LOOK_AT, NOT_CHECKED, COMPLETE)     # the worst result stands for the source
-    return min(results, key=lambda r: order.index(r["outcome"]))
+    worst = min(results, key=lambda r: order.index(r["outcome"]), default=None)
+    if errors and (worst is None or worst["outcome"] != INCOMPLETE):
+        raise errors[0]
+    return worst

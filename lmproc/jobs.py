@@ -96,27 +96,31 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, known, 
     """No series of an incomplete source file is converted; each is counted as failed.
 
     An output that an earlier run made from this same incomplete file can hold wrong planes, although its record says
-    "ok" (up to 1.3.0 nothing asked whether the file was complete): it is moved to _superseded/. An output that was
-    made from another state of the file is left as it is."""
-    from .convert import source_state, write_refusal_record
+    "ok" (up to 1.3.0 nothing asked whether the file was complete): it is moved to _superseded/. So is the output of
+    another source file or series whose name the catalogue gave to this one: its record would show this series as
+    converted. An output that was made from another state of the file is left as it is."""
+    from .convert import is_of_another_series, source_state, write_refusal_record
     reason = f"the source file is incomplete: {found['reason']}"
-    aside, held, kept = [], [], 0
+    aside, held, kept = [], [], 0                 # aside, held: (name, what the output is)
     for r in records:
-        same = source_state(r, known, digest)[0] == "same"
+        other = is_of_another_series(r)
+        same = other or source_state(r, known, digest)[0] == "same"
         got = write_refusal_record(r, reason, found, versions, set_aside=same)
+        what = ("this output is the image of another source file or series" if other else
+                "an earlier run made this output from the incomplete file, so planes can be wrong")
         if got == "set aside":
-            aside.append(f"{r['out_folder']}/{r['out_base']}")
+            aside.append((f"{r['out_folder']}/{r['out_base']}", what))
         elif got == "held":
-            held.append(f"{r['out_folder']}/{r['out_base']}")
+            held.append((f"{r['out_folder']}/{r['out_base']}", what))
         kept += got == "kept"
     emit("fail", len(records))
     log(f"ERROR {path}: {reason}. {len(records)} series not converted. Copy the file again from where it was first saved "
         "and compare the two. If no complete file exists, convert.on_incomplete_source: convert converts what is there")
-    for name in aside:
-        log(f"SET ASIDE {name}: an earlier run made this output from the incomplete file, so planes can be wrong; "
+    for name, what in aside:
+        log(f"SET ASIDE {name}: {what}; "
             "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
-    for name in held:
-        log(f"WARNING {name}: an earlier run made this output from the incomplete file, so planes can be wrong, and it could "
+    for name, what in held:
+        log(f"WARNING {name}: {what}, and it could "
             "not be moved to _superseded/ (is it open in another program?). Its record no longer says ok; do not use it")
     if kept:
         log(f"{kept} output(s) of an earlier conversion of {path} are left as they are: they were not made from the file "
