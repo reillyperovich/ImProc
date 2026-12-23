@@ -217,6 +217,10 @@ against the newest manifest that lists it:
   the older name, none of a source named `<base>.FAILED`), and a newer manifest lists one of these two files, which is
   checked like every other file. When the later run stopped with an error and wrote neither, the failed file itself must
   lie in that `_superseded/` folder, with the size and the SHA-256 of its manifest.
+* A PNG or an analysis file that a later LmProc run moved to the `_superseded/` folder beside its place, because the image
+  has no such channel any more, for example, is not looked for either (after 1.3.1). This holds only while the moved file
+  has the size and the SHA-256 of its manifest and was moved after the run that wrote it; so a present file that is lost
+  is still MISSING when an equal copy of an earlier run lies there.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`.

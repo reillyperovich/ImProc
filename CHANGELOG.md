@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 50. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 51. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -18,7 +18,8 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   column `second_decoder_reason` name them. On 7 public `.ims` files: the 5 that Bio-Formats 8.0.0 can open were equal in all 67
   planes; the 2 others are compressed with LZ4, which Bio-Formats 8.0.0 cannot read (known issue 27). New
   dependency h5py 3.16.0 (BSD-3-Clause) in `environment-lmproc.yml`, both lock files and the pip extra `bioformats`. The file
-  is opened without a lock, and only for reading.
+  is opened without a lock, and only for reading. An image of another size than the file states fails its verification;
+  a chunk layer that is larger than 256 MiB is read in bands.
 - **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
   of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). The 7 public files are complete by this check, and
   every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
@@ -45,13 +46,17 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   UPGRADING, entry 37). PNGs of a channel or variant that is gone, of an image that is not verified, and of a
   display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
   PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. `python -m improc verify` knows these moves.
+- **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
+  one** (known issue 62; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. A combined PDF holds only
+  the figures that the last analysis lists; others are named in `qa_combined_pdfs.csv`.
 - **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
   UPGRADING, entry 39).
 - **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders
   (known issue 29; UPGRADING, entry 40).
 - **LmProc `report`: the methods paragraph names the versions that made the files** (known issue 48; UPGRADING, entry 42).
-- **LmProc `report`: a series whose OME-TIFF is gone is `OUTPUT_MISSING`**, not `ok` (UPGRADING, entry 36). This also closes the
-  case of known issue 57 in which a record could not be moved.
+- **LmProc `report` and `qa_full_run`: a series whose OME-TIFF is gone is `OUTPUT_MISSING`**, not `ok` (UPGRADING, entry 36).
+  This also closes the case of known issue 57 in which a record could not be moved. `analyse` keeps the rows of such a
+  series in its index (known issue 63).
 - **LmProc `analyse`: `fit.source: ptu` requires a PTU export** (known issue 23; UPGRADING, entry 43). `analyse_lif_flim` now
   has tests that run the whole function, on a stand-in for the `.lif`.
 - **LmProc `catalog`: one series with too long output paths does not stop the run** (known issue 61; UPGRADING, entry 44). It
@@ -87,7 +92,10 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   other (known issue 57).
 - LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
   `X__DECON` are not counted for `X` as well.
-- LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same).
+- LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same),
+  its source files are compared, and the tables give the paths where the files are now.
+- LmProc `report`: no traceback when no series is to be converted, and names that are only digits are copied as they are; and
+  the parent of a cellSens projection is found in an archive that was moved (known issue 63; UPGRADING, entry 47).
 
 ## 1.3.1 - 2026-12-23
 

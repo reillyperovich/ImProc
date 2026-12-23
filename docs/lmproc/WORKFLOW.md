@@ -150,10 +150,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
-   say why (after 1.3.1). Canonical copy: a `duplicates.prefer` path, then
-   `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path without a `backup_patterns`
-   component, then the shortest path, then source-root order. Hashes are cached in `<work_dir>/content_hashes.csv`
-   (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
+   say why (after 1.3.1). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: a
+   `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
+   without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
+   `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
 3. **Series.** Every candidate is opened with Bio-Formats (one series per pyramid) and each series is recorded:
    dimensions, dtype, RGB, pixel sizes, vendor channel names, timestamps. An 8-bit RGB series of at most 1024 px with
    Z = T = 1 in a file that also holds a series that is not of this kind is the cellSens overview and is classed
@@ -236,7 +236,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    selects it. The other series are converted (after 1.3.1; before, one such series stopped the run). The length is that of
    the longest name of a PNG (with the names of the channels of the series), of an analysis file or of a file in `meta/`.
    When every series to convert is too long, the run stops with the same advice, before anything is converted. Shorten
-   `output_root` (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
+   `output_root` (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again. The folder of
+   the session gets another name by this, so its series that are converted already are converted again and the earlier
+   folder stays ([UPGRADING.md](../UPGRADING.md), entry 44, says how to keep them).
 
 Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denied.csv`, `excluded_paths.csv`,
 `duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`, `path_too_long.csv`,
@@ -307,11 +309,15 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    the planes of resolution level 0 from the HDF5 datasets that the Imaris 5.5 layout names
    (`DataSet/ResolutionLevel 0/TimePoint t/Channel c/Data`). A dataset can be larger than the image, because Imaris stores
    whole chunks: the image sizes are taken from the attributes of `DataSetInfo/Image`, and only that part is compared.
-   Recorded as `not compared`, with the reason: every series but the first (the smaller resolution levels), sizes or a data
-   type other than those of Bio-Formats, a layout that is not this one, a compression filter that is not installed, and a
-   file that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image
-   the file holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for
-   a chunk that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a
+   When the attributes and the data sets agree on a size and Bio-Formats gives another one, the check fails (`MISMATCH`):
+   Bio-Formats 8.0.0 can take the size of a second data set for the first (known issue 27), and the output is then a part of
+   the image or has pixels that the file does not hold. The one exception: when Bio-Formats only gives more time points or
+   channels than the file holds, every recorded plane is in the output, the others are zeros, and the series is `not
+   compared` with a `WARNING`. Also recorded as `not compared`, with the reason: every series but the first (the smaller
+   resolution levels), another data type than that of Bio-Formats, a layout that is not this one, a compression filter that
+   is not installed, and a file that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many
+   chunks of the image the file holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value,
+   as a rule 0, for a chunk that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a
    `WARNING` in `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false` switches the second decode off;
    each record then says so. A series that no second decoder compared (any other format, the second decode
    switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log` counts these
@@ -431,7 +437,9 @@ the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the
 because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
 that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
 when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
-`--force` converts every selected series again without this check, and reads its source files again for their SHA-256.
+`--force` converts every selected series again and reads its source files again for their SHA-256. After 1.3.1 it makes
+the same check of the present output first ("Whose files these are", below). With `convert.on_suspect_source: refuse`, an
+accepted output of a file that ends in zeros or was not closed stays, also with `--force`.
 
 Since 1.3.1, the source files are compared too, with the SHA-256 in the record
 (`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
@@ -452,7 +460,8 @@ the new conversion; one that is accepted is converted again and replaced when th
 PNGs and analysis files follow the image (after 1.3.1). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
 and those on another range than its display group's. `analyse` moves the files that the last analysis of the series
-listed to `analysis/_superseded/` before it analyses the series again or when the series is not verified any more; a series
+listed, and every other file under the name of the series that has a name of `analyse` (an earlier version left some), to
+`analysis/_superseded/` before it analyses the series again or when the series is not verified any more; a series
 whose analysis ends with an error gets the status `FAILED` in `<base>__analysis.json`, and no combined PDF is made of it. A
 series that is analysed already for the same OME-TIFF is left as it is. Nothing is deleted.
 
@@ -667,10 +676,11 @@ Reads the verified OME-TIFF, its `conversion.json` and `proj.npz`, the catalogue
 per series, into `<folder>/analysis/` (or under `analysis.output_root`): intensity figures and statistics, z- and
 t-profiles, RGB histograms, detection windows and the coarse emission profile, and, for Leica acquisitions with a raw
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
-`<folder>/analysis_ALL/`. Every figure: vector PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar.
-Index tables in `<work_dir>/reports/`: `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`,
-`qa_combined_pdfs.csv`. Resume rule and every definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md),
-[FLIM_METHODS.md](FLIM_METHODS.md).
+`<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made while
+these are of an earlier conversion (status `not-verified`, `ANALYSIS_OF_ANOTHER_CONVERSION`; after 1.3.1). Every figure:
+vector PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
+`analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`. Resume rule and every
+definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md), [FLIM_METHODS.md](FLIM_METHODS.md).
 
 ### 3.5 `report` (`lmproc/report.py`)
 
@@ -707,8 +717,9 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
   `series_to_convert` (in the scope) and `conversion_not_run`. A series is its output folder and its base name, also in
   these counts. Exit code 0 when every series in the scope is
-  converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; a record of
-  another source file or series counts as not ok, `RECORD_OF_ANOTHER_SOURCE`), or when
+  converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
+  record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`, and
+  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
   names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
@@ -718,10 +729,10 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   and without converting: for an archive, for a copy before the original is deleted, or for a file that `catalog` calls
   `unreadable`. Prints each file that is incomplete, cannot be read, or ends in a long run of zeros, then the numbers per
   format; `--counts` prints the numbers only. A file that is `not checked` is counted and is no failure; it is not
-  named, except a `.vsi` whose stack folders hold no `.ets` file, and a file given by its name that is not of a vendor format (a
-  line `NOT CHECKED <path>: ...`, after 1.3.1). Exit code 0 when no file is incomplete and all could be read; 1
-  otherwise, and when no vendor file was found (`NOT CHECKED`); 2 for a wrong command line. No Java. It does not find
-  every damage: only a checksum of the original shows that a copy is whole.
+  named, except a `.vsi` whose stack folders hold no `.ets` file, and a file given by its name that is neither of a
+  vendor format nor an `.ets` file (a line `NOT CHECKED <path>: ...`, after 1.3.1). Exit code 0 when no file is
+  incomplete and all could be read; 1 otherwise, and when no vendor file was found (`NOT CHECKED`); 2 for a wrong
+  command line. No Java. It does not find every damage: only a checksum of the original shows that a copy is whole.
 - **`crosscheck_lif`**: for every `.lif` series to convert, decodes every plane with Bio-Formats and with liffile (no
   code in common with Bio-Formats; section 3.2, "What the three readers share") and compares SHA-256 per plane,
   with the function that `convert` runs (section 3.2,

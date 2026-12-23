@@ -133,7 +133,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: no ImProc setting avoids either. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
 - For the next version, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
-  41). That finds a wrong plane; it does not make these two kinds of file readable.
+  41). That finds a wrong plane; it does not make these two kinds of file readable. The size that Bio-Formats takes from a
+  second dataset can also be smaller than the image, or larger without a read error. Up to 1.3.1 such a file could be
+  converted with status `ok` and a part of the image missing, or with added pixels (tried on files built for the test; not
+  seen in a real file). For the next version the sizes are compared too, and such a series fails its verification.
 
 #### 42. LmProc `convert`: limits of worker processes (`--jobs`)
 
@@ -378,11 +381,22 @@ entry given.
 - **60.** LmProc `analyse`, found in the same way: figures of an earlier image under the same name stayed beside the new
   ones and went into the combined PDF (for example a third channel that the new image does not have), and when the
   analysis of a series ended with an error, its earlier `<base>__analysis.json` still said `ok`. Now the earlier files are
-  moved to `analysis/_superseded/` first, and an error gives the status `FAILED` (entry 37).
+  moved to `analysis/_superseded/` first, also those that an earlier version left there and no record lists, and an error
+  gives the status `FAILED` (entry 37).
 - **61.** LmProc `catalog`: one series whose output paths would be longer than 250 characters stopped the whole run, and the
   length was that of a PNG with an assumed channel name of 30 characters, which many series never write. Seen on a
   workstation, also in 1.3.1 and earlier. Now the length is that of the real names, such a series is held and named, and
   the others are converted (entry 44).
+- **62.** LmProc `analyse --combine` and `qa_full_run`, found by the review of the fixes above, also in 1.3.1 and earlier: when a
+  series was converted again from a replaced source file and `analyse` had not run since, `--combine` made a combined PDF of
+  the figures of the earlier image, with the present source on its cover, and both gave the series as `ok`. With two output
+  folders that hold an image of one name, the cover page could give the pixel size, date and annotation of the other one. Now
+  the planes that were analysed are compared with those of the conversion, and a series is its folder and its name (entries
+  46 and 51). A run of `analyse` without `--combine` was not concerned by the first point.
+- **63.** LmProc, smaller points found in the same review, also in 1.3.1 and earlier: `report` ended with a `KeyError` when no
+  series was to be converted; the copies of tables in `reports/` changed names that are only digits (`007` to `7`); a new
+  cellSens projection failed when its parent was converted before the archive was moved (all entry 47); and after a run
+  of `analyse` while an OME-TIFF was away, its rows of `analysis_index.csv` did not come back with the file (entry 36).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

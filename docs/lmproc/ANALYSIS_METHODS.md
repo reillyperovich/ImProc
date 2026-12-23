@@ -22,8 +22,9 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 `--match-base` and `--limit`). A series without a verified OME-TIFF (no OME-TIFF, no `conversion.json`, or `status`
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
-digest of the plane SHA-256 list recorded at conversion; `--force` analyses it again. An output file that would be
-replaced is first moved to `<folder>/_superseded/<UTC time>__<name>` (nothing is deleted or overwritten).
+digest of the plane SHA-256 list recorded at conversion; `--force` analyses it again. The files of the earlier analysis are
+first moved to `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted
+or overwritten).
 
 Output location (`analysis.output_root`): `null` writes into each session folder of `output_root`
 (`<output_root>/<session folder>/analysis/`); a path writes the same layout under that path, for trial runs that must
@@ -181,7 +182,9 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   LAS X FLIM maps → own decay-curve fits → phasor → fast FLIM → other, alphabetically by file name within a group,
   with one bookmark per source figure.
 * Inputs are the top-level `<base>__*.pdf` files of `analysis/` whose longest matching item base is `<base>` (so
-  `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs.
+  `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs. A figure of a kind that
+  `analyse` makes and that `<base>__analysis.json` does not list is of an earlier analysis: it is left out and named in the
+  column `detail` (after 1.3.1). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
 * An item is skipped (`up-to-date`) when its combined PDF is newer than every input and the input list is unchanged,
   unless `--force`. A combined PDF that is rebuilt is moved to `analysis_ALL/_superseded/` first; the new file is
   written under a temporary name and renamed.
@@ -189,7 +192,8 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   counts + 1 before it replaces the combined PDF; on a mismatch the earlier combined PDF is kept. Unreadable or
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
-  status other than `ok` is not combined (status `not-verified`). Rows: `<work_dir>/reports/qa_combined_pdfs.csv`.
+  status other than `ok`, or whose figures were made from other planes than those of the present conversion
+  (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), is not combined (status `not-verified`). Rows: `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 ## 7. Methods text (template for a manuscript)
 
