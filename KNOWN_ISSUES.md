@@ -341,7 +341,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 57. LmProc: small points of the check of source files, of `catalog` and of the records
 
-Found by reading the code and in tests on a workstation. None writes a wrong image, and none loses a file.
+Found by reading the code and in tests on a workstation. None writes a wrong image, and none loses a file. The last one
+can leave the image of another source file under the name of a series.
 
 - **An output that was made from an incomplete file and that another program holds open** cannot be moved to
   `_superseded/` (Windows). Its record then says `REFUSED_INCOMPLETE_SOURCE` and the run names the file in a `WARNING`, but
@@ -364,6 +365,13 @@ Found by reading the code and in tests on a workstation. None writes a wrong ima
 - **A cellSens projection with a record from before 1.0.0**, under a name that the catalogue now gives to another source: when
   the new source cannot be opened, the earlier record stays with status `ok`. Every release writes the field that such a record
   lacks (`channel_name_inheritance`). Also in 1.3.0.
+- **With `--force`, an output that belongs to another source file is not moved away before the new conversion.** Without
+  `--force` it is (entry 56). This needs three things at once: the catalogue now gives an output name to another source
+  file, the run has `--force`, and the new conversion fails. The run then names the series in an `ERROR` line and ends
+  with exit code 1, but the earlier OME-TIFF and its record with status `ok` stay under the name, the tables give the
+  series as `ok`, and `render` and `analyse` use the image of the other source file. Until fixed: run again without
+  `--force`. The OME-TIFF is then moved to `_superseded/`, and the series is given as failed until a conversion passes. Also in
+  1.3.0.
 
 ### vEmProc (volume EM)
 
@@ -534,7 +542,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   use, and none wrote wrong pixels into a file. Each is fixed and has a unit test on files built by the test.
   - An output name that the catalogue now gives to another source file or series: the output with the earlier record
     is moved to `_superseded/` before the new conversion, so the tables no longer give the new series as `ok` when
-    that conversion fails or the new source file is refused as incomplete.
+    that conversion fails or the new source file is refused as incomplete. With `--force` this is not yet so (entry 57).
   - A `.vsi` of which one `.ets` file is gone and another was replaced is converted again. A series of which every
     recorded source file is gone stays done, as before.
   - Pixel files of a `.vsi` with the extension `.ETS`, or in a deeper folder of `_<stem>_`, are looked at by the check of
