@@ -9,8 +9,10 @@ What is tested:
     status FAILED_NOT_CONVERTED and no "output", and the NOT ACCEPTED AS DONE line names where the file is. A new
     conversion that fails (the source cannot be opened, the conversion raises) leaves that record with the error,
     with one job and with two; one that passes leaves the usual record;
+  - an output whose record holds no SHA-256 (1.2.0 or earlier) stays in its place with its record when the source file
+    cannot be opened, and is moved aside when it can;
   - a catalogue without one image series ends with one "catalog FAILED" line and exit code 1, with files of which
-    none can be read and with no file at all, and the steps after it select nothing;
+    none can be read and with no file at all, and the steps after it, `report` included, are not run;
   - qa_full_run before the analyse step, before any step, and on a catalogue without series ends with a
     NOT VERIFIED message and exit code 1, and writes no table.
 No Java and no microscope file: the stand-ins of test_convert_jobs.
@@ -148,6 +150,31 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 self.assertEqual(self.record(root, "b_01")["status"], "ok")
                 self.assertEqual(core.read_bytes(self.row(root, "b_01")["out_tif"]), good)
 
+    def test_an_output_without_a_sha256_stays_when_its_source_cannot_be_opened(self):
+        """Nothing shows that it is wrong, and the source files may only be on another disk."""
+        for n_jobs in (1, 2):
+            with self.subTest(jobs=n_jobs):
+                name = f"o{n_jobs}"
+                _, _, root = self.run_convert(name)
+                row = self.row(root, "b_01")
+                good = core.read_bytes(row["out_tif"])
+                old = {k: v for k, v in self.record(root, "b_01").items() if k != "output_sha256"}
+                write(cv.record_path(row), json.dumps(old).encode())
+                os.environ[tj.BAD] = "b.vsi"
+                failed, logs, root = self.run_convert(name, n_jobs)
+                del os.environ[tj.BAD]
+                self.assertEqual(failed["convert"], 1, logs)
+                self.assertEqual(self.record(root, "b_01"), old)
+                self.assertEqual(core.read_bytes(row["out_tif"]), good)
+                self.assertEqual(self.superseded(root, "b_01"), [])
+                said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+                self.assertEqual(len(said), 1, logs)
+                self.assertIn(cv.RESUME_NO_HASH, said[0])
+                self.assertIn("stay as they are", said[0])
+                with mock.patch.object(cv, "convert_series", side_effect=RuntimeError("the reader failed")):
+                    failed, logs, root = self.run_convert(name)              # it can be opened, the conversion fails
+                self.check_failed(failed, logs, root, good, "the reader failed", cv.RESUME_NO_HASH)
+
     def test_the_conversion_raises(self):
         _, _, root = self.run_convert("o")
         changed = self.change_output(root)
@@ -273,10 +300,15 @@ class TestNothingToReadEndsWithAMessage(unittest.TestCase):
             os.makedirs(p, exist_ok=True)
         logs = []
         with mock.patch.object(cat, "start_jvm"), mock.patch("lmproc.bf.start_jvm"):
-            failed = cli.run_steps(core.ns(), cfg, cfg["work_dir"], ["catalog", "convert"], core.VERSIONS,
-                                   lambda *a, **k: logs.append(" ".join(map(str, a))))
-        self.assertEqual(failed.get("catalog_no_series"), 1)
-        self.assertEqual(failed.get("nothing_selected"), 1)
+            for steps in (["catalog", "convert"], ["catalog", "convert", "render", "analyse", "report"], ["report"]):
+                del logs[:]
+                failed = cli.run_steps(core.ns(), cfg, cfg["work_dir"], steps, core.VERSIONS,
+                                       lambda *a, **k: logs.append(" ".join(map(str, a))))
+                self.assertEqual(failed.get("catalog_no_series"), 1 if "catalog" in steps else None)
+                self.assertEqual(failed.get("nothing_selected"), 1)
+                said = [x for x in logs if x.startswith("NOT VERIFIED")]
+                self.assertEqual(said, ["NOT VERIFIED: the catalogue has no image series; step(s) "
+                                        + ", ".join(x for x in steps if x != "catalog") + " not run"])
 
     def test_the_exit_code_is_1(self):
         with tempfile.TemporaryDirectory() as tmp:

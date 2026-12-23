@@ -390,9 +390,10 @@ reason), the series is converted and verified again, and the present file and it
 `_superseded/`. Since 1.3.1 the OME-TIFF and its record are moved before the new conversion begins, and a record with
 the status `FAILED_NOT_CONVERTED` (with `reason` and `output_moved_to`) stands in until a conversion passes: when the
 new conversion fails or the run is stopped, every table gives the series as failed. `python -m improc verify` on
-the output folder then reports the OME-TIFF as MISSING, with exit code 1, because the manifest of the earlier run
-lists it; the cause is in the record and in `conversion_log.csv`. After a run that converts the series it finds no
-difference.
+the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the place in `_superseded/` where it is,
+because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
+that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
+when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
 `--force` converts every selected series again without this check.
 
 Since 1.3.1, the source files are compared too, with the SHA-256 in the record

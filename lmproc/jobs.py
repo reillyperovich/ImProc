@@ -159,7 +159,19 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     elif found["warning"]:
         log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
 
+    def not_accepted(r, why):
+        """An output with an "ok" record that is not taken as done is named, never passed over. The file is moved
+        aside and the record says so before the new conversion: if that fails or the run is stopped, no table shows
+        the series as converted (KNOWN_ISSUES 52)."""
+        try:
+            moved = cv.write_not_accepted_record(r, why, versions)
+            where = f"is moved to {moved}" if moved else "was not there to move"
+        except OSError as e:
+            where = f"could not be moved to _superseded/ ({e!r})"[:300]
+        log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
+
     rows = []
+    unproven = []                                 # (row, why) of the outputs whose record holds no SHA-256: see below
     for r in records:
         done, why = (False, "") if force else resume_state(r, cfg.get("output_root"))
         if done:
@@ -173,17 +185,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             emit("second", recorded_second_decode(r))
         else:
             rows.append(r)
-            if why.startswith((RESUME_CHANGED, RESUME_NO_HASH, RESUME_SOURCE_CHANGED)):
-                # An output with an "ok" record that is not taken as done is named, never passed over. The file is
-                # moved aside and the record says so NOW: if the new conversion fails or the run is stopped, no
-                # table shows the series as converted (KNOWN_ISSUES 52).
-                try:
-                    moved = cv.write_not_accepted_record(r, why, versions)
-                    where = f"is moved to {moved}" if moved else "was not there to move"
-                except OSError as e:
-                    where = f"could not be moved to _superseded/ ({e!r})"[:300]
-                log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, "
-                    f"the present file {where}")
+            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED)):
+                not_accepted(r, why)
+            elif why.startswith(RESUME_NO_HASH):
+                unproven.append((r, why))
     emit("skip", len(records) - len(rows))
     if not rows:
         return
@@ -232,7 +237,14 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         log(f"ERROR opening {path}: {e!r}"[:500])
         for r in rows:
             cv.note_failure(r, f"the source file could not be opened: {e!r}"[:500])
+        for r, why in unproven:
+            log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
+                "present file and its record stay as they are")
         return
+    # Nothing shows that an output of an earlier version without a SHA-256 is wrong. It is moved aside only now that its
+    # source file could be opened, so that a folder whose source files are not there (another disk, an archive) keeps it.
+    for r, why in unproven:
+        not_accepted(r, why)
     try:
         # Before the first series: the OME-XML text of the file is made (it is kept for the series) and its length
         # is compared with the heap. A file whose length cannot be had is converted without this check.
