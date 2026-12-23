@@ -383,7 +383,10 @@ Re-run: a series is skipped ("already done") only when its record is the record 
 the OME-TIFF still has the size and the SHA-256 that the record holds; every output is read once for this. An
 output that differs from its record is not taken as done: the log names it ("NOT ACCEPTED AS DONE", with the
 reason), the series is converted and verified again, and the present file and its sidecars are moved to
-`_superseded/`. `--force` converts every selected series again without this check.
+`_superseded/`. Since 1.3.1 the OME-TIFF and its record are moved before the new conversion begins, and a record with
+the status `FAILED_NOT_CONVERTED` (with `reason` and `output_moved_to`) stands in until a conversion passes: when the
+new conversion fails or the run is stopped, every table gives the series as failed.
+`--force` converts every selected series again without this check.
 
 Since the version after 1.3.0, the source files are compared too, with the SHA-256 in the record
 (`source_used_files_sha256`). A source file that was replaced, also one `.ets` file of a `.vsi`, gives the same line and
@@ -633,7 +636,9 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   series not ok were not run. `qa_summary.json` records the options (`scope`), `series_in_catalogue_to_convert`,
   `series_to_convert` (in the scope) and `conversion_not_run`. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`), or when
-  the scope holds no series (nothing was checked); 2 when `work_dir` is inside the repository, or for an invalid
+  the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
+  `reports/analysis_index.csv` is not there (one line `qa_full_run: NOT VERIFIED: ...` names the table and the step
+  that writes it; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since the version after 1.3.0): `python -m lmproc.tools.check_sources <folder> [...] [--out <csv>]
   [--counts]`. The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for

@@ -174,9 +174,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         else:
             rows.append(r)
             if why.startswith((RESUME_CHANGED, RESUME_NO_HASH, RESUME_SOURCE_CHANGED)):
-                # an output with an "ok" record that is not taken as done is named, never passed over
+                # An output with an "ok" record that is not taken as done is named, never passed over. The file is
+                # moved aside and the record says so NOW: if the new conversion fails or the run is stopped, no
+                # table shows the series as converted (KNOWN_ISSUES 52).
+                try:
+                    moved = cv.write_not_accepted_record(r, why, versions)
+                    where = f"is moved to {moved}" if moved else "was not there to move"
+                except OSError as e:
+                    where = f"could not be moved to _superseded/ ({e!r})"[:300]
                 log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, "
-                    "the present file is moved to _superseded/")
+                    f"the present file {where}")
     emit("skip", len(records) - len(rows))
     if not rows:
         return
@@ -223,6 +230,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         close_source()
         emit("fail", len(rows))
         log(f"ERROR opening {path}: {e!r}"[:500])
+        for r in rows:
+            cv.note_failure(r, f"the source file could not be opened: {e!r}"[:500])
         return
     try:
         # Before the first series: the OME-XML text of the file is made (it is kept for the series) and its length
@@ -265,6 +274,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     if not bf.out_of_java_heap(e):
                         emit("fail", 1)
                         log(f"ERROR {r['out_base']}: {e!r}"[:500])
+                        cv.note_failure(r, repr(e)[:500])
                     elif retried:
                         emit("fail", 1)
                         step = cv.current_step()
@@ -298,6 +308,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 except Exception as e:
                     emit("fail", len(rows) - n)
                     log(f"ERROR opening {path} again: {e!r}"[:500] + f" ({len(rows) - n} series not converted)")
+                    for r2 in rows[n:]:
+                        cv.note_failure(r2, f"the source file could not be opened again: {e!r}"[:500])
                     return
     finally:
         close_source()

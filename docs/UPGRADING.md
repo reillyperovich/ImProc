@@ -14,7 +14,7 @@ The numbers of the entries never change.
 
 # From 1.3.0 to the next version
 
-Three changes in LmProc `convert`. No setting was removed or renamed, and the one new setting,
+Four changes in LmProc `convert` and two messages. No setting was removed or renamed, and the one new setting,
 `convert.on_incomplete_source`, has the default `refuse`, so a configuration file of 1.3.0 is accepted as it is. The
 environment files and the lock files are those of 1.3.0.
 
@@ -23,6 +23,8 @@ environment files and the lock files are those of 1.3.0.
 | 27 | LmProc | [An incomplete source file is refused](#27-an-incomplete-source-file-is-refused) | 0 → 1 for such a file | an output made from it is moved to `_superseded/` | no output instead of one with wrong planes |
 | 28 | LmProc | [A replaced source file is converted again](#28-a-replaced-source-file-is-converted-again) | | the earlier output is moved to `_superseded/` | the images of the present file |
 | 29 | LmProc | [Files that failed a check are in `tif/_failed/`](#29-files-that-failed-a-check-are-in-tif_failed) | | `tif/_failed/<base>.ome.tif` instead of `tif/<base>.FAILED.ome.tif` | |
+| 30 | LmProc | [An output that is not accepted is moved before it is converted again](#30-an-output-that-is-not-accepted-is-moved-before-it-is-converted-again) | | the output is in `_superseded/` earlier | failed in the tables, where they said `ok`, when the new conversion fails |
+| 31 | LmProc | [Nothing to read: a message in place of a traceback](#31-nothing-to-read-a-message-in-place-of-a-traceback) | 1 as before | | |
 
 ### 27. An incomplete source file is refused
 
@@ -73,6 +75,38 @@ again; it is then moved to `tif/_superseded/`.
 
 **What to do.** A script that looks for `*.FAILED.ome.tif` has to look in `tif/_failed/`. A script that takes every
 `*.ome.tif` below `tif/`, with its subfolders, has to leave out `_failed/`, as it leaves out `_superseded/`.
+
+### 30. An output that is not accepted is moved before it is converted again
+
+**What changed.** When a re-run does not take a series with status `ok` as done (the output or the source file is not
+the file of the record, or the record holds no SHA-256), the OME-TIFF and its record are moved to `_superseded/` before
+the new conversion begins, and a record with the new status `FAILED_NOT_CONVERTED` takes the place of the record. A
+conversion that passes writes the usual record. Up to 1.3.0 the file and its record stayed until the new file was
+written, so a new conversion that failed left the series as `ok` in every table (known issue 52).
+
+**What you see.** Nothing new when the new conversion passes, except that the line `NOT ACCEPTED AS DONE` gives the path
+that the file was moved to. When it fails, or the run is stopped: no file under the name in `tif/`, the status
+`FAILED_NOT_CONVERTED` in `conversion_log.csv` and in `meta/<base>.conversion.json` (with `reason`, `output_moved_to`
+and, after a failure, `error`), the series counted as failed in `summary.json`, no new PNG and no analysis for it,
+and exit code 1 as before.
+
+**What to do.** Make the source readable, or give more Java heap, and run again. The file as it was is at the path
+under `output_moved_to`; nothing is deleted. A script that reads the column `status` has to count the new value as
+failed.
+
+### 31. Nothing to read: a message in place of a traceback
+
+**What changed.** `catalog` on sources without one readable file, and `python -m lmproc.tools.qa_full_run` on a
+`work_dir` without `catalog_series.csv`, `scale_bars.csv` or `reports/analysis_index.csv`, ended in a Python traceback
+(known issue 46 for `catalog`). Both now end with one line that gives the cause.
+
+**What you see.** `catalog FAILED: no image series was found ...` in `run.log`, and `catalog_no_series` under `failed` in
+the last lines; `qa_full_run: NOT VERIFIED: ...` with the table that is missing and the step that writes it. The
+exit code is 1 in both cases, as it was. `qa_full_run` writes none of its tables then.
+
+**What to do.** For `catalog`, read the column `reason` of `catalog_files.csv` and check `sources` in the
+configuration. For `qa_full_run`, run the step that is named. A script that looked for `Traceback` or
+`FATAL: run stopped by an exception` in these two cases has to look for the new lines.
 
 # From 1.2.0 to 1.3.0
 
@@ -146,7 +180,7 @@ run in another place and are not accepted, so series that those versions convert
 - For each series that is not accepted, a line `NOT ACCEPTED AS DONE` with the reason; the series is converted again and
   the present file and its side files are moved to `_superseded/`, which needs the disk space of both.
 - If the new conversion fails, the present file stays in its place. `run.log` names it and the exit code is 1, but the
-  tables still give the series as `ok` (known issue 52).
+  tables still give the series as `ok` (known issue 52; changed in 1.3.1, entry 30).
 - A folder can hold files of both versions; the record in each file names its version.
 
 **What to do.** Keep `improc_manifest.json` and the `_superseded/` folder of `output_root` until the first re-run with
