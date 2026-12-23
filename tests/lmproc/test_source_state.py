@@ -9,6 +9,7 @@ What is tested:
     other files converted, the same with two worker processes; the whole file is converted by the next run;
   - an output that an earlier version made from the same incomplete file is moved to _superseded/; an output that was
     made from the whole file stays, with its record;
+  - convert.on_suspect_source: refuse refuses a file that ends in zeros, and leaves an accepted output as it is;
   - convert.on_incomplete_source: convert converts it with a WARNING and keeps the finding in the record; other values
     of the key are refused before anything starts; an end of zeros is a WARNING and no failure;
   - a re-run converts a series again when a source file was replaced (also an .ets file of a .vsi), and takes it as
@@ -68,7 +69,7 @@ class SourceCase(cj.JobsCase):
         self.day += 1
         os.utime(self.src(name), (1.9e9 + 86400 * self.day,) * 2)
 
-    def run_convert(self, name="out", n_jobs=1, policy=None, rows=None, reader=cj.worker_setup, **opts):
+    def run_convert(self, name="out", n_jobs=1, policy=None, suspect=None, rows=None, reader=cj.worker_setup, **opts):
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, rows or self.rows(root))
@@ -76,6 +77,8 @@ class SourceCase(cj.JobsCase):
         cfg = dict(core.CONVERT_CFG, output_root=root)
         if policy:
             cfg["convert"] = {"on_incomplete_source": policy}
+        if suspect:
+            cfg["convert"] = {"on_suspect_source": suspect}
         pv.start_run(None)
         with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
@@ -223,15 +226,16 @@ class TestIncompleteSource(SourceCase):
         r = self.record(root, "b_01")
         self.assertEqual((r["status"], r["source_check"]["outcome"]), ("ok", "incomplete"))
 
-    def test_other_values_of_the_key_are_refused_before_anything_starts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(core.template_cfg(tmp)["convert"]["on_incomplete_source"], "refuse")
-            c = core.template_cfg(tmp)
-            c["convert"]["on_incomplete_source"] = "ignore"
-            code, rs, err = core.run_main(["--config", core.write_cfg(tmp, c)])
-            self.assertEqual(code, 2)
-            self.assertIn("'convert.on_incomplete_source' is 'ignore'; valid values: refuse, convert", err)
-            rs.assert_not_called()
+    def test_other_values_of_the_keys_are_refused_before_anything_starts(self):
+        for key, default in (("on_incomplete_source", "refuse"), ("on_suspect_source", "convert")):
+            with tempfile.TemporaryDirectory() as tmp:
+                c = core.template_cfg(tmp)
+                self.assertEqual((c["convert"][key], cli.SOURCE_POLICIES[key]), (default, default))
+                c["convert"][key] = "ignore"
+                code, rs, err = core.run_main(["--config", core.write_cfg(tmp, c)])
+                self.assertEqual(code, 2)
+                self.assertIn(f"'convert.{key}' is 'ignore'; valid values: refuse, convert", err)
+                rs.assert_not_called()
 
     def test_an_end_of_zeros_is_a_warning_said_again_at_the_end(self):
         """The status of such a series is "ok", so the last lines of the step and a table name it, on every run."""
@@ -264,6 +268,77 @@ class TestIncompleteSource(SourceCase):
                              [("a", "complete", ""), ("b", "incomplete", "7")])
 
 
+class TestSuspectSource(SourceCase):
+    """convert.on_suspect_source: refuse. A file that ends in zeros is not converted, and an output that is accepted
+    stays."""
+
+    def setUp(self):
+        super().setUp()
+        self.put("b.czi", tc.pixels(500) + b"\0" * 9000)
+
+    def check_refused(self, n_jobs):
+        failed, logs, root = self.run_convert(n_jobs=n_jobs, suspect="refuse")
+        self.assertEqual(failed, 2, logs)
+        self.assertIn("ok 1, failed 2, already done 0", self.summary(logs))
+        said = self.lines(logs, "ERROR ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("the source file may be incomplete: the last 9,000 bytes of the file are zero", said[0])
+        self.assertIn("2 series not converted.", said[0])
+        self.assertIn("convert it once with convert.on_suspect_source: convert", said[0])
+        look = self.lines(logs, "convert: LOOK AT")
+        self.assertEqual(len(look), 1, logs)
+        self.assertIn("so their series are not converted", look[0])
+        for base in ("b_01", "b_02"):
+            r = self.record(root, base)
+            self.assertEqual((r["status"], r["source_check"]["outcome"]), (cv.STATUS_REFUSED_SUSPECT, "ends in zeros"))
+            self.assertNotIn("output", r)
+            self.assertFalse(os.path.exists(self.tif(root, base)))
+
+    def test_refused_then_converted_once_and_kept(self):
+        self.check_refused(1)
+        failed, logs, root = self.run_convert()                       # looked at, found whole: converted once
+        self.assertEqual(failed, 0, logs)
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+        before = core.read_bytes(self.tif(root, "b_01"))
+        for opts in ({}, {"force": True}):                            # later runs leave the outputs, with --force too
+            failed, logs, _ = self.run_convert(suspect="refuse", **opts)
+            self.assertEqual((failed, self.lines(logs, "ERROR ")), (0, []), logs)
+            self.assertIn("ok 1, failed 0, already done 2" if opts else "ok 0, failed 0, already done 3", self.summary(logs))
+            self.assertEqual(core.read_bytes(self.tif(root, "b_01")), before)
+            self.assertEqual(self.record(root, "b_01")["status"], "ok")
+
+    def test_the_same_in_worker_processes(self):
+        self.check_refused(2)
+
+    def test_an_output_that_changed_is_set_aside(self):
+        _, _, root = self.run_convert()
+        with open(self.tif(root, "b_01"), "ab") as fh:
+            fh.write(b"x")
+        failed, logs, _ = self.run_convert(suspect="refuse")
+        self.assertEqual(failed, 1, logs)
+        said = self.lines(logs, f"SET ASIDE {FOLDER}/b_01: ")
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("this output is not the file that was verified", said[0])
+        self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_REFUSED_SUSPECT)
+        self.assertEqual(len(self.aside(root, "b_01")), 1)
+        self.assertEqual(self.record(root, "b_02")["status"], "ok")
+
+    def test_an_output_of_the_file_before_it_was_replaced_stays(self):
+        self.put("b.czi", self.whole["b.czi"])
+        _, _, root = self.run_convert()
+        before = core.read_bytes(self.tif(root, "b_01"))
+        self.put("b.czi", tc.pixels(500) + b"\0" * 9000)
+        failed, logs, _ = self.run_convert(suspect="refuse")
+        self.assertEqual(failed, 2, logs)
+        self.assertEqual(len([x for x in logs if x.startswith("2 output(s) of an earlier conversion")]), 1, logs)
+        self.assertEqual(core.read_bytes(self.tif(root, "b_01")), before)
+
+    def test_a_complete_file_is_not_concerned(self):
+        self.put("b.czi", self.whole["b.czi"])
+        failed, logs, _ = self.run_convert(suspect="refuse")
+        self.assertEqual((failed, self.lines(logs, "convert: LOOK AT")), (0, []), logs)
+
+
 class TestSecondDecoderThatCannotRead(SourceCase):
     def test_the_reason_is_in_the_log_and_the_series_passes(self):
         why = {"status": "not compared", "passed": None, "reason": "liffile cannot decode this image: cut", "exception": "cut"}
@@ -275,6 +350,17 @@ class TestSecondDecoderThatCannotRead(SourceCase):
             self.assertEqual((failed, len(said)), (0, n), logs)
             if n:
                 self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: not compared by the second decoder: {why['reason']}")
+
+    def test_a_warning_of_the_second_decoder_is_in_the_log_and_in_the_table(self):
+        """.ims: blocks that the file never stored are zeros for both readers, so the comparison passes."""
+        from lmproc import report as rp
+        got = {"status": "identical", "passed": True, "reason": "", "warning": "4 of the 90 blocks are not stored"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):
+            failed, logs, root = self.run_convert()
+        said = self.lines(logs, "WARNING ")
+        self.assertEqual((failed, len(said)), (0, 3), logs)
+        self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: 4 of the 90 blocks are not stored")
+        self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), got["warning"])
 
 
 class TestReplacedSource(SourceCase):
@@ -552,6 +638,8 @@ class TestReportColumns(unittest.TestCase):
                               source_check={"outcome": "incomplete", "reason": "cut", "warning": ""})
             core.write_record(rows[4], **ok)                                 # records of 1.3.0; "old" was looked at again
             core.write_record(rows[5], **ok)
+            for k in (0, 1, 2, 4, 5):                                        # only a series whose OME-TIFF is there
+                open(rows[k]["out_tif"], "wb").close()                       # counts as converted ok
             os.makedirs(cfg["work_dir"], exist_ok=True)
             cli.write_source_checks(os.path.join(cfg["work_dir"], "source_checks.csv"),
                                     [dict(path=rows[k]["path"], outcome="ends in zeros", reason="3", warning="zeros now")

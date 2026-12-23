@@ -38,8 +38,9 @@ Writes
   reports/qa_scale_bars.csv      every PNG on disk under each converted series' png/ folder and
                                  every analysis figure (PNG/PDF): has_bar, reason if none.
   reports/qa_series_status.csv   every catalogue series to convert (in the scope given): conversion status
-                                 (NOT_CONVERTED = no conversion record, the series was not run), analysis
-                                 status, reason for anything not 'ok'.
+                                 (NOT_CONVERTED = no conversion record, the series was not run;
+                                 RECORD_OF_ANOTHER_SOURCE = the record under the name is that of another source
+                                 file or series; UNREADABLE), analysis status, reason for anything not 'ok'.
   reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
                                  series_to_convert (in the scope), series_in_catalogue_to_convert and
                                  conversion_not_run.
@@ -54,7 +55,6 @@ Exit code 0 every series in the scope converted and analysed; 1 at least one is 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
-import glob
 import json
 import os
 import re
@@ -67,10 +67,6 @@ from improc import provenance as _prov
 
 PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms only|it is a plot|"
                      r"plot, not a micrograph|wavelength diagram|not directly comparable", re.I)
-
-
-def meta_dir(out_tif):
-    return os.path.join(os.path.dirname(os.path.dirname(out_tif)), "meta")
 
 
 def steps_to_run(absent) -> str:
@@ -122,6 +118,7 @@ def main(argv=None):
         print(f"qa_full_run: work_dir ({wd}) is inside the code repository; nothing is written there",
               file=sys.stderr)
         return 2
+    from lmproc.naming import files_by_base
     from lmproc.report import read_catalog_csv           # text columns stay text (all-digit names), as in the run
     rd = os.path.join(wd, "reports")
     # the tables of the steps that must have run; without one of them nothing can be checked (exit code 1)
@@ -215,8 +212,9 @@ def main(argv=None):
     qa = []
     bars = set(SB.png)
     miss = dict(zip(SBM.get("png", []), SBM.get("reason", [])))
+    pngs = {d: files_by_base(d, g.out_base, ".png") for d, g in T_all.groupby("out_png_dir")}
     for r in T.itertuples():
-        for p in glob.glob(os.path.join(r.out_png_dir, glob.escape(r.out_base) + "__*.png")):
+        for p in (os.path.join(r.out_png_dir, f) for f in pngs[r.out_png_dir].get(r.out_base, ())):
             qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=p in bars,
                            reason="" if p in bars else miss.get(p, "NOT IN scale_bars.csv / scale_bar_missing.csv")))
     for r in AI[AI.file.str.lower().str.endswith((".png", ".pdf"))].itertuples():
@@ -233,12 +231,12 @@ def main(argv=None):
 
     # ---- series status ----------------------------------------------------------
     from lmproc import analysis as an
+    from lmproc.convert import recorded_conversion
     acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     st = []
     an_done = set(AI.series)
     for r in T.itertuples():
-        cj = os.path.join(meta_dir(r.out_tif), r.out_base + ".conversion.json")
-        cs = json.load(open(cj, encoding="utf8")).get("status") if os.path.exists(cj) else "NOT_CONVERTED"
+        cs = recorded_conversion(r._asdict())[0] or "NOT_CONVERTED"
         # the folder lmproc.analysis writes to (analysis.output_root, else <session>/analysis)
         aj = os.path.join(an.analysis_dir(r._asdict(), acfg), r.out_base + "__analysis.json")
         ast = json.load(open(aj, encoding="utf8")).get("status") if os.path.exists(aj) else "NOT_ANALYSED"

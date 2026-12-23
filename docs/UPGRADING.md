@@ -5,11 +5,145 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 33).
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 43). These changes are not
+  released yet.
+- From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.3.1 to the next version
+
+Changes in LmProc only. No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default
+`convert`, which is what 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one
+more package, h5py** (entry 41).
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 35 | LmProc | [Files under an output name are used only for the series they were made from](#35-files-under-an-output-name-are-used-only-for-the-series-they-were-made-from) | 0 → 1 with `report` for such a series | | no PNG, figure or `ok` for another image |
+| 36 | LmProc `report` | [A series whose OME-TIFF is gone is not `ok`](#36-a-series-whose-ome-tiff-is-gone-is-not-ok) | 0 → 1 for such a series | | `OUTPUT_MISSING` where the tables said `ok` |
+| 37 | LmProc | [PNGs and analysis files that are not made again are moved](#37-pngs-and-analysis-files-that-are-not-made-again-are-moved) | | earlier files in `png/_superseded/`, `analysis/_superseded/` and `analysis_ALL/_superseded/` | a combined PDF without figures of an earlier image |
+| 38 | LmProc | [`--force` moves an output that is not accepted first](#38---force-moves-an-output-that-is-not-accepted-first) | | the output is in `_superseded/` earlier | failed in the tables, where they said `ok`, when the new conversion fails |
+| 39 | LmProc `render` | [Two channels of one name in a display group](#39-two-channels-of-one-name-in-a-display-group) | 0 → 1 for a member with another number of such channels | | other PNGs for the first of these channels |
+| 40 | LmProc `convert` | [Identifier of a source with two files of one name](#40-identifier-of-a-source-with-two-files-of-one-name) | | | other `conversion_id` and OME UUID, same planes |
+| 41 | LmProc `convert` | [Imaris `.ims`: a second decoder, a check for cut files, a new package](#41-imaris-ims-a-second-decoder-a-check-for-cut-files-a-new-package) | 0 → 1 for a wrong plane or a cut file | | a failed series where a plane was wrong |
+| 42 | LmProc `report` | [The methods paragraph names the versions of the conversions](#42-the-methods-paragraph-names-the-versions-of-the-conversions) | | | other versions in the text after an upgrade |
+| 43 | LmProc `analyse` | [`fit.source: ptu` requires a PTU export](#43-fitsource-ptu-requires-a-ptu-export) | | no `<base>__flim_fits.csv` without an export | no lifetimes where they came from another decay than the one asked for |
+
+### 35. Files under an output name are used only for the series they were made from
+
+**What changed.** Output names come from the folder, the date and the names in the file. After a change of the sources or
+of `sessions.csv`, a new catalogue can give a name to another source file or series. Until `convert` ran again, every other
+step of 1.3.1 and earlier took the OME-TIFF, the projections and the record under that name for the new series (known
+issue 58). Now a record counts only for the source file and series that it names.
+
+**What you see.** When `render`, `analyse` or `report` run in this state: no PNG and no figure for the series, the status
+`RECORD_OF_ANOTHER_SOURCE` in `conversion_log.csv`, `png_skipped.csv`, `analysis_skipped.csv` and `qa_series_status.csv`, the
+reason in the new column `status_reason` of `conversion_log.csv`, and exit code 1 from `report`. A record that cannot be read
+is `UNREADABLE` in these tables; `report` ended in a traceback before. An archive that was moved to another drive or folder,
+or that was converted on Windows and is read on Linux, is recognized as before.
+
+**What to do.** Run `convert`. **If you ever ran `--steps render`, `analyse` or `report` after a new `catalog` and without
+`convert`,** run all steps once more with this version before you use these PNGs, figures and tables: a wrong PNG cannot be
+told by its text, which names the new source.
+
+### 36. A series whose OME-TIFF is gone is not `ok`
+
+**What changed.** The tables of `report` take the status `ok` of a record only while the OME-TIFF is there.
+
+**What you see.** `OUTPUT_MISSING` in `conversion_log.csv` with the reason in `status_reason`, the series in
+`worked_up_images_not_ok.csv`, and exit code 1. This is also what you see when you moved the OME-TIFFs away on purpose.
+
+**What to do.** Put the file back, or run `convert`. A script that reads the column `status` has to count every value but `ok`
+as not converted.
+
+### 37. PNGs and analysis files that are not made again are moved
+
+**What changed.** Under the name of a series, only what the last `render` and the last `analyse` made stays in `png/` and
+`analysis/` (known issues 31 and 60). Before, a PNG of a channel that the image no longer has, of an image that is not
+verified any more, or on another range than its display group's stayed and looked like a current output; and an earlier
+figure went into the combined PDF of the new image.
+
+**What you see.** Lines such as `render: 3 earlier PNG(s) of these series moved to png/_superseded/`. A series whose analysis ends
+with an error has `<base>__analysis.json` with the status `FAILED`, and no new combined PDF. On Windows a PNG that another
+program holds open cannot be moved: a `WARNING` names it; an analysis file held open makes the analysis of the series fail
+with its name in the message. A PNG counts as one of the series only when its text says so (`OME-TIFF`), so a picture that
+you put there yourself stays. `python -m improc verify` does not report the moved files as missing.
+
+**What to do.** Nothing. A script that takes every PNG below `png/`, with its subfolders, has to leave out `_superseded/`.
+
+### 38. `--force` moves an output that is not accepted first
+
+**What changed.** `convert --force` looks at the present output as a run without `--force` does. An output that is not the
+image of this series, or not the file of its record, is moved to `_superseded/` before the new conversion, and the record
+`FAILED_NOT_CONVERTED` stands in until one passes (entry 30; known issue 59). A good output stays until the new one
+replaces it, as before.
+
+**What you see.** With `--force`, the line `NOT ACCEPTED AS DONE` for such an output. `--force` now reads each present output
+once for its SHA-256, which takes time for large files.
+
+**What to do.** Nothing.
+
+### 39. Two channels of one name in a display group
+
+**What changed.** The range of a channel in a display group is found by name, role and, new, by its number among the channels
+with that name and role in the order of the file (known issue 30). Up to 1.3.1 such channels all got the range of the last
+one.
+
+**What you see.** Other PNGs of the group, and other values in `display_ranges.csv`, when the reference has two channels with
+the same name and role. A member with another number of such channels than the reference is not rendered: its row in
+`png_skipped.csv` names the channel as `<name> (<role>) no. 2`, and the exit code is 1. A `fixed` range given by name still
+applies to every channel of that name.
+
+**What to do.** Render these groups again.
+
+### 40. Identifier of a source with two files of one name
+
+**What changed.** The conversion identifier and the OME UUID made from it count every companion file (known issue 29). A file
+name that occurs twice, such as `frame_t_0.ets` in two `stack` folders of a `.vsi`, is listed with its folder.
+
+**What you see.** Another `conversion_id` and OME UUID for these sources, and `source_sha256` in the embedded record with one
+entry per file. The identifiers of all other sources are those of 1.3.1, apart from the version in them (entry 33). Series
+that are done stay done.
+
+**What to do.** Nothing.
+
+### 41. Imaris `.ims`: a second decoder, a check for cut files, a new package
+
+**What changed.** `convert` decodes every plane of an `.ims` a second time with h5py, which shares no HDF5 code with
+Bio-Formats, and both must be equal, as for `.lif` and `.nd2`. An `.ims` that is shorter than its head says is refused like
+the files of entry 27. The environment files, the lock files and the pip extra `bioformats` have h5py 3.16.0.
+
+**What you see.** `second_decoder` = `identical` for an `.ims`, where it was `not compared`. A plane that differs fails the
+series (`tif/_failed/`, exit code 1). A part of an image that Imaris never stored is returned as zeros by both readers; a
+`WARNING` and the column `second_decoder_reason` then give the number of missing chunks. **In an environment without h5py**
+everything works as before, and `.ims` files are `not compared` with the reason `h5py is not installed`.
+
+**What to do.** Install the environment again, or add the one package to it: `python -m pip install h5py==3.16.0`. Series
+that are done are not compared again; `--force` does it.
+
+### 42. The methods paragraph names the versions of the conversions
+
+**What changed.** `METHODS_batch_conversion.md` takes the versions of ImProc, Bio-Formats, JPype, liffile, tifffile and
+imagecodecs from the records of the series that were converted, not from the run that writes the report (known issue 48).
+
+**What you see.** After an upgrade, the versions that made the files. When there are several, each with its number of series,
+for example `1.3.0 (12 series) and 1.3.1 (3 series)`. `summary.json` has them under the new key `versions_of_conversions`;
+`versions` stays that of the report.
+
+**What to do.** Run `--steps report` again for an archive that an earlier version converted, before you quote the text.
+
+### 43. `fit.source: ptu` requires a PTU export
+
+**What changed.** With `analysis.flim.fit.source: ptu` and without a PTU export that can be used, no decay is fitted and no
+phasor is made of the summed decay (known issue 23). Up to 1.3.1 the decay that LAS X stored was fitted instead, with exit
+code 0, and only the column `decay_source` said so.
+
+**What you see.** A row for each channel in `analysis_skipped.csv` with the reason, and no `<base>__flim_fits.csv`.
+
+**What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
+used `ptu` before, look at `decay_source` in the tables that you have.
 
 # From 1.3.0 to 1.3.1
 

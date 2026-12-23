@@ -75,7 +75,9 @@ are not masked.
 ## 3. Decay-curve fits (section B)
 
 **Histogram.** Source (`fit.source`): `auto` = a PTU export if one is found, else the whole-image decay stored by LAS
-X; `ptu` = require a PTU export; `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
+X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor is made of the summed decay, and each
+channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
+`lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
 streamed in row bands within `max_ram_gb`; `fit.z_mode` = `sum_all_z` sums the planes, `per_z` keeps one decay per
 plane. Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity

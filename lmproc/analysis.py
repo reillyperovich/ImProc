@@ -567,17 +567,15 @@ def input_identity(row: dict) -> dict:
     """What an analysis is derived from: OME-TIFF bytes + the plane SHA-256
     list recorded (and verified) at conversion, source file SHA-256 and an
     id = sha256('<source path>::<series>')."""
+    from .convert import recorded_conversion
     rp = os.path.join(meta_dir_of(row), row["out_base"] + ".conversion.json")
-    conv = {}
-    if os.path.exists(rp):
-        with open(rp, encoding="utf8") as fh:
-            conv = json.load(fh)
+    status, conv = recorded_conversion(row)
     ph = conv.get("plane_sha256") or []
     return {
         "ome_tiff": row["out_tif"],
         "ome_tiff_bytes": os.path.getsize(row["out_tif"]) if os.path.exists(row["out_tif"]) else None,
         "conversion_json": rp if conv else None,
-        "conversion_status": conv.get("status"),
+        "conversion_status": status,
         "plane_sha256_digest": sha256_text("".join(ph)) if ph else None,
         "n_planes_hashed": len(ph),
         "source": row.get("path"), "source_series": int(row.get("series", 0)),
@@ -598,6 +596,55 @@ def already_analysed(row: dict, acfg: dict) -> bool:
                 and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"])
     except Exception:
         return False
+
+
+PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or table of the analysis is written as
+
+
+def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
+    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the outputs that
+    <base>__analysis.json lists, each with the files of the same stem beside it (a figure is listed once and written as
+    .png, .pdf, .csv and .json), then that file; with `combined` the combined PDF too. The new run writes its own files
+    under the same names, but a figure of a channel that the image no longer has would stay beside them and go into the
+    combined PDF (lmproc/combine.py takes every <base>__*.pdf), and after an error the earlier "ok" would stay too
+    (KNOWN_ISSUES 60). Returns (number moved, [names that could not be moved])."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    from .convert import move_aside
+    folder, base = analysis_dir(row, acfg), row["out_base"]
+    record = os.path.join(folder, base + "__analysis.json")
+    try:
+        with open(record, encoding="utf8") as fh:
+            names = [os.path.basename(str(f).replace("\\", "/")) for f in json.load(fh).get("outputs") or []]
+    except (OSError, ValueError, TypeError, AttributeError):
+        names = []
+    stems = dict.fromkeys(os.path.splitext(f)[0] for f in names if f.startswith(base + "__"))
+    paths = [os.path.join(folder, stem + ext) for stem in stems for ext in PRODUCT_EXTS] + [record]
+    if combined:
+        paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
+                                  base + ALL_SUFFIX))
+    n, held = 0, []
+    for p in paths:
+        try:
+            n += move_aside(p) is not None
+        except OSError:                           # on Windows, a file that another program holds open
+            held.append(os.path.basename(p))
+    return n, held
+
+
+def write_failure(row: dict, acfg: dict, error: str, versions: dict) -> None:
+    """<base>__analysis.json of a series whose analysis ended with an error: status "FAILED", so that no combined PDF is
+    made of the files that were written before the error, and the next run analyses the series again. It lists what lies
+    under the name of the series now, so that the next run moves those files aside first."""
+    from .naming import files_by_base
+    out_dir, base = analysis_dir(row, acfg), row["out_base"]
+    os.makedirs(out_dir, exist_ok=True)
+    meta, end = meta_dir_of(row), ".conversion.json"
+    bases = [f[:-len(end)] for f in os.listdir(meta) if f.endswith(end)] if os.path.isdir(meta) else []
+    there = [f for ext in PRODUCT_EXTS for f in files_by_base(out_dir, [*bases, base], ext).get(base, ())
+             if f != base + "__analysis.json"]
+    write_json(dict(status="FAILED", series=base, out_folder=row.get("out_folder"), errors=[error], n_outputs=len(there),
+                    outputs=[os.path.join(out_dir, f) for f in there], software=versions),
+               os.path.join(out_dir, base + "__analysis.json"))
 
 
 def load_projection(row: dict, st: OmeStack, mode: str):
@@ -630,16 +677,17 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     base = row["out_base"]
     out_dir = analysis_dir(row, acfg)
     os.makedirs(out_dir, exist_ok=True)
+    held = set_aside_products(row, acfg)[1]
+    if held:                                      # as when a file cannot be replaced: the series fails, nothing is mixed
+        raise OSError(f"files of an earlier analysis could not be moved to _superseded/ (open in another program?): "
+                      f"{', '.join(held)}"[:400])
     idx, skipped, missing = [], [], []
     errors = []                                   # track failures: the series is not 'ok' (see docstring)
     chans = _json_cell(row.get("channels"), [])
-    try:                                          # channels as written at conversion (e.g. CSMIP
-        with open(os.path.join(meta_dir_of(row), base + ".conversion.json"), encoding="utf8") as fh:
-            _cc = json.load(fh).get("channels")    # names inherited by lmproc/csmip.py)
-        if isinstance(_cc, list) and len(_cc) == len(chans):
-            chans = _cc
-    except (OSError, ValueError):
-        pass
+    from .convert import recorded_conversion
+    _cc = recorded_conversion(row)[1].get("channels")      # channels as written at conversion (e.g. CSMIP names
+    if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
+        chans = _cc
     ident = input_identity(row)
     # no creation time in the side files (since 1.2.0): they are data outputs, identical between runs; the time of
     # the run is in the run manifest (improc_manifest.json, "run")

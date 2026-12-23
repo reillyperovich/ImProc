@@ -116,10 +116,6 @@ def parent_mip_from_ome(path: str, plane_zct: list, size_c: int) -> np.ndarray:
     return mip
 
 
-def _meta_dir(out_tif: str) -> str:
-    return os.path.join(os.path.dirname(os.path.dirname(out_tif)), "meta")
-
-
 def inherit_names(row: dict, info: dict, read_csmip_plane, chans: list, cfg: dict) -> tuple[list, dict | None]:
     """Apply the rule to one catalogue row about to be converted.
     read_csmip_plane(c) -> 2-D array of CSMIP channel c (z = 0, t = 0).
@@ -152,14 +148,16 @@ def inherit_names(row: dict, info: dict, read_csmip_plane, chans: list, cfg: dic
         return chans, rec
     p = parents[0]
     rec["parent_series"], rec["parent_out_base"] = p.get("series"), p.get("out_base")
-    cj = os.path.join(_meta_dir(p["out_tif"]), p["out_base"] + ".conversion.json")
-    if not (os.path.exists(cj) and os.path.exists(p["out_tif"])):
+    from .convert import STATUS_RECORD_OF_ANOTHER, recorded_conversion
+    status, pj = recorded_conversion(p)
+    if status is None or not os.path.exists(p["out_tif"]):
         rec["reason"] = "parent not converted (no verified OME-TIFF / conversion.json)"
         return chans, rec
-    with open(cj, encoding="utf8") as fh:
-        pj = json.load(fh)
-    if pj.get("status") != "ok":
-        rec["reason"] = f"parent conversion status {pj.get('status')!r}"
+    if status == STATUS_RECORD_OF_ANOTHER:
+        rec["reason"] = "the output under the name of the parent was made from another source file or series"
+        return chans, rec
+    if status != "ok":
+        rec["reason"] = f"parent conversion status {status!r}"
         return chans, rec
     pinfo = pj["series_info"]
     if info["rgb_channel_count"] != 1 or pinfo.get("rgb_channel_count") != 1:
@@ -196,7 +194,7 @@ def inherit_names(row: dict, info: dict, read_csmip_plane, chans: list, cfg: dic
 
 def attach_parents(todo, series):
     """Return `todo` with column `_csmip_parents` (JSON list of the converted parent
-    series of each cs_projection row: path, series, out_base, out_tif) and the
+    series of each cs_projection row: path, series, out_base, out_tif, rel) and the
     cs_projection rows moved to the end (stable), so that every parent is
     converted - and its MIP available - before its projection."""
     import pandas as pd
@@ -211,7 +209,8 @@ def attach_parents(todo, series):
             continue
         g = by_path.get(rp)
         vals.append(json.dumps([] if g is None else [
-            dict(path=x.path, series=int(x.series), out_base=x.out_base, out_tif=x.out_tif)
+            dict(path=x.path, series=int(x.series), out_base=x.out_base, out_tif=x.out_tif,
+                 rel=x.rel if isinstance(getattr(x, "rel", None), str) else "")
             for x in g.itertuples()]))
     todo["_csmip_parents"] = vals
     last = (todo.get("file_class", pd.Series("", index=todo.index)) == "cs_projection").to_numpy()

@@ -13,3 +13,8 @@ RUNNING.md	absolute path	476cd555b7a17b243c01936d912a86d80344fd2b8c112ae3432c91d
 docs/INSTALL.md	absolute path	c21fb3a164dfcb0f0f45242e8fb3ebb761104fc26797a2c2a8572c48f3746696
 # the address of the throwaway commits that a test makes in its own temporary git repository
 tests/tools/test_paper_evidence.py	e-mail address	6001797f6da55841bf15d43b6d61371c4a333530d64b9c30b02c428d2613531e
+# invented Windows paths in tests of names that must not depend on the drive or the platform
+tests/improc/test_run_record.py	absolute path	2c9327d241d2354dc93906ea89961d51cf7a2e251b764d8fe69299ab38f6835b
+tests/lmproc/test_names_and_leftovers.py	absolute path	3fbf602369feb14d3e8b4d7893bf04224941e3d5ff7126e512eee6e8613c4a4c
+tests/lmproc/test_names_and_leftovers.py	absolute path	8e758d18b11c2662df53cdc0ba9b1ed1e7797324ef5fb0e1623689c1e0a45459
+tests/lmproc/test_names_and_leftovers.py	absolute path	bd56c6304c82a883bb70668eb59e28119e2d404cfc07c6f131dc0fccf7d5fdd2

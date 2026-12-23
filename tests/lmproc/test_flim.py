@@ -439,5 +439,71 @@ class TestFlim(unittest.TestCase):
         self.assertIn("PTU", F.own_fit_skip_reason(None, 0, "LMSRAW", "fit.source = 'ptu' but no PTU export found"))
 
 
+class TestPtuRequired(unittest.TestCase):
+    """`fit.source: ptu` requires a PTU export (known issue 23): the whole of `analyse_lif_flim`, on a stand-in for the
+    .lif that holds one photon-counting channel and the decay histogram that LAS X stores in the XML."""
+
+    def _run(self, source, folder, search_dirs=()):
+        """Run analyse_lif_flim with this `fit.source`; the records, and the rows of the summary."""
+        import json
+        from unittest import mock
+
+        import liffile
+
+        counts = simulate([2.0e-9], [1.0], n=200_000)
+        xml = ET.fromstring(
+            "<Element><Data><SingleMoleculeDetection><Dataset><FlimData><LifetimeDecays>"
+            "<NumberChannels>1</NumberChannels><LifetimeDecays><Channel>0</Channel><StackPlaneIndex>-1</StackPlaneIndex>"
+            f"<RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep>"
+            f"<Period>{T}</Period><RawDataFrequency>{' '.join(str(int(v)) for v in counts)}</RawDataFrequency>"
+            "</LifetimeDecays></LifetimeDecays></FlimData></Dataset></SingleMoleculeDetection></Data></Element>")
+
+        class Acquisition(liffile.LifFlimImage):
+            """One raw FLIM acquisition with what analyse_lif_flim reads of it, and nothing else."""
+            def __init__(self):             # no .lif behind it
+                pass
+            path, name, xml_element, tcspc_resolution = "scan/FLIM", "FLIM", xml, STEP
+            attrs = {"RawData": {"LaserPulseFrequency": FREQ, "Format": "LMSRAW", "VoxelSizeX": 1e-7, "Sequence": {
+                "SequenceItem": {"Detectors": {"Detectors": {"Name": "HyD 1", "Identifier": "1"}}}}}}
+
+        lif = mock.Mock(images=[Acquisition()], xml_element=xml)
+        source_file = os.path.join(folder, "a.lif")
+        open(source_file, "wb").close()
+        cfg = {"flim": {"fit": {"source": source, "models": [1], "tail_models": [1], "irf_models": ["gaussian"],
+                                "n_workers": 1}, "ptu": {"search_dirs": list(search_dirs)}}}
+        with mock.patch.object(F, "_open_lif", return_value=lif), \
+                mock.patch.object(F, "_image_tree", return_value=({}, lambda element: None)):
+            records = F.analyse_lif_flim(source_file, "scan/FLIM", folder, "a", cfg, 0.1)
+        with open(os.path.join(folder, "a__flim_summary.json"), encoding="utf-8") as fh:
+            return records, json.load(fh)
+
+    def test_without_an_export_nothing_is_fitted_and_the_channel_is_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            records, summary = self._run("ptu", d)
+            self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
+            skipped = [r for r in records if r.get("skipped")]
+            self.assertEqual([(r["kind"], r["channel"]) for r in skipped], [("flim_decay_fit+phasor", 1)])
+            self.assertIn("requires a PTU export", skipped[0]["skipped"])
+            self.assertIn("no PTU export found in ptu.search_dirs", skipped[0]["skipped"])
+            self.assertNotIn("fit", summary["channels"]["0"])
+
+    def test_an_export_that_cannot_be_used_is_no_export(self):
+        with tempfile.TemporaryDirectory() as d:
+            name = F.settings({})["ptu"]["name_pattern"].format(image_path_safe="scan_FLIM", lif_stem="a")
+            with open(os.path.join(d, name), "wb") as fh:
+                fh.write(b"not a PTU file")
+            records, _ = self._run("ptu", d, search_dirs=[d])
+            self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
+            self.assertIn("could not be used", [r for r in records if r.get("skipped")][0]["skipped"])
+
+    def test_auto_and_the_stored_decay_are_fitted_as_before(self):
+        for source in ("auto", "lasx_stored_decay"):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as d:
+                records, summary = self._run(source, d)
+                self.assertEqual([r for r in records if r.get("skipped")], [])
+                self.assertTrue(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
+                self.assertAlmostEqual(summary["channels"]["0"]["fit"]["tau1_ns"], 2.0, delta=0.05)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

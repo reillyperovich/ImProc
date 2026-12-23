@@ -85,6 +85,7 @@ import threading
 import time
 import uuid
 import zlib
+from collections import Counter
 from pathlib import Path
 
 from improc import __version__
@@ -410,13 +411,25 @@ def run_record(config=None) -> dict:
     return {k: rec[k] for k in RUN_KEYS}
 
 
+def source_names(paths) -> dict:
+    """{path: name} under which the files of one source are listed: the file name, and for a file name that occurs more
+    than once (the frame_t_0.ets of each stack folder of a .vsi) the path from the folder that all the files share, with
+    "/". No two files get the same name, and the names do not depend on where the source is kept. The names are again
+    their own names."""
+    parts = {p: str(p).replace("\\", "/").split("/") for p in paths}
+    times = Counter(v[-1] for v in parts.values())
+    shared = len(os.path.commonprefix([v[:-1] for v in parts.values()])) if parts else 0      # element by element
+    return {p: v[-1] if times[v[-1]] == 1 else "/".join(v[shared:]) for p, v in parts.items()}
+
+
 def conversion_id(source_sha256, series, version: str = __version__) -> str:
     """Identifier of one conversion: SHA-256 (hex) of the canonical JSON of the source's SHA-256, the series
-    and the tool version. source_sha256: one hex digest, or a mapping file name -> digest for a source made of
-    several files (keys sorted; only the digests and the file names enter, never a folder). The same source,
-    series and version always give the same identifier, on any machine and in any folder."""
+    and the tool version. source_sha256: one hex digest, or a mapping file -> digest for a source made of several
+    files (sorted; the digests enter, and the names of source_names(): never the folder that holds the source). The
+    same source, series and version always give the same identifier, on any machine and in any folder."""
     if isinstance(source_sha256, dict):
-        src = sorted((os.path.basename(str(k)), str(v)) for k, v in source_sha256.items())
+        names = source_names(source_sha256)
+        src = sorted((names[k], str(v)) for k, v in source_sha256.items())
     else:
         src = str(source_sha256)
     text = json.dumps({"source_sha256": src, "series": int(series), "version": str(version)},

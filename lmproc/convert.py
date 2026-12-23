@@ -106,8 +106,9 @@ import uuid
 import numpy as np
 
 from .bf import Source, bf_version, start_jvm
+from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
-from improc.provenance import conversion_id, conversion_uuid, savez   # identical bytes between runs
+from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
@@ -473,6 +474,8 @@ def _read_plane(src, *a):
 STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 # ... because its source file is incomplete (lmproc/complete.py; write_refusal_record)
 STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
+# ... because its source file can be incomplete, and convert.on_suspect_source is "refuse"
+STATUS_REFUSED_SUSPECT = "REFUSED_SUSPECT_SOURCE"
 # ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
 # (write_not_accepted_record)
 STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
@@ -554,12 +557,50 @@ def is_of_another_series(row: dict) -> bool:
         return False
 
 
-def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool) -> str:
-    """Record that a series was not converted because its source file is incomplete; return what became of an earlier
-    output: "none" (there was none), "set aside", "held" (it could not be moved and is still under its name) or "kept".
+# What the steps after `convert` say of a series whose record cannot be used (recorded_conversion); no record holds them.
+STATUS_RECORD_OF_ANOTHER = "RECORD_OF_ANOTHER_SOURCE"
+STATUS_RECORD_UNREADABLE = "UNREADABLE"
 
-    set_aside: the output was made from this same incomplete file, so it can hold wrong planes, or it is the image of
-    another source file or series. It is moved to
+
+def names_another_series(row: dict, record: dict) -> bool:
+    """Whether a conversion record names another source file or another series than this catalogue row. A record that
+    names no source, or a row without a path, is no evidence for that."""
+    if record.get("source") is None or not (row.get("path") or row.get("rel")):
+        return False
+    return not _same_source(record["source"], row) or (record.get("source_series") is not None
+                                                       and record["source_series"] != int(row["series"]))
+
+
+def recorded_conversion(row: dict) -> tuple:
+    """(status, record) of the conversion of this series, for every step that reads what `convert` left:
+    (None, {})                      no record: the series was not converted;
+    (the status of the record, it)  the record is that of this source file and series;
+    (STATUS_RECORD_OF_ANOTHER, {})  the record under the name is that of another source file or series: a new catalogue
+                                    gave the name to this one, and `convert` has not run since. What lies in tif/, meta/
+                                    and png/ under the name shows the other image, so none of it may be used for this
+                                    series, whatever its status is (KNOWN_ISSUES 58);
+    (STATUS_RECORD_UNREADABLE, {})  the record cannot be read."""
+    path = lp(record_path(row))
+    if not os.path.exists(path):
+        return None, {}
+    try:
+        with open(path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        if names_another_series(row, rec):
+            return STATUS_RECORD_OF_ANOTHER, {}
+        return rec.get("status"), rec
+    except (OSError, ValueError, TypeError, AttributeError):
+        return STATUS_RECORD_UNREADABLE, {}
+
+
+def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool,
+                         status: str = STATUS_REFUSED_SOURCE) -> str:
+    """Record that a series was not converted because its source file is incomplete (or can be: STATUS_REFUSED_SUSPECT);
+    return what became of an earlier output: "none" (there was none), "set aside", "held" (it could not be moved and is
+    still under its name) or "kept".
+
+    set_aside: the output was made from this same incomplete file, so it can hold wrong planes, or it is not the file
+    that was verified, or it is the image of another source file or series. It is moved to
     _superseded/ like every replaced file and the record says why. Otherwise an earlier output stays with its
     record, untouched: it was made from another state of the source file, which may have been complete."""
     had = has_output(row)
@@ -570,7 +611,7 @@ def write_refusal_record(row: dict, reason: str, source_check: dict, versions: d
         moved = move_aside(row["out_tif"]) if had else None
     except OSError as e:                          # on Windows, a file that another program holds open
         held = f"{e!r}"[:300]
-    _write_no_output_record(row, STATUS_REFUSED_SOURCE, reason, versions, source_check=source_check,
+    _write_no_output_record(row, status, reason, versions, source_check=source_check,
                             **({"output_set_aside": moved} if moved else {}),
                             **({"output_not_moved": held} if held else {}))
     return "held" if held else "set aside" if had else "none"
@@ -637,7 +678,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # Conversion identifier: the same source files, series and version give the same id, in any run and
     # folder. The source's own SHA-256 when the caller passes none (direct calls; the command line always does).
     if source_hashes:
-        src_sha = {os.path.basename(k): v for k, v in source_hashes.items()}
+        names = source_names(source_hashes)               # two files of one name in two folders: both are listed
+        src_sha = {names[k]: v for k, v in source_hashes.items()}
     else:
         src_sha = {os.path.basename(row["path"]): file_sha256(row["path"])} if os.path.isfile(row["path"]) else {}
     conv_id = conversion_id(src_sha, s)
@@ -769,8 +811,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         ver["bioformats_readback"] = ver_bf
         ver["ome_xml_schema_valid"] = xml_valid
         ver["ome_xml_write_check"] = write_check
-        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; lmproc/verify.py): every plane must give
-        # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
+        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py): every
+        # plane must give the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
         # recorded as "not compared" with the reason; that neither passes nor fails. A disagreement fails the
         # conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
@@ -844,14 +886,14 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
 def _same_source(recorded, row: dict) -> bool:
     """True when a conversion record names the source file of this catalogue row. With the row's path relative
     to its source root (`rel`) the comparison is on that relative path, so an archive that was moved to another
-    drive or folder is not converted again; without it, on the full path. Case and separators as the platform
-    compares paths."""
-    norm = lambda p: os.path.normcase(os.path.normpath(str(p)))
+    drive or folder is not converted again; without it, on the full path. Case as the platform compares paths; the
+    separators / and \\ are the same, so a record that was written on Windows is recognized on Linux."""
+    norm = lambda p: os.path.normcase(os.path.normpath(str(p))).replace("\\", "/")
     rec = norm(recorded)
     rel = row.get("rel")
     if isinstance(rel, str) and rel.strip():
         tail = norm(rel)
-        return rec == tail or rec.endswith(os.sep + tail)
+        return rec == tail or rec.endswith("/" + tail)
     return rec == norm(row.get("path"))
 
 
@@ -956,9 +998,6 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     try:
         with open(rp, encoding="utf8") as fh:
             r = json.load(fh)
-        if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
-            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
-            return False, "converted before the channel-name rule of cellSens projections"
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
             # an "ok" record under this output name is the conversion of another series: the output is not the
             # image of this one, and the command line moves it aside before it converts (RESUME_OTHER_SERIES)
@@ -966,6 +1005,9 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
                 return False, (f"{RESUME_OTHER_SERIES}: it is the conversion of series {r.get('source_series')} of "
                                f"{r.get('source')}")
             return False, f"the record has status {r.get('status')!r} and belongs to a different source or series"
+        if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
+            # converted before the CSMIP channel-name rule (lmproc/csmip.py)
+            return False, "converted before the channel-name rule of cellSens projections"
         if r.get("status") != "ok":
             return False, f"the record has status {r.get('status')!r}"
         size = os.path.getsize(row["out_tif"])
@@ -1056,8 +1098,8 @@ RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-25
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
-# is "not compared" passes when every other check passes: the second decode exists for .lif and .nd2 only, and
-# can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
+# is "not compared" passes when every other check passes: the second decode exists for .lif, .nd2 and .ims only,
+# and can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
 SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
 SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
 

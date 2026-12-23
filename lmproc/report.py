@@ -32,13 +32,13 @@ Written to <work_dir>/reports/:
     sessions_status.csv       sessions.csv rows; unconfirmed ones = TODO
     access_denied.csv         source folders that could not be read
     metadata_corrections.csv  every OME field filled or corrected, per series
-    summary.json              counts, bytes, versions
+    summary.json              counts, bytes, versions (of this run, and of the
+                              conversions: versions_of_conversions)
     METHODS_batch_conversion.md  methods paragraph generated from the above; it
                               does not name the microscope (a TODO line asks for it)
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 from collections import Counter
@@ -47,21 +47,33 @@ import pandas as pd
 
 from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
-from .convert import SECOND_DECODE_NOT_RECORDED, second_decode_status
+from .convert import (SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
+                      recorded_conversion, second_decode_status)
+
+
+# Statuses of the tables for a series whose record says "ok" or cannot be used; no record holds them. The third is
+# lmproc.convert.STATUS_RECORD_UNREADABLE.
+STATUS_OUTPUT_MISSING = "OUTPUT_MISSING"
+_WHY = {
+    STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, and this one is not "
+                              "converted yet: run convert",
+    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert, or put the file back",
+    STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
+}
 
 
 def _load_reports(series: pd.DataFrame) -> list[dict]:
+    """The conversion record of every series to convert, with its catalogue row under "_row". A record is used only for
+    the series that it names (lmproc.convert.recorded_conversion), and an "ok" only while the OME-TIFF is there: for
+    every other series the status says what is wrong and no value of the record gets into a table."""
     out = []
     for r in series[series.action == "convert"].itertuples():
-        meta_dir = os.path.join(os.path.dirname(os.path.dirname(r.out_tif)), "meta")
-        p = os.path.join(meta_dir, r.out_base + ".conversion.json")
-        if os.path.exists(nm.lp(p)):
-            with open(nm.lp(p), encoding="utf8") as fh:
-                d = json.load(fh)
-            d["_row"] = r._asdict()
-            out.append(d)
-        else:
-            out.append({"status": "NOT_RUN", "_row": r._asdict()})
+        row = r._asdict()
+        status, rec = recorded_conversion(row)
+        if status == "ok" and not os.path.exists(nm.lp(row["out_tif"])):
+            status, rec = STATUS_OUTPUT_MISSING, {}
+        out.append({**rec, "status": status or "NOT_RUN", **({"reason": _WHY[status]} if status in _WHY else {}),
+                    "_row": row})
     return out
 
 
@@ -169,6 +181,12 @@ def _pixel_size_check_columns(chk) -> dict:
     return out
 
 
+def _second_decoder_note(record: dict) -> str:
+    """Why the second decoder did not compare the series, or what it noticed in a series that it found equal."""
+    rec = (record.get("verification") or {}).get("second_decoder") or {}
+    return rec.get("reason") or rec.get("warning") or ""
+
+
 def source_checks(wd: str) -> dict:
     """{path: row} of <work_dir>/source_checks.csv: what the last `convert` found for each source file; {} without it."""
     fp = os.path.join(wd, "source_checks.csv")
@@ -186,6 +204,9 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     reps = _load_reports(series)
     checks = source_checks(wd)
 
+    conv = series[series.action == "convert"]
+    pngs = {d: nm.files_by_base(d, g.out_base, ".png") for d, g in conv.groupby("out_png_dir")}
+
     log_rows, wu, ch_rows, corr, csn = [], [], [], [], []
     for d in reps:
         r = d["_row"]
@@ -200,13 +221,13 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_tifffile=str(v.get("checks", {}).get("planes_identical", "")),
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
-            second_decoder="" if d["status"] == "NOT_RUN" else second_decode_status(d),
-            second_decoder_reason=(v.get("second_decoder") or {}).get("reason", ""),
+            second_decoder="" if d["status"] == "NOT_RUN" or d["status"] in _WHY else second_decode_status(d),
+            second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
             source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
-            **_pixel_size_check_columns(v.get("pixel_size_check"))))
+            **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", "")))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
             chans = d["channels"]                 # as written at conversion (CSMIP names: lmproc/csmip.py)
@@ -242,7 +263,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
         px = px if px == px and px else enr.get("physical_size_x_um")
         pz = r.get("physical_size_z_um")
-        n_png = len(glob.glob(os.path.join(nm.lp(r["out_png_dir"]), glob.escape(r["out_base"]) + "__*.png")))
+        n_png = len(pngs[r["out_png_dir"]].get(r["out_base"], ()))
         wu.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], file_class=r["file_class"],
             acquisition_date=r["acq_local_date"], date_source=r["date_source"],
@@ -328,7 +349,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "uncompressed_GB": round(log_df.uncompressed_MB.sum() / 1e3, 2),
         "png_files": int(wu_df.n_png.sum()),
         "csmip_channel_names": {k: int(v) for k, v in pd.Series([x["status"] for x in csn], dtype=object).value_counts().items()},
-        "versions": versions, "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
+        "versions": versions, "versions_of_conversions": _conversion_versions(reps),
+        "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
     }
     with open(os.path.join(rd, "summary.json"), "w", encoding="utf8") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -362,8 +384,33 @@ def _source_formats(rows: list[dict]) -> dict:
     return dict(sorted(Counter(ext for ext, _ in files).items()))
 
 
+# The versions that made the OME-TIFFs. A report can be written by a later version than the conversions (KNOWN_ISSUES 48).
+CONVERSION_VERSIONS = ("lmproc", "git_commit", "bioformats", "jpype", "liffile", "tifffile", "imagecodecs")
+
+
+def _conversion_versions(reps: list[dict]) -> dict:
+    """{program: {version: number of series}} of the series converted ok, from their conversion records."""
+    out = {}
+    for k in CONVERSION_VERSIONS:
+        n = Counter(str((d.get("versions") or {}).get(k) or "not recorded") for d in reps if d["status"] == "ok")
+        out[k] = dict(sorted(n.items()))
+    return out
+
+
+def _version_text(found: dict, of_this_run) -> str:
+    """The version for the methods paragraph; several versions each with its number of series; without any series
+    converted ok, that of this run."""
+    if not found:
+        return str(of_this_run)
+    if len(found) == 1:
+        return next(iter(found))
+    each = [f"{v} ({n} series)" for v, n in found.items()]
+    return ", ".join(each[:-1]) + " and " + each[-1]
+
+
 def methods_text(s: dict, cfg: dict) -> str:
-    v = s["versions"]
+    v = {**s["versions"], **{k: _version_text((s.get("versions_of_conversions") or {}).get(k), s["versions"].get(k))
+                             for k in CONVERSION_VERSIONS}}
     fc = s["file_classes"]
     t, r = cfg["tiff"], cfg["render"]
     from .scalebar import settings as _sbs

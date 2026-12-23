@@ -570,6 +570,29 @@ class TestFailedReconversion(unittest.TestCase):
             self.assertEqual(read_bytes(os.path.join(sup, kept[0])), good)
 
 
+class TestTwoSourceFilesOfOneName(unittest.TestCase):
+    """Known issue 29: a .vsi with several stack folders has one frame_t_0.ets in each. The record in the OME-TIFF lists
+    every file, and a change in any of them changes the conversion identifier."""
+
+    def test_both_files_are_listed_and_both_count(self):
+        ids = []
+        for digest in ("d" * 64, "e" * 64):
+            with tempfile.TemporaryDirectory() as tmp:
+                used = {os.path.join(tmp, "img.vsi"): "a" * 64,
+                        os.path.join(tmp, "_img_", "stack1", "frame_t_0.ets"): digest,
+                        os.path.join(tmp, "_img_", "stack2", "frame_t_0.ets"): "f" * 64}
+                row = two_channel_row(tmp)
+                with bioformats_replaced(True) as cv:
+                    rep = cv.convert_series(FakeVendorSource(), row, CONVERT_CFG, used, VERSIONS)
+                    embedded = cv.enrich_metadata.call_args[0][4]            # the record that goes into the OME-TIFF
+                self.assertEqual(rep["status"], "ok")
+                self.assertEqual(rep["source_used_files_sha256"], used)
+                self.assertEqual(embedded["source_sha256"], {
+                    "img.vsi": "a" * 64, "_img_/stack1/frame_t_0.ets": digest, "_img_/stack2/frame_t_0.ets": "f" * 64})
+                ids.append(rep["conversion_id"])
+        self.assertNotEqual(*ids)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 class TestResumeChecksTheOutput(unittest.TestCase):
     """A re-run takes a series as done only while its output is the file that was verified: same size AND same
@@ -1498,6 +1521,7 @@ class TestReport(unittest.TestCase):
                 rows.append(r)
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
+            open(rows[0]["out_tif"], "wb").close()             # only a series whose OME-TIFF is there counts as ok
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
@@ -1527,6 +1551,48 @@ class TestReport(unittest.TestCase):
             clean = " ".join(rp.methods_text(dict(s, series_failed=0, series_not_run=0), cfg).split())
             self.assertNotIn("failed verification and", clean)
 
+    def test_the_versions_are_those_of_the_conversions(self):
+        """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""
+        from lmproc import report as rp
+        now = {"lmproc": "9.9.9", "git_commit": "c" * 40, "bioformats": "8.9.9", "jpype": "1.9", "liffile": "2099.9.9",
+               "tifffile": "2099.1.1", "imagecodecs": "2099.2.2", "pillow": "99.0"}
+        old = dict(now, lmproc="1.2.0", git_commit="a" * 40, bioformats="8.0.0", tifffile="2026.1.1")
+
+        def text_of(made, statuses=("ok", "ok", "ok")):
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg = template_cfg(tmp)
+                wd, rows = cfg["work_dir"], []
+                for i, (v, st) in enumerate(zip(made, statuses)):
+                    r = converted_row(cfg["output_root"], base=f"img_{i}", path=os.path.join("R", "s", "a.lif"), series=i)
+                    r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                             physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                             date_source="metadata", rel="s/a.lif", root="R", session="s", construct_window="",
+                             naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                             pixel_type="uint16", ext=".lif", series_class="raw")
+                    write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
+                                 **({} if v is None else {"versions": v}))
+                    open(r["out_tif"], "wb").close()
+                    rows.append(r)
+                write_catalog(wd, rows)
+                pd.DataFrame([dict(path=rows[0]["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                                   converted_copy="")]).to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
+                s = rp.build_reports(cfg, now, log=lambda *x: None)
+                with open(os.path.join(wd, "reports", "METHODS_batch_conversion.md"), encoding="utf8") as fh:
+                    return s, " ".join(fh.read().split())
+        s, text = text_of((old, old, old))
+        self.assertIn(f"(ImProc `lmproc` 1.2.0, git {'a' * 40})", text)
+        self.assertIn("Files were read with Bio-Formats 8.0.0 (", text)
+        self.assertIn("by tifffile 2026.1.1 with", text)
+        self.assertNotIn("9.9.9)", text)
+        self.assertIn("Pillow 99.0", text)                                   # the PNGs are those of this run
+        self.assertEqual((s["versions"]["lmproc"], s["versions_of_conversions"]["lmproc"]), ("9.9.9", {"1.2.0": 3}))
+        s, text = text_of((old, now, None))                                  # a series each; one record without versions
+        self.assertIn("`lmproc` 1.2.0 (1 series), 9.9.9 (1 series) and not recorded (1 series), git", text)
+        s, text = text_of((old, now, now), ("FAILED_VERIFICATION", "ok", "ok"))          # only what was converted ok
+        self.assertEqual(s["versions_of_conversions"]["bioformats"], {"8.9.9": 2})
+        s, text = text_of((old,), ("FAILED_VERIFICATION",))                  # nothing converted: the versions of this run
+        self.assertIn("(ImProc `lmproc` 9.9.9,", text)
+
     def test_no_microscope_is_named(self):
         """Known issue 47: the texts name the format of the source files and never a microscope model."""
         from lmproc import report as rp
@@ -1543,6 +1609,8 @@ class TestReport(unittest.TestCase):
                          size_t=1, pixel_type="uint16", ext=os.path.splitext(name)[1], series_class="raw")
                 write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
                              output_bytes=100, uncompressed_bytes=200)
+                if name != "failed.nd2":
+                    open(r["out_tif"], "wb").close()           # only a series whose OME-TIFF is there counts as ok
                 rows.append(r)
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")

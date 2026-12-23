@@ -127,7 +127,7 @@ and pypdf. That is enough to import every package, print the help of every comma
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `bioformats` | JPype1, imagecodecs, zarr, nd2 (which brings dask, ome-types and pydantic) | LmProc `catalog`/`convert` and every `lmproc` run (the command starts the JVM with Bio-Formats for each run). **Also needs a JVM and `bioformats_package.jar`, which pip cannot install.** |
+| `bioformats` | JPype1, imagecodecs, zarr, nd2 (which brings dask, ome-types and pydantic), h5py | LmProc `catalog`/`convert` and every `lmproc` run (the command starts the JVM with Bio-Formats for each run). **Also needs a JVM and `bioformats_package.jar`, which pip cannot install.** |
 | `flim` | phasorpy (which brings xarray and scikit-learn), scipy | LmProc FLIM analysis (fits, phasors). PTU raw exports also need `ptufile` (optional, untested, not included). |
 | `qc` | scipy, requests | `python -m lmproc.qc` steps intensity-metrics and flim-flags (scipy); `references --online` (requests) |
 | `em` | scipy, scikit-image, zstandard | vEmProc truez, morpho and traced (scipy), morpho (scikit-image), decoding of Dragonfly sessions in session-read, export-compare, morpho, traced and mesh (zstandard). vEmProc inventory, mrc, session-index and versions need only the core. |

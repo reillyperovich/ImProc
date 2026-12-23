@@ -1928,14 +1928,29 @@ def _map_stats0(name, val, w, unit, ucheck, thr):
 # ---------------------------------------------------------------------------
 # main entry point
 
-def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "") -> str:
+def decays_allowed_for_fit(fit_source: str, raw_acc, stored: dict) -> dict:
+    """
+    The decay histograms stored by LAS X that may be fitted, {channel: decay}.
+    `fit.source: ptu` requires a PTU export: without a usable one (raw_acc is
+    None) none is allowed, so every channel is skipped with a reason. Up to
+    1.3.1 the stored decay was fitted in its place (known issue 23).
+    """
+    return {} if fit_source == "ptu" and raw_acc is None else stored
+
+
+def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "", ptu_required: bool = False) -> str:
     """
     Reason why channel `channel` (0-based) of a FLIM acquisition gets no own
     decay fit and no phasor. Called only when neither a decoded raw source
-    (PTU export) nor a LAS X stored whole-image decay histogram exists for it.
+    (PTU export) nor a LAS X stored whole-image decay histogram exists for it,
+    or when `fit.source: ptu` forbids the stored one (ptu_required).
     Example: a channel whose LifetimeDecays entry has an empty RawDataFrequency
     is skipped, and this function writes the reason.
     """
+    if ptu_required:
+        return (f"no own decay fit / phasor: fit.source = 'ptu' requires a PTU export, and none could be used "
+                f"({raw_note}); the decay histogram stored by LAS X is not fitted in its place "
+                "(set fit.source to auto or lasx_stored_decay for that)")
     entries = fd.findall("LifetimeDecays/LifetimeDecays") if fd is not None else []
     mine = [L for L in entries if int(_fl(L, "Channel", -1)) == channel
             and int(_fl(L, "StackPlaneIndex", -1)) == -1]
@@ -2029,6 +2044,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     raw_src = raw_acc = None
             elif fc["fit"]["source"] == "ptu":
                 raw_note = "fit.source = 'ptu' but no PTU export found in ptu.search_dirs"
+        fit_decs = decays_allowed_for_fit(fc["fit"]["source"], raw_acc, decs)
         if raw_acc is None and not raw_note:
             raw_note = (f"raw photons in LAS X '{ra.get('Format')}' format are not decoded; decay fits use the "
                         "per-channel whole-image decay histogram stored by LAS X in the acquisition XML "
@@ -2243,15 +2259,16 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 src_txt = (f"raw per-pixel histograms ({raw_src.description}); mask: pixels with >= "
                            f"{raw_acc['mask_threshold']:g} photons ({int(raw_acc['n_pixels_masked'][c])} pixel-planes); "
                            f"unmasked total {raw_acc['decay_all'][c].sum():.0f} photons")
-            elif c in decs:
-                dec = decs[c]
+            elif c in fit_decs:
+                dec = fit_decs[c]
                 src_txt = ("LAS X whole-image decay histogram stored in the acquisition XML "
                            f"(LowerIntensityThreshold {dec['lower_threshold']}, UpperIntensityThreshold {dec['upper_threshold']}, "
                            "all pixels; no lmproc mask possible: raw photons not decoded)")
             else:
                 dec = None
                 # No decay histogram for this channel: record WHY (no silent skip).
-                why_nofit = own_fit_skip_reason(fd, c, ra.get("Format"), raw_note)
+                why_nofit = own_fit_skip_reason(fd, c, ra.get("Format"), raw_note,
+                                                ptu_required=fc["fit"]["source"] == "ptu")
                 chinfo["own_fit_skipped"] = why_nofit
                 skip_recs.append({"file": "", "kind": "flim_decay_fit+phasor", "channel": c + 1,
                                   "scale_bar_um": "", "n_photons": None, "skipped": why_nofit,

@@ -12,8 +12,9 @@ How to run (repository root, conda env lmproc)
 
 Inputs   the vendor files below the folders (the formats of `catalog`: .vsi, .lif, .oif, .oib, .oir, .czi, .nd2, .lsm,
          .ims), opened read-only. Of each a few small parts are read, so a large file takes no longer than a small one.
-Output   one line per file that is incomplete, could not be read, ends in a long run of zeros or was never closed; then,
-         per format, the number of files with each outcome. --counts prints the numbers only, without a path.
+Output   one line per file that is incomplete, could not be read, ends in a long run of zeros or was never closed, and per
+         .vsi with stack folders that hold no .ets file; then, per format, the number of files with each outcome.
+         --counts prints the numbers only, without a path.
          --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'ends in zeros' | 'not closed' |
          'incomplete' | 'not checked' | 'ERROR'), reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets
          file of a .vsi that the row is about).
@@ -98,6 +99,8 @@ def main(argv=None) -> int:
         if not a.counts and (r["outcome"] in (complete.INCOMPLETE, ERROR) or r.get("warning")):
             word = {complete.INCOMPLETE: "INCOMPLETE", ERROR: ERROR}.get(r["outcome"], "WARNING")
             print(f"{word} {p}: {r['reason'] if word != 'WARNING' else r['warning']}")
+        elif not a.counts and r["reason"].startswith("none of its"):        # a .vsi without any .ets file
+            print(f"NOT CHECKED {p}: {r['reason']}")
     for e in unread:
         print("ERROR a folder could not be listed" + ("" if a.counts else f": {e}"))
     if a.out:
