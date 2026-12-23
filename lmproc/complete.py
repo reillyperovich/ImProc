@@ -11,12 +11,13 @@ What is checked
     1. The numbers that the file holds about itself (function CHECKS[extension]): where its last data end, against
        the size of the file, and whether a block stands where the file says that one stands.
          .lif   the chain of blocks: each block gives its own length and that of its pixel data; and that every memory
-                block with pixel data that the XML text names is there;
+                block with pixel data that the XML text names is there. What follows the last of them does not count:
+                some .lif files are filled with zeros up to a multiple of 4096;
          .lsm   the chain of image file directories, and the offset and length of every strip or tile;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
                 subblock in the directory, and the lengths of those that stand last in the file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
-                chain of chunks from the first byte to the last;
+                chain of chunks from the first byte to the index or to the last byte;
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
        .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
@@ -55,7 +56,7 @@ import struct
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
 LAST_BLOCKS = 32                      # .czi: subblocks at the end of the file whose own header is read
-MOST_CHUNKS = 200_000                 # .nd2 without an index: chunks followed before the check gives up
+MOST_CHUNKS = 200_000                 # .nd2 without an index at its end: chunks followed before the check gives up
 
 MEMORY = re.compile(r"<Memory\b[^>]*>")                       # .lif: <Memory Size="..." MemoryBlockID="MemBlock_..."/>
 ATTRIBUTE = re.compile(r'(\w+)="([^"]*)"')
@@ -97,56 +98,61 @@ def check_lif(f, size: int) -> tuple:
     """Leica .lif: blocks from the first byte to the last. Each block: int32 0x70, int32 length, then that many bytes
     (0x2A ...). The first holds the XML text; each of the others is a memory block: 0x2A, the length of its pixel data
     (int64, in old files int32), 0x2A, int32 number of characters, name; the pixel data follow the block. The XML
-    text names the memory blocks with their sizes, so a file that ends between two blocks is found too."""
-    at, n, text, names = 0, 0, b"", set()
+    text names the memory blocks with their sizes, so a file that ends between two blocks is found too, and bytes
+    behind the last block are nothing that is missing: some files are filled with zeros up to a multiple of 4096."""
+    if size == 0:
+        raise Incomplete("the file is empty")
+    tag, length = struct.unpack("<ii", _read(f, 0, 8, size, "block 1"))
+    if tag != 0x70 or length < 1 or _read(f, 8, 1, size, "block 1") != b"\x2a":
+        raise Unknown("the first block is not that of a .lif file")
+    at = 8 + length
+    if at > size:
+        raise Incomplete("the file ends inside its XML text", at - size)
+    named = {}                                    # memory blocks with pixel data that the XML text names: size
+    for tag in MEMORY.findall(_read(f, 8, length, size, "block 1")[5:].decode("utf-16-le", "replace")):
+        a = dict(ATTRIBUTE.findall(tag))
+        if a.get("Size", "").isdigit() and int(a["Size"]) and a.get("MemoryBlockID"):
+            named[a["MemoryBlockID"]] = int(a["Size"])
+
+    n, names, other = 1, set(), ""                # other: what stands where one more block could begin
     while at < size:
         what = f"block {n + 1}"
-        if size - at < 8 and n:
-            raise Incomplete(f"the file ends inside the head of {what}")
+        if size - at < 8:
+            other = f"the file ends inside the head of {what}"
+            break
         tag, length = struct.unpack("<ii", _read(f, at, 8, size, what))
         if tag != 0x70 or length < 1:
-            if n == 0:
-                raise Unknown("the first block is not that of a .lif file")
-            raise Incomplete(f"no block stands at byte {at:,}, where {what} should begin")
-        at += 8
-        if n == 0:
-            if _read(f, at, 1, size, what) != b"\x2a":
-                raise Unknown("the first block is not that of a .lif file")
-            if at + length > size:
-                raise Incomplete("the file ends inside its XML text", at + length - size)
-            text = _read(f, at, length, size, what)[5:]
-            at += length
+            other = f"no block stands at byte {at:,}, where {what} should begin"
+            break
+        b = _read(f, at + 8, length, size, what)
+        if b[0] != 0x2A or length < 10:
+            other = f"{what} at byte {at:,} is not a memory block"
+            break
+        if b[9:10] == b"\x2a":
+            data, name = struct.unpack("<q", b[1:9])[0], b[14:]
+        elif b[5:6] == b"\x2a":
+            data, name = struct.unpack("<i", b[1:5])[0], b[10:]
         else:
-            b = _read(f, at, length, size, what)
-            if b[0] != 0x2A or length < 10:
-                raise Incomplete(f"{what} at byte {at - 8:,} is not a memory block")
-            if b[9:10] == b"\x2a":
-                data, name = struct.unpack("<q", b[1:9])[0], b[14:]
-            elif b[5:6] == b"\x2a":
-                data, name = struct.unpack("<i", b[1:5])[0], b[10:]
-            else:
-                raise Unknown(f"{what} has a head that is not known")
-            if data < 0:
-                raise Unknown(f"{what} has a negative length")
-            at += length
-            name = name.decode("utf-16-le", "replace").rstrip("\0")
-            names.add(name)
-            if at + data > size:
-                raise Incomplete(f"the pixel data of {name} (block {n + 1}) end at byte {at + data:,}, the file has "
-                                 f"{size:,} bytes", at + data - size)
-            at += data
+            raise Unknown(f"{what} has a head that is not known")
+        if data < 0:
+            raise Unknown(f"{what} has a negative length")
+        at += 8 + length
+        name = name.decode("utf-16-le", "replace").rstrip("\0")
+        if at + data > size:
+            raise Incomplete(f"the pixel data of {name} ({what}) end at byte {at + data:,}, the file has {size:,} bytes",
+                             at + data - size)
+        at += data
+        names.add(name)
         n += 1
-    if n == 0:
-        raise Incomplete("the file is empty")
-    gone = {}
-    for tag in MEMORY.findall(text.decode("utf-16-le", "replace")):
-        a = dict(ATTRIBUTE.findall(tag))
-        if a.get("Size", "").isdigit() and int(a["Size"]) and a.get("MemoryBlockID") and a["MemoryBlockID"] not in names:
-            gone[a["MemoryBlockID"]] = int(a["Size"])
+    gone = [k for k in named if k not in names]
     if gone:
-        first = next(iter(gone))
-        raise Incomplete(f"{len(gone)} memory block(s) with pixel data that the XML text names are not in the file, the "
-                         f"first is {first} ({gone[first]:,} bytes)", sum(gone.values()))
+        raise Incomplete((f"{other}; " if other else "")
+                         + f"{len(gone)} memory block(s) with pixel data that the XML text names are not in the file, the "
+                         f"first is {gone[0]} ({named[gone[0]]:,} bytes)", sum(named[k] for k in gone))
+    if other and not named:                       # nothing says how many blocks there should be
+        raise Incomplete(other)
+    if other:
+        return f"{n} blocks, all that the XML text names; {size - at:,} more bytes follow the last one", at
     return f"{n} blocks, the last one ends at the end of the file", size
 
 
@@ -247,12 +253,15 @@ def check_czi(f, size: int) -> tuple:
 
 def check_nd2(f, size: int) -> tuple:
     """Nikon .nd2 (since NIS-Elements 3): the last 40 bytes are a signature of 32 bytes and the position of the chunk
-    map, a chunk like any other (int32 0x0ABECEDA, ...). Older .nd2 files (JPEG 2000) are built differently."""
+    map, a chunk like any other (int32 0x0ABECEDA, ...) and the last one. When something else stands at the end, the
+    chunks are followed from the first one (nd2_chain). Older .nd2 files (JPEG 2000) are built differently."""
     if _read(f, 0, 4, size, "the file header") != b"\xda\xce\xbe\x0a":
         raise Unknown("an older .nd2 (JPEG 2000) or another kind of file")
     end = _read(f, size - 40, 40, size, "the chunk map signature")
     if not end.startswith(b"ND2 CHUNK MAP SIGNATURE"):
-        images = nd2_chain(f, size)
+        images, stop = nd2_chain(f, size)
+        if stop:
+            return f"the chunk map stands behind {images} images; {size - stop:,} more bytes follow it", stop
         raise NotClosed("the file has no index of its contents (chunk map): the program that recorded it did not finish it, "
                         f"or a copy stopped between two images. The {images} image blocks in it are whole; the file does not say "
                         "whether more are missing")
@@ -262,11 +271,11 @@ def check_nd2(f, size: int) -> tuple:
     return "the chunk map stands where the end of the file names it", size
 
 
-def nd2_chain(f, size: int) -> int:
+def nd2_chain(f, size: int) -> tuple:
     """Follow the chunks of an .nd2 from the first one: int32 0x0ABECEDA, int32 length of the name, int64 length of the
-    data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images.
-    Incomplete: the file ends inside a chunk, there is none where the next should begin, or the index was written (its
-    chunk is there) and its signature is gone."""
+    data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images and
+    the position at which the index (chunk map) ends, 0 without an index. Incomplete: the file ends inside a chunk,
+    there is none where the next should begin, or the index does not end with its signature and its own position."""
     at, n, images = 0, 0, 0
     while at < size:
         b = _read(f, at, min(48, size - at), size, f"chunk {n + 1}")
@@ -278,19 +287,22 @@ def nd2_chain(f, size: int) -> int:
         name, data = struct.unpack("<Iq", b[4:16])
         if data < 0:
             raise Unknown(f"chunk {n + 1} has a negative length")
-        at += 16 + name + data
+        begin, at = at, at + 16 + name + data
         n += 1
         if at > size:
             what = b[16:].split(b"!")[0].decode("ascii", "replace")
             raise Incomplete(f"{what} (chunk {n}) ends at byte {at:,}, the file has {size:,} bytes", at - size)
         if b[16:].startswith(b"ND2 FILEMAP SIGNATURE"):
-            raise Incomplete("the index of the file (chunk map) is damaged")
+            tail = _read(f, at - 40, 40, size, "the chunk map signature")
+            if not tail.startswith(b"ND2 CHUNK MAP SIGNATURE") or struct.unpack("<q", tail[32:])[0] != begin:
+                raise Incomplete("the index of the file (chunk map) is damaged")
+            return images, at
         images += b[16:].startswith(b"ImageDataSeq|")
         if n > MOST_CHUNKS:
             raise Unknown(f"no index (chunk map), and more than {MOST_CHUNKS:,} chunks")
     if not images:
         raise Incomplete("the file ends before its first image")
-    return images
+    return images, 0
 
 
 def check_ets(f, size: int) -> tuple:

@@ -9,6 +9,8 @@ What is tested, on small files that this test builds byte by byte (.lif, .czi, .
     where the file tells them;
   - the same file with its last bytes set to zero: "incomplete" where a structure stood there, otherwise a warning
     from ZERO_RUN bytes on, but not for zeros behind the last data that the file names;
+  - a complete file of every format with more bytes behind it (zeros up to a multiple of 4096 as in public .lif files,
+    or anything else) is "complete"; the same file cut between two blocks and then filled with zeros is not;
   - an .nd2 without its index: "not closed" when every chunk is whole, otherwise "incomplete";
   - a file of another kind, random bytes, an empty file and a format without a check are never "incomplete" for a
     structure that is not known, and never raise;
@@ -157,15 +159,26 @@ class TestCompleteFiles(unittest.TestCase):
         r = look(lif((n,), data=b"\0" * n), ".lif")
         self.assertEqual((r["outcome"], r["warning"]), ("complete", ""))
 
-
-    def test_zeros_behind_the_last_data_are_no_warning(self):
-        """A .czi ends with a table of attachments that is mostly empty; a TIFF may be followed by anything."""
-        n = 3 * co.ZERO_RUN
-        for ext, data in ((".czi", czi() + segment(b"ZISRAWATTDIR", b"\0" * n)), (".lsm", lsm() + b"\0" * n),
-                          (".ets", ets() + b"\0" * n)):
-            r = look(data, ext)
-            self.assertEqual((r["outcome"], r["warning"]), ("complete", ""), ext)
-            self.assertGreaterEqual(r["zero_bytes_at_end"], n)
+    def test_bytes_behind_the_last_data_are_no_fault(self):
+        """Some programs and copies fill a file with zeros up to a multiple of 4096: public .lif files have up to 3589
+        zeros behind their last block. A .czi ends with a table of attachments that is mostly empty."""
+        more = {"lif, last block empty": (".lif", lif((700, 0))), "lif without images": (".lif", lif(())),
+                "czi with attachments": (".czi", czi() + segment(b"ZISRAWATTDIR", b"\0" * 9000)),
+                "nd2 of whole pages": (".nd2", nd2(3))}
+        for name, (ext, data) in {**WHOLE, **more}.items():
+            if name == "lif without images":                                # its XML text names no block: see below
+                continue
+            for n in (1, 7, 8, 39, 40, 41, 100, -len(data) % 4096, 3 * co.ZERO_RUN):
+                for what, tail in (("zeros", b"\0" * n), ("other bytes", b"\x2a" * n)):
+                    with self.subTest(name, more=what, bytes=n):
+                        r = look(data + tail, ext)
+                        self.assertEqual((r["outcome"], r["warning"], r["missing_bytes"]), ("complete", "", None), r)
+        r = look(lif() + b"\0" * 2835, ".lif")
+        self.assertEqual(r["reason"], "4 blocks, all that the XML text names; 2,835 more bytes follow the last one")
+        r = look(nd2(3) + b"\0" * 100, ".nd2")
+        self.assertEqual(r["reason"], "the chunk map stands behind 3 images; 100 more bytes follow it")
+        # nothing in the file says that there is no other block
+        self.assertEqual(look(lif(()) + b"\0" * 100, ".lif")["outcome"], "incomplete")
 
 
 class TestDamagedFiles(unittest.TestCase):
@@ -229,6 +242,30 @@ class TestDamagedFiles(unittest.TestCase):
         r = look(data[:end], ".lif")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", 900), r)
         self.assertIn("the first is MemBlock_2 (900 bytes)", r["reason"])
+
+    def test_a_file_cut_between_two_blocks_and_filled_with_zeros(self):
+        """The same zeros as behind a complete file, but blocks are missing: the .lif names them. An .nd2 without its
+        index does not say how many images it had: it is never "complete" either."""
+        for old in (False, True):
+            data = lif((700, 0, 900, 300), old=old)
+            heads = [i for i in range(len(data)) if data[i:i + 4] == struct.pack("<i", 0x70)
+                     and data[i + 8:i + 9] == b"\x2a"][1:]
+            self.assertEqual(len(heads), 4)
+            for at, missing in zip(heads, (1900, 1200, 1200, 300)):
+                for n in (0, 1, 8, 100, -at % 4096, 3 * co.ZERO_RUN):
+                    r = look(data[:at] + b"\0" * n, ".lif")
+                    self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", missing), (at, n, r))
+        data = nd2(3, closed=False)
+        cuts = [i for i in range(1, len(data)) if data[i:i + 4] == b"\xda\xce\xbe\x0a"] + [len(data)]
+        for at in cuts:
+            for n in (0, 1, 100, -at % 4096, 3 * co.ZERO_RUN):
+                self.assertIn(look(data[:at] + b"\0" * n, ".nd2")["outcome"], ("not closed", "incomplete"), (at, n))
+        whole = nd2(3)                                                       # cut inside the index, then filled
+        for at in range(whole.rindex(b"\xda\xce\xbe\x0a") + 1, len(whole)):
+            r = look(whole[:at] + b"\0" * (len(whole) - at + 100), ".nd2")
+            # the last bytes of the position of the index are zeros anyway; without its first bytes there is no index
+            allowed = ("complete",) if not whole[at:].strip(b"\0") else ("incomplete", "not closed")
+            self.assertIn(r["outcome"], allowed, (at, r))
 
     def test_a_block_of_a_lif_file_that_stands_elsewhere(self):
         data = lif((700, 900))

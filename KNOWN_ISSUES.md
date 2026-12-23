@@ -459,7 +459,10 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif`, `.ims` and the other formats have no such
     check.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
-    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`).
+    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`). 7 copies whose planes were right
+    are refused too, because other data are missing in them.
+  - Bytes behind the last data that a file names are no reason to refuse it. Some `.lif` files are filled with zeros up to
+    a multiple of 4096 bytes.
   - On 839 complete public files (`.czi` 315, `.nd2` 318, `.lif` 151, `.lsm` 55) the check refused none. 11 of the
     `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6 of these `.lif` the zeros begin where a row of the last
     plane or the last time point begins, as after a recording that was stopped; the others end in black pixels, as far
