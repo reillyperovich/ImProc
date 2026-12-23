@@ -35,7 +35,7 @@ the new conversion is verified. A record written by 1.2.0 or earlier holds no
 SHA-256: its series is taken as done only when the run manifest of the run that
 converted it lists the record and the size and SHA-256 that the file has now
 ("ACCEPTED AS DONE"; the SHA-256 is then written into the record), otherwise it
-is converted again. 'analyse'
+is converted again (its output stays when the source file cannot be opened). 'analyse'
 skips a series whose <base>__analysis.json records status ok for the same
 OME-TIFF (bytes + plane SHA-256 digest) unless --force.
 Everything printed is also appended to <work_dir>/run.log.
@@ -615,10 +615,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
     todo = select_todo(todo, a.match, getattr(a, "match_base", None))
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
-    series_steps = [x for x in steps if x in ("convert", "render", "analyse")]
+    # `report` can say something without a series to convert, but nothing about a catalogue without any series
+    series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:
         # 'nothing to do' is not a success: nothing was verified
-        log("NOT VERIFIED: " + ("the catalogue has no series to convert" if not n_convertible else
+        log("NOT VERIFIED: " + ("the catalogue has no image series" if series.empty else
+                                "the catalogue has no series to convert" if not n_convertible else
                                 f"--match/--match-base/--limit selected none of the {n_convertible} series to "
                                 "convert") + f"; step(s) {', '.join(series_steps)} not run")
         failed["nothing_selected"] = 1

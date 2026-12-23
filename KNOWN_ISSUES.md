@@ -360,7 +360,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - **Fixed after 1.3.0, in version 1.3.1, which is not released yet**: the file is moved to `_superseded/` before the new
   conversion, and its record has the status `FAILED_NOT_CONVERTED` until a conversion passes
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). The points below describe 1.3.0.
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 30). An output of 1.2.0 or earlier whose record holds no SHA-256 stays in
+  its place with status `ok` when its source file cannot be opened; nothing shows that it was changed. The points below
+  describe 1.3.0.
 - What happens: a re-run of `convert` finds that an OME-TIFF is not the file that was verified and converts the series
   again. If that fails (the source cannot be opened, or the Java heap runs out), the changed file and its earlier
   record, with status `ok`, stay where they are. `render`, `analyse` and `report` go by the record.
@@ -461,8 +463,10 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     each block begins, and the length of a compressed block only for the first plane. The file is refused when it is
     cut before the place where its last block begins, and when a block begins with 16 zero bytes (that place was never
     filled; compressed data do not begin so). Zeros further inside a block are seen only as `ends in zeros`, when 4096
-    or more of them reach the end of the file. A `.lsm` without compression has no such limit. Tried only on files
-    built by the tests: no public `.lsm` with compressed data was at hand;
+    or more of them reach the end of the file. A `.lsm` without compression has no such limit. In 1,075 public
+    `.lsm` the first image is not compressed in any. The check was tried on one real `.lsm` whose pixel data were compressed for the
+    test, with LZW and with Deflate: it was not refused, all 60 planes were right, and copies that were cut or
+    filled with zeros from 50 % or 95 % on were refused;
   - an `.nd2` that the recording program did not finish has no index, so the file does not say how many images it
     should have. It is refused when it ends inside a chunk, or when zeros begin where a chunk should begin and reach
     the next multiple of 4096 bytes. It is converted with status `ok` and exit code 0, and marked `not closed` with a
@@ -472,13 +476,17 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif`, `.ims` and the other formats have no such
     check.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
-    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`).
-  - On 839 complete public files (`.czi` 315, `.nd2` 318, `.lif` 151, `.lsm` 55) the check refused none. 11 of the
-    `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6 of these `.lif` the zeros begin where a row of the last
-    plane or the last time point begins, as after a recording that was stopped; the others end in black pixels, as far
-    as one can tell. Three more public files are not whole: two `.lif` that are cut short (5 of 47 and 18 of 71 images
-    are whole) are refused; an `.nd2` that the recording program never finished is converted and marked `not closed`,
-    and all its 141 planes are right.
+    unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`). 7 copies whose planes were right
+    are refused too, because other data are missing in them.
+  - Bytes behind the last data that a file names are no reason to refuse it.
+  - On 1,314 complete public files (`.lif` 499, `.czi` 398, `.nd2` 318, `.lsm` 99) the check refused none. 12 of these
+    `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the `.lif` and 3 of the `.lsm` are
+    marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last plane or the last time point
+    begins, as after a recording that was stopped; in the others nothing points to that. Five more public files are not
+    whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole), and two `.czi` of
+    11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
+    `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
+    right.
   - The check of `.vsi` was tried only on complete public `.ets` files and on small files built by the tests.
 - The points below describe 1.3.0.
 - What happens: where a source file is incomplete, Bio-Formats 8.0.0 can return zeros (black) for the missing bytes

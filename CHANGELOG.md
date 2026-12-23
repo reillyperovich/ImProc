@@ -22,13 +22,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   all 17 that were cut short, and 2 of full size with an unfilled end. The other 8 (6 `.lif`, 2 `.lsm`, of full size
   with an unfilled end) are still converted with status `ok`, because a complete file can end in black pixels too. They
   are marked `ends in zeros` in `conversion_log.csv`, in `source_checks.csv` (new, one row per source file), in
-  `summary.json`, in the methods text and in the last lines of `convert`. 9 copies that 1.3.0 converted with the right
-  planes are refused too, because other data are missing in them. On 839 complete public files (`.czi` 315, `.nd2` 318,
-  `.lif` 151, `.lsm` 55) the check refused none. 11 of the `.lif` and 2 of the `.lsm` are marked `ends in zeros`. In 6
-  of these `.lif` the zeros begin where a row of the last plane or the last time point begins, as after a recording that
-  was stopped; the others end in black pixels, as far as one can tell. Three more public files are not whole: two `.lif`
-  that are cut short (5 of 47 and 18 of 71 images are whole) are refused; an `.nd2` that the recording program never
-  finished is converted and marked `not closed`, and all its 141 planes are right.
+  `summary.json`, in the methods text and in the last lines of `convert`. 7 copies that 1.3.0 converted with the right
+  planes are refused too, because other data are missing in them. Bytes behind the last data that a file names are no
+  reason to refuse it. On 1,314 complete public files (`.lif` 499, `.czi` 398, `.nd2` 318, `.lsm` 99) the check refused
+  none. 12 of these `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the `.lif` and 3 of
+  the `.lsm` are marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last plane or the last
+  time point begins, as after a recording that was stopped; in the others nothing points to that. Five more public files
+  are not whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole), and two `.czi`
+  of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
+  `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
+  right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only).
 - `conversion_log.csv` has three more columns, `second_decoder_reason`, `source_check` and `source_check_note`, and `run.log`
@@ -41,12 +44,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **The OME-TIFF of a series that fails a check is written to `tif/_failed/<base>.ome.tif`**, no longer to
-  `tif/<base>.FAILED.ome.tif` (UPGRADING, entry 29). `python -m improc verify` knows both places.
+  `tif/<base>.FAILED.ome.tif` (UPGRADING, entry 29). `python -m improc verify` knows both places: a failed file that a
+  re-run moved to `_superseded/` is not reported as MISSING, also when the series failed again under the new name.
+- `python -m improc verify`: the line of a MISSING file says where it is when a later run moved it to `_superseded/` and
+  its SHA-256 is still the listed one. Such a file still gives exit code 1: the folder no longer holds that output.
 - **The check of source files reads more of a `.lsm` with compressed pixel data** (LZW or Deflate; known issue 54;
   UPGRADING, entry 32). Of each block of pixel data only the first byte was looked for. Now a block that begins with
   16 zero bytes is an unfilled place and the file is refused (`REFUSED_INCOMPLETE_SOURCE`, exit code 1), and zeros
   inside the last block count for `ends in zeros`. A file that is cut inside its last block is still not found. A
-  `.lsm` without compression is checked as before. Tried on files built by the tests only.
+  `.lsm` without compression is checked as before. None of 1,075 public `.lsm` is compressed, so this was tried on a real
+  `.lsm` whose pixel data were compressed for the test, with LZW and with Deflate: not refused, all 60 planes right.
 
 ### Fixed
 - **LmProc `convert`: a re-run converts a series again when its source file was replaced** (known issue 55; UPGRADING, entry
@@ -61,10 +68,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with the error under `error`: `conversion_log.csv`, `summary.json`, `render`, `analyse` and `report` then give the
   series as failed. Up to 1.3.0 the file and its record with status `ok` stayed, and only `run.log` named the series.
   The line `NOT ACCEPTED AS DONE` now gives the path that the file was moved to; up to 1.3.0 it said that the file
-  is moved also when it was not.
+  is moved also when it was not. An output whose record holds no SHA-256 (1.2.0 or earlier) is moved only when its
+  source file can be opened, so a folder whose source files are on another disk keeps its files.
 - **LmProc `catalog`: sources without one readable file end with a message** (known issue 46; UPGRADING, entry 31):
   `catalog FAILED: no image series was found ...` in `run.log`, `catalog_no_series` under `failed` in the last
-  lines, and exit code 1, in place of a traceback that ended with `AttributeError`.
+  lines, and exit code 1, in place of a traceback that ended with `AttributeError`. The other steps, `report` included,
+  are not run.
 - **`python -m lmproc.tools.qa_full_run` without the tables it reads ends with a message** (UPGRADING, entry 31):
   `qa_full_run: NOT VERIFIED: ...` names the table that is missing (`catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv`) and the step that writes it, and the exit code is 1. It writes no table then. Up to
