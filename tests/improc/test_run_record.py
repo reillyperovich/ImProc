@@ -885,7 +885,7 @@ class TestVerifyCommand(Isolated):
                                           self.run_block)
                 if layout == "another output":
                     self.later_run(self.dir / "all" / "out 2", {"s/tif/y.ome.tif": b"y"}, created="2020-01-02T00:00:03+00:00")
-                (out / rel).rename(self.dir / "lost")
+                (out / rel).unlink()
                 self.later_run(out, {"s/png/x__a.png": b"p"}, created="2020-01-03T00:00:00+00:00")
                 stamp = dt.datetime(2020, 1, 2, 0, 0, 2 if layout == "clock behind" else 11, tzinfo=dt.timezone.utc).timestamp()
                 if "unpacked" in layout:                                     # a .zip with local times, in another time zone
