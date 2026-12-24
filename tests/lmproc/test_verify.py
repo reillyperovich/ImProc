@@ -259,6 +259,7 @@ class VerifyStep(unittest.TestCase):
         heap = RuntimeError("java.lang.OutOfMemoryError: Java heap space")
         f = write_copy(self.copy_path("large"), self.data)
         for reader, error, words in (("verify_with_bioformats", heap, "larger --jvm-heap"),
+                                     ("verify_with_bioformats", MemoryError("cannot allocate"), "the memory of the computer"),
                                      ("verify_with_tifffile", MemoryError("cannot allocate"), "the memory of the computer")):
             with self.subTest(reader), mock.patch.object(V, reader, side_effect=error):
                 code, rec, _ = self.run_verify(f)
@@ -269,6 +270,33 @@ class VerifyStep(unittest.TestCase):
         with mock.patch.object(V, "verify_with_bioformats", side_effect=heap):
             code, rec, _ = self.run_verify(write_copy(self.copy_path("other"), other))
         self.assertEqual((code, rec["status"]), (1, "not verified"))
+
+    def test_a_damaged_number_that_asks_for_too_much_memory_exit_1(self):
+        """One wrong number in the directory of a plane: the readers ask for more memory than there is. That is a damaged
+        file and no lack of memory."""
+        import contextlib
+        from unittest import mock
+
+        import tifffile
+        from lmproc import convert  # noqa: F401  (before the stand-in below: it takes the name from lmproc.verify)
+        from lmproc import verify as V
+        for tag, reader, words in (("ImageWidth", "tifffile", "page 1 states 24 x 2147483647 x 1 (Y, X, samples)"),
+                                   ("StripByteCounts", "Bio-Formats", "Requested array size exceeds VM limit")):
+            f = write_copy(self.copy_path(f"damaged_{tag}"), self.data)
+            with tifffile.TiffFile(f) as tf:
+                t = tf.pages[1].tags[tag]
+                at, n = t.valueoffset, {3: 2, 4: 4}[int(t.dtype)]
+            self.assertEqual(n, 4, tag)
+            with open(f, "r+b") as fh:
+                fh.seek(at)
+                fh.write((0x7fffffff).to_bytes(4, "little"))
+            full = mock.patch.object(V, "verify_with_tifffile", side_effect=MemoryError("96 GiB"))      # not on every computer
+            with full if reader == "tifffile" else contextlib.nullcontext():
+                code, rec, rows = self.run_verify(f)
+            self.assertEqual((code, rec["status"]), (1, "not verified"), tag)
+            hit = [r for r in self.failed(rows) if (r["reader"], r["fact"]) == (reader, "pixel data can be decoded")]
+            self.assertEqual(len(hit), 1, rows)
+            self.assertIn(words, hit[0]["file_value"])
 
     def test_a_source_that_cannot_be_decoded_exits_2(self):
         from unittest import mock

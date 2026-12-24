@@ -411,6 +411,7 @@ class TestShared(unittest.TestCase):
         self.assertTrue(bf.out_of_java_heap(RuntimeError("java.lang.OutOfMemoryError: Java heap space")))
         self.assertTrue(bf.out_of_java_heap("java.lang.OutOfMemoryError('GC overhead limit exceeded')"))
         self.assertFalse(bf.out_of_java_heap(MemoryError("Unable to allocate 3 GiB")))
+        self.assertFalse(bf.out_of_java_heap("java.lang.OutOfMemoryError: Requested array size exceeds VM limit"))
         self.assertFalse(bf.out_of_java_heap(OSError("no space left")))
 
     def test_garbage_collection_without_a_jvm_does_nothing_and_does_not_fail(self):

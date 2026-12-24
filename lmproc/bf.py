@@ -293,8 +293,10 @@ def jvm_max_heap() -> int:
 
 
 def out_of_java_heap(err) -> bool:
-    """True when an error (the exception, or its text) is java.lang.OutOfMemoryError: the Java heap ran out."""
-    return "OutOfMemoryError" in (err if isinstance(err, str) else repr(err))
+    """True when an error (the exception, or its text) is java.lang.OutOfMemoryError: the Java heap ran out. An array that
+    no heap can hold ("Requested array size exceeds VM limit") is not meant: it comes from a wrong number in a file."""
+    text = err if isinstance(err, str) else repr(err)
+    return "OutOfMemoryError" in text and "exceeds VM limit" not in text
 
 
 def collect_garbage() -> None:
@@ -369,6 +371,21 @@ class Source:
         self.reader.setFlattenedResolutions(False)       # pyramids -> 1 series
         self.reader.setId(path)
         self.series_count = int(self.reader.getSeriesCount())
+        self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
+
+    def _remove_pixel_size(self) -> str:
+        """Bio-Formats 8.0.0 does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
+        When the file states a unit that is no length ("Pixel": the image was never calibrated), that number is taken
+        out of the metadata, so that no step uses it: no PhysicalSize in the OME-TIFF, no scale bar. Returns the reason,
+        or ""."""
+        from .verify import ims_extent
+        found = ims_extent(self.path)
+        if not found.get("no_length_unit"):
+            return ""
+        for s in range(int(self.meta.getImageCount())):
+            for ax in "XYZ":
+                getattr(self.meta, f"setPixelsPhysicalSize{ax}")(None, s)
+        return found["reason"]
 
     # --- context manager -------------------------------------------------
     def __enter__(self):

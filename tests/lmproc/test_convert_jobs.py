@@ -335,6 +335,22 @@ class TestWorkerThatFails(JobsCase):
         _, _, ref = self.run_convert("one", 1)
         self.assertEqual(self.outputs(ref), again)                    # and the result is that of one job
 
+    def test_what_a_worker_moved_aside_is_in_the_manifest_of_the_run(self):
+        """`python -m improc verify` needs it: a file that a run moved to _superseded/ is not a lost one."""
+        lists = []
+        for name, n in (("one", 1), ("two", 2)):
+            _, _, root = self.run_convert(name, n)
+            before = pv.snapshot_roots([root])
+            self.run_convert(name, n, force=True)
+            self.assertEqual(pv.write_run_manifests([root], before, "lmproc", "convert").failed, [])
+            with open(os.path.join(root, pv.MANIFEST_NAME), encoding="utf8") as fh:
+                moved = json.load(fh)["moved_aside"]
+            self.assertEqual([m for m in moved if not os.path.exists(os.path.join(root, m["to"]))], [])
+            lists.append(sorted(m["path"] for m in moved))
+        self.assertEqual(lists[0], lists[1])
+        for f in ("tif/a_01.ome.tif", "meta/a_01.conversion.json", "tif/c_02.ome.tif"):
+            self.assertIn(f"2030_01_01_Ab_test/{f}", lists[1])
+
     def test_worker_that_ends_its_process(self):
         self.check_lost_file(END)
 

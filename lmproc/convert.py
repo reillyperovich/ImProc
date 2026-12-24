@@ -111,7 +111,7 @@ from .bf import Source, bf_version, start_jvm
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
-from improc.provenance import file_sha256_remembered                  # one hash for record and run manifest
+from improc.provenance import file_sha256_remembered, note_moved      # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -140,6 +140,7 @@ def move_aside(path: str):
         n += 1
         dst = os.path.join(d, f"{stamp}_{n}__{name}")
     os.replace(lp(path), lp(dst))                 # 30 characters longer than the path: it can pass the limit of Windows
+    note_moved(path, dst)                         # listed in the manifest of the run ("moved_aside")
     return dst
 
 
@@ -709,6 +710,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         provenance["channel_name_inheritance"] = name_rec
     service, meta = single_image_metadata(src, s)
     filled = enrich_metadata(meta, row, chans, enrich, provenance)
+    if getattr(src, "pixel_size_removed", ""):                       # an .ims in the unit "Pixel" (lmproc/bf.py)
+        filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -870,6 +873,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     output_sha256 = file_sha256_remembered(final)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
+        **({} if ver["passed"] else {"reason": failure_reason(ver)}),
         "conversion_id": conv_id, "converted_utc": converted_utc,
         # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
         # still has both (already_done)
@@ -893,6 +897,25 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     }
     write_json_atomic(report_path, report, indent=1, default=str)    # whole, or not there (never a part)
     return report
+
+
+def failure_reason(ver: dict) -> str:
+    """Why a converted file was not accepted, in words, from the checks of its record ("verification")."""
+    why = []
+    size = ver.get("pixel_size_check") or {}
+    if size.get("refused"):
+        why += [f"pixel size {ax.upper()}: Bio-Formats {a['bioformats_um']:.6g} um, vendor metadata {a['vendor_um']:.6g} um "
+                f"({size.get('vendor_source')})" for ax, a in size["axes"].items() if a["outcome"] == "mismatch"]
+    second = ver.get("second_decoder") or {}
+    if second.get("passed") is False:
+        why.append(f"second decoder: {second.get('reason') or second.get('status')}")
+    for reader, rec in (("tifffile", ver), ("Bio-Formats", ver.get("bioformats_readback") or {})):
+        same, n = (rec.get("checks") or {}).get("planes_identical") or (0, 0)
+        if same != n:
+            why.append(f"{n - same} of {n} planes differ when {reader} reads the OME-TIFF back")
+    if ver.get("ome_xml_schema_valid") is False:
+        why.append("the OME-XML is not valid against the OME schema")
+    return "; ".join(why) or "a check of the written file failed: see verification in conversion.json"
 
 
 def _same_source(recorded, row: dict) -> bool:

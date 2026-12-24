@@ -289,6 +289,22 @@ def check_out_folder(out: str, source: str, repo: str) -> None:
                       "choose a folder outside every source folder")
 
 
+def pages_of_another_size(ome_tiff: str, info: dict) -> str:
+    """The first page of the file whose directory states another height, width or number of samples than the source has
+    ("page 1 states 2147483647 x 400 x 1 (Y, X, samples), ..."); "" when all agree. A damaged number of this kind makes a
+    reader ask for more memory than there is, which is no lack of memory."""
+    import tifffile
+    want = (int(info["size_y"]), int(info["size_x"]), int(info.get("rgb_channel_count", 1) or 1))
+    with tifffile.TiffFile(ome_tiff) as tf:
+        for n, page in enumerate(tf.pages):
+            page = page.aspage()
+            found = (int(page.imagelength), int(page.imagewidth), int(page.samplesperpixel))
+            if found != want:
+                return (f"page {n} states {' x '.join(map(str, found))} (Y, X, samples), the source has "
+                        f"{' x '.join(map(str, want))}")
+    return ""
+
+
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
@@ -337,9 +353,13 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     try:
         ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                      plane_zct=zct, source_gaps_not_compared=True)
-    except MemoryError as err:                             # says nothing about the file: nothing was verified
-        raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"[:400]) \
-            from None
+    except MemoryError as err:                             # says nothing about the file, unless its own numbers are wrong
+        wrong = pages_of_another_size(ome_tiff, info)
+        if not wrong:
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"
+                          [:400]) from None
+        ver = {"passed": False, "checks": {}, "error": f"{wrong}: {type(err).__name__}: {err}"[:400]}
+        broken.append(("tifffile", ver["error"]))
     except Exception as err:                               # the header was read above: damaged pixel data
         ver = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
         broken.append(("tifffile", ver["error"]))
@@ -350,6 +370,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         if ver["passed"] and out_of_java_heap(err):        # says nothing about the file: nothing was verified
             raise Refused(f"--ome-tiff {ome_tiff}: the Java heap ran out while Bio-Formats read it; run again with a "
                           f"larger --jvm-heap ({type(err).__name__}: {err})"[:400]) from None
+        if ver["passed"] and isinstance(err, MemoryError):
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while Bio-Formats read it ({err})"
+                          [:400]) from None
         if not broken:                                     # a file that it cannot open: nothing was compared with it
             try:                                           # a file that it opens has damaged pixel data
                 with Source(ome_tiff):

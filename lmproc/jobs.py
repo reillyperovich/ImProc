@@ -313,7 +313,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         emit("fail", 1)
                     log(f"{'OK  ' if ok else 'FAIL'} {r['out_folder']}/{r['out_base']}  "
                         f"{rep['uncompressed_bytes'] / 1e6:.0f}->{rep['output_bytes'] / 1e6:.0f} MB  "
-                        f"{rep['seconds']['total']:.0f}s" + (HEAP_RETRY_PASSED if ok and retried else ""))
+                        f"{rep['seconds']['total']:.0f}s" + (HEAP_RETRY_PASSED if ok and retried else "")
+                        + (f"  {rep['reason']}" if not ok and rep.get("reason") else ""))
                     second = (rep.get("verification") or {}).get("second_decoder") or {}
                     if ok and second.get("exception"):
                         # the second decoder began to read this image and could not: worth a look, no failure

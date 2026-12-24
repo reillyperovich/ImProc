@@ -176,14 +176,14 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
 
 def _pixel_size_check_columns(chk) -> dict:
     """Columns of conversion_log.csv for the check of the pixel size against the vendor metadata
-    (lmproc.verify.check_pixel_size; since after 1.1.0): the outcome, the policy, and per axis X and Y both values
+    (lmproc.verify.check_pixel_size; since after 1.1.0): the outcome, the policy, and per axis (Z after 1.3.1) both values
     and their relative difference. A record written before the check gives 'not recorded' and empty values."""
     if not isinstance(chk, dict):
         return {"pixel_size_check": "not recorded", "pixel_size_policy": "",
-                **{f"pixel_size_{ax}_{k}": "" for ax in ("x", "y")
+                **{f"pixel_size_{ax}_{k}": "" for ax in ("x", "y", "z")
                    for k in ("bioformats_um", "vendor_um", "relative_difference")}}
     out = {"pixel_size_check": chk.get("outcome", ""), "pixel_size_policy": chk.get("policy", "")}
-    for ax in ("x", "y"):
+    for ax in ("x", "y", "z"):
         a = (chk.get("axes") or {}).get(ax) or {}
         for k in ("bioformats_um", "vendor_um", "relative_difference"):
             out[f"pixel_size_{ax}_{k}"] = "" if a.get(k) is None else a[k]
@@ -291,6 +291,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
         px = px if px == px and px else enr.get("physical_size_x_um")
         pz = r.get("physical_size_z_um")
+        written = d.get("physical_size_written") or {}      # what the OME-TIFF holds, also a vendor value (1.2.0 and later)
+        px, pz = (written[ax].get("um") if written.get(ax) else v for ax, v in (("x", px), ("z", pz)))
         n_png = len(pngs[r["out_png_dir"]].get(r["out_base"], ()))
         wu.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], file_class=r["file_class"],

@@ -153,6 +153,7 @@ from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm
 from .bf import out_of_java_heap as _out_of_java_heap
+from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # loose exported images: classified by extension only, never probed
@@ -757,26 +758,30 @@ def vsi_enrichment(info: dict, smd: dict) -> dict:
     return e
 
 
-def ims_extent(path: str) -> dict:
-    """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
-    to ExtMax2), read with h5py; {} without h5py, without one of them, or when Imaris gives another unit than um."""
-    from .verify import _ims_text, _open_ims
-    try:
-        with _open_ims(path) as f:
-            a = f["DataSetInfo/Image"].attrs
-            unit = (_ims_text(a, "Unit") or "um").strip().lower()
-            ext = {ax: float(_ims_text(a, f"ExtMax{i}")) - float(_ims_text(a, f"ExtMin{i}")) for i, ax in enumerate("xyz")}
-        return ext if unit in ("um", "\u00b5m", "\u03bcm") and all(math.isfinite(v) and v > 0 for v in ext.values()) else {}
-    except Exception:                              # no h5py, another layout, no number: nothing to compare with
-        return {}
-
-
-def ims_level_pixel_size(info: dict, extent: dict) -> dict:
-    """The pixel size of a smaller resolution level of an .ims (Bio-Formats series 1 and higher), for the check of the pixel
-    size (lmproc.verify.check_pixel_size; after 1.3.1): the extent of the image / the number of pixels of the level."""
-    return {**{f"{ax}_um": extent[ax] / info[f"size_{ax}"] for ax in "xyz"},
-            "source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
-            "convention": "extent of the image / number of pixels of this resolution level"}
+def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
+    """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1):
+    the length of the image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels of the
+    series. Series 1 and higher are smaller resolution levels of the same image: where the file states no length, or
+    h5py is not installed, that of series 0 (`first`: its pixel size x its number of pixels) takes its place. A length
+    that was measured between the centres of the first and the last pixel gives the size with one pixel less."""
+    out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
+           "convention": "length of the image / number of pixels of this series", "not_checked": {}}
+    level = info["series"] > 0
+    for ax in "xyz":
+        n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), extent.get(ax)
+        if size is None and level and first.get(f"physical_size_{ax}_um"):
+            size = first[f"physical_size_{ax}_um"] * first[f"size_{ax}"]
+            out["source"] = "the full image (series 0): its pixel size x its number of pixels"
+        if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
+            out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
+        elif size is None:
+            out["not_checked"][ax] = extent.get("reason") or "the file states no length for this axis"
+        else:
+            value, tol = size / n, PIXEL_SIZE_TOLERANCE_BY_FORMAT[".ims"]
+            if bf and n > 1 and relative_difference(value, bf) > tol >= relative_difference(size / (n - 1), bf):
+                value, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
+            out[f"{ax}_um"] = value
+    return out
 
 
 def is_thumbnail(info: dict) -> bool:
@@ -799,6 +804,7 @@ def probe_file(row, cfg) -> tuple[list, dict]:
         facts["used_files"] = len(src.used_files())
         infos = [src.series_info(s) for s in range(src.series_count)]
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
+        extent = ims_extent(row.path) if row.ext == ".ims" else {}
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -857,9 +863,8 @@ def probe_file(row, cfg) -> tuple[list, dict]:
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
-                if row.ext == ".ims" and s > 0:        # a smaller resolution level: is its pixel size its own?
-                    extent = ims_extent(row.path)
-                    enrich = {"vendor_pixel_size": ims_level_pixel_size(info, extent)} if extent else {}
+                if row.ext == ".ims":
+                    enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":

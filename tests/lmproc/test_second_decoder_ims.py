@@ -423,33 +423,134 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertEqual((rec["status"], rec["planes_not_recorded"]), ("identical", 15), rec)            # both warnings
         self.assertRegex(rec["warning"], "^15 of the 45 planes were never recorded.*Also, .* blocks of the image are not stored")
 
-    def test_the_pixel_size_of_a_smaller_resolution_level(self):
-        """Bio-Formats 8.0.0 gives every level the pixel size of the full image when the file states the spacing of the
-        recording: the catalogue takes that of the level from the extent of the image, and `convert` compares."""
-        write_ims(self.path, self.data)
+
+@unittest.skipIf(h5py is None, "h5py is not installed")
+class PixelSizeOfAnIms(unittest.TestCase):
+    """The pixel size of every series of an .ims against the length of the image that the file states. Bio-Formats 8.0.0
+    can give it the size of another level or another image of the file, and does not look at the unit."""
+
+    FULL = (0.4, 0.4, 0.5)                                         # of an image of 7 x 6 x 5 pixels (X, Y, Z)
+    LEVEL = (2.8 / 3, 0.8, 1.25)                                   # and of its smaller level of 3 x 3 x 2
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "x.ims")
+        write_ims(self.path, np.ones((2, 3, 5, 6, 7), dtype=np.uint16))
+        self.state(((-1, 1.8), (0, 2.4), (10, 12.5)))
+
+    def state(self, corners=(), unit=None):
         with h5py.File(self.path, "r+") as f:
-            for i, (lo, hi) in enumerate(((-1, 1.8), (0, 2.4), (10, 12.5))):                          # 0.4, 0.4 and 0.5 um
-                f["DataSetInfo/Image"].attrs[f"ExtMin{i}"] = text_attr(lo)
-                f["DataSetInfo/Image"].attrs[f"ExtMax{i}"] = text_attr(hi)
+            a = f["DataSetInfo/Image"].attrs
+            for i, (lo, hi) in enumerate(corners):
+                a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text_attr(lo), text_attr(hi)
+            if unit is not None:
+                a["Unit"] = np.frombuffer(unit, "S1") if unit else np.array([b""], "S1")
 
-        def series(s, z, y, x, um):
-            return dict(info_of(z, 3, 2, y, x, series=s), name=f"x.ims Resolution Level {s + 1}", is_rgb=False, ome_channel_names=[None] * 3,
-                        **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+    def checks(self, full=FULL, level=LEVEL, planes=(5, 2)):
+        """The outcome of the check of both series, when Bio-Formats gives them these sizes (X, Y, Z in um)."""
+        infos = [dict(info_of(z, 3, 2, y, x, series=s), name=f"x.ims Resolution Level {s + 1}", is_rgb=False,
+                      ome_channel_names=[None] * 3, **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+                 for s, (z, y, x, um) in enumerate(((planes[0], 6, 7, full), (planes[1], 3, 3, level)))]
+        row = pd.Series(dict(path=self.path, ext=".ims", name="x.ims"))
+        with mock.patch.object(cat, "Source", te.fake_source(infos)):
+            rows, _ = cat.probe_file(row, {})
+        return [V.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".ims") for r in rows]
 
-        def outcomes(um):
-            row = pd.Series(dict(path=self.path, ext=".ims", name="x.ims"))
-            with mock.patch.object(cat, "Source", te.fake_source([series(0, 5, 6, 7, (0.4, 0.4, 0.5)), series(1, 2, 3, 3, um)])):
-                rows, _ = cat.probe_file(row, {})
-            return [V.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".ims") for r in rows]
-        first, level = outcomes((0.4, 0.4, 0.5))
-        self.assertEqual((first["outcome"], level["outcome"]), ("not_checked", "mismatch"))
+    def outcomes(self, *a, **k):
+        return tuple(c["outcome"] for c in self.checks(*a, **k))
+
+    def test_a_smaller_level_with_the_size_of_the_full_image(self):
+        self.assertEqual(self.outcomes(), ("ok", "ok"))
+        full, level = self.checks(level=self.FULL)
+        self.assertEqual((full["outcome"], level["outcome"]), ("ok", "mismatch"))
         self.assertEqual({ax: (a["outcome"], round(a["vendor_um"], 4)) for ax, a in level["axes"].items()},
                          {"x": ("mismatch", 0.9333), "y": ("mismatch", 0.8), "z": ("mismatch", 1.25)})
-        self.assertEqual(outcomes((2.8 / 3, 0.8, 1.25))[1]["outcome"], "ok")
-        with h5py.File(self.path, "r+") as f:
-            f["DataSetInfo/Image"].attrs["Unit"] = text_attr("mm")
-        self.assertEqual(outcomes((0.4, 0.4, 0.5))[1]["outcome"], "not_checked")                   # another unit: not guessed
-        self.assertEqual(cat.ims_extent(os.path.join(self.tmp.name, "none.ims")), {})
+
+    def test_the_image_itself_with_the_size_of_another_image(self):
+        self.assertEqual(self.outcomes(full=(0.8, 0.8, 0.5)), ("mismatch", "ok"))
+        self.assertEqual(self.outcomes(full=(0.43, 0.43, 0.5)), ("mismatch", "ok"))                    # 7.5 % too large
+        self.assertEqual(self.outcomes(full=(0.402, 0.399, 0.5)), ("ok", "ok"))
+
+    def test_a_mirrored_axis_is_compared_too(self):
+        self.state(((1.8, -1), (0, 2.4), (10, 12.5)))
+        self.assertEqual(self.outcomes(), ("ok", "ok"))
+        self.assertEqual(self.outcomes(level=self.FULL), ("ok", "mismatch"))
+
+    def test_the_unit_is_read(self):
+        for unit in (b"", b"um", "\u00b5m".encode("utf8"), "\u00b5m".encode("latin-1"), "\u03bcm".encode("utf8"),
+                     b"Micrometers"):
+            self.state(unit=unit)
+            self.assertEqual(self.outcomes(), ("ok", "ok"), unit)
+            self.assertEqual(self.outcomes(level=self.FULL), ("ok", "mismatch"), unit)
+        for unit, um in ((b"nm", 1e-3), (b"mm", 1e3), (b"m", 1e6)):
+            self.state(unit=unit)
+            full, _ = self.checks()                                # Bio-Formats takes the numbers for um
+            self.assertEqual(full["outcome"], "mismatch", unit)
+            self.assertAlmostEqual(full["axes"]["x"]["vendor_um"] / um, 0.4)
+            sizes = [tuple(v * um for v in size) for size in (self.FULL, self.LEVEL)]
+            self.assertEqual(self.outcomes(*sizes), ("ok", "ok"), unit)
+
+    def test_the_thickness_of_a_single_plane(self):
+        """In um it is what Bio-Formats gives and is not compared; in another unit it is wrong by that unit."""
+        self.assertEqual(self.checks(planes=(1, 1))[0]["axes"]["z"]["reason"], "a single plane")
+        self.state(unit=b"nm")
+        z = self.checks(planes=(1, 1))[0]["axes"]["z"]
+        self.assertEqual((z["outcome"], round(z["vendor_um"], 9)), ("mismatch", 0.0025))
+
+    def test_a_unit_that_is_no_length(self):
+        """The file says that its image is not calibrated: no size is compared, and lmproc.bf takes out the number that
+        Bio-Formats gives as micrometres."""
+        from lmproc.bf import Source
+        for unit in (b"Pixel", b"voxels", b"?"):
+            self.state(unit=unit)
+            full, level = self.checks(full=(None,) * 3, level=(None,) * 3)
+            self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "not_checked"), unit)
+            self.assertIn("no length", full["axes"]["x"]["reason"])
+            src = Source.__new__(Source)
+            src.path, src.meta = self.path, mock.Mock(**{"getImageCount.return_value": 2})
+            self.assertIn(unit.decode(), src._remove_pixel_size())
+            self.assertEqual([c for c in src.meta.mock_calls if c != mock.call.getImageCount()],
+                             [getattr(mock.call, f"setPixelsPhysicalSize{ax}")(None, s) for s in range(2) for ax in "XYZ"])
+        self.state(unit=b"nm")
+        src.meta = mock.Mock(**{"getImageCount.return_value": 2})
+        self.assertEqual((src._remove_pixel_size(), src.meta.mock_calls), ("", []))
+
+    def test_without_a_length_in_the_file_the_full_image_is_the_measure(self):
+        with mock.patch.object(V, "_open_ims", side_effect=ImportError("h5py is not installed")):
+            self.assertIn("h5py is not installed", V.ims_extent(self.path)["reason"])
+            full, level = self.checks(level=self.FULL)
+            self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "mismatch"))
+            self.assertIn("h5py is not installed", full["axes"]["x"]["reason"])
+            self.assertIn("series 0", level["vendor_source"])
+            self.assertEqual(self.outcomes(), ("not_checked", "ok"))
+        self.state((("", ""), (0, 2.4), (0, "nan")))                                       # one axis is stated
+        full, level = self.checks(level=self.FULL)
+        self.assertEqual([full["axes"][ax]["outcome"] for ax in "xyz"], ["not_checked", "ok", "not_checked"])
+        self.assertEqual([level["axes"][ax]["outcome"] for ax in "xyz"], ["mismatch"] * 3)
+        self.assertIn("reason", V.ims_extent(os.path.join(self.tmp.name, "none.ims")))
+
+    def test_a_length_between_the_centres_of_the_first_and_last_pixel(self):
+        """Two planes 1 um apart can have a stated length of 1 um; Bio-Formats is then right with 1 um."""
+        self.state(((0, 2.8), (0, 2.4), (0, 1)))
+        full, _ = self.checks(full=(0.4, 0.4, 1.0), planes=(2, 2))
+        self.assertEqual((full["outcome"], full["axes"]["z"]["vendor_um"]), ("ok", 1.0))
+        self.assertIn("centres", full["convention"])
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 2.0), planes=(2, 2))[0], "mismatch")
+
+    def test_the_axis_that_fails_is_named(self):
+        """A level of which only the distance of the planes is wrong: the reason in the record and the columns say so."""
+        from lmproc.convert import failure_reason
+        from lmproc.report import _pixel_size_check_columns
+        check = self.checks(level=(*self.LEVEL[:2], 0.5))[1]
+        self.assertEqual([check["axes"][ax]["outcome"] for ax in "xyz"], ["ok", "ok", "mismatch"])
+        said = failure_reason({"pixel_size_check": dict(check, refused=True)})
+        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1\.25 um \(Imaris")
+        self.assertNotIn("X:", said)
+        row = _pixel_size_check_columns(check)
+        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.25))
+        self.assertEqual(row["pixel_size_z_relative_difference"], check["axes"]["z"]["relative_difference"])
+        self.assertEqual(list(_pixel_size_check_columns(None)), list(row))
 
 
 class SecondDecodeImsWithoutAFile(unittest.TestCase):
