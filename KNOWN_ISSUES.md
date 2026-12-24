@@ -120,16 +120,18 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
 
-- Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds were found in public files:
+- Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds are understood:
   - Datasets compressed with LZ4 (HDF5 filter 32004): `catalog` lists the file as `unreadable`, with
-    `RuntimeException('Unknown filter type=32004')`, and the run ends with exit code 1. Bio-Formats reads LZ4 from
-    8.1.0 (pull request 4249 of `ome/bioformats`).
+    `RuntimeException('Unknown filter type=32004')` or `IOException('... Invalid argument')`, and the run ends with exit
+    code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`).
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails
-    (`InvalidRangeException`); `convert` lists the series with status `ERROR`, writes no OME-TIFF for it, and the
-    run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it
-    was found upstream.
+    (`InvalidRangeException`): `run.log` has a line `ERROR`, the tables say `NOT_RUN`, no OME-TIFF is written for this
+    series, and the run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no
+    report of it was found upstream.
+- Of 23 public `.ims`, 17 were converted. Three are of the first kind and one of the second. Two more are `unreadable`, with
+  `Invalid argument` (not compressed with LZ4) and `Invalid C size: 0`; their cause was not looked for.
 - A third fault concerns the smaller resolution levels of the image, which Bio-Formats lists as series of their own when
   they have fewer Z planes. For some files it gives them the pixel size of the full image. A fourth concerns the pixel
   size of the image itself: when a file holds several images, the last length that is read wins, and the unit of the
@@ -259,17 +261,18 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` and `.czi`; earlier versions were not tried.
 
-- **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a
-  `.lif`, `.lsm`, `.czi`, `.nd2` or `.vsi` that is shorter than its own tables say is refused. What stays open:
+- **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a `.lif`, `.lsm`, `.czi` or `.nd2` that is
+  shorter than its own tables say is refused, and a `.vsi` when Bio-Formats can still open it. What stays open:
   - a file that was cut short so that Bio-Formats cannot open it is refused by `catalog`, not by `convert`: it is
     `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason there, and a line `INCOMPLETE` in
     `run.log`, say that the file was cut short; in 1.3.1 only `python -m lmproc.tools.check_sources` does. This is the usual
     case for a `.vsi` with a cut `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end,
     so a copy that stopped early has lost it;
-  - a `.lif` or `.lsm` of full size with an unfilled end is still converted with status `ok` and exit code 0, because a
-    complete file with black pixels at its end looks the same. When 4096 or more bytes at the end are zero, the last
-    lines of `convert`, the column `source_check` of `conversion_log.csv` (`ends in zeros`), `summary.json` and the
-    methods text say so: look at the last planes of these series, or compare the file with the original;
+  - a file of full size with an unfilled end is still converted with status `ok` and exit code 0, because a complete file
+    with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When 4096 or more bytes at
+    the end of a file of any format are zero, the last lines of `convert`, the column `source_check` of
+    `conversion_log.csv` (`ends in zeros`), `summary.json` and the methods text say so: look at the last planes of these
+    series, or compare the file with the original;
   - a `.lsm` with compressed pixel data (LZW or Deflate) that is cut inside the last block of pixel data in the file is
     still converted with status `ok` and exit code 0, with no warning: the tables of the file give the place where
     each block begins, and the length of a compressed block only for the first plane. The file is refused when it is
@@ -397,7 +400,8 @@ entry given.
   `ok`. With two output folders that hold an image of one name, the cover page could give the pixel size, date and
   annotation of the other one. Now the planes, the pixel size and the channel names of the analysis are compared with
   those of the conversion, and a series is its folder and its name (entries 46 and 51). A record of `analyse` from 1.3.1
-  or earlier does not hold the pixel size and the channel names, so a change of these alone is not seen for it. The
+  or earlier holds neither the pixel size nor the channel names: the pixel size is then taken from the files beside the
+  figures, and other channel names alone are not seen. The
   figures of an analysis that was stopped before its end are not combined either. A run of `analyse` without `--combine`
   was not concerned by the first point.
 - **63.** LmProc, smaller points found in the same review, also in 1.3.1 and earlier: `report` ended with a `KeyError` when no
@@ -422,12 +426,12 @@ entry given.
 - **66.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when a run was stopped before its end,
   the series that it had analysed never got their rows in `analysis_index.csv`, `analysis_skipped.csv` and
   `spectral_missing.csv`, because the next run took them as done; `flim_fit_summary.csv` of `qa_full_run` lacked their
-  fits. Rows of an earlier image could stay for the same reason. An archive that 1.3.1 or earlier analysed is put right by
-  one run of `analyse`, also when it was moved, holds one name in two folders, or has names that are only digits; if a run
-  of 1.3.1 or earlier was ever stopped after a source file was replaced, use `--steps analyse --force`. A figure
-  that is gone, or that has no row, makes `qa_full_run` end with exit code 1 and its name (entries 46, 51 and 52). And
-  when `convert` was stopped between the new OME-TIFF and its record, `--combine` made a combined PDF of the figures of
-  the earlier image, with status `ok` (entry 51).
+  fits. Rows of an earlier image could stay for the same reason. An archive that 1.3.1 or earlier analysed is put right
+  by one run of `analyse` (when it was moved: after `catalog`), also when it holds one name in two folders, or has names
+  that are only digits; if a run of 1.3.1 or earlier was ever stopped after a source file was replaced, use `--steps
+  analyse --force`. A figure that is gone, or that has no row, makes `qa_full_run` end with exit code 1 and its name
+  (entries 46, 51 and 52). And when `convert` was stopped between the new OME-TIFF and its record, `--combine` made a
+  combined PDF of the figures of the earlier image, with status `ok` (entry 51).
 - **67.** `tools/check_install.py --repo`, found by a test of the released 1.3.1 on Windows, also in earlier versions: with a
   clone whose text files have CRLF line ends, the default of Git for Windows, the seven configuration templates of a right
   installation were reported as different, and the exit code was 1. Now such line ends of the clone are taken as LF, as in
@@ -441,6 +445,18 @@ entry given.
 - **69.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when an OME-TIFF gives its pixel size in a
   unit that is no length (`pixel`, `reference frame`), the figures had a scale bar as if the number were in micrometres.
   `render` draws none, and now `analyse` does not either (entry 47).
+- **70.** LmProc `analyse`, found by a further review, also in 1.3.1 and earlier: the cover page of a combined PDF took the
+  source format, the construct and the acquisition date (and the pixel size, up to 1.3.1) from `worked_up_images.csv`.
+  `report` writes that table after `analyse`, so it was that of the run before. After a source file was replaced, one run
+  of all steps gave a cover with the values of the earlier file, and the next run took the PDF as done. On the first run
+  the source format and the date were `not recorded`. Now all of them are those of the catalogue and of the conversion
+  record (entry 47).
+- **71.** LmProc `analyse` on Linux, also in 1.3.1 and earlier: the fit of a FLIM decay could wait for ever, without a message
+  and with the processor idle. Its worker processes were copies (`fork`) of a process in which Java runs, and a copy that
+  asks for a Java garbage collection gets no answer. It was seen once in a run of the whole program and not in 18 others;
+  a small script shows it every time. No result was wrong. The workers are new interpreters now, as on Windows and macOS,
+  and the fits have the same values. Workers also stayed in memory after a run was stopped, on every system; they end with
+  the run now. For 1.3.1 and earlier: stop the run and its workers, and set `analysis: {flim: {fit: {n_workers: 1}}}`.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

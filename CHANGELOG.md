@@ -15,14 +15,14 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   again from the HDF5 datasets and must have the SHA-256 that Bio-Formats gave, as for `.lif` (liffile) and `.nd2` (nd2).
   h5py uses the HDF5 library written in C; Bio-Formats 8.0.0 uses the HDF5 reader of netCDF-Java. Chunks of the image that
   the file does not hold are counted (`chunks_not_stored`), because both readers give zeros for them; a `WARNING` and the
-  column `second_decoder_reason` name them. On 7 public `.ims` files: the 5 that Bio-Formats 8.0.0 can open were equal in all 67
-  planes; the 2 others are compressed with LZ4, which Bio-Formats 8.0.0 cannot read (known issue 27). New
+  column `second_decoder_reason` name them. On 23 public `.ims` files: all 3,599 recorded planes of the 17 that Bio-Formats
+  8.0.0 can read were equal; it cannot read the 6 others, 3 of them because of LZ4 (known issue 27). New
   dependency h5py 3.16.0 (BSD-3-Clause) in `environment-lmproc.yml`, both lock files and the pip extra `bioformats`. The file
   is opened without a lock, and only for reading. An image of another size than the file states fails its verification,
   and planes that a stopped acquisition never recorded are counted and named; a chunk layer that is larger than 256 MiB is
   read in bands.
 - **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
-  of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). The 7 public files are complete by this check, and
+  of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). 7 public files are complete by this check, and
   every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
   message rather than a new protection.
 - **New setting `convert.on_suspect_source`** (`convert`, the default, or `refuse`; known issue 54). With `refuse`, a file that
@@ -53,9 +53,9 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   issue 68, which stays open in part).
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
-  and the channel names are compared as well as the planes. A combined PDF holds only the figures that the last analysis
-  lists; others are named in `qa_combined_pdfs.csv`. None is made of the figures of an analysis that was stopped, or of a
-  series without a record of its conversion.
+  and the channel names are compared as well as the planes, and `run.log` says why `analyse` makes the figures of a series
+  again. A combined PDF holds only the figures that the last analysis lists; others are named in `qa_combined_pdfs.csv`.
+  None is made of the figures of an analysis that was stopped, or of a series without a record of its conversion.
 - **LmProc `convert`: a wrong pixel size of an `.ims` is found** (known issues 64 and 65; UPGRADING, entry 41).
   Bio-Formats 8.0.0 can give a smaller resolution level the pixel size of the full image, or an image that of another
   image in the file, and it takes a length in nanometres for micrometres; the scale bar was then wrong with status `ok`.
@@ -65,6 +65,13 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   version converted.
 - **LmProc `analyse`: no scale bar from a pixel size whose unit is no length** (known issue 69; UPGRADING, entry 47). The
   number was taken for micrometres.
+- **LmProc `analyse`: the cover of a combined PDF describes the present image** (known issue 70; UPGRADING, entry 47). The
+  source format, the construct and the date were those of the last `report`, which runs after `analyse`.
+- **LmProc `analyse` on Linux: the FLIM fit no longer waits for ever** (known issue 71). Its worker processes are new
+  interpreters, no longer copies of a process in which Java runs. The fits have the same values. The workers end with the
+  run, also after Ctrl+C.
+- LmProc `analyse` gives a `WARNING` with the number of series whose converted image is not where the catalogue says, for
+  example after the archive was moved (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
 - **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An
   OME-TIFF with the wrong size of Bio-Formats was verified, and one with the right size was not.
 - LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when

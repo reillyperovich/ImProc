@@ -200,7 +200,9 @@ code 0, and only the column `decay_source` said so.
 **What you see.** A row for each channel in `analysis_skipped.csv` with the reason, and no `<base>__flim_fits.csv`.
 
 **What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
-used `ptu` before, look at `decay_source` in the tables that you have.
+used `ptu` before, look at `decay_source` in the tables that you have: `LAS X whole-image decay histogram` is the stored
+decay. Such fits stay until `--steps analyse --force`, because a series that is analysed counts as done after a change of this
+setting too.
 
 ### 44. A series with too long output paths is held, the others are converted
 
@@ -264,11 +266,12 @@ acquisition has a decay to fit ends with its tables, where it ended with `Attrib
 
 Tables of 1.3.1 and earlier do not have the column. The folder of such a row is taken from the path of its file, or,
 where the row has none, from the catalogue when only one folder holds the name. This works too when the archive was moved, and
-for names that are only digits, which a table can hold as `7` for `007`. A row whose file belongs to a series that the
-catalogue does not convert any more stays as it is, with an empty `out_folder`.
+for names that are only digits, which a table can hold as `7` for `007`. After a move, run all steps once: the catalogue
+and the tables of the PNGs hold the paths of the earlier place until `catalog` and `render` have run. A row whose file
+belongs to a series that the catalogue does not convert any more stays as it is, with an empty `out_folder`.
 
-**What to do.** If your archive holds one name in two folders, run `--steps render,analyse --force` once, so that the tables
-list every series and the combined PDFs are built again, then `qa_full_run`.
+**What to do.** If your archive holds one name in two folders, run `--steps render,analyse,report --force` once, so that the
+tables list every series and the combined PDFs are built again, then `qa_full_run`.
 
 ### 47. Smaller corrections
 
@@ -299,13 +302,23 @@ list every series and the combined PDFs are built again, then `qa_full_run`.
 - `worked_up_images.csv` and the cover page of a combined PDF give the pixel size that `convert` wrote into the OME-TIFF
   (known issue 65). With `convert.on_pixel_size_mismatch: vendor` they gave that of Bio-Formats. If you use this setting,
   run `--steps report` and then `--steps analyse --combine --force`.
+- The cover page of a combined PDF takes the source format, the construct and the acquisition date from the catalogue
+  (known issue 70). It took them from the tables of the run before, so after a source file was replaced they were those of
+  the earlier file. A combined PDF that is there is not made again for this, or for a changed annotation: run
+  `--steps catalog,analyse --combine --force` once to have every cover right.
 - `analyse` draws no scale bar when the OME-TIFF gives its pixel size in a unit that is no length, such as `pixel` (known
   issue 69), as `render` does. It took the number for micrometres. The same holds for a time in an unknown unit, and Å, dm,
   ps and d are known now. The next `--steps analyse` makes the figures of an earlier version that have such a scale bar again.
 - `conversion_log.csv` has the check of the pixel size in Z as well: `pixel_size_z_bioformats_um`,
   `pixel_size_z_vendor_um` and `pixel_size_z_relative_difference`, behind those of Y. For `.lif` and `.vsi` only the value of
   Bio-Formats is given, because Z is not compared there. A script that reads the columns by their number has to be
-  changed. `status_reason` and the line `FAIL` in `run.log` now say why a verification failed.
+  changed. `status_reason` and the line `FAIL` in `run.log` now say why a verification failed. For a series without a record
+  (`NOT_RUN`), `status_reason` says to look into `run.log`.
+- On Linux, `analyse` makes the workers of the FLIM fit as new interpreters (known issue 71). A run could wait there for ever.
+  Values do not change. The workers end with the run, also after Ctrl+C. A script of your own that calls `lmproc.flim`
+  needs `if __name__ == "__main__":`, as on Windows, because each worker loads the script.
+- `analyse` ends with a `WARNING` when it left series out because no converted image is where the catalogue says, for example
+  after an archive was moved. The exit code is 0 as before; `analysis_skipped.csv` lists them.
 - A worker process that was ended from outside while it waited is given no file. Its next file was counted as failed (known
   issue 42).
 
@@ -359,13 +372,16 @@ word in `qa_series_status.csv`, and exit code 1. For figures without `<base>__an
 `not-verified` with `NOT_ANALYSED`, and exit code 1. The same with `NOT_CONVERTED, run the step convert`, for figures of a
 series without a record of its conversion, because `convert` was stopped (known issue 66). For a figure that was left out:
 its name in the column `detail` and in `run.log`, status `ok` and exit code 0. `--steps analyse` without `--combine`
-analyses such a series again, as before, and now also after a change of the pixel size or of a channel name.
+analyses such a series again, as before, and now also after a change of the pixel size or of a channel name; `run.log`
+says why.
 
 **What to do.** Run `--steps analyse`. **If you ever used `--combine` after a `convert` that converted series again,**
 build the combined PDFs once more with this version: `--steps analyse --combine --force`. Records of `analyse` that 1.3.1
 or earlier wrote do not hold the pixel size and the channel names. The pixel size is then taken from the files
-`<figure>.json` beside the figures, so another pixel size, in X, Y or Z, is seen for them too. Other channel names are
-not: if you gave channels other names since, run `--steps analyse --force`.
+`<figure>.json` beside the figures, so another pixel size, in X, Y or Z, is seen for them too. The size in Z of an image
+with one Z plane, and that in Y of an image with one row, are not compared: no figure uses them. For an `.lsm` with one Z
+plane, 1.3.1 wrote a wrong size in Z (0.0001) into `<figure>.json`; ignore it. Other channel names are not seen: if you gave
+channels other names since, run `--steps analyse --force`.
 
 ### 52. The tables of `analyse` after a run that was stopped
 

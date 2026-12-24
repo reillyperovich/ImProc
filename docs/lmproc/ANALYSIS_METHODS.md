@@ -22,8 +22,9 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 `--match-base` and `--limit`). A series without a verified OME-TIFF (no OME-TIFF, no `conversion.json`, or `status`
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
-digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size and channel names, and when
-every file that it lists is there; `--force` analyses it again. The files of the earlier analysis are first moved to
+digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size (in Y and Z only for an
+image with more than one row or Z plane) and channel names, and when every file that it lists is there. `run.log` says why
+it is analysed again, and `--force` analyses it in any case. The files of the earlier analysis are first moved to
 `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted or
 overwritten).
 
@@ -180,7 +181,8 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
 * Page 1 is a cover: item name, source path and series, instrument, sample annotation (`construct` column),
   organism (display text from `naming.organism_names`, else the code from the folder name), pixel size, acquisition
   date, lmproc code ids (git tree of the figures and of the combine step, and the commit when `code_commits` names
-  it), date combined, credit, and a table of contents with page numbers.
+  it), credit, and a table of contents with page numbers. After 1.3.1 these are the values of the catalogue
+  and of the conversion record, no longer those of `worked_up_images.csv`, which `report` writes after this step.
 * The figure pages follow, copied with pypdf as page objects (not re-rendered), in the order intensity → spectral →
   LAS X FLIM maps → own decay-curve fits → phasor → fast FLIM → other, alphabetically by file name within a group,
   with one bookmark per source figure.

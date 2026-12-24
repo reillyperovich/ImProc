@@ -930,7 +930,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     for x, o in zip(table.to_dict("records"), owners):
         if len(o) == 1:
             indexed.setdefault(next(iter(o)), []).append(x)
-    n_ok = n_skip = n_fail = n_aside = 0
+    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = 0
     aside = {}                                    # folder -> what lies in its _superseded/, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -950,6 +950,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if why:
             skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
             (noted if cst in (None, "ok") else done).add(key)    # an OME-TIFF or a folder that is away can come back
+            n_away += cst in (None, "ok")
             if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
                 n, held = an.set_aside_products(r, acfg, combined=True)
                 n_aside += n
@@ -975,6 +976,10 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 continue
             log(f"analyse {r['out_folder']}/{base}: analysis_index.csv does not hold the rows of its figures (a run was "
                 "stopped, or two folders hold the name): analysed again")
+        elif not a.force:
+            why = an.why_again(r, acfg)
+            if why:
+                log(f"analyse {r['out_folder']}/{base}: {why[:800]}: analysed again")
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
             if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
@@ -1019,11 +1024,16 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         old = rows_to_keep(fp, "series", done - kept if name == "spectral_missing.csv" else done, known)
         if name == "analysis_skipped.csv" and "kind" in old:
             old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted, known).index)]
+        if name == "spectral_missing.csv":        # with the rows that stay for the series in `kept`
+            n_fields = len(missing) + len(old) - len(rows_to_keep(fp, "series", done, known))
         (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
+    if n_away:
+        log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
+            "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
-        f"{len(skipped)} skipped items, {len(missing)} missing spectral fields; {time.time() - t0:.0f}s")
+        f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail
 
 
