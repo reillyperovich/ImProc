@@ -472,7 +472,7 @@ def verify(args) -> int:
         alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0])
         if alone:
             names = [f.relative_to(target).as_posix() for f in alone[:3]]
-            print(f"NOT CHECKED: {len(alone)} file(s) that no manifest lists: " + ", ".join(names)
+            print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped, or put there by somebody; "
                   "the same run again, to its end, lists the files of the stopped one)")
     bad = counts["data_bad"] + counts["missing"]
@@ -492,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:
         return int(err.code or 0)
+    pv.show_every_name()
     if args.command:                               # every command takes the switch and refuses a value it does not know
         try:
             pv.identical_bytes_switch(args.identical_bytes)

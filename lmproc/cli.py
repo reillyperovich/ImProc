@@ -251,6 +251,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _prov.show_every_name()
     try:                                          # --identical-bytes / IMPROC_IDENTICAL_BYTES (exit code 2 if unknown)
         same_bytes = _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:
@@ -743,7 +744,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
         if os.path.exists(hpath):                 # it gets a row only for a file that no earlier run hashed
-            _prov.note_kept(hpath)
+            _prov.note_kept(hpath, grows=True)
         left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
         if left:
             log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "

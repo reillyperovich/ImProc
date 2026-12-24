@@ -11,8 +11,9 @@ What is tested, each with `python -m improc verify` on the whole folder:
   - `convert --force` that was stopped after it had replaced outputs of a complete run: verify gives exit code 0 after the
     next plain run, and an image that changed on disk since is converted again, not listed;
   - an output that a complete run made is not listed a second time;
-  - `analyse` and `analyse --force` that were stopped, with and without the combined PDF; a figure that was changed after
-    it had been listed stays CHANGED.
+  - `analyse` and `analyse --force` that were stopped, with and without the combined PDF; a figure or table that was changed
+    after it had been listed stays CHANGED, also when two complete runs had made it with the same bytes;
+  - the rows that a stopped `catalog` had added to content_hashes.csv.
 No Java and no microscope file: the stand-ins of test_convert_jobs and small OME-TIFFs written here.
 
     python -m unittest discover -s tests/lmproc -p test_stopped_runs.py -v      (repository root, env lmproc)
@@ -24,6 +25,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -97,6 +99,28 @@ class TestConvert(tj.JobsCase):
                 code, said = verify(root)
                 self.assertEqual((code, len(re.findall(r"CHANGED .*a_02\.ome\.tif", said))), (1, 1), said)
 
+    def test_the_command_line(self):
+        """It says how many files it lists for a stopped run. Its output goes to a file here, which Python on Windows writes in
+        the code page of the computer: the path of a source with a Greek letter ended the run (KNOWN_ISSUES 76)."""
+        sources, self.tmp = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "\u03b1")
+        os.renames(sources, os.path.join(self.tmp, "src"))
+        c = dict(tj.core.template_cfg(self.tmp))
+        c["tiff"]["threads"] = 1
+        self.go("out", 1, stop_after=3)
+        tj.core.write_catalog(c["work_dir"], self.rows(c["output_root"]))
+        out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        with mock.patch.object(tj.jobs, "worker_init", tj.worker_setup), tj.worker_setup(), contextlib.redirect_stdout(out), \
+                mock.patch.object(tj.cli, "collect_versions", return_value=dict(tj.core.VERSIONS)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = tj.cli.main(["--config", tj.core.write_cfg(self.tmp, c), "--steps", "convert", "--jobs", "2"])
+        out.flush()
+        said = out.buffer.getvalue().decode("cp1252")
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, r"\[file 4/4\] .*\\u03b1.*: 1 series")
+        self.assertRegex(said, r"provenance manifest: .*\(also lists 12 file\(s\) of a run that was stopped or wrote no manifest\)")
+        with open(os.path.join(c["work_dir"], "run.log"), encoding="utf8") as fh:
+            self.assertIn("\u03b1", fh.read())                                # the log is UTF-8 and holds the letter itself
+
     def test_before_the_next_run_verify_counts_them(self):
         self.go("o", 1)
         root = os.path.join(self.tmp, "o")
@@ -104,14 +128,15 @@ class TestConvert(tj.JobsCase):
         pv.write_manifest(root, [os.path.join(root, FOLDER, "tif", "a_01.ome.tif")], pv.record("lmproc", "convert"))
         code, said = verify(root)
         self.assertEqual(code, 0, said)
-        self.assertRegex(said, r"NOT CHECKED: \d+ file\(s\) that no manifest lists: ")
+        self.assertRegex(said, r"NOT CHECKED: \d+ file\(s\) that no manifest below this folder lists: ")
 
     def test_a_stopped_force_run(self):
         """It had moved the listed files of a complete run aside and had written others."""
         for n_jobs in (1, 2):
             with self.subTest(n_jobs=n_jobs):
                 name = f"o{n_jobs}"
-                self.go(name, n_jobs)
+                with mock.patch.object(pv, "_utc_now", return_value="2020-01-01T00:00:00+00:00"):    # not in the same second
+                    self.go(name, n_jobs)
                 with mock.patch.dict(os.environ, {tj.OTHER: "a.vsi;b.vsi"}):
                     self.go(name, n_jobs, stop_after=3, force=True)
                 root = os.path.join(self.tmp, name)
@@ -195,6 +220,70 @@ class TestAnalyse(unittest.TestCase):
             self.assertIn(f"{FOLDER}/{f}", manifest(self.tmp)["from_earlier_runs"])
         self.go(row)
         self.assertEqual(manifest(self.tmp)["from_earlier_runs"], [])
+
+    def test_damage_after_two_complete_runs_stays_changed(self):
+        """The tables and the record of both runs have the same bytes, and the first ones lie in _superseded/."""
+        row = self.image(2)
+        self.go(row)
+        self.go(row, force=True)
+        self.assertEqual(verify(self.tmp)[0], 0)
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        damaged = os.path.join(folder, "x__ch00_intensity.csv")
+        aside = [f for f in os.listdir(os.path.join(folder, "_superseded")) if f.endswith("__x__ch00_intensity.csv")]
+        with open(damaged, "rb") as a, open(os.path.join(folder, "_superseded", aside[0]), "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        flip(damaged)
+        late = os.stat(os.path.join(self.tmp, pv.MANIFEST_NAME)).st_mtime + 60
+        for copied in (False, True):                                         # without the times of the files: the record is newer
+            if copied:
+                for f in ("x__ch00_intensity.csv", "x__analysis.json"):
+                    os.utime(os.path.join(folder, f), (late, late))
+            got, m = self.go(row), manifest(self.tmp)
+            self.assertIn("already analysed 1", "\n".join(got[1]))
+            self.assertEqual(m["from_earlier_runs"], [])
+            code, said = verify(self.tmp)
+            self.assertEqual((code, re.findall(r"CHANGED .*/(.*)", said)), (1, ["x__ch00_intensity.csv"]), said)
+
+
+class TestCatalogTables(unittest.TestCase):
+    def test_the_hashes_that_a_stopped_catalog_had_added(self):
+        """content_hashes.csv gets a row for each file that is compared with another. A run that added some and was stopped
+        left it CHANGED for good; a row that was changed stays CHANGED."""
+        import pandas as pd
+        from lmproc import catalog as cat
+        with tempfile.TemporaryDirectory() as tmp:
+            wd, src = os.path.join(tmp, "out", "_pipeline"), os.path.join(tmp, "raw")
+            os.makedirs(wd)
+            os.makedirs(src)
+            table = os.path.join(wd, "content_hashes.csv")
+
+            def catalog(names, stop=False):
+                for n in names:
+                    with open(os.path.join(src, n + ".czi"), "wb") as fh:
+                        fh.write(n.encode() * 100)
+                pv.start_run(None)
+                before = pv.snapshot_roots([wd])
+                cfg = dict(tj.core.template_cfg(tmp), work_dir=wd, output_root=os.path.join(tmp, "out"), config_dir=tmp, sources=[src])
+                with mock.patch.object(cat, "start_jvm"), mock.patch.object(cat, "probe_file", side_effect=RuntimeError("no")):
+                    cat.build_catalog(cfg, log=lambda *x: None)
+                if not stop:
+                    self.assertEqual(pv.write_run_manifests([wd], before, "lmproc", "catalog").failed, [])
+                return len(pd.read_csv(table))
+            self.assertEqual(catalog(["a1", "a2"], stop=True), 2)            # in no manifest
+            self.assertEqual(catalog([]), 2)
+            self.assertIn("content_hashes.csv", manifest(wd)["from_earlier_runs"])
+            self.assertEqual(catalog(["bb1", "bb2"], stop=True), 4)          # two rows more than the manifest knows
+            self.assertRegex(verify(wd)[1], "CHANGED .*content_hashes.csv")
+            self.assertEqual(catalog([]), 4)
+            self.assertEqual(verify(wd)[0], 0)
+            self.assertEqual(catalog(["ccc1", "ccc2"], stop=True), 6)
+            with open(table, "r+b") as fh:                                   # the SHA-256 of the first row, which was listed
+                fh.readline()
+                fh.readline()
+                fh.seek(-len(os.linesep) - 1, os.SEEK_CUR)
+                fh.write(b"?")
+            catalog([])
+            self.assertRegex(verify(wd)[1], "CHANGED .*content_hashes.csv")
 
 
 if __name__ == "__main__":

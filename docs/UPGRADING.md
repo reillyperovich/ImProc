@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 54). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 55). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -15,9 +15,10 @@ The numbers of the entries never change.
 
 # From 1.3.1 to the next version
 
-Changes in LmProc, and one new line of `python -m improc verify` (entry 54). No setting was removed or renamed. The one new
-setting, `convert.on_suspect_source`, has the default `convert`, which is what 1.3.1 does, so a configuration file of 1.3.1
-is accepted as it is. **The LmProc environment has one more package, h5py** (entry 41).
+Changes in LmProc, one new line of `python -m improc verify` (entry 54), and what every command shows of a name (entry 55). No
+setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
+1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one more package, h5py**
+(entry 41).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -40,7 +41,8 @@ is accepted as it is. **The LmProc environment has one more package, h5py** (ent
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
-| 54 | LmProc, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for figures that a stopped `analyse` had made again | | a line `NOT CHECKED` where files are in no manifest |
+| 54 | LmProc, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written | | a line `NOT CHECKED` where files are in no manifest |
+| 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -95,7 +97,8 @@ verify` does not look for a PNG or an analysis file in the place from which a la
 A run that is stopped before its end writes no manifest. What it moved is MISSING for `improc verify` until the next complete
 run of that step for the same series, which makes the file again or lists it as moved. It is listed only when the very file
 that the last manifest names, with its size and SHA-256, lies in `_superseded/`; a file that was lost in another way stays
-MISSING. What a stopped run had already made again is CHANGED up to the same run (entry 54).
+MISSING. What a stopped run had already made again is CHANGED up to the same run, or longer in the cases that entry 54
+names.
 
 **What to do.** Figures that 1.3.1 or earlier left of an earlier image lie in `analysis/` until the series is analysed again.
 They do not go into a combined PDF any more (entry 51), and `--steps analyse --force` moves them. A script that takes
@@ -461,16 +464,47 @@ convert,render,analyse,report` once: PNGs that `render` made of an image without
 (Ctrl+C, a crash, a power cut), the next one took the series that were finished as done, so their files were in no manifest
 for good, and `python -m improc verify` never checked them and did not say so (known issue 75). Now the next run lists them.
 
+A run that made a series again (`--force`, a changed setting) and was stopped had another effect: `improc verify` gave the
+new files of that series as CHANGED for good, with exit code 1, although they are right. The next run lists these too, when
+the file that the manifest names lies in `_superseded/`.
+
 **What you see.** The line of the manifest at the end of a run can say `(also lists 8 file(s) of a run that was stopped or wrote
 no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty after a usual
 run. A run that made nothing itself and found such files writes a manifest too. `improc verify` of a folder has a line
-`NOT CHECKED: 8 file(s) that no manifest lists: ...` when there are such files, or files that somebody put into the output
-folder. Its last line and its exit code are as before.
+`NOT CHECKED: 8 file(s) that no manifest below this folder lists: ...` when there are such files. It also counts what a tool
+without a manifest wrote there and what somebody put there. The last line and the exit code are as before.
 
-**What to do.** For an archive in which a run of 1.3.1 or earlier was stopped, run the same steps once with this version,
-without `--force`: nothing is converted or analysed twice, and `improc verify` checks every file from then on. This holds for the
-state in which the files are now. `convert` compares each OME-TIFF with the SHA-256 in its record at every run, and converts
-the series again when they differ; the files in `meta/` and the figures have no such record.
+`python -m lmproc.tools.qa_full_run` writes a manifest in `work_dir` too, which lists its tables. When it cannot be written, the
+exit code is 1.
+
+**What to do.** For an archive in which a run of 1.3.1 or earlier was stopped, run the same steps once with this version, without
+`--force`, to the end. A series that is done is not converted or analysed again, with two exceptions: a series that a stopped
+`analyse` had finished is analysed again when `analysis_index.csv` lacks its rows (entry 52, which also says when `--force` is
+safer), and an OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. From then on `improc
+verify` checks every file.
+
+This holds for the state in which the files are now. `convert` compares each OME-TIFF with the SHA-256 in its record at every
+run, and converts the series again when they differ. The files in `meta/` and the figures have no such record: what
+was changed in them before the next run is not seen when no manifest lists them.
+
+A file that a manifest lists and that was changed or damaged later stays CHANGED. So does a file that a stopped run made again
+when this cannot be told from a change: the earlier file is not in `_superseded/` any more, or the archive was copied and
+lost its file times, or the clock was set back ([PROVENANCE.md](PROVENANCE.md) gives the conditions). When you know that
+the file is right, run the step again with `--force`, to its end.
+
+### 55. Names with letters that the output cannot show
+
+**What changed.** On Windows, Python writes what a command prints into a file or to another program (`> log.txt`, a scheduler) in the
+code page of the system. A letter that is not in it, for example a Greek one with the code page 1252, ended the command
+(known issue 76). Now every command writes such a letter as its number, `\u0394` for `Δ`.
+
+**What you see.** Exit code 0 and a complete run where there was a traceback with `UnicodeEncodeError` and exit code 1. This was so
+for every line with such a path: those that name the output folder at the end, the one that `--jobs 2` or more writes for
+each source file, and warnings. The window of a console shows every letter, as before, and so does `run.log`, which is
+always UTF-8.
+
+**What to do.** Nothing. A program that reads paths from such output can set `PYTHONUTF8=1` for the command: every letter is
+written as UTF-8 then.
 
 # From 1.3.0 to 1.3.1
 

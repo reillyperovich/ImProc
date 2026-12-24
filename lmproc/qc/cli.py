@@ -104,6 +104,7 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    _prov.show_every_name()
     if not argv or argv[0] in ("-h", "--help"):
         print(USAGE); print(f"lmproc.qc {__version__}; steps:"); print(list_steps())
         return 0 if argv else 2

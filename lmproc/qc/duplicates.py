@@ -51,6 +51,8 @@ import sys
 import numpy as np
 import pandas as pd
 
+from improc import provenance as _prov
+
 RELABEL_COLS = ["treatment", "reference_class", "treatment_rule", "expected_colour", "expected_channels", "expected_channel_names",
                 "expected_band_nm", "band_check", "secondary_channels", "channel_map_status", "control_tier", "n_control", "control_items"]
 
@@ -108,8 +110,11 @@ def main_apply(argv=None) -> int:
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text: 001 stays 001 and matches lists
     refuse_inside_repository({"--qc (table 04 is rewritten)": a.qc})
     p = os.path.join(a.qc, "04_control_assignment.csv"); bak = os.path.join(a.qc, "04_control_assignment_v1_before_duplicate_resolution.csv")
-    if not os.path.exists(bak):
-        shutil.copy2(p, bak)
+    if not os.path.exists(bak):                       # under a temporary name first: one cut short would be taken for table 04
+        tmp = _prov.temporary_name(bak)
+        shutil.copyfile(p, tmp)
+        os.replace(tmp, bak)
+    _prov.note_kept(bak)                              # made once: the run that made it can have been stopped
     ca = pd.read_csv(bak, low_memory=False, dtype=ID_DTYPES)
     ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
     dup = ds[ds.action.astype(str).str.startswith("duplicate")]; drop = set(dup.item_id); ca = ca.set_index("item_id", drop=False)

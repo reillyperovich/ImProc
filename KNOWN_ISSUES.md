@@ -441,7 +441,7 @@ entry given.
   stopped writes none, so these files stayed MISSING. Now the next complete run of the step for the same series lists them,
   if the very file that the last manifest names lies in `_superseded/`; a file that was lost stays MISSING. Figures that a
   stopped `analyse` had already made again were CHANGED, because no manifest named them as they were; the next `analyse`
-  lists them too now (known issue 75).
+  lists them too now, when the earlier ones lie in `_superseded/` (known issue 75).
 - **69.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when an OME-TIFF gives its pixel size in a
   unit that is no length (`pixel`, `reference frame`), the figures had a scale bar as if the number were in micrometres.
   `render` draws none, and now `analyse` does not either (entry 47).
@@ -494,13 +494,30 @@ entry given.
 - **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a crash, a power cut), found by a test on a
   Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its end, and it lists only what it made
   itself. The next run takes the series that the stopped one had finished as done, so their OME-TIFFs, records and
-  figures were in no manifest, then or later: `improc verify` never checked them, and did not say so. The files are right,
-  and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done
-  lists them (`from_earlier_runs` in `improc_manifest.json`), also the caches of `lmproc.qc`, and `improc verify` gives the
-  number of files that no manifest lists in a line `NOT CHECKED` (UPGRADING, entry 54). One thing stays: a cache of
+  figures were in no manifest, then or later: `improc verify` never checked them, and did not say so. What a stopped run with
+  `--force` had made again was CHANGED for good, with exit code 1. The files are right, and `convert` itself compares every
+  OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done lists them (`from_earlier_runs` in
+  `improc_manifest.json`), also `source_hashes.csv`, `content_hashes.csv` and the caches of `lmproc.qc`, and `improc verify`
+  gives the number of files that no manifest lists in a line `NOT CHECKED` (UPGRADING, entry 54). `qa_full_run`, whose
+  tables were in no manifest, writes one. Three things stay. What was changed in a figure, a table or a record between the
+  stop and the next run is not seen when no manifest lists the file. A right file that a stopped run made again stays CHANGED
+  when nothing shows that a run replaced the listed one: the archive was copied and lost its file times, the clock was set
+  back, or the earlier file is not in `_superseded/` any more; run the step again with `--force`, to its end. And a cache of
   `lmproc.qc` that a stopped step had written over is CHANGED until it is made again (delete the file, or use the option of
   the step for this, and run the step). For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps
-  once with the next version; nothing is converted or analysed twice.
+  once with the next version, to the end. One more point of `lmproc.qc` belongs to this: a step that was stopped could leave
+  a file that is cut short under its final name, and the next run took it as complete: a cache of `flim-flags` or
+  `avg-thumbnails`, a document of `references`, or the copy of table 04 that `dup-apply` keeps, so that rows of table 04
+  were lost without a message. They are written under a temporary name first now. For 1.3.1 and earlier: after a stopped
+  step, delete the cache or the document that it was writing. After a stopped `dup-apply`, compare the last rows of
+  `04_control_assignment_v1_before_duplicate_resolution.csv` with those of table 04 before you run it again.
+- **76.** Every command on Windows whose output goes to a file or to another program (`> log.txt`, a scheduler), found by a review
+  of the changes above and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the
+  code page of the system does not have (a Greek letter, with the code page 1252) ended the command with
+  `UnicodeEncodeError` and exit code 1. LmProc stopped so at its end when the output folder has such a letter, and during
+  `convert` with `--jobs 2` or more when a source file has one. No file that was written is wrong, but the run did not go to
+  its end. Now such a letter is written as its number (`\u0394`; UPGRADING, entry 55). For 1.3.1 and earlier: set
+  `PYTHONUTF8=1` before the command, and run it again.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

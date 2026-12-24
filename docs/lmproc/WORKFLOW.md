@@ -490,7 +490,7 @@ series is not verified any more; a series whose analysis ends with an error gets
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
 whose listed files are all there, is left as it is. Nothing is deleted, and the manifest of the run lists what was moved
 (`moved_aside`). A run that is stopped writes no manifest: the next run that takes its finished images and figures as done
-lists them (`from_earlier_runs`).
+lists them (`from_earlier_runs`; [PROVENANCE.md](../PROVENANCE.md) gives the conditions for a file that was listed before).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -736,7 +736,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 ### 3.6 Tools (`lmproc/tools/`)
 
 - **`qa_full_run`** (after `catalog,convert,render,analyse`; reads `work_dir` from the configuration; writes only
-  into `<work_dir>/reports/`): `qa_series_status.csv` (every series to convert: conversion and analysis status, reason
+  into `<work_dir>/reports/`, and, after 1.3.1, the run manifest in `work_dir` that lists its tables): `qa_series_status.csv` (every series to convert: conversion and analysis status, reason
   for anything not ok), `qa_scale_bars.csv` (every PNG under each converted series' `png/` folder and every analysis
   figure: bar present or reason), `flim_fit_summary.csv` (one row per FLIM acquisition × channel × fit type; a run
   without FLIM gives the header only) and `qa_summary.json`. It checks every series that the catalogue has to
@@ -754,7 +754,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
-  names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
+  names the table and the steps that have to run; no table is written), or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv] [--counts]`.
   The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders

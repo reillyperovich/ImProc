@@ -18,8 +18,9 @@ What is tested (offline, the synthetic archive of qc_synth.py; docs/PROVENANCE.m
       into each analysis_AVG folder);
     * a manifest that cannot be written turns a successful step into exit code 1;
     * a step that stops with an error still lists what it wrote before stopping;
-    * the caches of a step that was killed, which the same step takes as done, are listed by it (KNOWN_ISSUES 75); a table
-      that could not be written to its end is not there.
+    * the caches of a step that was killed, which the same step takes as done, are listed by it (KNOWN_ISSUES 75), also those
+      of flim-flags, the copy of table 04 that dup-apply makes once, and the documents of references; a table, a copy or a
+      document that could not be written to its end is not there.
 Chain: intensity-metrics, intensity-flags, intensity-report, consolidate, review-select (round 1), review-sheets,
 avg-thumbnails, avg-build, avg-summary. Not covered here: the steps flim-flags, dup-hash, dup-apply and references
 (TODO: synthetic inputs for a two-run comparison of those steps).
@@ -286,12 +287,92 @@ class TestQcRunManifests(unittest.TestCase):
             self.assertTrue(caches[step], folder)
             rc, out, err = run(step, "--qc", str(qc))
             self.assertEqual(rc, 0, out + err)
+            self.assertIn(f"(also lists {len(caches[step])} file(s) of a run that was stopped", out)
             doc = json.loads((qc / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
             self.assertEqual(doc["from_earlier_runs"], sorted(caches[step]))
             self.assertEqual({f: (qc / f).stat().st_mtime_ns for f in caches[step]}, caches[step])       # not made again
         out = subprocess.run([sys.executable, "-m", "improc", "verify", str(qc)], capture_output=True, text=True,
                              env=dict(os.environ, PYTHONPATH=str(ROOT)))
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def stopped_then_run_again(self, folder, *argv):
+        """The step to its end but without its manifest, then once more; returns what that one lists of the first, and the
+        files of `folder` that no manifest lists then."""
+        from improc.cli import find_manifests
+        with mock.patch.object(cli._prov, "write_run_manifests", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            run(*argv)
+        rc, out, err = run(*argv)
+        self.assertEqual(rc, 0, out + err)
+        doc = json.loads((Path(folder) / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        alone = pv.files_in_no_manifest(folder, find_manifests(Path(folder), True)[0])
+        return doc["from_earlier_runs"], {f.relative_to(folder).as_posix() for f in alone}
+
+    def test_the_caches_of_flim_flags(self):
+        import test_failure_review_flim as tf
+        d = self.base / "flim"
+        qc, out = tf.flim_archive(str(d), tf.EXCITATION_920, lif_summary=True)
+        with mock.patch.dict(sys.modules, {"liffile": tf.fake_liffile([])}):
+            found, alone = self.stopped_then_run_again(out, "flim-flags", "evidence", "--qc", qc, "--out-dir", out, "--config", self.cfg)
+        self.assertEqual(found, ["_cache_perpixel_phasor_spread.csv", "_cache_two_pulse_fits.csv"])
+        self.assertEqual({f for f in alone if f.startswith("_cache")}, set())
+
+    def test_the_scripts_beside_the_intensity_report(self):
+        """They are copied by every run, and were in no manifest after a stop because they kept their time."""
+        qc = self.base / "qc_scripts"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        for argv in (("intensity-metrics",), ("intensity-flags", "--config", self.cfg)):
+            self.assertEqual(run(*argv, "--qc", str(qc))[0], 0)
+        _, alone = self.stopped_then_run_again(qc, "intensity-report", "--qc", str(qc), "--config", self.cfg)
+        self.assertEqual({f for f in alone if f.startswith("intensity/")}, set())
+
+    def test_the_first_table_04_of_dup_apply(self):
+        """The step reads the copy that it made once. One that was cut short was taken for the table: its rows were lost
+        without a message."""
+        import pandas as pd
+        qc = self.base / "qc_dup"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        table, copy = qc / "04_control_assignment.csv", qc / "04_control_assignment_v1_before_duplicate_resolution.csv"
+        ids = pd.read_csv(table, dtype=str).item_id.tolist()
+        (qc / "duplicates").mkdir(exist_ok=True)
+        pd.DataFrame([dict(item_id=ids[1], keep_item=ids[0], action="duplicate", basis="x")]).to_csv(
+            qc / "duplicates" / "duplicate_sets.csv", index=False)
+
+        def half(src, dst, **k):
+            data = Path(src).read_bytes()
+            Path(dst).write_bytes(data[:data.index(b"\n", len(data) // 2) + 1])
+            raise KeyboardInterrupt
+        with mock.patch.object(shutil, "copyfile", half), mock.patch.object(shutil, "copy2", half), self.assertRaises(KeyboardInterrupt):
+            run("dup-apply", "--qc", str(qc))
+        self.assertFalse(copy.exists())
+        found, _ = self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))
+        self.assertEqual(found, [copy.name])
+        self.assertEqual(pd.read_csv(table, dtype=str).item_id.tolist(), ids)
+
+    def test_the_documents_of_the_references(self):
+        """A document that is there is not fetched again (no network here: the answers of a stand-in)."""
+        import types
+        from lmproc.qc import references as rf
+        fetched = []
+
+        class Session:
+            def get(self, url, **k):
+                fetched.append(url)
+                return types.SimpleNamespace(status_code=200, text="<p>" + "x" * 6000 + "</p>",
+                                             json=lambda: {"message": {"abstract": "abc", "title": ["t"]}})
+        cache = self.base / "references" / "_source_cache"
+        with mock.patch.object(rf.time, "sleep"):
+            with mock.patch.object(os, "replace", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                rf.refresh_open_sources(str(cache), Session())
+            self.assertEqual([f.name for f in cache.iterdir() if not f.name.endswith(".tmp")], [])       # none is cut short
+            rf.refresh_open_sources(str(cache), Session())
+        n = len(fetched)
+        self.assertGreater(n, 5)
+        pv.start_run(None)
+        with mock.patch.object(rf, "write_csv", side_effect=[None, KeyboardInterrupt]), self.assertRaises((KeyboardInterrupt, SystemExit)):
+            with contextlib.redirect_stdout(io.StringIO()):
+                rf.main(["--out", str(cache.parent), "--allow-unverified"])
+        self.assertEqual({os.path.basename(k[0]) for k in pv._kept}, {f.name for f in cache.iterdir() if not f.name.endswith(".tmp")})
+        self.assertEqual(len(fetched), n)
 
     def test_a_table_that_was_cut_short_is_not_there(self):
         import pandas as pd

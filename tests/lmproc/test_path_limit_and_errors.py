@@ -204,7 +204,7 @@ class TestAtTheLimit(Case):
                 place, to = os.path.join(root, *e["path"].split("/")), improc_cli.moved_aside(pathlib.Path(root), e)
                 self.assertIsNotNone(to, e["path"])
                 self.assertGreater(len(str(to)), len(place))
-                self.assertEqual(pv._copy_in(os.path.join(os.path.dirname(place), "_superseded"), os.path.basename(place), e),
+                self.assertEqual(pv._copy_in(os.path.join(os.path.dirname(place), "_superseded"), os.path.basename(place), e, {}),
                                  str(to))
         self.assertGreater(max(len(e["path"]) for e in entries) + len(root) + len("/_superseded/20300101T000000Z__"), FILE)
 

@@ -500,6 +500,7 @@ def main(argv=None) -> int:
         a = ap.parse_args(argv)
     except SystemExit as e:                                # argparse: 0 for --help, 2 for a wrong command line
         return int(e.code or 0)
+    _prov.show_every_name()
     try:
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:

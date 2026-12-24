@@ -9,9 +9,11 @@ its finished outputs as done: up to 1.3.1 no manifest ever listed them, and `imp
 Covered (offline, synthetic files written by the tests; standard library + numpy)
     * the next run lists such files as they are, and names them under "from_earlier_runs", also when it wrote nothing itself;
       the run after it does not list them again; a list of files and a function that gives it;
-    * what a manifest lists already is left alone; a file that differs from its entry is listed only when the file with
-      the listed bytes lies in `_superseded/` beside it: one that was changed in another way stays CHANGED;
-    * output folders inside each other, a folder under another spelling, a file outside every output folder or gone;
+    * what a manifest lists already is left alone; a file that differs from its entry is listed only when it is shown that a
+      run WITHOUT a manifest replaced it: one that was changed in another way stays CHANGED, whatever complete runs left in
+      `_superseded/`, also in archives of 1.3.1, in copied ones, and after a clock was set back;
+    * output folders inside each other, a folder under another spelling or behind a link, a file outside every output folder,
+      gone, or not readable;
     * a worker process hands over what it took as done, for its own run only;
     * `improc verify` says how many files no manifest lists, with its exit code unchanged; not counted: `_superseded/`,
       `_staging/`, manifests, temporary files and the files that Windows and macOS put into a folder;
@@ -21,6 +23,7 @@ How to run (repository root; either environment)
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import datetime as dt
 import hashlib
 import io
 import json
@@ -165,71 +168,207 @@ class TestTheNextRunListsThem(Case):
 
 
 class TestAFileThatAManifestListsOtherwise(Case):
-    """The record is new, and an image, or both, are in an earlier manifest with other bytes."""
+    """Runs as LmProc makes them: each moves what it replaces to `_superseded/` first and writes the record last. They began
+    at the hour given; the table and the record have the same bytes in every run, as those of `analyse`."""
+    TABLE = "s/tif/x.csv"
+    ALL = [IMAGE, TABLE]
 
-    def replaced(self, *aside):
-        """A complete run; then one that replaced both files and was stopped, which had moved `aside` to `_superseded/`."""
-        self.run_of({IMAGE: b"image 1", RECORD: b"record 1"})
-        for rel in aside:
+    def lm(self, hour, image=None, stop=False, by_1_3_1=False, record=b"record", proven=()):
+        """A run at `hour`. image: it makes the series with that image; None: it takes the series as done."""
+        began = dt.datetime(2030, 1, 1, hour, tzinfo=dt.timezone.utc)
+
+        def dated(path, seconds):
+            os.utime(path, (began.timestamp() + seconds,) * 2)
+        with mock.patch.object(pv, "_utc_now", return_value=began.isoformat(timespec="seconds")):
+            pv.start_run(None)
+        before = pv.snapshot_roots([self.out])
+        for k, (rel, data) in enumerate({IMAGE: image, self.TABLE: b"table", RECORD: record}.items() if image else ()):
             p = self.out / rel
-            (p.parent / "_superseded").mkdir()
-            p.rename(p.parent / "_superseded" / f"20300101T000000Z__{p.name}")
-        self.run_of({IMAGE: b"image 2", RECORD: b"record 2"}, stop=True)
+            if p.exists():
+                to = p.parent / "_superseded" / f"{began + dt.timedelta(seconds=5):%Y%m%dT%H%M%SZ}__{p.name}"
+                to.parent.mkdir(exist_ok=True)
+                p.rename(to)
+                pv.note_moved(p, to)
+            self.write(self.out, {rel: data})
+            dated(p, 10 + k)
+        if stop:
+            return None
+        if not image:
+            pv.note_kept(self.out / RECORD, [self.out / f for f in self.ALL], proven=[self.out / f for f in proven])
+        got = pv.write_run_manifests([self.out], before, "lmproc", "analyse")
+        self.assertEqual(got.failed, [])
+        for m in got:
+            if by_1_3_1:                                                      # it did not say what its run had moved
+                doc = json.loads(m.read_text(encoding="utf-8"))
+                m.write_text(json.dumps({k: v for k, v in doc.items() if k not in ("moved_aside", "from_earlier_runs")}))
+            dated(m, 60)
+        return got
 
-    def test_a_run_replaced_it(self):
-        self.replaced(IMAGE, RECORD)
-        self.assertEqual(self.verify()[0], 1)
-        self.run_of(kept=[(RECORD, [IMAGE])])
-        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
-        self.assertEqual(self.verify()[0], 0)
+    def damage(self, *files, hour=20):
+        for rel in files:
+            p = self.out / rel
+            p.write_bytes(p.read_bytes()[:-1] + b"?")
+            at = dt.datetime(2030, 1, 1, hour, tzinfo=dt.timezone.utc).timestamp()
+            os.utime(p, (at, at))
 
-    def test_the_record_has_the_same_bytes_again(self):
-        """That of an analysis holds no time: its figures, with the record of the run in them, were made again."""
-        self.run_of({IMAGE: b"image 1", RECORD: b"record"})
-        (self.out / "s/tif/_superseded").mkdir()
-        (self.out / IMAGE).rename(self.out / "s/tif/_superseded/20300101T000000Z__x.ome.tif")
-        self.run_of({IMAGE: b"image 2", RECORD: b"record"}, stop=True)
-        later = (self.out / pv.MANIFEST_NAME).stat().st_mtime_ns + 10 ** 9
-        os.utime(self.out / RECORD, ns=(later, later))
-        self.run_of(kept=[(RECORD, [IMAGE])])
-        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
-        self.assertEqual(self.verify()[0], 0)
+    def stays_changed(self, *files, hour=21):
+        """The next runs list nothing new, and `improc verify` names exactly these files before and after them."""
+        for k in range(3):
+            code, said = self.verify()
+            self.assertEqual((code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith("  CHANGED"))),
+                             (1, sorted(files)), said)
+            self.assertEqual(self.lm(hour + k), [])
 
-    def test_an_archive_that_was_copied(self):
-        """Its files can be newer than its manifest: nothing is new for that reason, and nothing is hidden."""
-        self.run_of({IMAGE: b"image", RECORD: b"record"})
-        later = (self.out / pv.MANIFEST_NAME).stat().st_mtime_ns + 10 ** 12
-        for changed in (False, True):
-            if changed:
-                (self.out / IMAGE).write_bytes(b"imagf")
-            for rel in (IMAGE, RECORD):
-                os.utime(self.out / rel, ns=(later, later))
-            self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])]), [])
-            self.assertEqual(self.verify()[0], int(changed))
-
-    def test_nothing_shows_that_a_run_replaced_it(self):
-        """The files with the listed bytes are gone: whatever changed them, that is not hidden."""
-        for other in (False, True):
-            with self.subTest(another_file_in_superseded=other):
+    def test_a_stopped_run_replaced_it(self):
+        """The bytes of the record are the same again, and those of the image are not."""
+        for by_1_3_1 in (False, True):
+            with self.subTest(by_1_3_1=by_1_3_1):
                 self.setUp()
-                self.replaced(RECORD)
-                if other:
-                    self.write(self.out, {"s/tif/_superseded/20300101T000000Z__x.ome.tif": b"image 0"})
-                self.run_of(kept=[(RECORD, [IMAGE])])
-                self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD])
-                code, said = self.verify()
-                self.assertEqual((code, "CHANGED" in said, IMAGE in said), (1, True, True), said)
+                self.lm(1, b"image 1", by_1_3_1=by_1_3_1)
+                self.lm(2, b"image 2", stop=True)
+                self.assertEqual(self.verify()[0], 1)
+                got = self.lm(3)
+                self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE])
+                self.assertEqual((got.earlier, self.verify()[0]), ({got[0]: 3}, 0))
+                self.assertEqual(self.lm(4), [])                              # said once
+
+    def test_after_two_stopped_runs(self):
+        """The newest copy is one that no manifest ever listed."""
+        self.lm(1, b"image 1")
+        self.lm(2, b"image 2", stop=True)
+        self.lm(3, b"image 3", stop=True, record=b"record 3")
+        self.lm(4)
+        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE])
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_damage_after_two_complete_runs_is_not_hidden(self):
+        """The second run moved a table with the same bytes aside. That does not show that another run replaced the table."""
+        later = {"the table": [self.TABLE], "the record too": [self.TABLE, RECORD], "all": [IMAGE, self.TABLE, RECORD]}
+        for by_1_3_1 in (False, True):
+            for what, files in later.items():
+                for copied in (False, True):
+                    with self.subTest(what, by_1_3_1=by_1_3_1, copied=copied):
+                        self.setUp()
+                        self.lm(1, b"image", by_1_3_1=by_1_3_1)
+                        self.lm(2, b"image", by_1_3_1=by_1_3_1)
+                        self.damage(*files, hour=2)                           # with a time before that of the record
+                        if copied:                                            # without its times: the record is the newest
+                            for k, rel in enumerate((pv.MANIFEST_NAME, *self.ALL, RECORD)):
+                                os.utime(self.out / rel, (4e9 + k, 4e9 + k))
+                        self.stays_changed(*(f for f in files if f != RECORD), hour=5)
+
+    def test_the_times_of_an_archive_of_1_3_1_are_wrong(self):
+        """Its manifest seems to be older than its run: no copy can be told from those of that run."""
+        for hour in (1, 2):
+            self.lm(hour, b"image", by_1_3_1=True)
+        os.utime(self.out / pv.MANIFEST_NAME, (1e9, 1e9))
+        self.damage(self.TABLE, hour=2)
+        self.stays_changed(self.TABLE)
+
+    def test_damage_after_a_stopped_run_is_not_hidden(self):
+        """The table is newer than the record, which the stopped run wrote last. The rest is listed."""
+        self.lm(1, b"image 1")
+        self.lm(2, b"image 2", stop=True)
+        self.damage(self.TABLE)
+        self.lm(21)
+        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
+        self.stays_changed(self.TABLE, hour=20)
+
+    def test_a_clock_that_was_set_back(self):
+        """The second complete run seems to be the earlier one: nothing is new, and later damage is not hidden."""
+        self.lm(9, b"image 1")
+        self.lm(3, b"image 2")
+        self.assertEqual(self.lm(4), [])
+        self.assertEqual(self.verify()[0], 0)
+        self.damage(IMAGE, self.TABLE, hour=3)
+        self.stays_changed(IMAGE, self.TABLE, hour=4)
+
+    def test_the_record_was_changed(self):
+        """Nothing is listed when the file that the run wrote last is not known to be of a run."""
+        self.lm(1, b"image 1")
+        self.lm(2, b"image 2")
+        self.damage(IMAGE, RECORD)
+        self.assertEqual(self.lm(21, proven=[IMAGE]), [])
+        self.assertEqual(self.verify()[0], 1)
+
+    def test_the_listed_file_is_gone(self):
+        """Nothing shows that a run replaced the image, unless its SHA-256 is in the record of that run."""
+        for proven in (False, True):
+            for other in (False, True):
+                with self.subTest(proven=proven, another_file_in_superseded=other):
+                    self.setUp()
+                    self.lm(1, b"image 1")
+                    self.lm(2, b"image 2", stop=True)
+                    copy, = (self.out / "s/tif/_superseded").glob("*__x.ome.tif")
+                    if other:
+                        copy.write_bytes(b"image 0")
+                    else:
+                        copy.unlink()
+                    self.lm(3, proven=[IMAGE] if proven else ())
+                    self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE] if proven else [])
+                    code, said = self.verify()
+                    self.assertEqual((code, "CHANGED" in said, IMAGE in said), ((0, False, False) if proven else (1, True, True)), said)
 
     def test_the_record_is_listed_and_the_image_was_changed(self):
-        self.run_of({IMAGE: b"image", RECORD: b"record"})
-        (self.out / IMAGE).write_bytes(b"imagf")
-        self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])]), [])
-        self.assertEqual(self.verify()[0], 1)
+        self.lm(1, b"image")
+        self.damage(IMAGE, hour=1)
+        self.stays_changed(IMAGE, hour=2)
 
+    def test_an_archive_that_was_copied(self):
+        """Its files can be newer than its manifest: nothing is new for that reason, and no figure is read for it."""
+        self.lm(1, b"image")
+        for k, rel in enumerate((*self.ALL, RECORD)):
+            os.utime(self.out / rel, (4e9 + k, 4e9 + k))
+        with mock.patch.object(pv, "file_sha256", side_effect=pv.file_sha256) as read:
+            self.assertEqual(self.lm(2), [])
+        self.assertEqual([os.path.basename(c.args[0]) for c in read.call_args_list], ["x.conversion.json"])
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_a_folder_of_earlier_files_is_read_once(self):
+        """It can hold thousands of files, and each file of the folder is looked for there."""
+        self.lm(1, b"image 1")
+        self.lm(2, b"image 2", stop=True)
+        with mock.patch.object(os, "listdir", side_effect=os.listdir) as read:
+            self.lm(3)
+        folders = [os.path.normcase(str(c.args[0])) for c in read.call_args_list]
+        self.assertEqual((len(folders), len(set(folders))), (2, 2), folders)
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_a_table_that_runs_only_add_rows_to(self):
+        """No run moves it aside. It is listed when it begins with the listed one, and not when a row of that was changed."""
+        for rows, grows, listed in ((b"a\nb\nc\n", True, True), (b"a\nb\nc\n", False, False), (b"a\nB\nc\n", True, False),
+                                    (b"a\n", True, False)):
+            with self.subTest(rows, grows=grows):
+                self.setUp()
+                self.run_of({"t.csv": b"a\nb\n"})
+                self.write(self.out, {"t.csv": rows})                         # a run that was stopped
+                pv.start_run(None)
+                before = pv.snapshot_roots([self.out])
+                pv.note_kept(self.out / "t.csv", grows=grows)
+                self.assertEqual(len(pv.write_run_manifests([self.out], before, "lmproc", "catalog")), int(listed))
+                self.assertEqual(self.verify()[0], int(not listed))
+
+
+class TestFilesThatCannotBeListed(Case):
     def test_a_file_that_is_gone(self):
         self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
         self.run_of(kept=[(RECORD, [IMAGE, "s/meta/x.proj.npz"]), ("s/meta/y.conversion.json", [])])
         self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
+
+    def test_a_file_that_cannot_be_read(self):
+        """It is left out, and the manifest is written: up to then no later run wrote one."""
+        self.run_of({IMAGE: b"image", RECORD: b"record", "s/meta/x.proj.npz": b"p"}, stop=True)
+        real = pv.file_sha256
+
+        def read(path, *a):
+            if str(path).endswith("x.ome.tif"):
+                raise PermissionError(13, "Permission denied")
+            return real(path, *a)
+        with mock.patch.object(pv, "file_sha256", read), self.assertLogs(pv.log, "WARNING") as said:
+            self.run_of({"t.csv": b"t"}, [(RECORD, [IMAGE, "s/meta/x.proj.npz"])])
+        self.assertIn("x.ome.tif is not listed for an earlier run: PermissionError", said.output[0])
+        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, "s/meta/x.proj.npz"])
+        self.assertIn(f"NOT CHECKED: 1 file(s) that no manifest below this folder lists: {IMAGE} (", self.verify()[1])
 
 
 class TestFolders(Case):
@@ -261,6 +400,25 @@ class TestFolders(Case):
         pv.note_kept(link / RECORD, [link / IMAGE])
         pv.write_run_manifests([self.out], before, "lmproc", "convert")
         self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
+        pv.start_run(None)                                                    # the record is written again by this run
+        before = pv.snapshot_roots([self.out])
+        (self.out / RECORD).write_bytes(b"record of this run")
+        pv.note_kept(link / RECORD, [link / IMAGE])
+        pv.write_run_manifests([self.out], before, "lmproc", "convert")
+        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [])
+
+    def test_a_folder_that_is_a_link(self):
+        """No run lists what it writes behind one, so it is not listed for an earlier run either (it would be CHANGED after
+        the next complete run)."""
+        (self.dir / "elsewhere").mkdir()
+        try:
+            (self.out / "s").symlink_to(self.dir / "elsewhere", target_is_directory=True)
+        except OSError as err:
+            self.skipTest(f"no links here: {err}")
+        self.run_of({"t.csv": b"t", IMAGE: b"image", RECORD: b"record"})
+        self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["t.csv"])
+        self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])]), [])
+        self.assertNotIn("NOT CHECKED", self.verify()[1])
 
     def test_a_file_outside_every_output_folder(self):
         (self.dir / "a.json").write_bytes(b"a")
@@ -272,10 +430,11 @@ class TestWorkerProcess(Case):
         self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
         pv.start_run(None)
         before = pv.snapshot_roots([self.out])
-        pv.note_kept(self.out / RECORD, [self.out / IMAGE])
+        pv.note_kept(self.out / RECORD, [self.out / IMAGE], proven=[self.out / IMAGE])
         handed = json.loads(json.dumps(pv.hand_over_digests()))
         self.assertEqual(pv.hand_over_digests()["kept"], [])                  # handed over once
         self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "convert"), [])
+        self.assertEqual(handed["kept"], [[str(self.out / RECORD), [str(self.out / IMAGE)], [str(self.out / IMAGE)], False]])
         for wrong in (dict(handed, run_id="another run"), dict(handed, kept=[["one"]]), dict(handed, kept=3)):
             pv.take_digests(wrong)
             self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "convert"), [])
@@ -291,7 +450,7 @@ class TestVerifyCountsThem(Case):
         self.run_of({IMAGE: b"image", RECORD: b"record", "s/a": b"", "s/b": b""}, stop=True)
         code, said = self.verify()
         self.assertEqual(code, 0, said)
-        self.assertIn(f"NOT CHECKED: 4 file(s) that no manifest lists: s/a, s/b, {RECORD}, ... (made by a run that was "
+        self.assertIn(f"NOT CHECKED: 4 file(s) that no manifest below this folder lists: s/a, s/b, {RECORD}, ... (made by a run that was "
                       "stopped, or put there by somebody;", said)
         self.assertTrue(said.splitlines()[-1].startswith("verify: "), said)    # the line that ends the output stays the last
         (self.out / "t.csv").write_bytes(b"T")
@@ -311,7 +470,7 @@ class TestVerifyCountsThem(Case):
         self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
         code, said = self.verify()
         self.assertEqual(code, 0, said)
-        self.assertIn(f"NOT CHECKED: 2 file(s) that no manifest lists: {RECORD}, {IMAGE} (made by", said)
+        self.assertIn(f"NOT CHECKED: 2 file(s) that no manifest below this folder lists: {RECORD}, {IMAGE} (made by", said)
 
     def test_a_folder_of_earlier_runs(self):
         """`_superseded/` itself was asked for: its manifests list the files of the folder above it."""
@@ -319,6 +478,22 @@ class TestVerifyCountsThem(Case):
         self.run_of({"u.csv": b"u"})
         self.write(self.out, {"_superseded/20300101T000000Z/t.csv": b"t"})
         self.assertNotIn("NOT CHECKED", self.verify(self.out / "_superseded")[1])
+
+
+    def test_a_name_that_the_output_cannot_show(self):
+        """Python on Windows writes in the code page of the computer when the output goes to a file: the command stopped."""
+        self.run_of({"t.csv": b"t"})
+        self.write(self.out, {"\u03b1.csv": b"1"})
+        for data, code, line in ((b"t", 0, "NOT CHECKED: 1 file(s) that no manifest below this folder lists: \\u03b1.csv ("),
+                                 (b"T", 1, "NOT CHECKED: 1 file(s)")):
+            (self.out / "t.csv").write_bytes(data)
+            out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(icli.main(["verify", str(self.out)]), code)
+            out.flush()
+            said = out.buffer.getvalue().decode("cp1252")
+            self.assertIn(line, said)
+            self.assertTrue(said.splitlines()[-1].startswith("verify: "), said)
 
 
 class TestSavez(Case):

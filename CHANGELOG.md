@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 54. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 55. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -52,10 +52,16 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   stopped before its end is listed by the next complete run of the step, if the very file lies in `_superseded/` (known
   issue 68).
 - **Finished files of a run that was stopped are listed by the next run, and `python -m improc verify` checks them** (known
-  issue 75; UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done. The manifest
-  names them (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`;
-  its exit code is as before. The caches and tables of `lmproc.qc` are written under a temporary name first, so that a
-  stopped step leaves none that is cut short.
+  issue 75; UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done; and what a
+  stopped run with `--force` had made again stayed CHANGED. The manifest names them (`from_earlier_runs`). A file that a
+  manifest lists is accepted with other bytes only when the listed one lies in `_superseded/`, moved there by a run without a
+  manifest, so a file that was damaged stays CHANGED. `improc verify` gives the number of files that no manifest lists in a
+  line `NOT CHECKED`; its exit code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
+- `lmproc.qc`: the caches, the tables of `flim-flags`, the copy of table 04 that `dup-apply` keeps and the documents of
+  `references` are written under a temporary name first, so that a step that is stopped leaves none that is cut short (known
+  issue 75). A cut copy of table 04 lost rows without a message.
+- **Every command, on Windows with the output in a file or another program: a path with a letter that the code page does not have
+  no longer ends the run** (known issue 76; UPGRADING, entry 55). Such a letter is written as its number.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
   and the channel names are compared as well as the planes, and `run.log` says why `analyse` makes the figures of a series

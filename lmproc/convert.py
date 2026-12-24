@@ -1141,11 +1141,12 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
 
 
 def note_kept_outputs(row: dict) -> None:
-    """For a series that resume_state found done: its OME-TIFF, which has the SHA-256 of its record, and the three files in
-    meta/ are noted for the manifest of this run, for the case that no manifest lists them (the run that converted the
-    series was stopped; improc.provenance.note_kept)."""
+    """For a series that resume_state found done: its OME-TIFF, which has the SHA-256 of its record (`proven`), and the
+    three files in meta/ are noted for the manifest of this run, for the case that no manifest lists them (the run that
+    converted the series was stopped; improc.provenance.note_kept)."""
     stem = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"])
-    note_kept(stem + ".conversion.json", [row["out_tif"], stem + ".original_metadata.json", stem + ".proj.npz"])
+    note_kept(stem + ".conversion.json", [row["out_tif"], stem + ".original_metadata.json", stem + ".proj.npz"],
+              proven=[row["out_tif"]])
 
 
 def recorded_sources(row: dict) -> dict:

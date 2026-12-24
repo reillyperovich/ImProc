@@ -58,6 +58,8 @@ import shutil
 import sys
 import time
 
+from improc import provenance as _prov
+
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
 NOT_FOUND = "not found"
 
@@ -617,6 +619,14 @@ def snapshot(workspace: str, cache: str) -> None:
                 shutil.copyfile(src, dst)
 
 
+def write_whole(path: str, text: str) -> None:
+    """A document that is there is not fetched again, so it takes its name only when it is complete."""
+    tmp = _prov.temporary_name(path)
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
 def refresh_open_sources(cache: str, session) -> None:
     """(Re)download the documents this script can fetch itself: Europe PMC OA XML and Crossref abstracts."""
     os.makedirs(cache, exist_ok=True)
@@ -627,8 +637,7 @@ def refresh_open_sources(cache: str, session) -> None:
             pmcid = name[len("EPMC_"):-4]
             r = session.get(f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML", timeout=120)
             if r.status_code == 200 and len(r.text) > 5000:
-                with open(dst, "w", encoding="utf-8") as fh:
-                    fh.write(strip_xml(r.text))
+                write_whole(dst, strip_xml(r.text))
             time.sleep(0.3)
         elif name.endswith("_crossref_abstract.txt") and not os.path.exists(dst):
             r = session.get(f"https://api.crossref.org/works/{doi}", timeout=60)
@@ -636,8 +645,7 @@ def refresh_open_sources(cache: str, session) -> None:
                 msg = r.json()["message"]
                 abstract = strip_xml(msg.get("abstract", ""))
                 if abstract:
-                    with open(dst, "w", encoding="utf-8") as fh:
-                        fh.write("TITLE: " + norm(" ".join(msg.get("title", []))) + "\nABSTRACT (Crossref): " + abstract + "\n")
+                    write_whole(dst, "TITLE: " + norm(" ".join(msg.get("title", []))) + "\nABSTRACT (Crossref): " + abstract + "\n")
             time.sleep(0.3)
 
 
@@ -914,6 +922,8 @@ def main(argv=None) -> int:
     rl = []
     for doi, s in SOURCES.items():
         p = os.path.join(cache, s["cache"])
+        if os.path.exists(p):
+            _prov.note_kept(p)                         # not fetched again: the run that fetched it can have been stopped
         rl.append(dict(doi=doi, first_author=s["author"], cache_file=s["cache"], route=s["route"], version=s["version"],
                        in_register="yes" if s["register"] else "no (consulted, no usable value)",
                        cache_chars=len(open(p, encoding="utf-8", errors="replace").read()) if os.path.exists(p) else 0,

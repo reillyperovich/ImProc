@@ -147,6 +147,7 @@ from collections import defaultdict
 
 import pandas as pd
 
+from improc.provenance import note_kept
 from . import channels as ch
 from . import constructs as cons
 from . import dedupe as dd
@@ -1218,7 +1219,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
         log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
-    files = classify_files(walked, cfg, cache_csv=os.path.join(wd, "content_hashes.csv"), log=log)
+    hashes = os.path.join(wd, "content_hashes.csv")
+    files = classify_files(walked, cfg, cache_csv=hashes, log=log)
+    if os.path.exists(hashes):                     # it gets a row only for a file that no earlier run hashed
+        note_kept(hashes, grows=True)
     todo = files[files.file_class.isin(PIXEL_CLASSES)]
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
