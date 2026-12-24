@@ -229,29 +229,34 @@ def folder_name(date: dt.date | None, organism: str, description: str) -> str:
     return f"{date:%Y_%m_%d}_{organism}_{safe(description)}"
 
 
-MAX_OUTPUT_PATH = 250   # characters: Windows refuses longer paths (MAX_PATH 260) unless long paths are enabled
+# characters of an output path: Windows refuses 260 or more (MAX_PATH) unless long paths are enabled. The names that are
+# longer than the output that they belong to (a temporary file, a file in _superseded/) are opened with lp()
+MAX_OUTPUT_PATH = 250
 
 
 class OutputPathTooLong(ValueError):
     """The catalogue would give every series to convert an output path longer than MAX_OUTPUT_PATH characters: the
-    output_root itself is too long. The message says how long the longest one is, by how many characters to shorten
-    output_root, and which series; the command line ends the run with it and exit code 1, without a traceback. When
+    output_root itself is too long. The message says how long the longest one is, which folder to shorten by how
+    many characters, and which series; the command line ends the run with it and exit code 1, without a traceback. When
     only some series are concerned, they are held and the others are converted (catalog.PATH_TOO_LONG)."""
 
 
-def how_to_shorten(longest: int, output_root) -> str:
-    """What to do about output paths of up to `longest` characters."""
-    return (f"the longest is {longest} characters, with an output_root of {len(str(output_root))} characters. Shorten "
-            f"output_root by at least {longest - MAX_OUTPUT_PATH} characters, or shorten the descriptions of these sessions "
-            "in sessions.csv (description_confirmed), and run the catalog step again")
+def how_to_shorten(folders) -> str:
+    """What to do about output paths that are too long. folders: (key of the configuration, folder, characters of the longest
+    path below it); one whose paths are short enough is not named."""
+    long = [(key, str(folder), n) for key, folder, n in folders if n > MAX_OUTPUT_PATH]
+    if not long:                                  # the configuration was changed after the catalogue was made
+        return "with the folders of this configuration their paths are short enough: run the catalog step again"
+    return ("the longest is " + " and ".join(f"{n} characters, with an {key} of {len(folder)} characters" for key, folder, n in long)
+            + ". Shorten " + " and ".join(f"{key} by at least {n - MAX_OUTPUT_PATH} characters" for key, _, n in long)
+            + ", or shorten the descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog "
+            "step again")
 
 
 def lp(path: str) -> str:
-    """Windows long-path form (\\\\?\\) for Python file I/O beyond MAX_PATH."""
-    import os
-    if os.name == "nt" and len(path) >= 240 and not path.startswith("\\\\?\\"):
-        return "\\\\?\\" + os.path.abspath(path)
-    return path
+    """Windows long-path form (\\\\?\\) for Python file I/O beyond MAX_PATH (improc.provenance.long_path)."""
+    from improc.provenance import long_path
+    return long_path(path)
 
 
 def owner_of(name: str, bases) -> str | None:

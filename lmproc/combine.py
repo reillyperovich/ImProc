@@ -14,7 +14,7 @@ named by the analysis config key `combined_dir` (default 'analysis_ALL'):
         page 1   cover: item name, source raw path, instrument, construct,
                  organism (display text from config naming.organism_names,
                  else the code of the folder name), pixel size, acquisition date, lmproc code ids,
-                 date combined, credit, table of contents (page numbers)
+                 credit, table of contents (page numbers)
         page 2.. every individual analysis PDF of the item, pages copied
                  verbatim with pypdf (no re-rendering: vector content and
                  embedded images are kept byte-for-byte as page objects),
@@ -329,20 +329,25 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
     return row
 
 
-def item_meta(row: dict, worked: dict | None = None, analysis_json: dict | None = None,
+def item_meta(row: dict, analysis_json: dict | None = None,
               tree_commits: dict | None = None, organism_names: dict | None = None) -> dict:
-    """Cover-page fields from the catalogue row, worked_up_images.csv and the
+    """Cover-page fields from the catalogue row, the conversion record and the
     item's __analysis.json (every value as recorded; 'not recorded' if absent).
+    Never from worked_up_images.csv: `report` runs after `analyse`, so that table
+    is of the run before and can describe an earlier image of this name.
     `organism_names` = {code: display text} (config naming.organism_names); a code
     without an entry is shown as the code."""
-    worked = worked or {}
+    from .analysis import input_identity
+    from .report import catalogue_pixel_size_x, instrument_text
     aj = analysis_json or {}
     tree_commits = tree_commits or {}
-    folder = str(row.get("out_folder") or worked.get("out_folder") or "")
+    folder = str(row.get("out_folder") or "")
     m = re.match(r"^\d{4}_\d{2}_\d{2}_([A-Za-z]{2})_", folder)
     org = (organism_names or {}).get(m.group(1), m.group(1)) if m else None
     size = (aj.get("inputs") or {}).get("pixel_size_um") or {}       # that of the OME-TIFF which the figures show
-    px = size["x"] if "x" in size else worked.get("pixel_size_um", row.get("physical_size_x_um"))
+    if "x" not in size and isinstance(row.get("out_tif"), str):
+        size = input_identity(row)["pixel_size_um"] or {}            # that which `convert` wrote
+    px = size["x"] if "x" in size else catalogue_pixel_size_x(row)
     try:
         px = f"{float(px):.6g} um/px (OME PhysicalSizeX)" if float(px) > 0 else None      # NaN: an empty cell, uncalibrated
     except (TypeError, ValueError):
@@ -350,13 +355,30 @@ def item_meta(row: dict, worked: dict | None = None, analysis_json: dict | None 
     trees = sorted({str(aj.get("lmproc_git_tree") or "")} - {""})
     fig_code = "; ".join(f"lmproc tree {t[:12]}" + (f" = commit {tree_commits[t][:12]}" if t in tree_commits else "")
                          for t in trees) or None
-    cons = worked.get("construct")
+    cons = row.get("construct")
     if cons in (None, "") or str(cons) == "nan":
-        cons = worked.get("construct_window") or row.get("construct")
+        cons = row.get("construct_window")
     return {"item": row.get("out_base"), "out_folder": folder, "source": row.get("path"),
-            "source_series": row.get("series"), "instrument": worked.get("instrument"),
-            "organism": org, "construct": cons, "acquisition_date": worked.get("acquisition_date"),
+            "source_series": row.get("series"), "instrument": instrument_text(row),
+            "organism": org, "construct": cons, "acquisition_date": row.get("acq_local_date"),
             "pixel_size": px, "figures_code": fig_code}
+
+
+def _earlier_combined(path: str, failed: bool) -> str:
+    """What becomes of the combined PDF of an earlier run when none can be made now, as the end of the line in run.log.
+    failed: the conversion or the analysis of the series ended with an error, so its earlier figures are in
+    _superseded/, and the PDF goes there too. Otherwise a next run can still find that it is a current one."""
+    if not os.path.exists(path):
+        return ""
+    if failed:
+        from .convert import move_aside
+        try:
+            move_aside(path)
+            return ". The combined PDF of an earlier run is now in _superseded/"
+        except OSError as e:                      # on Windows, a file that another program holds open
+            return (f". WARNING: the combined PDF of an earlier run could not be moved to _superseded/ (is it open in another "
+                    f"program?); do not use it: {path} ({type(e).__name__})")
+    return f". The combined PDF of an earlier run stays, and nothing shows that it is still right: {path}"
 
 
 def _conversion_status(row: dict):
@@ -377,11 +399,6 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
     from . import analysis as an
     rep = os.path.join(wd, "reports")
     os.makedirs(rep, exist_ok=True)
-    wpath = os.path.join(rep, "worked_up_images.csv")
-    worked = {}
-    if os.path.exists(wpath):
-        wdf = pd.read_csv(wpath, dtype={"image": str, "out_folder": str})      # all-digit names stay text
-        worked = {(r["out_folder"], r["image"]): r for r in wdf.to_dict("records")}   # two folders can hold one name
     tree = versions.get("git_tree_lmproc", "")
     code = f"lmproc.combine, lmproc tree {tree[:12]}" + (f" = commit {tree_commits[tree][:12]}"
                                                         if tree_commits and tree in tree_commits else "")
@@ -410,9 +427,12 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,
                      status="not-verified", detail="; ".join(why) + ": not combined", combined_pdf="", inputs="")
             rows.append(q)
-            log(f"combine {r['out_base']}: not-verified ({'; '.join(why)}); not combined")
+            old = os.path.join(combined_dir_of(adir, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
+                               r["out_base"] + ALL_SUFFIX)
+            log(f"combine {r['out_base']}: not-verified ({'; '.join(why)}); not combined" + _earlier_combined(
+                old, failed=cst not in (None, "ok") or ast in ("FAILED", "partial")))
             continue
-        meta = item_meta(r, worked.get((str(r["out_folder"]), str(r["out_base"]))), aj, tree_commits, organism_names)
+        meta = item_meta(r, aj, tree_commits, organism_names)
         q = combine_item(adir, r["out_base"], meta, bases_cache[adir], force=force, combine_code=code,
                          out_dir=combined_dir_of(adir, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
                          listed=an.listed_outputs(aj))

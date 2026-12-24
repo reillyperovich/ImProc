@@ -200,8 +200,7 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
     def test_an_output_that_another_program_holds_open(self):
         """Windows refuses to move it: it stays under its name, and the tables do not say ok, whether the conversion
         fails before it writes its file or when it puts the file in place."""
-        for case, n_jobs, status in (("the reader failed", 1, cv.STATUS_FAILED_NOT_CONVERTED),
-                                     ("in place", 1, "NOT_RUN"), ("in place", 2, "NOT_RUN")):
+        for case, n_jobs in (("the reader failed", 1), ("in place", 1), ("in place", 2)):
             with self.subTest(case=case, jobs=n_jobs):
                 name = f"{case[-6:]}{n_jobs}"
                 _, _, root = self.run_convert(name)
@@ -209,18 +208,19 @@ class TestNotAcceptedOutputIsNotShownAsConverted(Case):
                 changed = self.change_output(root)
                 os.environ[HELD] = row["out_tif"]
                 fails = mock.patch.object(cv, "convert_series", side_effect=RuntimeError(case))
-                with fails if status != "NOT_RUN" else contextlib.nullcontext():
+                with fails if case != "in place" else contextlib.nullcontext():
                     failed, logs, root = self.run_convert(name, n_jobs, reader=held_reader)
                 del os.environ[HELD]
                 self.assertEqual(failed["convert"], 1, logs)
                 self.assertEqual(core.read_bytes(row["out_tif"]), changed)
                 self.assertFalse(cv.already_done(row))
-                self.assertEqual(self.statuses(root)["b_01"], status)
-                if status != "NOT_RUN":
-                    rec = self.record(root, "b_01")
-                    self.assertIsNone(rec["output_moved_to"])
-                    self.assertIn("could not be moved aside", rec["reason"])
-                    self.assertIn(case, rec["error"])
+                self.assertEqual(self.statuses(root)["b_01"], cv.STATUS_FAILED_NOT_CONVERTED)
+                rec = self.record(root, "b_01")
+                self.assertIsNone(rec.get("output_moved_to"))
+                self.assertIn("PermissionError", rec["output_not_moved"])
+                self.assertTrue(cv.was_not_moved(row))       # refuse_source: it does not stay when the source is refused
+                self.assertIn("could not be moved aside", rec["reason"])
+                self.assertIn(case if case != "in place" else "PermissionError", rec["error"])
                 said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
                 self.assertEqual(len(said), 1, logs)
                 self.assertIn("could not be moved to _superseded/", said[0])

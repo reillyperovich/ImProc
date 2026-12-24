@@ -558,6 +558,93 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
             first = row
 
+    def test_the_size_of_an_axis_of_length_one_says_nothing(self):
+        """A .lsm with one plane has 1e-4 fm in Z, which 1.3.1 wrote into the side files as 1e-4 um."""
+        row = dict(self.image(2), size_y=32)
+        self.step(row)
+        record = os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json")
+        with open(cv.record_path(row), encoding="utf8") as fh:
+            conv = json.load(fh)
+        conv["physical_size_written"]["z"] = dict(um=1e-13, source="bioformats")
+        with open(cv.record_path(row), "w", encoding="utf8") as fh:
+            json.dump(conv, fh)
+        with open(record, encoding="utf8") as fh:
+            rec = json.load(fh)
+        rec["inputs"]["pixel_size_um"] = dict(x=0.25, y=0.25, z=1e-4)
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        for sizes, other in ((dict(size_z=1), False), (dict(size_z="1"), False), (dict(size_z=1.0), False),
+                             (dict(size_z=5), True), (dict(size_z=float("nan")), True), ({}, True)):
+            r = {k: v for k, v in row.items() if k != "size_z"}
+            self.assertEqual(an.of_another_conversion(dict(r, **sizes), rec), other, sizes)
+        line = json.loads(json.dumps(rec))                                   # a line scan: one row
+        line["inputs"]["pixel_size_um"] = dict(x=0.25, y=1e-4, z=1e-4)
+        self.assertFalse(an.of_another_conversion(dict(row, size_z=1, size_y=1), line))
+        self.assertTrue(an.of_another_conversion(dict(row, size_z=1), line))
+        line["inputs"]["pixel_size_um"]["x"] = 0.5                           # X is always compared
+        self.assertTrue(an.of_another_conversion(dict(row, size_z=1, size_y=1), line))
+        failed, logs, pdfs = self.step(dict(row, size_z=1), combine=True)
+        self.assertEqual((failed["combine"], pdfs.status), (0, "up-to-date"), logs)
+        failed, logs, pdfs = self.step(dict(row, size_z=1))
+        self.assertTrue([x for x in logs if "already analysed 1;" in x], logs)
+        self.assertFalse([x for x in logs if "analysed again" in x], logs)
+        failed, logs, pdfs = self.step(dict(row, size_z=5), combine=True)    # with more planes it is a size of the image
+        self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"), logs)
+
+    def test_the_log_says_why_a_series_is_analysed_again(self):
+        def why(row, **opts):
+            return [x.split("x: ", 1)[1] for x in self.step(row, **opts)[1] if x.endswith("analysed again")]
+        row = self.image(2)
+        self.assertEqual(why(row), [])                                       # the first time
+        self.assertEqual(why(row), [])                                       # nothing to do
+        self.assertEqual(why(self.image(2, um=0.5)),
+                         ["the planes, the pixel size or a channel name of its figures are not those of its conversion: "
+                          "analysed again"])
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        os.remove(os.path.join(folder, "x__ch01_intensity.pdf"))
+        self.assertEqual(why(row), ["files that its record lists are gone: x__ch01_intensity.pdf: analysed again"])
+        with open(os.path.join(folder, "x__analysis.json"), "w", encoding="utf8") as fh:
+            fh.write('{"status": "o')
+        self.assertEqual(why(row), ["its record cannot be read: analysed again"])
+        with open(os.path.join(folder, "x__analysis.json"), encoding="utf8") as fh:
+            rec = json.load(fh)
+        rec["inputs"]["ome_tiff_bytes"] = 1
+        with open(os.path.join(folder, "x__analysis.json"), "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        self.assertEqual(why(row), ["its OME-TIFF is not the file that was analysed: analysed again"])
+        self.assertEqual(why(row, force=True), [])
+        record = os.path.join(folder, "x__analysis.json")
+        with open(record, encoding="utf8") as fh:
+            rec = json.load(fh)
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, status="partial"), fh)
+        self.assertEqual(why(row), ["its last analysis has the status partial: analysed again"])
+        os.remove(record)                                                    # stopped: the record is written last
+        self.assertEqual(why(row), [
+            "its figures have no record (a run was stopped, or ended with an error): analysed again"])
+        os.remove(record)
+        with mock.patch.object(an, "product_files", side_effect=PermissionError("no access")):
+            self.assertEqual(an.why_again(row, an.settings(self.cfg)), "")   # the analysis itself names the error
+
+    def test_a_record_that_cannot_be_opened_does_not_end_the_step(self):
+        row = self.image(2)
+        self.step(row)
+        record = os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json")
+        real = an.analysis_record
+        for error in (PermissionError("no access"), IsADirectoryError("a folder"), AttributeError("a list")):
+            with mock.patch.object(an, "analysis_record", side_effect=error):
+                self.assertEqual(an.analysis_status(row, an.settings(self.cfg))[0], an.STATUS_UNREADABLE)
+                _, logs, pdfs = self.step(row, combine=True)
+                self.assertEqual(pdfs.status, "not-verified", logs)
+        with open(record, encoding="utf8") as fh:
+            rec = json.load(fh)
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, inputs=["not", "a", "dict"]), fh)
+        self.assertEqual(real(row, an.settings(self.cfg))["inputs"], ["not", "a", "dict"])
+        failed, logs, pdfs = self.step(row)
+        self.assertEqual((failed["analyse"], pdfs.status), (0, "ok"), logs)
+        self.assertTrue([x for x in logs if "its record cannot be read: analysed again" in x], logs)
+
     def test_an_analysis_that_was_stopped_is_not_combined(self):
         """The process was ended between two figures: no error is recorded, and __analysis.json is written last."""
         row, real = self.image(2), an._intensity_figure
@@ -701,8 +788,8 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(folder)), before)
             for f in ("x__analysis.json", "x__ch00_intensity.pdf", "x__analysis_ALL.pdf"):       # each is named
                 self.assertTrue([x for x in logs if f"/x: {f} is not a current output" in x], (f, logs))
-        failed, logs, pdfs = self.step(self.image(2))
-        self.assertEqual((failed["analyse"], pdfs.status), (0, "up-to-date"), logs)
+        failed, logs, pdfs = self.step(self.image(2))             # `combine` itself moved the PDF of the failed one aside
+        self.assertEqual((failed["analyse"], pdfs.status), (0, "ok"), logs)
         self.assertEqual(self.table("index").series.unique().tolist(), ["x"])
 
     def table(self, name):
@@ -850,7 +937,7 @@ class TestEarlierFigures(unittest.TestCase):
         failed, logs, pdfs = self.step(row)                                  # closed: the next run makes them
         self.assertEqual((failed["analyse"], pdfs.status, "ch02" in pdfs.inputs), (0, "ok", False), logs)
 
-    def test_an_error_leaves_no_ok_and_no_new_combined_pdf(self):
+    def test_an_error_leaves_no_ok_and_no_combined_pdf(self):
         self.step(self.image(3))
         combined = os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf")
         before = core.read_bytes(combined)
@@ -866,7 +953,8 @@ class TestEarlierFigures(unittest.TestCase):
             failed, logs, pdfs = self.step(row)
         self.assertEqual((failed["analyse"], pdfs.status), (1, "not-verified"), logs)
         self.assertIn("analysis status FAILED", pdfs.detail)
-        self.assertEqual(core.read_bytes(combined), before)
+        self.assertFalse(os.path.exists(combined))                           # the earlier one: KNOWN_ISSUES 74
+        self.assertEqual(core.read_bytes(cv.superseded_names(os.path.dirname(combined))["x__analysis_ALL.pdf"]), before)
         with open(os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json"), encoding="utf8") as fh:
             rec = json.load(fh)
         self.assertEqual((rec["status"], [os.path.basename(f) for f in rec["outputs"] if f.endswith(".pdf")]),
@@ -1043,6 +1131,31 @@ class TestArchiveOf131(unittest.TestCase):
         self.assertEqual(said, "analyse: ok 1, failed 0, already analysed 0")
         self.assertEqual(len(pd.read_csv(path)), len(first))
 
+    def test_the_log_counts_the_rows_that_stay_and_names_what_was_left_out(self):
+        rows = [self.image("x"), self.image("y")]
+        logs = []
+
+        def lines():
+            logs.clear()
+            core.write_catalog(self.cfg["work_dir"], rows)
+            failed = cli.run_steps(core.ns(), self.cfg, self.cfg["work_dir"], ["analyse"], ta.VERSIONS,
+                                   lambda *x, at=None: logs.append(" ".join(map(str, x))))
+            self.assertEqual(failed["analyse"], 0, logs)
+            return next(x for x in logs if x.startswith("analyse: ok")), [x for x in logs if "left out, because" in x]
+        fields = lines()[0].split(", ")[-1].split(";")[0]
+        path = os.path.join(self.cfg["work_dir"], "reports", "spectral_missing.csv")
+        self.assertEqual(fields, f"{len(pd.read_csv(path))} missing spectral fields")
+        self.assertNotEqual(fields, "0 missing spectral fields")
+        self.as_131(rows)                                       # that table alone has their rows
+        said, left_out = lines()
+        self.assertIn("already analysed 2;", said)
+        self.assertEqual((said.split(", ")[-1].split(";")[0], left_out), (fields, []))
+        os.rename(os.path.join(self.tmp, FOLDER), os.path.join(self.tmp, "moved"))       # and no new catalogue
+        said, left_out = lines()
+        self.assertIn("ok 0, failed 0, already analysed 0;", said)
+        self.assertEqual(len(left_out), 1)
+        self.assertTrue(left_out[0].startswith("WARNING analyse: 2 series left out"), left_out)
+
     def test_rows_of_an_earlier_image(self):
         """`analyse` was stopped before it wrote the table: the record is that of the new image, the rows are not."""
         self.step([self.image("x")])
@@ -1064,7 +1177,7 @@ class TestCombinedOfTwoFolders(unittest.TestCase):
         from pypdf import PdfReader
         with tempfile.TemporaryDirectory() as tmp:
             cfg = ta.base_cfg(tmp)
-            wd, rows, worked = cfg["work_dir"], [], []
+            wd, rows, labels = cfg["work_dir"], [], {}
             for folder, label in (("2030_01_01_Ab_one", "construct ONE"), ("2031_12_31_Ab_two", "construct TWO")):
                 row = ta.row_for(tmp, "001", folder=folder, path=f"raw/{folder}.vsi",
                                  chans=[dict(index=0, name="GFP", role="FL", colour="green")])
@@ -1072,21 +1185,27 @@ class TestCombinedOfTwoFolders(unittest.TestCase):
                              PhysicalSizeY=0.25)
                 os.makedirs(os.path.dirname(cv.record_path(row)))
                 with open(cv.record_path(row), "w", encoding="utf8") as fh:
-                    json.dump(dict(status="ok", source=row["path"], source_series=0, plane_sha256=[folder]), fh)
+                    json.dump(dict(status="ok", source=row["path"], source_series=0, plane_sha256=[folder],
+                                   physical_size_written={ax: dict(um=0.25, source="bioformats") for ax in "xy"}), fh)
+                row.update(construct=label, acq_local_date=folder[:10].replace("_", "-"), ext=".vsi")
                 rows.append(row)
-                worked.append(dict(out_folder=folder, image="001", construct=label))
-            os.makedirs(os.path.join(wd, "reports"))
-            pd.DataFrame(worked).to_csv(os.path.join(wd, "reports", "worked_up_images.csv"), index=False)
+                labels[folder] = [label, row["acq_local_date"], "not determined (Evident/Olympus .vsi)", "0.25 um/px"]
+            os.makedirs(os.path.join(wd, "reports"))                    # the table of the run before, of other images
+            pd.DataFrame([dict(out_folder=f, image="001", construct="EARLIER", acquisition_date="1999-09-09",
+                               instrument="EARLIER", pixel_size_um=9.0) for f in labels]).to_csv(
+                os.path.join(wd, "reports", "worked_up_images.csv"), index=False)
             core.write_catalog(wd, rows)
             qa = os.path.join(wd, "reports", "qa_combined_pdfs.csv")
             for opts in ({}, {}, dict(match="one", force=True)):
                 failed = cli.run_steps(core.ns(**opts), cfg, wd, ["analyse"], ta.VERSIONS, lambda *x, at=None: None)
                 self.assertEqual((failed["analyse"], failed["combine"]), (0, 0))
                 t = pd.read_csv(qa, dtype=str)
-                self.assertEqual(sorted(zip(t.out_folder, t["item"])), [(w["out_folder"], "001") for w in worked], opts)
-            for w in worked:
-                cover = PdfReader(os.path.join(tmp, w["out_folder"], "analysis_ALL", "001__analysis_ALL.pdf")).pages[0]
-                self.assertIn(w["construct"], cover.extract_text())
+                self.assertEqual(sorted(zip(t.out_folder, t["item"])), [(f, "001") for f in labels], opts)
+            for folder, words in labels.items():
+                text = PdfReader(os.path.join(tmp, folder, "analysis_ALL", "001__analysis_ALL.pdf")).pages[0].extract_text()
+                for w in words:
+                    self.assertIn(w, text)
+                self.assertNotIn("EARLIER", text)
 
 
 if __name__ == "__main__":

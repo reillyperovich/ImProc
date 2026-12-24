@@ -605,9 +605,12 @@ def of_another_conversion(row: dict, record: dict) -> bool:
     record of this series now, or with another pixel size (their scale bars) or other channel names: the source was
     replaced, the name was given to another image, or a setting of `convert` was changed, and `analyse` has not run
     since. What one of the two does not hold (up to 1.3.1 the names; the pixel size is then taken from the side files of
-    the figures, analysis_record) shows nothing."""
+    the figures, analysis_record) shows nothing. Nor does the size in Y or Z of an image with one row or one Z plane: no
+    figure uses it, and up to 1.3.1 the side files hold a wrong one where its unit was not known (Z of a .lsm with one
+    plane: 1e-4 fm)."""
     was, now = (record.get("inputs") if isinstance(record, dict) else None) or {}, input_identity(row)
     px, px_now = was.get("pixel_size_um") or {}, now["pixel_size_um"] or {}
+    px = {ax: v for ax, v in px.items() if ax == "x" or _f(row.get(f"size_{ax}")) != 1}
     return any(was.get(k) and now[k] and was[k] != now[k] for k in ("plane_sha256_digest", "channel_names")) or \
         any(not _same_size(px[ax], px_now[ax]) for ax in px if ax in px_now)
 
@@ -675,18 +678,34 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
     "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion) or STATUS_FILES_MISSING (missing_files; `detail` names
-    them)."""
+    them). A record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
     try:
         rec = analysis_record(row, acfg)
         status = rec.get("status")
-    except (ValueError, AttributeError):
+        if status == "ok" and of_another_conversion(row, rec):
+            return STATUS_OF_ANOTHER_CONVERSION, rec, ""
+        gone = missing_files(row, acfg, rec) if status == "ok" else []
+    except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
-    if status == "ok" and of_another_conversion(row, rec):
-        return STATUS_OF_ANOTHER_CONVERSION, rec, ""
-    gone = missing_files(row, acfg, rec) if status == "ok" else []
     return (STATUS_FILES_MISSING if gone else status), rec, ", ".join(gone)
+
+
+def why_again(row: dict, acfg: dict) -> str:
+    """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
+    status, _, detail = analysis_status(row, acfg)
+    if status is None:
+        try:
+            left = product_files(row, acfg)
+        except OSError:                           # the folder cannot be listed: analyse_series names the error
+            left = []
+        return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
+    return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
+                                          "conversion",
+            STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
+            STATUS_UNREADABLE: "its record cannot be read",
+            "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
 
 
 def already_analysed(row: dict, acfg: dict) -> bool:

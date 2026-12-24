@@ -442,6 +442,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     if cst is not None and cst != "ok":
         return [], [dict(base=base, variant=NOT_VERIFIED_VARIANT,
                          reason=f"conversion not verified (status {cst}): no PNG rendered")]
+    if cst is None:                               # `convert` was stopped before it wrote the record, or never ran
+        raise FileNotFoundError(f"no conversion record of {base}")
     d, pmeta = _projection(row)
     chans = pmeta["channels"]
     if display is not None:
@@ -505,8 +507,6 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
             rec["physical_size_x_source"] = px_src            # scale_bars.csv and scale_bar_missing.csv
             if why:
                 sb_txt = {"ScaleBar": "none", "ScaleBar_missing_reason": why}
-                bars_missing.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
-                                         png=fn, reason=why, **rec))
             else:
                 sb_txt = {"ScaleBar": "burned in (display copy only)",
                           "ScaleBar_um": f"{rec['scale_bar_um']:g}",
@@ -516,9 +516,11 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                                                    f" ({px_src_txt})"
                                                    f" x bin {binf}" + ("; X/Y anisotropic, X used"
                                                                         if rec.get("anisotropic") else ""))}
-                bars.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx, png=fn, **rec))
             save_png(fn, arr, {**common, "Variant": variant, "Projection": proj_txt,
                                "Channels": used, **sb_txt, **more})
+            # after the write: scale_bars.csv and scale_bar_missing.csv have a row only for a PNG that is there
+            (bars_missing if why else bars).append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
+                                                        png=fn, **({"reason": why} if why else {}), **rec))
             if made is not None:
                 made.append(fn)
             sb_cols = dict(scale_bar_um=rec.get("scale_bar_um"), scale_bar_px=rec.get("scale_bar_px"),

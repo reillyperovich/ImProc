@@ -20,8 +20,11 @@ import os
 import xml.etree.ElementTree as ET
 
 import pathlib
+import subprocess
 import tempfile
+import time
 import unittest
+import warnings
 
 import sys
 
@@ -437,6 +440,65 @@ class TestFlim(unittest.TestCase):
                               "</LifetimeDecays></LifetimeDecays></FlimData>")
         self.assertIn("for channel 3", F.own_fit_skip_reason(other, 2, "LMSRAW"))
         self.assertIn("PTU", F.own_fit_skip_reason(None, 0, "LMSRAW", "fit.source = 'ptu' but no PTU export found"))
+
+
+class TestWorkers(unittest.TestCase):
+    def test_the_fits_run_in_new_interpreters_with_the_same_result(self):
+        """A worker that is forked while a JVM runs in this process can wait for ever (known issue 71)."""
+        from concurrent import futures
+        from unittest import mock
+        made = []
+
+        class Pool(futures.ProcessPoolExecutor):
+            def __init__(self, *a, mp_context=None, initializer=None, **k):
+                made.append((mp_context and mp_context.get_start_method(), initializer))
+                super().__init__(*a, mp_context=mp_context, initializer=initializer, **k)
+
+        def values(n):
+            r = F.fit_all_models(y, TC, STEP, T, fc(models=[1], satellite="off", n_workers=n))
+            return r["selected"], r["reason"], [{k: repr(v) for k, v in f.items() if k != "_model"} for f in r["fits"]]
+        y = simulate([2.5e-9], [1.0], seed=11)
+        with mock.patch.object(futures, "ProcessPoolExecutor", Pool), mock.patch.object(F.os, "cpu_count", return_value=2), \
+                warnings.catch_warnings():
+            warnings.filterwarnings("error", message="parallel fitting failed")
+            parallel = values(2)
+            self.assertEqual(made, [("spawn", F._end_with_the_run)])
+            self.assertEqual(values(1), parallel)
+        self.assertEqual((len(made), len(parallel[2])), (1, 2))     # the two models of the IRF
+
+    def test_a_worker_ends_with_the_run(self):
+        """Ctrl+C ends a program in which a JVM runs without closing the pool; here os._exit stands for it."""
+        script = f"""import multiprocessing, os, sys, time
+from concurrent.futures import ProcessPoolExecutor
+sys.path.insert(0, {REPO!r})
+from lmproc.flim import _end_with_the_run
+
+def beat(path):
+    for _ in range(1200):
+        with open(path, "a") as fh:
+            fh.write(".")
+        time.sleep(0.05)
+    os._exit(0)
+
+if __name__ == "__main__":
+    ex = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"), initializer=_end_with_the_run)
+    ex.submit(beat, sys.argv[1])
+    while not os.path.exists(sys.argv[1]):
+        time.sleep(0.05)
+    os._exit(3)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            name, beats = os.path.join(d, "run.py"), os.path.join(d, "beats")
+            with open(name, "w", encoding="utf-8") as fh:
+                fh.write(script)
+            self.assertEqual(subprocess.run([sys.executable, name, beats], timeout=120).returncode, 3)
+            for _ in range(20):                                    # the worker would write for a minute
+                size = os.path.getsize(beats)
+                time.sleep(1)
+                if os.path.getsize(beats) == size:
+                    break
+            else:
+                self.fail("the worker still runs 20 s after the run has ended")
 
 
 class TestPtuRequired(unittest.TestCase):

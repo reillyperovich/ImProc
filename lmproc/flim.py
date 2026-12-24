@@ -1228,6 +1228,14 @@ def select_model(fits, crit, delta):
                  f"{crit.upper()} = {fits[sel][crit]:.1f}")
 
 
+def _end_with_the_run():
+    """A worker of the fit ends when the run does. Ctrl+C ends a program in which a JVM runs at once, so nothing closes the
+    pool, and a worker would wait for its next fit for ever."""
+    import multiprocessing
+    import threading
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(1)), daemon=True).start()
+
+
 def _fit_job(args):
     y, t_center_s, step_s, period_s, n, fc, so, lasx_irf, irf_model = args
     return fit_decay(y, t_center_s, step_s, period_s, int(n), fc, satellite=so, lasx_irf=lasx_irf, irf_model=irf_model)
@@ -1257,8 +1265,12 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     fits = None
     if nw > 1:
         try:
+            import multiprocessing
             from concurrent.futures import ProcessPoolExecutor
-            with ProcessPoolExecutor(max_workers=nw) as ex:
+            # new interpreters on every platform, as in lmproc/jobs.py: a worker that is forked while a JVM runs here can wait
+            # for ever, because JPype asks that JVM for a garbage collection and its threads are not copied (known issue 71)
+            with ProcessPoolExecutor(max_workers=nw, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_end_with_the_run) as ex:
                 fits = list(ex.map(_fit_job, jobs))
         except Exception as exc:      # pragma: no cover - fall back to serial
             warnings.warn(f"parallel fitting failed ({exc}); fitting serially")

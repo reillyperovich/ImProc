@@ -140,8 +140,8 @@ n grid values is a start, evenly thinned (deterministically) to at most `fit.max
 centroid and s.d. of the IRF calculated by LAS X when it is stored (`fit.t0_seed`), else from the steepest rise of the
 decay and `fit.sigma_seed_ns`; τ_IRF from `fit.tau_irf_seed_ns`. The background seed is the median of the bins more
 than 5 × max(σ, bin width) before the t₀ seed (the 2nd percentile of all bins when fewer than three such bins
-exist), at least 0.5 photons per bin. Candidates run in parallel processes (`fit.n_workers`; results are identical to a
-serial run).
+exist), at least 0.5 photons per bin. Candidates run in parallel processes, new interpreters on every platform
+(`fit.n_workers`; results are identical to a serial run).
 
 **Tail fit (no reconvolution).** For comparison, 1 to 3 exponentials and a background (`fit.tail_models`) are fitted by
 the same Poisson maximum-likelihood procedure to the bins from the data peak + `fit.tail_start_fwhm` × the FWHM of the

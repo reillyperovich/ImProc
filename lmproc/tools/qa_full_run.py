@@ -266,13 +266,16 @@ def main(argv=None):
 
     # ---- scale bars -------------------------------------------------------------
     qa = []
-    bars = set(SB.png)
-    miss = dict(zip(SBM.get("png", []), SBM.get("reason", [])))
+    def key(p):                                          # <out_folder>/png/<name>: the archive can have been moved since
+        return "/".join(str(p).replace("\\", "/").split("/")[-3:])
+    bars = set(map(key, SB.png))
+    miss = dict(zip(map(key, SBM.get("png", [])), SBM.get("reason", [])))
     pngs = {d: files_by_base(d, g.out_base, ".png") for d, g in T_all.groupby("out_png_dir")}
     for r in T.itertuples():
         for p in (os.path.join(r.out_png_dir, f) for f in pngs[r.out_png_dir].get(r.out_base, ())):
-            qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=p in bars,
-                           reason="" if p in bars else miss.get(p, "NOT IN scale_bars.csv / scale_bar_missing.csv")))
+            k = key(p)
+            qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=k in bars,
+                           reason="" if k in bars else miss.get(k, "NOT IN scale_bars.csv / scale_bar_missing.csv")))
     for r in AI[AI.file.str.lower().str.endswith((".png", ".pdf"))].itertuples():
         has = isinstance(r.scale_bar_um, (int, float)) and r.scale_bar_um == r.scale_bar_um or \
             (isinstance(r.scale_bar_um, str) and r.scale_bar_um.strip() != "")

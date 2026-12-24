@@ -132,12 +132,17 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    `python -m lmproc.tools.qa_full_run --config <your pipeline.yaml> --match "<regex>"`) to check only the series
    that the run selected; without them, the series the run did not select are counted as not ok, named as not run
    (no conversion record), and the exit code is 1.
-4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series
-   failed (a series that no second decoder compared passes; `run.log` counts those apart); 1 = at least one
-   series failed (counts per step in `run.log`; the series are listed in `conversion_log.csv`
-   and `analysis_skipped.csv`) or an exception stopped the run; 2 = wrong command line or configuration (unknown step
-   name, misspelt or unknown key, placeholder, output folder inside the repository or inside a source folder),
-   nothing started.
+4. Read the exit code, `<work_dir>/run.log` and `<work_dir>/reports/`: 0 = every requested step ran and no series failed
+   (a series that no second decoder compared passes; `run.log` counts those apart); 1 = at least one series failed (counts
+   per step in `run.log`; the series are listed in `conversion_log.csv` and `analysis_skipped.csv`) or an exception
+   stopped the run; 130 = stopped with Ctrl+C, and `run.log` has no last line `run ended: ...` or `exit code 1: ...` then
+   (unless it was stopped after the last step, while it wrote the run manifests); what was not finished is not recorded as
+   failed. Run the same command again: without `--force` it goes on with what is not done. A stopped run with `--force`
+   has to be repeated with `--force`, because the series that it did not reach keep their earlier output and count as done
+   (`--match` selects them). Java can fail at the moment of Ctrl+C: the exit code is then another one (134 on Linux and
+   macOS, with a file `hs_err_pid*.log`), or in rare cases the process has to be ended by hand; 2 = wrong command line or
+   configuration (unknown step name, misspelt or unknown key, placeholder, output folder inside the repository or inside a
+   source folder), nothing started.
 5. Check the outputs, then or after copying them: `python -m improc verify <output_root>`. A run writes one
    `improc_manifest.json` into `work_dir`, `output_root` and `analysis.output_root`, and `verify` checks every
    manifest below the folder it is given, so with `work_dir` inside `output_root` (as in the template,

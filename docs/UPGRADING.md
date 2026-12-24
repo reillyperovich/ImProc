@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 52). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 53). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -30,7 +30,7 @@ more package, h5py** (entry 41).
 | 41 | LmProc `convert` | [Imaris `.ims`: a second decoder, a check for cut files, a new package](#41-imaris-ims-a-second-decoder-a-check-for-cut-files-a-new-package) | 0 → 1 for a wrong plane, an image of the wrong size or a wrong pixel size; 1 as before for a cut file | | a failed series where the image or its scale bar was wrong; no scale bar for an image without a calibration |
 | 42 | LmProc `report` | [The methods paragraph names the versions of the conversions](#42-the-methods-paragraph-names-the-versions-of-the-conversions) | | | other versions in the text after an upgrade |
 | 43 | LmProc `analyse` | [`fit.source: ptu` requires a PTU export](#43-fitsource-ptu-requires-a-ptu-export) | | no `<base>__flim_fits.csv` without an export | no lifetimes where they came from another decay than the one asked for |
-| 44 | LmProc `catalog` | [A series with too long output paths is held, the others are converted](#44-a-series-with-too-long-output-paths-is-held-the-others-are-converted) | 1 as before | | the other series are converted |
+| 44 | LmProc `catalog` | [A series with too long output paths is held, the others are converted](#44-a-series-with-too-long-output-paths-is-held-the-others-are-converted) | 1 as before; 0 → 1 for a series whose paths below a long `analysis.output_root` pass 250 characters | | the other series are converted |
 | 45 | LmProc `verify` | [Damaged pixel data and renamed files](#45-damaged-pixel-data-and-renamed-files) | 1 as before for damaged pixel data; 2 → 0 or 1 for a renamed file; 0 → 1 for an `.ims` with another pixel size than the file states | | a record where there was a traceback or a refusal |
 | 46 | LmProc `render`, `analyse`, `qa_full_run` | [Series of one name in two output folders](#46-series-of-one-name-in-two-output-folders) | 1 → 0 where no FLIM acquisition has a decay | | complete tables, other counts; new column `out_folder` |
 | 47 | LmProc | [Smaller corrections](#47-smaller-corrections) | 0 → 1 for `check_sources` on one file of another kind; 1 → 0 for `report` without a series to convert | | |
@@ -39,6 +39,7 @@ more package, h5py** (entry 41).
 | 50 | LmProc `convert` | [Series of 1.0.0 to 1.1.0 are not converted again](#50-series-of-100-to-110-are-not-converted-again) | | no second copy in `_superseded/` | |
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
+| 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -200,28 +201,33 @@ code 0, and only the column `decay_source` said so.
 **What you see.** A row for each channel in `analysis_skipped.csv` with the reason, and no `<base>__flim_fits.csv`.
 
 **What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
-used `ptu` before, look at `decay_source` in the tables that you have.
+used `ptu` before, look at `decay_source` in the tables that you have: `LAS X whole-image decay histogram` is the stored
+decay. Such fits stay until `--steps analyse --force`, because a series that is analysed counts as done after a change of this
+setting too.
 
 ### 44. A series with too long output paths is held, the others are converted
 
 **What changed.** A series that would write a path longer than 250 characters (Windows allows 260) gets the action
 `hold:PATH_TOO_LONG` in `catalog_series.csv` and is not converted; every other series is (known issue 61). Up to 1.3.1 one such
 series stopped the run. The length is that of the longest name that the series will really have, where an assumed channel
-name of 30 characters was counted, so some series that were refused are now converted.
+name of 30 characters was counted, so some series that were refused are now converted. Paths below `analysis.output_root`
+are counted too (known issue 72): with a folder there that is longer than `output_root`, a series can be held that was not.
 
-**What you see.** A line `NOT CONVERTED` in `run.log` with the number of characters too many, the table `path_too_long.csv` in
-`<work_dir>` and in `reports/`, `series_held_path_too_long` in `summary.json`, and exit code 1 as long as the run selects such a
-series. When every series to convert is too long, the run stops before `convert`, as before.
+**What you see.** A line `NOT CONVERTED` in `run.log` with the folder to shorten and the number of characters, the table
+`path_too_long.csv` in `<work_dir>` and in `reports/`, `series_held_path_too_long` in `summary.json`, and exit code 1 as
+long as the run selects such a series. When every series to convert is too long, the run stops before `convert`, as before.
 
-**What to do.** Shorten `output_root` by the number that the line gives, or the descriptions of these sessions in
-`sessions.csv`, and run all steps again. **This gives a new output folder to every series of these sessions** (with a
-shorter `output_root`: to every series), so those that are converted already are converted again, and their files in the
-earlier folder stay. To keep them: change the description, run `--steps catalog` alone, rename the earlier folder to the
-name that `out_folder` in `catalog_series.csv` has now, and then run the other steps. These series are then `already
-done`, and `python -m improc verify` reports their files as MISSING under the earlier folder name, because the manifest of
-the earlier run lists them there. With `analysis.output_root`, rename the folder of the session there too. If you let them
-be converted again, delete the earlier folder when the new one is complete. In both cases the tables of figures keep the
-rows of the earlier folder. To make them again, move `scale_bars.csv`, `display_ranges.csv` and `png_skipped.csv` out of
+**What to do.** Shorten the folder that the line names (`output_root`, `analysis.output_root` or both) by the number that
+it gives, or the descriptions of these sessions in `sessions.csv`, and run all steps again. A shorter
+`analysis.output_root` changes the place of the figures only: the converted images stay where they are and in use, so do
+not delete them. **Another description gives a new output folder to every series of these sessions, and a shorter
+`output_root` to every series**, so those that are converted already are converted again, and their files in the earlier
+folder stay. To keep them: change the description, run `--steps catalog` alone, rename the earlier folder to the name that
+`out_folder` in `catalog_series.csv` has now, and then run the other steps. These series are then `already done`, and
+`python -m improc verify` reports their files as MISSING under the earlier folder name, because the manifest of the
+earlier run lists them there. With `analysis.output_root`, rename the folder of the session there too. If you let them be
+converted again, delete the earlier folder when the new one is complete. In both cases the tables of figures keep the rows
+of the earlier folder. To make them again, move `scale_bars.csv`, `display_ranges.csv` and `png_skipped.csv` out of
 `<work_dir>`, and `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and `qa_combined_pdfs.csv` out of
 `<work_dir>/reports/`, and run `--steps render,analyse,report` without `--match`.
 
@@ -264,11 +270,12 @@ acquisition has a decay to fit ends with its tables, where it ended with `Attrib
 
 Tables of 1.3.1 and earlier do not have the column. The folder of such a row is taken from the path of its file, or,
 where the row has none, from the catalogue when only one folder holds the name. This works too when the archive was moved, and
-for names that are only digits, which a table can hold as `7` for `007`. A row whose file belongs to a series that the
-catalogue does not convert any more stays as it is, with an empty `out_folder`.
+for names that are only digits, which a table can hold as `7` for `007`. After a move, run all steps once: the catalogue
+and the tables of the PNGs hold the paths of the earlier place until `catalog` and `render` have run. A row whose file
+belongs to a series that the catalogue does not convert any more stays as it is, with an empty `out_folder`.
 
-**What to do.** If your archive holds one name in two folders, run `--steps render,analyse --force` once, so that the tables
-list every series and the combined PDFs are built again, then `qa_full_run`.
+**What to do.** If your archive holds one name in two folders, run `--steps render,analyse,report --force` once, so that the
+tables list every series and the combined PDFs are built again, then `qa_full_run`.
 
 ### 47. Smaller corrections
 
@@ -299,6 +306,10 @@ list every series and the combined PDFs are built again, then `qa_full_run`.
 - `worked_up_images.csv` and the cover page of a combined PDF give the pixel size that `convert` wrote into the OME-TIFF
   (known issue 65). With `convert.on_pixel_size_mismatch: vendor` they gave that of Bio-Formats. If you use this setting,
   run `--steps report` and then `--steps analyse --combine --force`.
+- The cover page of a combined PDF takes the source format, the construct and the acquisition date from the catalogue
+  (known issue 70). It took them from the tables of the run before, so after a source file was replaced they were those of
+  the earlier file. A combined PDF that is there is not made again for this, or for a changed annotation: run
+  `--steps catalog,analyse --combine --force` once to have every cover right.
 - `analyse` draws no scale bar when the OME-TIFF gives its pixel size in a unit that is no length, such as `pixel` (known
   issue 69), as `render` does. It took the number for micrometres. The same holds for a time in an unknown unit, and Å, dm,
   ps and d are known now. The next `--steps analyse` makes the figures of an earlier version that have such a scale bar again.
@@ -306,8 +317,28 @@ list every series and the combined PDFs are built again, then `qa_full_run`.
   `pixel_size_z_vendor_um` and `pixel_size_z_relative_difference`, behind those of Y. For `.lif` and `.vsi` only the value of
   Bio-Formats is given, because Z is not compared there. A script that reads the columns by their number has to be
   changed. `status_reason` and the line `FAIL` in `run.log` now say why a verification failed.
+- On Linux, `analyse` makes the workers of the FLIM fit as new interpreters (known issue 71). A run could wait there for ever.
+  Values do not change. The workers end with the run, also after Ctrl+C. A script of your own that calls `lmproc.flim`
+  needs `if __name__ == "__main__":`, as on Windows, because each worker loads the script.
+- `analyse` ends with a `WARNING` when it left series out because no converted image is where the catalogue says, for example
+  after an archive was moved. The exit code is 0 as before; `analysis_skipped.csv` lists them.
 - A worker process that was ended from outside while it waited is given no file. Its next file was counted as failed (known
   issue 42).
+- When `analyse` fails for a series, the combined PDF of an earlier run is moved to `analysis_ALL/_superseded/`, as the other
+  figures are to `analysis/_superseded/` (known issue 74). It stayed, and no line said so. When another program holds the PDF
+  open, it stays and `run.log` has a `WARNING` with its path. Close it and run `--steps analyse`.
+- `run.log` ends with `run ended: every requested step ran`, or, as before, with a line that begins with `exit code 1:`,
+  also when a run manifest could not be written, which only the console said, or when an exception stopped the run (known
+  issue 74). A run that was stopped with Ctrl+C has the exit code 130 and neither of these lines. Its last line can begin
+  with `run stopped (Ctrl+C`, but often Java ends the process before that. Only a run that is stopped after its last step,
+  while it writes the run manifests, has one of them; an `improc_manifest.json` can then still be that of the run before.
+  `convert` without `--force` goes on in the next run with the series that are not done. A stopped run with `--force` has
+  to be repeated with `--force`: the series that it did not reach keep their earlier output and count as done (`--match`
+  selects them).
+- The line `render: ... PNGs` counts the PNGs that were written, and `scale_bars.csv` and `scale_bar_missing.csv` have a new row
+  only for these (known issue 74). A PNG that another program held open was counted with a scale bar.
+- `qa_full_run` finds the scale bars of an archive that was moved (known issue 74): `png_without_bar` in `qa_summary.json` gave
+  each PNG as `NOT IN scale_bars.csv` until `render` had run on the new place.
 
 ### 48. Session folders whose names are only numbers
 
@@ -359,13 +390,16 @@ word in `qa_series_status.csv`, and exit code 1. For figures without `<base>__an
 `not-verified` with `NOT_ANALYSED`, and exit code 1. The same with `NOT_CONVERTED, run the step convert`, for figures of a
 series without a record of its conversion, because `convert` was stopped (known issue 66). For a figure that was left out:
 its name in the column `detail` and in `run.log`, status `ok` and exit code 0. `--steps analyse` without `--combine`
-analyses such a series again, as before, and now also after a change of the pixel size or of a channel name.
+analyses such a series again, as before, and now also after a change of the pixel size or of a channel name; `run.log`
+says why.
 
 **What to do.** Run `--steps analyse`. **If you ever used `--combine` after a `convert` that converted series again,**
 build the combined PDFs once more with this version: `--steps analyse --combine --force`. Records of `analyse` that 1.3.1
 or earlier wrote do not hold the pixel size and the channel names. The pixel size is then taken from the files
-`<figure>.json` beside the figures, so another pixel size, in X, Y or Z, is seen for them too. Other channel names are
-not: if you gave channels other names since, run `--steps analyse --force`.
+`<figure>.json` beside the figures, so another pixel size, in X, Y or Z, is seen for them too. The size in Z of an image
+with one Z plane, and that in Y of an image with one row, are not compared: no figure uses them. For an `.lsm` with one Z
+plane, 1.3.1 wrote a wrong size in Z (0.0001) into `<figure>.json`; ignore it. Other channel names are not seen: if you gave
+channels other names since, run `--steps analyse --force`.
 
 ### 52. The tables of `analyse` after a run that was stopped
 
@@ -389,6 +423,37 @@ and the other tables of `qa_full_run` are written.
 **What to do.** Run `--steps analyse` once without `--match`, and then `qa_full_run`, whose `flim_fit_summary.csv` can have
 lacked fits. If a run of `analyse` of 1.3.1 or earlier was ever stopped, `--steps analyse --force` is safer: it can have left
 a PDF that is not complete, which `--combine` names (`input-unreadable`, exit code 1) and does not repair.
+
+### 53. A conversion that ends with an error is failed, not `NOT_RUN`
+
+**What changed.** When the conversion of a series ended with an error (a line `ERROR` in `run.log`, exit code 1), no record was
+written (known issue 73). `conversion_log.csv` and `worked_up_images_not_ok.csv` gave the series as `NOT_RUN`, like one that no
+run had tried, and `summary.json` counted it in `series_not_run`. The same held for a source file that could not be opened
+for the conversion, and for the series that a worker process had left when it stopped. When the error came after the OME-TIFF
+had its name, this file stayed in `tif/` without a record, and `render` made PNGs of it. Now each such series has a record
+with the status `FAILED_NOT_CONVERTED`, the step that failed and the error. An OME-TIFF that lies under the name without a
+record is moved to `tif/_superseded/`, and `render` makes no PNG of an image without a record. A good output of an earlier
+run stays with its record when a new conversion ends with an error, also when another program holds the OME-TIFF open.
+There is one exception: when the error comes in the last step, in which the files are moved and the record is written (the
+disk is full, or another program holds the record or the new file open), the earlier output, its record and what was made of
+it can be in `_superseded/`. The next `convert` makes the output again. And with `--force`, a new file that does not pass its
+checks makes the series failed, also when the earlier OME-TIFF is held open and has to stay under its name.
+
+**What you see.** The status `FAILED_NOT_CONVERTED` with the error in `status_reason`, and the series in `series_failed`
+of `summary.json`. After another error in a later run, both are those of the last one. The record of an earlier failure of
+another kind (for example `FAILED_VERIFICATION`), or one that cannot be read, stays as it is when the source file cannot
+be opened, when a worker process stops, and when the error comes early while an OME-TIFF or a failed file of 1.3.0 still
+lies in `tif/` for the series; `run.log` names the error. `NOT_RUN` now means that `convert` has not run for the series,
+or was stopped before its end: what a run that is stopped with Ctrl+C had not finished is not recorded as failed (only an
+output that it had not accepted as done, a line `NOT ACCEPTED AS DONE`, stays `FAILED_NOT_CONVERTED` until its new
+conversion passes). A disk that is so full that the record of an error cannot be written either also leaves `NOT_RUN`, or
+the error of an earlier run, and `run.log` says so. A series whose record says `ok` and whose OME-TIFF is gone stays
+`OUTPUT_MISSING` (entry 36) when its new conversion fails; the error is in `run.log`. `--steps report` alone ends with
+exit code 1 for a failed series, where it ended with 0 for `NOT_RUN`. The next `convert` tries it again, as before.
+
+**What to do.** A script that looks for `NOT_RUN` to find conversions that failed has to look for `FAILED_NOT_CONVERTED` too. If a
+run of 1.3.1 or earlier had a line `ERROR` of `convert` and no later run converted the series, run `--steps
+convert,render,analyse,report` once: PNGs that `render` made of an image without a record are moved or made again.
 
 # From 1.3.0 to 1.3.1
 

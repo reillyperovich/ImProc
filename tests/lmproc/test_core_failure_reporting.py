@@ -88,11 +88,13 @@ def write_cfg(tmp, c=None):
 
 
 def run_main(argv, start_jvm=None, steps_result=None):
-    """cli.main with Java and the steps replaced; returns (code, run_steps mock, stderr text)."""
+    """cli.main with Java and the steps replaced; returns (code, run_steps mock, stderr text). start_jvm, steps_result: an
+    exception is raised."""
     err = io.StringIO()
     with mock.patch("lmproc.bf.start_jvm", side_effect=start_jvm), \
             mock.patch.object(cli, "collect_versions", return_value={"lmproc": "test"}), \
-            mock.patch.object(cli, "run_steps", return_value=steps_result or {}) as rs, \
+            mock.patch.object(cli, "run_steps", return_value=steps_result or {},
+                              side_effect=steps_result if isinstance(steps_result, BaseException) else None) as rs, \
             contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
         code = cli.main(argv)
     return code, rs, err.getvalue()
@@ -307,7 +309,11 @@ class TestOutputPathTooLong(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             wd = os.path.join(tmp, "_pipeline")
             held = dict(converted_row(tmp), action=cat.PATH_TOO_LONG, out_base="long_name", out_tif="", out_png_dir="",
-                        path="/src/long.vsi", max_path_len=263)
+                        path="/src/long.vsi", max_path_len=263, channels="[]", size_t=1)
+            as_row = lambda: types.SimpleNamespace(**held)                                                # noqa: E731
+            held["out_folder"] = "F" * (263 - cat.longest_output(types.SimpleNamespace(**dict(held, out_folder="F")),
+                                                                 os.path.abspath(tmp)) + 1)
+            self.assertEqual(cat.longest_output(as_row(), os.path.abspath(tmp)), 263)
             write_catalog(wd, [converted_row(tmp), held])
             for opts, n in (({}, 1), (dict(match_base="long_name"), 1), (dict(match="no-such-source"), 0)):
                 logs = []
@@ -320,6 +326,11 @@ class TestOutputPathTooLong(unittest.TestCase):
                     self.assertIn("that are converted already", said[0])     # they get a new folder too
                     self.assertIn("long_name", said[0])
                 self.assertEqual(failed.get("nothing_selected", 0), 1 if opts else 0)
+            write_catalog(wd, [converted_row(tmp), dict(held, out_folder="F")])      # a configuration that was changed since
+            logs = []
+            cli.run_steps(ns(), dict(template_cfg(tmp), output_root=tmp), wd, ["render"], VERSIONS,
+                          lambda *x: logs.append(" ".join(map(str, x))))
+            self.assertIn("their paths are short enough: run the catalog step again", [x for x in logs if "NOT CONV" in x][0])
 
     def test_cli_ends_with_exit_code_1_and_the_message_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1408,7 +1419,7 @@ class TestRenderMissingFile(unittest.TestCase):
             sk = pd.read_csv(os.path.join(wd, "png_skipped.csv"))
             self.assertEqual(sk.base.tolist(), ["converted"])
             self.assertIn("render failed", sk.reason.iloc[0])
-            self.assertTrue([x for x in logs if "never_converted (not converted)" in x])
+            self.assertTrue([x for x in logs if "never_converted (not converted: it has no conversion record)" in x])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1650,6 +1661,9 @@ class TestReport(unittest.TestCase):
             log_csv = pd.read_csv(os.path.join(rd, "conversion_log.csv"), keep_default_na=False)
             self.assertEqual(dict(zip(log_csv.image, log_csv.second_decoder)),
                              {"ok_img": "not compared", "failed_img": "not recorded", "not_run_img": ""})
+            said = dict(zip(log_csv.image, log_csv.status_reason))
+            self.assertIn("no record of a conversion", said["not_run_img"])      # an error leaves one (KNOWN_ISSUES 73)
+            self.assertEqual(said["ok_img"], "")
             wu = pd.read_csv(os.path.join(rd, "worked_up_images.csv"))
             other = pd.read_csv(os.path.join(rd, "worked_up_images_not_ok.csv"))
             self.assertEqual(wu.image.tolist(), ["ok_img"])
@@ -1691,11 +1705,11 @@ class TestReport(unittest.TestCase):
             self.assertEqual(wu.pixel_size_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 0.5})
             self.assertEqual(wu.z_step_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 1.5})
             words = "{} um/px (OME PhysicalSizeX)".format
-            self.assertEqual({r["out_base"]: cb.item_meta(r, dict(wu.loc[r["out_base"]]))["pixel_size"] for r in rows},
+            self.assertEqual({r["out_base"]: cb.item_meta(r)["pixel_size"] for r in rows},
                              {"vendor": words(0.25), "no_length": None, "before_1_2_0": words(0.5)})
-            for size, said in ((0.25, words(0.25)), (None, None)):       # the record of the analysis is newer than a table
+            for size, said in ((0.75, words(0.75)), (None, None)):       # what the figures were made with comes first
                 record = {"inputs": {"pixel_size_um": {"x": size}}}
-                self.assertEqual(cb.item_meta(rows[0], dict(pixel_size_um=7.0), record)["pixel_size"], said)
+                self.assertEqual(cb.item_meta(rows[0], record)["pixel_size"], said)
 
     def test_the_versions_are_those_of_the_conversions(self):
         """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""

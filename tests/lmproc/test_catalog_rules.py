@@ -466,6 +466,8 @@ class TestScaleBar(unittest.TestCase):
                                 t0=rng.random((2, 300, 400)).astype(np.float32) * 1000, bin=np.int32(2),
                                 meta=np.bytes_(json.dumps(dict(channels=chans, bin=2, size_t=1, size_z=5,
                                                                physical_size_x_um=px, physical_size_y_um=px))))
+            with open(os.path.join(meta, base + ".conversion.json"), "w", encoding="utf8") as fh:
+                json.dump(dict(status="ok"), fh)                  # no PNG is made of an image without a record
             row = dict(out_base=base, out_tif=os.path.join(tmp, "F", "tif", base + ".ome.tif"),
                        out_png_dir=os.path.join(tmp, "F", "png"), out_folder="F", path="src", series=0,
                        enrich=float("nan"), construct="")

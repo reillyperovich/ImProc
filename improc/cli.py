@@ -193,7 +193,7 @@ def find_manifests(folder: Path, include_superseded: bool) -> tuple[list[Path], 
     """(manifests to check, number of superseded manifests left out) below `folder`, sorted by path.
     A manifest under a `_superseded` folder belongs to an earlier run; it is checked in full only on request
     (verify() uses it otherwise for the files that no newer manifest lists; earlier_entries)."""
-    found = sorted(p for p in folder.rglob("*" + pv.MANIFEST_NAME) if p.is_file())
+    found = pv.manifests_below(folder)
     old = [p for p in found if "_superseded" in p.relative_to(folder).parts]
     keep = found if include_superseded else [p for p in found if p not in old]
     return keep, (0 if include_superseded else len(old))
@@ -262,10 +262,11 @@ def moved_aside(base: Path, entry: dict, earlier=()) -> Path | None:
     place = Path(base) / entry["path"]
     aside = place.parent / "_superseded"
     try:
-        for p in sorted(aside.iterdir()) if aside.is_dir() else ():
-            if (_STAMP.match(p.name) and p.name.partition("__")[2] == place.name and _path_key(aside, p.name) not in earlier
-                    and p.is_file() and p.stat().st_size == entry["size"] and pv.file_sha256(p) == entry["sha256"]):
-                return p
+        for name in sorted(os.listdir(pv.long_path(aside))) if os.path.isdir(pv.long_path(aside)) else ():
+            p = pv.long_path(aside / name)                  # 30 characters longer than the place: Windows can refuse it
+            if (_STAMP.match(name) and name.partition("__")[2] == place.name and _path_key(aside, name) not in earlier
+                    and os.path.isfile(p) and os.path.getsize(p) == entry["size"] and pv.file_sha256(p) == entry["sha256"]):
+                return aside / name
     except OSError:
         pass
     return None
@@ -277,7 +278,7 @@ def earlier_copies(manifest: Path, doc: dict) -> set:
     (a table of `analyse --force`): that copy does not show where the new file is, when it is gone."""
     base, own = pv.manifest_base(manifest), _created(doc)
     out = {to for _, to in _moves(base, doc)}
-    for m in [base / pv.MANIFEST_NAME, *(base / "_superseded").rglob("*" + pv.MANIFEST_NAME)]:
+    for m in [base / pv.MANIFEST_NAME, *pv.manifests_below(base / "_superseded")]:
         try:
             other = pv.manifest_entries(m)[0]
             if own and _created(other) and _created(other) < own:
@@ -338,13 +339,13 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     def age(item):
         m, *_, created, stamp = item
         first, second = (created, stamp) if by_created else (stamp or created, created)
-        return (first or _EARLIEST, second or _EARLIEST, m.stat().st_mtime_ns, m.as_posix())
+        return (first or _EARLIEST, second or _EARLIEST, os.stat(pv.long_path(m)).st_mtime_ns, m.as_posix())
 
     def replaced(base, key, entry, listed) -> bool:
         """Whether `entry` is a file that a later run moved aside and wrote none for (see above). `listed`: the keys of
         all files of its own manifest."""
         rel = entry["path"]
-        if os.path.lexists(os.path.join(str(base), rel)):
+        if os.path.lexists(pv.long_path(os.path.join(str(base), rel))):
             return False
         folder, name = os.path.split(rel)
         name_of_1_3_0 = False
@@ -390,7 +391,7 @@ def verify(args) -> int:
     (earlier_copies)."""
     target = Path(args.target)
     earlier: dict = {}
-    if target.is_dir():
+    if os.path.isdir(pv.long_path(str(target))):
         manifests, left_out = find_manifests(target, args.include_superseded)
         shown_base = target
         if left_out:
@@ -406,7 +407,7 @@ def verify(args) -> int:
         if not manifests and not earlier:
             print(f"python -m improc verify: no {pv.MANIFEST_NAME} below {display_path(target)}", file=sys.stderr)
             return 2
-    elif target.is_file():
+    elif os.path.isfile(pv.long_path(str(target))):
         manifests, left_out, shown_base = [target], 0, target.parent
     else:
         print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)

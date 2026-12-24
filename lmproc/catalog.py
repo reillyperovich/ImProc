@@ -151,7 +151,7 @@ from . import channels as ch
 from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
-from .bf import Source, jvm_max_heap, start_jvm
+from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
@@ -1254,6 +1254,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 x["series_class"] = x["series_class"] or r.file_class
                 srows.append(x)
         except Exception as e:  # recorded, never fatal
+            stop_if_jvm_gone()                    # Ctrl+C: the file is not at fault
             if r.file_class == "header_only" and r.ext == ".oif":
                 files.at[i, "reason"] = f"no .oif.files companion folder; Bio-Formats: {repr(e)[:200]}"
             elif r.ext == ".vsi" and r.payload_bytes == r.bytes:
@@ -1282,6 +1283,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     files["converted_copy"] = files.apply(
         lambda r: conv_by_name.get(r["name"].lower(), "") if r.file_class in
         ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
+    stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
     files.to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
     series.to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
     from .report import derived_table, folder_date_issues
@@ -1359,10 +1361,27 @@ def unique_out_bases(s: pd.DataFrame) -> pd.DataFrame:
     return s
 
 
-def longest_output(r, out_root: str, merges=()) -> int:
-    """Characters of the longest path that render, analyse or convert writes for this catalogue row (r.out_folder,
-    r.out_base): the PNG names with the names of its own channels, the longest name of an analysis file, and the
-    longest name in meta/. Up to 1.3.1 every channel counted as one with a name of 30 characters in a time series."""
+def output_places(cfg: dict) -> dict:
+    """Where the outputs of a run go, as longest_outputs() takes it: output_root, analysis.output_root (None when it is not
+    set), analysis.combined_dir and the merges of render."""
+    from .analysis import settings
+    acfg = settings(cfg)
+    return dict(out_root=os.path.abspath(cfg["output_root"]), merges=(cfg.get("render") or {}).get("merges") or {},
+                figures_root=os.path.abspath(acfg["output_root"]) if acfg.get("output_root") else None,
+                combined_dir=acfg.get("combined_dir") or "analysis_ALL")
+
+
+def longest_output(r, out_root: str, merges=(), **places) -> int:
+    """The larger one of longest_outputs()."""
+    return max(longest_outputs(r, out_root, merges, **places))
+
+
+def longest_outputs(r, out_root: str, merges=(), figures_root=None, combined_dir="analysis_ALL") -> tuple:
+    """(characters of the longest path below out_root, the same below figures_root or 0 without one) that render, analyse or
+    convert writes for this catalogue row (r.out_folder, r.out_base): the PNG names with the names of its own channels, the
+    longest name of an analysis file, and the longest name in meta/. Up to 1.3.1 every channel counted as one with a name
+    of 30 characters in a time series. figures_root, combined_dir: analysis.output_root (None: the figures are below
+    out_root) and analysis.combined_dir. The two roots can be one folder; each has its own key, so each gets its number."""
     try:
         chans = json.loads(r.channels)
     except (AttributeError, TypeError, ValueError):
@@ -1373,10 +1392,21 @@ def longest_output(r, out_root: str, merges=()) -> int:
         f"ch{int(c.get('index') or 0):02d}_{nm.safe(c.get('name') or 'unnamed', 30)}_{c.get('colour') or 'grey'}" for c in chans]
     size_t = getattr(r, "size_t", None)
     end = ".png" if size_t in (0, 1) else "__Tmax.png"    # an unknown number of time points counts as several
-    names = [("png", f"__{v}{end}") for v in variants] + [
-        ("analysis", "__flim_lasx_components_ch00.json"), ("analysis_ALL", "__analysis_ALL.pdf"),
-        ("meta", ".original_metadata.json")]
-    return max(len(os.path.join(out_root, r.out_folder, sub, r.out_base + end_)) for sub, end_ in names)
+    images = [("png", f"__{v}{end}") for v in variants] + [("meta", ".original_metadata.json")]
+    figures = [("analysis", "__flim_lasx_components_ch00.json"), (combined_dir, "__analysis_ALL.pdf")]
+
+    def length(root, names):
+        return max(len(os.path.join(root, r.out_folder, sub, r.out_base + ending)) for sub, ending in names)
+    if not figures_root:
+        return length(out_root, images + figures), 0
+    return length(out_root, images), length(figures_root, figures)
+
+
+def how_to_shorten(held: pd.DataFrame, places: dict) -> str:
+    """What to do about these series (rows of the catalogue): which folder to shorten, and by how much."""
+    below_root, below_figures = map(max, zip(*(longest_outputs(r, **places) for r in held.itertuples())))
+    return nm.how_to_shorten([("output_root", places["out_root"], below_root),
+                              ("analysis.output_root", places["figures_root"], below_figures)])
 
 
 def path_too_long_table(series: pd.DataFrame) -> pd.DataFrame:
@@ -1628,13 +1658,13 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
     s["out_png_dir"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "png")
                                if r.action == "convert" else "", axis=1)
     # Windows MAX_PATH guard (260): longest file this series will produce
-    merges = (cfg.get("render") or {}).get("merges") or {}
-    s["max_path_len"] = s.apply(lambda r: longest_output(r, out_root, merges) if r.action == "convert" else 0, axis=1)
+    places = output_places(cfg)
+    s["max_path_len"] = s.apply(lambda r: longest_output(r, **places) if r.action == "convert" else 0, axis=1)
     too_long = s.max_path_len > nm.MAX_OUTPUT_PATH
     if too_long.any() and too_long.sum() == (s.action == "convert").sum():
         raise nm.OutputPathTooLong(
             f"{int(too_long.sum())} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
-            f"(Windows allows 260), which is every series to convert; {nm.how_to_shorten(int(s.max_path_len.max()), out_root)}. "
+            f"(Windows allows 260), which is every series to convert; {how_to_shorten(s[too_long], places)}. "
             "Output base names of these series:\n" + "\n".join(s.out_base[too_long]))
     s.loc[too_long, "action"] = PATH_TOO_LONG             # the names stay, for path_too_long.csv; no output path does
     s.loc[too_long, ["out_tif", "out_png_dir"]] = ""

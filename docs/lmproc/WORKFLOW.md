@@ -228,16 +228,19 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    inclusive, end exclusive, `null` = open) and path rules inside a window, most specific level first: image name in a
    multi-image container, file name, sub-folders (deepest first), session folder. Two different primary labels at one
    level give `AMBIGUOUS: <a> / <b>`. The annotation never changes pixels, roles or colours.
-8. **Names and paths.** Output base names are unique in a folder: clashes get the cleaned parent-folder name as a
-   prefix, then a copy tag. A series whose longest output path would exceed 250 characters (Windows `MAX_PATH` is 260) is
-   held: `action` `hold:PATH_TOO_LONG`, a row in `path_too_long.csv` with the number of characters too many, a line `NOT
-   CONVERTED` in `run.log` that says by how many characters to shorten `output_root`, and exit code 1 in every run that
-   selects it. The other series are converted (after 1.3.1; before, one such series stopped the run). The length is that of
-   the longest name of a PNG (with the names of the channels of the series), of an analysis file or of a file in `meta/`.
-   When every series to convert is too long, the run stops with the same advice, before anything is converted. Shorten
-   `output_root` (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again. The folder of
-   the session gets another name by this, so its series that are converted already are converted again and the earlier
-   folder stays ([UPGRADING.md](../UPGRADING.md), entry 44, says how to keep them).
+8. **Names and paths.** Output base names are unique in a folder: clashes get the cleaned parent-folder name as a prefix,
+   then a copy tag. A series whose longest output path would exceed 250 characters (Windows `MAX_PATH` is 260) is held:
+   `action` `hold:PATH_TOO_LONG`, a row in `path_too_long.csv` with the number of characters too many, a line
+   `NOT CONVERTED` in `run.log` that says by how many characters to shorten `output_root`, `analysis.output_root` or both,
+   and exit code 1 in every run that selects it. The other series are converted (after 1.3.1; before, one such series
+   stopped the run). The length is that of the longest name of a PNG (with the names of the channels of the series), of an
+   analysis file (below `analysis.output_root`, when it is set) or of a file in `meta/`. Temporary files and the copies in
+   `_superseded/` can have longer names; they are written in the form that Windows accepts at any length (after 1.3.1).
+   When every series to convert is too long, the run stops with the same advice, before anything is converted. Shorten the
+   folder that the line names (or the descriptions in `sessions.csv`, which is already written) and run `catalog` again.
+   With another description or a shorter `output_root` the folder of the session is a new one, so its series that are
+   converted already are converted again and the earlier folder stays ([UPGRADING.md](../UPGRADING.md), entry 44, says how
+   to keep them). A shorter `analysis.output_root` changes the place of the figures only.
 
 Writes to `<work_dir>`: `catalog_files.csv`, `catalog_series.csv`, `access_denied.csv`, `excluded_paths.csv`,
 `duplicates.csv`, `derived_not_reprocessed.csv`, `folder_date_issues.csv`, `missing_pixel_data.csv`, `path_too_long.csv`,
@@ -448,6 +451,17 @@ the output folder then reports the OME-TIFF as MISSING, with exit code 1 and the
 because the manifest of the earlier run lists it; the cause is in the record and in `conversion_log.csv`. After a run
 that converts the series it finds no difference. An output whose record holds no SHA-256 (next paragraphs) is moved only
 when its source file can be opened; otherwise it stays with its record, the log says so, and the exit code is 1.
+A series whose conversion ends with an error (a line `ERROR` in `run.log`) gets the same status, `FAILED_NOT_CONVERTED`, with
+the step and the error in `reason`, and an OME-TIFF that had its name before the error is moved to `_superseded/` (after
+1.3.1; before, such a series had no record and was `NOT_RUN` in the tables). The record of an earlier output that is good
+stays with this output, unless the error came in the last step, in which the files are moved and the record is written (a
+full disk, or a record that another program holds open): the earlier file and its record can then be in `_superseded/` too,
+and the next run converts the series. When the record of the error cannot be written either, `run.log` says so and the
+series is `NOT_RUN`, or has the error of an earlier run. No later step uses an OME-TIFF without a record.
+A run that is stopped with Ctrl+C ends with exit code 130, and what it had not finished is not recorded as failed (after
+1.3.1); only an output that was not accepted as done stays `FAILED_NOT_CONVERTED` until its new conversion passes. Java can
+fail at the moment of Ctrl+C: the exit code is then another one (134 on Linux and macOS, with a file `hs_err_pid*.log` in
+the current folder), or in rare cases the process has to be ended by hand. The next run goes on in every case.
 `--force` converts every selected series again and reads its source files again for their SHA-256. After 1.3.1 it makes
 the same check of the present output first ("Whose files these are", below). With `convert.on_suspect_source: refuse`, an
 accepted output of a file that ends in zeros or was not closed stays, also with `--force`.
@@ -594,7 +608,7 @@ such a file differs and fails. Not traced function by function as liffile was (T
 HDF Group), which its wheel holds (HDF5 2.0.0). Bio-Formats 8.0.0 reads an `.ims` through the HDF5 reader of netCDF-Java,
 which is written in Java, and inflates with `java.util.zip` (read in the bytecode of the jar with `javap`, 2026-12-23): the
 two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
-the datasets and cuts the image out of the chunks. On 5 public `.ims` files all 67 planes were equal. Some `.ims` are
+the datasets and cuts the image out of the chunks. On 17 public `.ims` files 3,599 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin for them, which is optional and not pinned, because Bio-Formats
 8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27).
 
@@ -691,7 +705,8 @@ FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then on
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
 `ANALYSIS_OF_ANOTHER_CONVERSION`), of an analysis that was stopped (`NOT_ANALYSED`) or not all there
-(`ANALYSIS_FILES_MISSING`; all after 1.3.1). Every figure: vector
+(`ANALYSIS_FILES_MISSING`; all after 1.3.1). When the conversion or the analysis of the series failed, the combined PDF of an
+earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
 `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`. Resume rule and every
 definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md), [FLIM_METHODS.md](FLIM_METHODS.md).
@@ -704,7 +719,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 |---|---|
 | `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, after 1.3.1, Z both values and their relative difference; `not recorded` for a record written before the check), and `status_reason`: why the series is not `ok`. Two statuses are of the table, not of a record: `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all after 1.3.1) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
-| `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
+| `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `FAILED_NOT_CONVERTED`, `NOT_RUN`, ...); these are not processed images. `NOT_RUN`: no record, because `convert` has not run for the series, was stopped before its end, or could not write the record of an error (`run.log` names it) |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
 | `metadata_corrections.csv` | every OME field filled or corrected, per series |
 | `csmip_channel_names.csv` | channel-name decision for every cellSens projection |

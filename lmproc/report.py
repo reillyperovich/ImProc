@@ -52,13 +52,17 @@ from .convert import (SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STAT
                       recorded_conversion, second_decode_status)
 
 
-# Statuses of the tables for a series whose record says "ok" or cannot be used; no record holds them. The third is
-# lmproc.convert.STATUS_RECORD_UNREADABLE.
+# Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
+# The last is lmproc.convert.STATUS_RECORD_UNREADABLE.
 STATUS_OUTPUT_MISSING = "OUTPUT_MISSING"
+STATUS_NOT_RUN = "NOT_RUN"
 _WHY = {
+    STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, was stopped before its end, or ended "
+                    "with an error whose record could not be written (run.log names it)",
     STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, and this one is not "
                               "converted yet: run convert",
-    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert, or put the file back",
+    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
+                           "names it), or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
 }
 
@@ -81,7 +85,8 @@ def _load_reports(series: pd.DataFrame) -> list[dict]:
     for r in series[series.action == "convert"].itertuples():
         row = r._asdict()
         status, rec = conversion_status(row)
-        out.append({**rec, "status": status or "NOT_RUN", **({"reason": _WHY[status]} if status in _WHY else {}),
+        status = status or STATUS_NOT_RUN
+        out.append({**rec, "status": status, **({"reason": _WHY[status]} if status in _WHY else {}),
                     "_row": row})
     return out
 
@@ -249,7 +254,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             planes_identical_tifffile=str(v.get("checks", {}).get("planes_identical", "")),
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
-            second_decoder="" if d["status"] == "NOT_RUN" or d["status"] in _WHY else second_decode_status(d),
+            second_decoder="" if d["status"] in _WHY else second_decode_status(d),
             second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
             source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
@@ -287,10 +292,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
                                 **{k: c.get(k) for k in ("index", "name", "role", "colour", "rule", "detector", "dye", "gating")}))
         for k, val in (d.get("enriched") or {}).items():
             corr.append(dict(image=r["out_base"], field=k, value=val))
-        px = r.get("physical_size_x_um")
-        enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
-        px = px if px == px and px else enr.get("physical_size_x_um")
-        pz = r.get("physical_size_z_um")
+        px, pz = catalogue_pixel_size_x(r), r.get("physical_size_z_um")
         written = d.get("physical_size_written") or {}      # what the OME-TIFF holds, also a vendor value (1.2.0 and later)
         px, pz = (written[ax].get("um") if written.get(ax) else v for ax, v in (("x", px), ("z", pz)))
         n_png = len(pngs[r["out_png_dir"]].get(r["out_base"], ()))
@@ -298,7 +300,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             out_folder=r["out_folder"], image=r["out_base"], file_class=r["file_class"],
             acquisition_date=r["acq_local_date"], date_source=r["date_source"],
             source_relpath=r["rel"], source_root=r["root"], source_series=r["series"],
-            instrument=_instrument(r), construct=r.get("construct", ""),
+            instrument=instrument_text(r), construct=r.get("construct", ""),
             construct_window=r.get("construct_window", ""),
             naming_status=r.get("naming_status", ""), size_xyzct=f'{r["size_x"]}x{r["size_y"]}x{r["size_z"]}x{r["size_c"]}x{r["size_t"]}',
             dtype=r["pixel_type"], pixel_size_um=px, z_step_um=pz if pz == pz else "",
@@ -374,8 +376,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
             for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
         "source_formats_of_series_converted_ok": _source_formats(reps),
-        "series_failed": int((~log_df.status.isin(["ok", "NOT_RUN"])).sum()),
-        "series_not_run": int((log_df.status == "NOT_RUN").sum()),
+        "series_failed": int((~log_df.status.isin(["ok", STATUS_NOT_RUN])).sum()),
+        "series_not_run": int((log_df.status == STATUS_NOT_RUN).sum()),
         "output_folders": sorted(wu_df.out_folder.unique().tolist()),
         "ome_tiff_GB": round(log_df.output_MB.sum() / 1e3, 2),
         "uncompressed_GB": round(log_df.uncompressed_MB.sum() / 1e3, 2),
@@ -405,9 +407,18 @@ def format_name(ext) -> str:
     return _FORMAT_NAMES.get(ext, ext)
 
 
-def _instrument(r) -> str:
-    """Text of the column `instrument`: the microscope is not determined; the format of the source file is given."""
-    return f"not determined ({format_name(r['ext'])})"
+def instrument_text(r) -> str:
+    """Text of the column `instrument`, and of the cover of the combined PDF: the microscope is not determined; the format
+    of the source file is given."""
+    ext = r.get("ext")
+    return f"not determined ({format_name(ext if isinstance(ext, str) else os.path.splitext(str(r.get('path')))[1])})"
+
+
+def catalogue_pixel_size_x(r):
+    """The pixel size in X that `catalog` read, or found for a file without one (column `enrich`)."""
+    px = r.get("physical_size_x_um")
+    enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
+    return px if px == px and px else enr.get("physical_size_x_um")
 
 
 def _source_formats(rows: list[dict]) -> dict:

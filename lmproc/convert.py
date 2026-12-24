@@ -103,15 +103,15 @@ import os
 import re
 import threading
 import time
-import uuid
 
 import numpy as np
 
-from .bf import Source, bf_version, start_jvm
+from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_remembered, note_moved, note_absent      # one hash for record and run manifest
+from improc.provenance import temporary_name
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -130,10 +130,10 @@ def move_aside(path: str):
     """Rule: no file is ever deleted. An existing file that would be
     replaced is moved to <dir>/_superseded/<UTC time>__<name>, or to
     <UTC time>_2__<name>, _3 ... when a file of that name was already moved there in the same second."""
-    if not os.path.exists(path):
+    if not os.path.exists(lp(path)):
         return None
     d = os.path.join(os.path.dirname(path), "_superseded")
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(lp(d), exist_ok=True)
     stamp, name = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"), os.path.basename(path)
     dst, n = os.path.join(d, f"{stamp}__{name}"), 1
     while os.path.lexists(lp(dst)):               # os.replace would overwrite it
@@ -194,16 +194,16 @@ def failed_path_1_3_0(row: dict, outputs_of_the_catalogue=()) -> str | None:
 
 def write_json_atomic(path: str, obj, **dump_args) -> None:
     """Write obj as JSON to path so that path never holds a part of it: the text goes to a temporary file in the
-    same folder (.<name>.<random>.tmp, a name that run manifests do not list), is flushed to disk, and takes the
+    same folder (.<random>.tmp, a name that run manifests do not list), is flushed to disk, and takes the
     name in one step. An error or a stop of the process during the write leaves no file under the name (or the
     earlier one, when the caller did not move it aside); the temporary file is removed when the write fails."""
-    tmp = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.{uuid.uuid4().hex}.tmp")
+    tmp = temporary_name(path)
     try:
         with open(tmp, "w", encoding="utf8") as fh:
             json.dump(obj, fh, **dump_args)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        os.replace(tmp, lp(path))
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)
@@ -490,7 +490,7 @@ STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
 # ... because its source file can be incomplete, and convert.on_suspect_source is "refuse"
 STATUS_REFUSED_SUSPECT = "REFUSED_SUSPECT_SOURCE"
 # ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
-# (write_not_accepted_record)
+# (write_not_accepted_record), or its conversion ended with an error (record_error)
 STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
 
 
@@ -518,36 +518,69 @@ def write_not_accepted_record(row: dict, why: str, versions: dict):
     what = "The file was moved aside" if held is None else f"The file could not be moved aside ({held!r})"[:300]
     _write_no_output_record(row, STATUS_FAILED_NOT_CONVERTED,
                             f"{why}. {what} and the conversion that replaces it has not passed.",
-                            versions, output_moved_to=moved)
+                            versions, output_moved_to=moved,
+                            **({"output_not_moved": f"{held!r}"[:300]} if held is not None else {}))     # was_not_moved
     if held is not None:
         raise held
     return moved
 
 
-def note_failure(row: dict, error: str) -> None:
-    """Add the error of the conversion that did not finish to a record with STATUS_FAILED_NOT_CONVERTED; every
-    other record is left as it is."""
-    path = record_path(row)
+def record_error(row: dict, error: str, versions: dict, step: str | None = None) -> None:
+    """What a conversion that ended with an error leaves, so that every table gives the series as failed and says why (up to
+    1.3.1 a series without a record counted as "not run"; KNOWN_ISSUES 73):
+
+    * without a record, one with STATUS_FAILED_NOT_CONVERTED and the error is written (_write_no_output_record);
+    * a record with STATUS_FAILED_NOT_CONVERTED (write_not_accepted_record, or an earlier error) gets this error, step and
+      time; why an earlier output was not accepted stays in "not_accepted" and before the error in "reason";
+    * the record of an earlier output that is there, or was there ("ok"), stays: nothing says that this output is wrong;
+    * the record of an earlier failure is replaced when the conversion began (step: the part that failed; None: the source
+      file could not be opened, or the worker process stopped) and the file of that failure was moved aside: the record
+      is what tells whose file it is (failed_path_1_3_0)."""
+    status, rec = recorded_conversion(row)
+    reason = f"the conversion ended with an error{f' ({step})' if step else ''}: {error}"
+    if status == STATUS_FAILED_NOT_CONVERTED:
+        first = rec.get("not_accepted") or (rec.get("reason") if "error" not in rec else None)
+        rec.update({"reason": f"{first} {reason}" if first else reason, **({"not_accepted": first} if first else {}),
+                    "error": error, "step": step, "failed_utc": _now(), "versions": versions})
+        write_json_atomic(record_path(row), rec, indent=1, default=str)
+    elif status is None or (step is not None and status != "ok" and not has_output(row) and not failed_path_1_3_0(row)):
+        _write_no_output_record(row, STATUS_FAILED_NOT_CONVERTED, reason, versions, error=error, step=step)
+
+
+def failed_since(row: dict, when) -> bool:
+    """Whether the record of the series says that its conversion ended with an error at `when` (UTC) or later. Records hold
+    whole seconds. The record of an output that was not accepted (write_not_accepted_record) has a time but no error."""
+    rec = recorded_conversion(row)[1]
+    failed = _utc(rec.get("failed_utc")) if "error" in rec else None
+    return failed is not None and failed >= when.replace(microsecond=0)
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def set_aside_unrecorded(row: dict) -> dict:
+    """Move an OME-TIFF that lies under the name of the series while no record does to _superseded/, and return the field
+    of the new record that says so ({} when there is none). The conversion that made it ended before it wrote its record."""
+    if os.path.exists(record_path(row)) or not os.path.exists(row["out_tif"]):
+        return {}
     try:
-        with open(path, encoding="utf8") as fh:
-            rec = json.load(fh)
-        if rec.get("status") != STATUS_FAILED_NOT_CONVERTED:
-            return
-        rec["error"] = error
-        write_json_atomic(path, rec, indent=1, default=str)
-    except (OSError, ValueError, AttributeError):
-        return
+        return {"output_moved_to": move_aside(row["out_tif"])}
+    except OSError as e:                          # on Windows, a file that another program holds open
+        return {"output_not_moved": f"{e!r}"[:300]}
 
 
 def _write_no_output_record(row: dict, status: str, reason: str, versions: dict, **more) -> None:
     """Write <name>.conversion.json for a series without an output: it has `status` and `reason` and no "output", so
-    no step takes the series as converted and the next run tries again. An earlier record is moved to _superseded/."""
-    path = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"] + ".conversion.json")
+    no step takes the series as converted and the next run tries again. An earlier record is moved to _superseded/, and so
+    is an OME-TIFF that has the name of the output while no record does (set_aside_unrecorded)."""
+    path = record_path(row)
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    unrecorded = set_aside_unrecorded(row)
     move_aside(path)
     write_json_atomic(path, {
-        "status": status, "reason": reason, **more,
-        "failed_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "status": status, "reason": reason, **unrecorded, **more,
+        "failed_utc": _now(),
         "source": row["path"], "source_series": int(row["series"]), "versions": versions,
     }, indent=1, default=str)
 
@@ -860,18 +893,29 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         proj_save.wait()                    # no thread is left writing when the error of a check leaves here
         raise
     proj_save.result()                      # raises what the save raised: no proj.npz, no converted series
+    if not ver["passed"]:
+        stop_if_jvm_gone()                  # Ctrl+C: the check could not read the file, which can be good
     set_step(STEP_RECORDS)
     final = out_tif if ver["passed"] else failed_path(out_tif)
     os.makedirs(os.path.dirname(final), exist_ok=True)
-    # The record of an earlier conversion is moved aside BEFORE the new file takes its name: from here until the
+    # An older version is kept, not overwritten. A file left under the good name by an earlier conversion must not sit
+    # next to a FAILED record either: consumers open out_tif directly. These files come before their record: when one of
+    # them cannot be moved (on Windows, a file that another program holds open), the record of a good one still describes it.
+    # Not so when the new file did not pass: the source gives no good output now, and a record "ok" that stayed would hide it.
+    held = None
+    for path in (out_tif, final) if ver["passed"] else (report_path, out_tif, final):
+        try:
+            move_aside(path)
+        except OSError as e:
+            if ver["passed"]:
+                raise
+            held = held or e                # the others are moved all the same: no earlier output stays "ok"
+    if held is not None:
+        raise RuntimeError(f"{failure_reason(ver)}; then {held!r}") from held
+    # The record of the earlier conversion is moved aside BEFORE the new file takes its name: from here until the
     # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
     # converts again ("no conversion record"), never a new file described by the old record.
     move_aside(report_path)
-    move_aside(final)                       # an older version is kept, not overwritten
-    if not ver["passed"]:
-        # A file left under the good name by an earlier conversion must not sit next to this FAILED record:
-        # consumers open out_tif directly. It is moved aside like every other replaced file (never deleted).
-        move_aside(out_tif)
     os.replace(tmp, final)
     proj_path = os.path.join(meta_dir, base + ".proj.npz")
     for old in (proj_path, os.path.join(meta_dir, base + ".original_metadata.json")):
