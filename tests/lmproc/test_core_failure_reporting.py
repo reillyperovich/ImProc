@@ -1526,14 +1526,16 @@ class TestCatalogFailures(unittest.TestCase):
 
     def test_a_file_that_was_cut_short_is_called_incomplete_and_an_oif_without_its_folder_header_only(self):
         """The reason in catalog_files.csv comes from the file itself first (KNOWN_ISSUES 54, 57)."""
-        from test_complete import czi, lif
+        from test_complete import czi, ets, lif
         with tempfile.TemporaryDirectory() as tmp:
             cfg = dict(template_cfg(tmp), sources=[os.path.join(tmp, "src")])
-            os.makedirs(cfg["sources"][0])
+            stack = os.path.join(cfg["sources"][0], "_slide_", "stack1")
+            os.makedirs(stack)
             os.makedirs(cfg["work_dir"])
             os.makedirs(cfg["config_dir"])
             for name, data in (("cut.lif", lif()[:-10]), ("zeros.czi", czi()[:-1] + bytes(9000)), ("odd.oib", b"x" * 99),
-                               ("lone.oif", b"[FileInformation]" * 9)):
+                               ("lone.oif", b"[FileInformation]" * 9), ("slide.vsi", b"II*\0" + bytes(60)),
+                               (os.path.join("_slide_", "stack1", "frame_t_0.ets"), ets()[:-40])):
                 with open(os.path.join(cfg["sources"][0], name), "wb") as fh:
                     fh.write(data)
             logs = []
@@ -1542,12 +1544,15 @@ class TestCatalogFailures(unittest.TestCase):
                 res = cat.build_catalog(cfg, log=lambda *x: logs.append(" ".join(map(str, x))))
             f = res["files"].set_index("name")
             self.assertEqual(f.file_class.to_dict(), {"cut.lif": "unreadable", "zeros.czi": "unreadable",
-                                                      "odd.oib": "unreadable", "lone.oif": "header_only"})
-            self.assertEqual(res["n_unreadable"], 3)
-            self.assertRegex(f.reason["cut.lif"], r"^the source file is incomplete: .+; Bio-Formats: .*EOFException")
+                                                      "odd.oib": "unreadable", "lone.oif": "header_only",
+                                                      "slide.vsi": "unreadable", "frame_t_0.ets": "sidecar"})
+            self.assertEqual(res["n_unreadable"], 4)
+            for name in ("cut.lif", "slide.vsi"):            # of a .vsi, one of its .ets files was cut short
+                self.assertRegex(f.reason[name], r"^the source file is incomplete: .+; Bio-Formats: .*EOFException")
             self.assertEqual(f.reason["odd.oib"], "RuntimeError('java.io.EOFException')")
             self.assertTrue(f.reason["lone.oif"].startswith("no .oif.files companion folder; Bio-Formats: "))
-            self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and "cut.lif" in x]), 1, logs)
+            for name in ("cut.lif", "slide.vsi"):
+                self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and name in x]), 1, logs)
             lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
             self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
 

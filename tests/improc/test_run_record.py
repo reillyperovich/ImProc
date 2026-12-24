@@ -45,6 +45,7 @@ How to run (repository root; either environment)
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import datetime as dt
 import hashlib
 import io
 import json
@@ -514,14 +515,17 @@ class TestVerifyCommand(Isolated):
     def later_run(self, out: Path, files: dict, created: str | None = None, step="convert") -> Path:
         """A run that writes `files` (relative path -> bytes) into `out` and lists only these in its manifest;
         the manifest that was there is moved to _superseded/, as every command line does. created: its
-        run.created_utc (given where two runs of one test must not fall into one second of the clock)."""
+        run.created_utc (given where two runs of one test must not fall into one second of the clock); the run then
+        ends 10 seconds later. The run block is kept in self.run."""
         pv.start_run(None)
         for rel, data in files.items():
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             (out / rel).write_bytes(data)
         run = pv.run_record()
         if created:
-            run = dict(run, created_utc=created)
+            end = dt.datetime.fromisoformat(created) + dt.timedelta(seconds=10)
+            run = dict(run, created_utc=created, finished_utc=end.isoformat())
+        self.run_block = run
         return pv.write_manifest(out, [out / rel for rel in files], pv.record("lmproc", step), run)
 
     @staticmethod
@@ -858,6 +862,68 @@ class TestVerifyCommand(Isolated):
                 move("20200103T000005Z")
                 code, so, se = verify_cli(out)
                 self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+
+    def test_the_lost_file_is_found_in_every_layout(self):
+        """The case above with what a real run leaves: a second manifest of the same run (work_dir in output_root), the
+        manifest of another output that was started in between, a file server whose clock is behind, and manifests that do
+        not hold the end of the run, so that only their file time can say it."""
+        rel = "s/analysis/x__intensity_stats.csv"
+        for layout in ("plain", "work_dir inside", "another output", "clock behind", "manifests of 1.3.1",
+                       "manifests of 1.3.1, unpacked"):
+            with self.subTest(layout):
+                shutil.rmtree(self.dir / "all", ignore_errors=True)
+                out = self.dir / "all" / "out"
+                for day in (1, 2):
+                    if day == 2:
+                        (out / rel).parent.joinpath("_superseded").mkdir()
+                        (out / rel).rename((out / rel).parent / "_superseded" / f"20200102T000005Z__{Path(rel).name}")
+                    self.later_run(out, {rel: b"same", self.REC: b"%d" % day}, created=f"2020-01-0{day}T00:00:00+00:00")
+                    if layout == "work_dir inside":                          # the same run: one manifest in each folder
+                        (out / "_pipeline").mkdir(exist_ok=True)
+                        (out / "_pipeline/t.csv").write_bytes(b"%d" % day)
+                        pv.write_manifest(out / "_pipeline", [out / "_pipeline/t.csv"], pv.record("lmproc", "analyse"),
+                                          self.run_block)
+                if layout == "another output":
+                    self.later_run(self.dir / "all" / "out 2", {"s/tif/y.ome.tif": b"y"}, created="2020-01-02T00:00:03+00:00")
+                (out / rel).unlink()
+                self.later_run(out, {"s/png/x__a.png": b"p"}, created="2020-01-03T00:00:00+00:00")
+                stamp = dt.datetime(2020, 1, 2, 0, 0, 2 if layout == "clock behind" else 11, tzinfo=dt.timezone.utc).timestamp()
+                if "unpacked" in layout:                                     # a .zip with local times, in another time zone
+                    stamp -= 6 * 3600
+                for m in out.rglob("*" + pv.MANIFEST_NAME):
+                    if "manifests of 1.3.1" in layout:
+                        doc = json.loads(m.read_text(encoding="utf-8"))
+                        doc["run"].pop("finished_utc", None)
+                        m.write_text(json.dumps(doc), encoding="utf-8")
+                    os.utime(m, (stamp, stamp))
+                code, so, se = verify_cli(self.dir / "all")
+                self.assertEqual((code, [Path(p).name for p in self.flagged(so)]), (1, [Path(rel).name]), so + se)
+                self.assertNotIn("moved it to", so)
+
+    def test_a_later_run_that_only_moved_figures_aside(self):
+        """`analysis.output_root`: the later run made no figure, so the folder has no newer manifest. Its figures lie in
+        _superseded/ on purpose. A verified OME-TIFF that is not there is still missing, and so is a figure when the
+        manifest is checked by itself or with --include-superseded."""
+        fig, rec = "s/analysis/x__z_profile.csv", "s/analysis/x__analysis.json"
+        out = self.dir / "out"
+        m = self.later_run(out, {fig: b"z", rec: b"1", self.GOOD: b"g"}, created="2020-01-01T00:00:00+00:00")
+        for r in (fig, rec):
+            (out / r).parent.joinpath("_superseded").mkdir(exist_ok=True)
+            (out / r).rename((out / r).parent / "_superseded" / f"20200102T000005Z__{Path(r).name}")
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+        self.assertIn(f"moved    data       {fig}  (a later run moved it to s/analysis/_superseded/20200102T000005Z__"
+                      "x__z_profile.csv; not counted)", so)
+        self.assertIn("0 missing; 0 run-record file(s) changed (not counted); 2 moved aside by a later run (not counted): OK",
+                      so)
+        for args in ((m,), (out, "--include-superseded")):
+            code, so, _ = verify_cli(*args)
+            self.assertEqual((code, self.flagged(so)), (1, [rec, fig]), so)
+        aside = out / "s/tif/_superseded"
+        aside.mkdir()
+        (out / self.GOOD).rename(aside / f"20200102T000005Z__{Path(self.GOOD).name}")
+        code, so, _ = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
 
     def test_figures_in_a_folder_of_their_own_that_a_later_run_moved_aside(self):
         """`analysis.output_root`: no meta/ beside the figures. <name>__analysis.json names the series, also when it was

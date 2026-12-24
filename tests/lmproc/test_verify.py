@@ -250,6 +250,26 @@ class VerifyStep(unittest.TestCase):
             code, rec, _ = self.run_verify(f)
         self.assertEqual((code, rec["status"]), (2, "refused"))
 
+    def test_memory_that_ran_out_says_nothing_about_the_file(self):
+        """A correct file with one large strip per plane needs more than the default Java heap: refused with the advice,
+        not called damaged. A file that tifffile found to differ stays not verified."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        heap = RuntimeError("java.lang.OutOfMemoryError: Java heap space")
+        f = write_copy(self.copy_path("large"), self.data)
+        for reader, error, words in (("verify_with_bioformats", heap, "larger --jvm-heap"),
+                                     ("verify_with_tifffile", MemoryError("cannot allocate"), "the memory of the computer")):
+            with self.subTest(reader), mock.patch.object(V, reader, side_effect=error):
+                code, rec, _ = self.run_verify(f)
+                self.assertEqual((code, rec["status"]), (2, "refused"))
+                self.assertIn(words, rec["reason"])
+        other = self.data.copy()
+        other[0, 0, 0, 0] += 1
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=heap):
+            code, rec, _ = self.run_verify(write_copy(self.copy_path("other"), other))
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+
     def test_a_source_that_cannot_be_decoded_exits_2(self):
         from unittest import mock
 

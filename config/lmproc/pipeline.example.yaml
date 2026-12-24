@@ -86,7 +86,8 @@ second_decoder:
 # Check of the pixel size against the vendor metadata during convert: the Bio-Formats value of X and Y is compared
 # with the value the catalogue read from the vendor metadata (.lif: LAS X dimension description, length / (N - 1);
 # .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
-# (lmproc.verify.pixel_size_tolerance).
+# (lmproc.verify.pixel_size_tolerance). After 1.3.1 also the smaller resolution levels of an .ims, with the extent of the
+# image that the file states / the number of pixels of the level; tolerance 0.3, because the fault is a factor of 2 or more.
 # On a mismatch:
 #   refuse  the series is converted and its pixels verified, but the result is not verified: the file goes to
 #           tif/_failed/ and the run ends with exit code 1 (default)
@@ -95,8 +96,8 @@ second_decoder:
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
-  # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2 and
-  # the .ets files of a .vsi are checked, lmproc/complete.py):
+  # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
+  # .ims and the .ets files of a .vsi are checked, lmproc/complete.py):
   #   refuse   none of its series is converted and the run ends with exit code 1 (default)
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists

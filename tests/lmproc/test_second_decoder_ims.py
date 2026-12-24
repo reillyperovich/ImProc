@@ -25,6 +25,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -32,8 +33,12 @@ import unittest
 from unittest import mock
 
 import numpy as np
+import pandas as pd
 
-from lmproc import verify as V
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lmproc import catalog as cat  # noqa: E402
+from lmproc import verify as V  # noqa: E402
+import test_everyday_fixes as te  # noqa: E402
 
 try:
     import h5py
@@ -258,12 +263,58 @@ class SecondDecodeIms(unittest.TestCase):
             self.assertIn("do not cut the file alike", rec["reason"])
             self.assertEqual((rec["n_mismatched"], rec["mismatched_planes"]), (0, []))
 
-    def test_time_points_that_were_planned_and_not_recorded_give_a_warning(self):
+    def bio_formats(self, t, gone=()):
+        """(info, zct, digests) of Bio-Formats for `t` time points: planes that the file does not hold are zeros."""
+        Z, Y, X = self.data.shape[2:]
+        info = dict(self.info, size_t=t, image_count=Z * self.data.shape[1] * t)
+        zct = [(z, c, k) for k in range(t) for c in range(self.data.shape[1]) for z in range(Z)]
+        zero = np.zeros((Y, X), self.data.dtype)
+        return info, zct, [sha(self.data[k, c, z] if k < len(self.data) and (k, c) not in gone else zero) for z, c, k in zct]
+
+    def test_an_acquisition_that_was_stopped_is_compared_as_far_as_it_goes(self):
+        """Bio-Formats gives every planned time point; those that were never recorded are zeros, with a WARNING. The stop
+        can fall between two time points, inside one (a channel is not there), or leave a gap."""
+        Z, C = self.data.shape[2], self.data.shape[1]
+        self.assertEqual((len(self.data), C), (2, 3))
+        for name, planned, gone in (("between two time points", 5, ()), ("inside a time point", 5, [(1, 2)]),
+                                    ("inside the last one that was planned", 2, [(1, 1), (1, 2)]),
+                                    ("a channel without a data set", 2, [(1, 2)]),
+                                    ("a gap", 2, [(0, 0), (0, 1), (0, 2)])):
+            with self.subTest(name):
+                write_ims(self.path, self.data)
+                with h5py.File(self.path, "r+") as f:
+                    for t, c in gone:
+                        group = f"DataSet/ResolutionLevel 0/TimePoint {t}/Channel {c}"
+                        del f[group + "/Data" if name == "a channel without a data set" else group]
+                    if name == "a gap":
+                        del f["DataSet/ResolutionLevel 0/TimePoint 0"]
+                info, zct, bf = self.bio_formats(planned, gone)
+                n = Z * (C * (planned - 2) + len(gone))
+                rec = V.second_decode_ims(self.path, info, zct, bf)
+                self.assertEqual((rec["status"], rec["passed"], rec["planes"]), ("identical", True, len(zct) - n), rec["reason"])
+                self.assertEqual(rec["planes_not_recorded"], n)
+                self.assertIn(f"{n} of the {len(zct)} planes were never recorded: the .ims has no data for T ", rec["warning"])
+                bad = zct.index((1, 0, 1))                                    # a recorded plane that differs still fails
+                rec = V.second_decode_ims(self.path, info, zct, bf[:bad] + ["0" * 64] + bf[bad + 1:])
+                self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("MISMATCH", False, 1))
+
+    def test_pixels_that_the_file_does_not_hold_fail(self):
         write_ims(self.path, self.data)
-        rec = V.second_decode_ims(self.path, dict(self.info, size_t=5), self.zct, self.bf)
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
-        self.assertIn("the output has 5 time points and the file holds 2", rec["warning"])
-        self.assertIn("the output has 5 time points and the file holds 2", rec["reason"])
+        info, zct, bf = self.bio_formats(3)
+        bf[-1] = sha(self.data[0, 0, 0])
+        rec = V.second_decode_ims(self.path, info, zct, bf)
+        self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("MISMATCH", False, 1))
+        self.assertEqual(rec["mismatched_planes"][0]["zct"], [zct[-1][0], 2, 2])
+        self.assertIn("gives pixels for 1 plane(s) that the file does not hold", rec["reason"])
+
+    def test_a_cropped_image_of_a_stopped_acquisition_fails(self):
+        """The missing channel ended the check before the sizes were looked at."""
+        write_ims(self.path, self.data)
+        with h5py.File(self.path, "r+") as f:
+            del f["DataSet/ResolutionLevel 0/TimePoint 1/Channel 2"]
+        rec = V.second_decode_ims(self.path, dict(self.info, size_x=4, size_y=3), self.zct, self.bf)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("a part of the image is not in the output (axis Y, X)", rec["reason"])
 
     def test_a_layer_of_chunks_larger_than_the_limit_is_read_in_bands(self):
         write_ims(self.path, self.data, compression="gzip")                 # chunks (2, 4, 4), image (5, 6, 7)
@@ -283,7 +334,7 @@ class SecondDecodeIms(unittest.TestCase):
 
     def test_a_series_that_cannot_be_paired_is_not_compared(self):
         write_ims(self.path, self.data)
-        for change, words in (({"series": 1}, "Bio-Formats series 1"),
+        for change, words in (({"series": 1}, "series 1 is a smaller resolution level of the image"),
                               ({"rgb_channel_count": 3}, "several samples per pixel")):
             info = dict(self.info, **change)
             rec = V.second_decode_ims(self.path, info, self.zct, self.bf)
@@ -296,14 +347,18 @@ class SecondDecodeIms(unittest.TestCase):
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
         self.assertEqual(rec["status"], "not compared")
         self.assertIn("different sizes", rec["reason"])
+        self.assertIn("A part of a channel can be missing in the output", rec["warning"])
 
     def test_dataset_info_that_disagrees_with_the_channels_is_not_compared(self):
         write_ims(self.path, self.data)
         with h5py.File(self.path, "r+") as f:
             f["DataSetInfo/Image"].attrs["X"] = text_attr(8)
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
-        self.assertEqual(rec["status"], "not compared")
+        self.assertEqual((rec["status"], rec.get("warning")), ("not compared", None))        # Bio-Formats: the data sets
         self.assertIn("DataSetInfo/Image", rec["reason"])
+        rec = V.second_decode_ims(self.path, dict(self.info, size_x=8), self.zct, self.bf)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        self.assertIn("A part of the image can be missing in the output", rec["warning"])
 
     def test_a_file_without_dataset_info_or_lower_levels_is_still_compared(self):
         write_ims(self.path, self.data, dataset_info=False, extra_level=False)
@@ -363,6 +418,38 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertGreater(rec["chunks_not_stored"], 0)
         self.assertIn(f"{rec['chunks_not_stored']} of the {rec['chunks_in_planes']} blocks of the image are not stored",
                       rec["warning"])
+        info, zct = dict(self.info, size_t=3), self.zct + [(z, c, 2) for c in range(3) for z in range(5)]
+        rec = V.second_decoder_check(self.path, ".ims", info, zct, bf + [sha(np.zeros((6, 7), np.uint16))] * 15)
+        self.assertEqual((rec["status"], rec["planes_not_recorded"]), ("identical", 15), rec)            # both warnings
+        self.assertRegex(rec["warning"], "^15 of the 45 planes were never recorded.*Also, .* blocks of the image are not stored")
+
+    def test_the_pixel_size_of_a_smaller_resolution_level(self):
+        """Bio-Formats 8.0.0 gives every level the pixel size of the full image when the file states the spacing of the
+        recording: the catalogue takes that of the level from the extent of the image, and `convert` compares."""
+        write_ims(self.path, self.data)
+        with h5py.File(self.path, "r+") as f:
+            for i, (lo, hi) in enumerate(((-1, 1.8), (0, 2.4), (10, 12.5))):                          # 0.4, 0.4 and 0.5 um
+                f["DataSetInfo/Image"].attrs[f"ExtMin{i}"] = text_attr(lo)
+                f["DataSetInfo/Image"].attrs[f"ExtMax{i}"] = text_attr(hi)
+
+        def series(s, z, y, x, um):
+            return dict(info_of(z, 3, 2, y, x, series=s), name=f"x.ims Resolution Level {s + 1}", is_rgb=False, ome_channel_names=[None] * 3,
+                        **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+
+        def outcomes(um):
+            row = pd.Series(dict(path=self.path, ext=".ims", name="x.ims"))
+            with mock.patch.object(cat, "Source", te.fake_source([series(0, 5, 6, 7, (0.4, 0.4, 0.5)), series(1, 2, 3, 3, um)])):
+                rows, _ = cat.probe_file(row, {})
+            return [V.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".ims") for r in rows]
+        first, level = outcomes((0.4, 0.4, 0.5))
+        self.assertEqual((first["outcome"], level["outcome"]), ("not_checked", "mismatch"))
+        self.assertEqual({ax: (a["outcome"], round(a["vendor_um"], 4)) for ax, a in level["axes"].items()},
+                         {"x": ("mismatch", 0.9333), "y": ("mismatch", 0.8), "z": ("mismatch", 1.25)})
+        self.assertEqual(outcomes((2.8 / 3, 0.8, 1.25))[1]["outcome"], "ok")
+        with h5py.File(self.path, "r+") as f:
+            f["DataSetInfo/Image"].attrs["Unit"] = text_attr("mm")
+        self.assertEqual(outcomes((0.4, 0.4, 0.5))[1]["outcome"], "not_checked")                   # another unit: not guessed
+        self.assertEqual(cat.ims_extent(os.path.join(self.tmp.name, "none.ims")), {})
 
 
 class SecondDecodeImsWithoutAFile(unittest.TestCase):

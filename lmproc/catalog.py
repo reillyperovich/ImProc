@@ -140,6 +140,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections import defaultdict
@@ -756,6 +757,28 @@ def vsi_enrichment(info: dict, smd: dict) -> dict:
     return e
 
 
+def ims_extent(path: str) -> dict:
+    """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
+    to ExtMax2), read with h5py; {} without h5py, without one of them, or when Imaris gives another unit than um."""
+    from .verify import _ims_text, _open_ims
+    try:
+        with _open_ims(path) as f:
+            a = f["DataSetInfo/Image"].attrs
+            unit = (_ims_text(a, "Unit") or "um").strip().lower()
+            ext = {ax: float(_ims_text(a, f"ExtMax{i}")) - float(_ims_text(a, f"ExtMin{i}")) for i, ax in enumerate("xyz")}
+        return ext if unit in ("um", "\u00b5m", "\u03bcm") and all(math.isfinite(v) and v > 0 for v in ext.values()) else {}
+    except Exception:                              # no h5py, another layout, no number: nothing to compare with
+        return {}
+
+
+def ims_level_pixel_size(info: dict, extent: dict) -> dict:
+    """The pixel size of a smaller resolution level of an .ims (Bio-Formats series 1 and higher), for the check of the pixel
+    size (lmproc.verify.check_pixel_size; after 1.3.1): the extent of the image / the number of pixels of the level."""
+    return {**{f"{ax}_um": extent[ax] / info[f"size_{ax}"] for ax in "xyz"},
+            "source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
+            "convention": "extent of the image / number of pixels of this resolution level"}
+
+
 def is_thumbnail(info: dict) -> bool:
     return info["is_rgb"] and info["pixel_type"] == "uint8" and \
         max(info["size_x"], info["size_y"]) <= 1024 and info["size_z"] == 1 and info["size_t"] == 1
@@ -834,6 +857,9 @@ def probe_file(row, cfg) -> tuple[list, dict]:
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
+                if row.ext == ".ims" and s > 0:        # a smaller resolution level: is its pixel size its own?
+                    extent = ims_extent(row.path)
+                    enrich = {"vendor_pixel_size": ims_level_pixel_size(info, extent)} if extent else {}
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":

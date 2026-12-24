@@ -18,8 +18,9 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   column `second_decoder_reason` name them. On 7 public `.ims` files: the 5 that Bio-Formats 8.0.0 can open were equal in all 67
   planes; the 2 others are compressed with LZ4, which Bio-Formats 8.0.0 cannot read (known issue 27). New
   dependency h5py 3.16.0 (BSD-3-Clause) in `environment-lmproc.yml`, both lock files and the pip extra `bioformats`. The file
-  is opened without a lock, and only for reading. An image of another size than the file states fails its verification;
-  a chunk layer that is larger than 256 MiB is read in bands.
+  is opened without a lock, and only for reading. An image of another size than the file states fails its verification,
+  and planes that a stopped acquisition never recorded are counted and named; a chunk layer that is larger than 256 MiB is
+  read in bands.
 - **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
   of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). The 7 public files are complete by this check, and
   every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
@@ -31,6 +32,7 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
   and the exit code are as before.
 - `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
+  `improc_manifest.json` gives the end of the run (`run.finished_utc`), beside its start.
 - `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
   column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
@@ -45,10 +47,15 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 - **LmProc `render` and `analyse`: what a run does not make again is moved to `_superseded/`** (known issues 31 and 60;
   UPGRADING, entry 37). PNGs of a channel or variant that is gone, of an image that is not verified, and of a
   display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
-  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. `python -m improc verify` knows these moves.
+  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. `python -m improc verify` knows these
+  moves, and gives those of a run that wrote nothing else into the folder in lines `moved`.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
-  one** (known issue 62; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. A combined PDF holds only
-  the figures that the last analysis lists; others are named in `qa_combined_pdfs.csv`.
+  one** (known issue 62; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size and the
+  channel names are compared as well as the planes. A combined PDF holds only the figures that the last analysis lists;
+  others are named in `qa_combined_pdfs.csv`. None is made of the figures of an analysis that was stopped.
+- **LmProc `convert`: a smaller resolution level of an `.ims` with the pixel size of the full image is found** (known
+  issue 64; UPGRADING, entry 41). Bio-Formats 8.0.0 gives this size for some files, and the scale bar was wrong with
+  status `ok`. The pixel size of a level is compared with the extent of the image that the file states.
 - **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
   UPGRADING, entry 39).
 - **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders
@@ -63,8 +70,9 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   is held (`hold:PATH_TOO_LONG`, `path_too_long.csv`, a line `NOT CONVERTED`, exit code 1) and the others are converted. The
   length is that of the names that the series will have, not of an assumed longest channel name.
 - **LmProc `verify`: damaged pixel data give a record** (known issue 33; UPGRADING, entry 45): outcome `not verified`, exit code 1,
-  with the reader and its message, where a traceback ended the run without a record. A source that Bio-Formats cannot decode
-  is refused with exit code 2 and a record.
+  with the reader and its message, where a traceback ended the run without a record. A source that Bio-Formats cannot
+  decode is refused with exit code 2 and a record. When the Java heap or the memory runs out, the command refuses too and
+  says so, because that tells nothing about the file.
 - **LmProc `verify`: a single file that was renamed is compared** (known issue 35; UPGRADING, entry 45), because the UUID beside
   the earlier name is its own.
 - **LmProc `qa_full_run`, `analyse` and `render`: a series is its output folder and its name** (known issue 50; UPGRADING,
@@ -93,7 +101,7 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 - LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
   `X__DECON` are not counted for `X` as well.
 - LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same),
-  its source files are compared, and the tables give the paths where the files are now.
+  its source files are compared, also those of a network drive, and the tables give the paths where the files are now.
 - LmProc `report`: no traceback when no series is to be converted, and names that are only digits are copied as they are; and
   the parent of a cellSens projection is found in an archive that was moved (known issue 63; UPGRADING, entry 47).
 

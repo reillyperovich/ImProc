@@ -44,8 +44,10 @@ Rules
     an unreadable input gets no new combined PDF).
   * Only verified items are combined: a series whose conversion.json or
     __analysis.json records a status other than 'ok', or whose __analysis.json
-    names other planes than the conversion does now (the figures of an earlier
-    image), gets status 'not-verified' and no new combined PDF.
+    names other planes, another pixel size or other channel names than the
+    conversion does now (the figures of an earlier image), or whose figures have
+    no __analysis.json (the analysis did not end), gets status 'not-verified'
+    and no new combined PDF.
   * Only the figures of the last analysis are combined: a figure of a kind that
     `analyse` makes and that __analysis.json does not list is left out and named
     in `detail` and in the log.
@@ -78,7 +80,8 @@ OTHER = "other"
 # The kinds that `analyse` writes under the name of a series (lmproc/analysis.py, spectral.py, flim.py). A file
 # <base>__<something else> was put there by somebody and is never moved or left out.
 PRODUCTS = re.compile(r"^(ch\d+_intensity|intensity_stats|[zt]_profile|rgb_histogram(_c\d+)?|spectral_windows|"
-                      r"emission_profile|flim_.+)$")
+                      r"emission_profile|flim_(lasx_(meantau|components|tauhist|fitqc)_ch\d+|"
+                      r"lasx_(phasorplot|fitparams|mapstats)|fastflim_ch\d+|fit_ch\d+|fits|phasor(_ch\d+)?|summary))$")
 # QA statuses that are not a failure of the combine step; every other status is counted as failed by lmproc.cli.
 # 'not-verified' (conversion or analysis status not ok: nothing combined) is counted by the analyse step that
 # recorded it; lmproc.cli counts it as a combine failure only for `--steps analyse --combine`, where no
@@ -400,6 +403,9 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
                if v is not None and v != "ok"]
         if not why and an.of_another_conversion(r, aj):
             why = [f"analysis status {an.STATUS_OF_ANOTHER_CONVERSION}, run the step analyse"]
+        # `analyse` writes the record last: figures without one are those of a run that was stopped, some may be missing
+        if not why and not aj and any(is_product(p["kind"]) for p in item_inputs(adir, r["out_base"], bases_cache[adir])):
+            why = [f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]
         if why:                                  # stale figures of an unverified series are never combined
             q = {c: None for c in QA_COLUMNS}
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,

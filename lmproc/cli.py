@@ -910,7 +910,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             why = "conversion recorded as ok but the OME-TIFF is missing"
         if why:
             skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
-            (noted if cst == "ok" else done).add(key)            # an OME-TIFF that is away can come back
+            (noted if cst in (None, "ok") else done).add(key)    # an OME-TIFF or a folder that is away can come back
             if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
                 n, held = an.set_aside_products(r, acfg, combined=True)
                 n_aside += n

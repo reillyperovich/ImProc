@@ -19,6 +19,7 @@ No Java and no microscope file: the stand-ins of test_convert_jobs and small OME
     python -m unittest discover -s tests/lmproc -p test_names_and_leftovers.py -v      (repository root, env lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import ast
 import contextlib
 import io
 import json
@@ -41,6 +42,7 @@ from improc import cli as improc_cli  # noqa: E402
 from improc import provenance as pv  # noqa: E402
 from lmproc import analysis as an  # noqa: E402
 from lmproc import cli  # noqa: E402
+from lmproc import combine as cb  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import csmip, report  # noqa: E402
 from lmproc import naming as nm  # noqa: E402
@@ -409,15 +411,17 @@ class TestEarlierFigures(unittest.TestCase):
         self.cfg = ta.base_cfg(self.tmp)
         self.wd = self.cfg["work_dir"]
 
-    def image(self, n_channels, status="ok"):
+    def image(self, n_channels, status="ok", um=0.25, names=("GFP", "mCherry", "DAPI")):
         """The series x as `convert` leaves it, with `n_channels` channels."""
-        names = ["GFP", "mCherry", "DAPI"][:n_channels]
+        names = names[:n_channels]
         row = ta.row_for(self.tmp, "x", chans=[dict(index=i, name=n, role="FL", colour="green") for i, n in enumerate(names)])
         data = np.random.default_rng(n_channels).integers(50, 900, size=(n_channels, 32, 48), dtype=np.uint16)
-        ta.write_ome(row["out_tif"], data, "CYX", PhysicalSizeX=0.25, PhysicalSizeY=0.25)
+        ta.write_ome(row["out_tif"], data, "CYX", PhysicalSizeX=um, PhysicalSizeY=um)
         os.makedirs(os.path.dirname(cv.record_path(row)), exist_ok=True)
         with open(cv.record_path(row), "w", encoding="utf8") as fh:
-            json.dump(dict(status=status, plane_sha256=[f"{n_channels}{i}" for i in range(n_channels)]), fh)
+            json.dump(dict(status=status, plane_sha256=[f"{n_channels}{i}" for i in range(n_channels)],
+                           channels=json.loads(row["channels"]),
+                           physical_size_written={ax: dict(um=um, source="bioformats") for ax in "xy"}), fh)
         return row
 
     def step(self, row, **opts):
@@ -488,6 +492,63 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertEqual(self.step(row)[2].status, "ok")
         self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
 
+    def test_the_same_planes_with_another_pixel_size_or_channel_name(self):
+        """`convert --force` after a change of a setting: the figures show an earlier scale bar or an earlier name, and
+        the OME-TIFF can have the same number of bytes."""
+        first = self.image(2)
+        record = os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json")
+        for change in (dict(um=0.75), dict(um=0.75, names=("GFP", "DsRed22"))):
+            self.assertIn(self.step(first)[2].status, ("ok", "up-to-date"))
+            row = self.image(2, **change)
+            with mock.patch.object(an.os.path, "getsize", return_value=1):   # the number of bytes says nothing
+                with open(record, encoding="utf8") as fh:
+                    rec = json.load(fh)
+                rec["inputs"]["ome_tiff_bytes"] = 1
+                self.assertFalse(an.already_analysed(row, an.settings(self.cfg)), change)
+                self.assertTrue(an.of_another_conversion(row, rec), change)
+                for k in ("pixel_size_um", "channel_names"):                 # a record of 1.3.1: it says nothing of them
+                    del rec["inputs"][k]
+                self.assertFalse(an.of_another_conversion(row, rec), change)
+            _, logs, pdfs = self.step(row, combine=True)
+            self.assertEqual(pdfs.status, "not-verified", logs)
+            self.assertIn("ANALYSIS_OF_ANOTHER_CONVERSION, run the step analyse", pdfs.detail)
+            self.assertEqual(self.step(row)[2].status, "ok")
+            self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
+            first = row
+
+    def test_an_analysis_that_was_stopped_is_not_combined(self):
+        """The process was ended between two figures: no error is recorded, and __analysis.json is written last."""
+        row, real = self.image(2), an._intensity_figure
+
+        def stopped(row, st, c, *args):
+            if c == 1:
+                raise KeyboardInterrupt
+            return real(row, st, c, *args)
+        with mock.patch.object(an, "_intensity_figure", stopped), self.assertRaises(KeyboardInterrupt):
+            self.step(row)
+        self.assertEqual(self.figures("analysis"), ["x__ch00_intensity.pdf"])
+        failed, logs, pdfs = self.step(row, combine=True)
+        self.assertEqual((failed["combine"], pdfs.status, self.figures("analysis_ALL")), (1, "not-verified", []), logs)
+        self.assertIn("NOT_ANALYSED (figures without x__analysis.json), run the step analyse", pdfs.detail)
+        self.assertEqual(self.step(row)[2].status, "ok")
+
+    def test_only_what_analyse_makes_is_a_product(self):
+        """Every kind that the steps write, read from their source; a file that somebody named flim_... is not one."""
+        kinds = {"ch00_intensity", "ch12_intensity", "intensity_stats", "z_profile", "t_profile", "rgb_histogram",
+                 "rgb_histogram_c1", "spectral_windows", "emission_profile"}
+        with open(os.path.join(REPO, "lmproc", "flim.py"), encoding="utf8") as fh:
+            calls = [n for n in ast.walk(ast.parse(fh.read())) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "W"]
+        for n in calls:                                                      # W = _Writer: csv(kind), figure(fig, kind)
+            if n.func.attr in ("csv", "json", "figure"):
+                k = n.args[1 if n.func.attr == "figure" else 0]
+                kinds.add("flim_" + (k.value if isinstance(k, ast.Constant) else "".join(
+                    v.value if isinstance(v, ast.Constant) else "ch3" for v in k.values)))      # {chl} is ch<n>
+        self.assertGreater(len(kinds), 20)
+        self.assertEqual([k for k in kinds if not cb.is_product(k)], [])
+        for k in ("notes", "flim_notes", "flim_ch1", "flim_fit_ch1_my crop", "flim_summary_2", "flim_figure", "ch0"):
+            self.assertFalse(cb.is_product(k), k)
+
     def test_an_ome_tiff_that_was_away_for_a_while(self):
         """The rows of its figures stay in analysis_index.csv, and the row that it is missing goes when it is back."""
         def tables():
@@ -502,6 +563,13 @@ class TestEarlierFigures(unittest.TestCase):
             self.step(row)
             self.assertEqual(tables(), (n_index, ["conversion recorded as ok but the OME-TIFF is missing"], n_other))
         os.rename(row["out_tif"] + ".away", row["out_tif"])
+        self.step(row)
+        self.assertEqual(tables(), (n_index, [], n_other))
+        session = os.path.join(self.tmp, FOLDER)                             # the same with the whole folder, records too
+        os.rename(session, session + ".away")
+        self.step(row)
+        self.assertEqual(tables(), (n_index, ["not converted (no conversion.json)"], n_other))
+        os.rename(session + ".away", session)
         self.step(row)
         self.assertEqual(tables(), (n_index, [], n_other))
 
@@ -534,6 +602,7 @@ class TestEarlierFigures(unittest.TestCase):
             if c == 1:
                 raise RuntimeError("the second figure failed")
             return real(row, st, c, *args)
+        self.leftover("x__notes.pdf", "x__flim_notes.pdf")                   # the user's own
         with mock.patch.object(an, "_intensity_figure", second_fails):
             failed, logs, pdfs = self.step(row)
         self.assertEqual((failed["analyse"], pdfs.status), (1, "not-verified"), logs)
@@ -545,6 +614,7 @@ class TestEarlierFigures(unittest.TestCase):
                          ("FAILED", ["x__ch00_intensity.pdf"]))
         failed, logs, pdfs = self.step(row)                                  # the next run analyses it again
         self.assertEqual((failed["analyse"], pdfs.status), (0, "ok"), logs)
+        self.assertLessEqual({"x__notes.pdf", "x__flim_notes.pdf"}, set(self.figures("analysis")))
 
     def test_figures_of_an_image_that_is_not_verified_are_moved_aside(self):
         self.step(self.image(2))

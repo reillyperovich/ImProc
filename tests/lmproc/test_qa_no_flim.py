@@ -238,10 +238,10 @@ class TestNoOwnFit(TwoFolders):
             with open(f, "w", encoding="utf8") as fh:
                 json.dump({"image_path": "FLIM s1", "raw_format": "raw", "channels": {
                     "0": {"own_fit_skipped": "requires a PTU export"}, "1": {"own_fit_skipped": "requires a PTU export"},
-                    "2": {}}}, fh)
+                    "2": {}, "3": {"skipped": "channel type is not FLIM"}}}, fh)
             self.qa(cfg, rep)
             fs = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv")).set_index("flim_image").not_fitted_reason
-            self.assertEqual(fs["FLIM s1"], "requires a PTU export")
+            self.assertEqual(fs["FLIM s1"], "requires a PTU export; channel type is not FLIM")
             self.assertIn("LAS X stored no whole-image decay histogram", fs["FLIM s2"])
 
 

@@ -85,9 +85,10 @@ source. Before 1.2.0 it was random.
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
 
 These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also
-holds `identical_bytes`: whether the run asked for identical bytes) and into the run log, and, unless the run asked
-for identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical
-bytes a file is linked to its run through its SHA-256, which the manifest lists.
+holds `identical_bytes`: whether the run asked for identical bytes, and, after 1.3.1, `finished_utc`: the time at
+which the manifest was written, at the end of the run) and into the run log, and, unless the run asked for
+identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical bytes a
+file is linked to its run through its SHA-256, which the manifest lists.
 
 ## Where it is written
 
@@ -101,7 +102,8 @@ run), with:
 {
  "manifest_schema": "improc-manifest/2",
  "record": { "...": "the record above" },
- "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false},
+ "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false,
+         "finished_utc": "..."},
  "hash_algorithm": "sha256",
  "n_files": 3,
  "classes": {"data": "must match this manifest; the same bytes in two runs ... only ... with --identical-bytes",
@@ -217,20 +219,25 @@ against the newest manifest that lists it:
   the older name, none of a source named `<base>.FAILED`), and a newer manifest lists one of these two files, which is
   checked like every other file. When the later run stopped with an error and wrote neither, the failed file itself must
   lie in that `_superseded/` folder, with the size and the SHA-256 of its manifest.
-* A PNG or an analysis file that a later LmProc run moved to the `_superseded/` folder beside its place, because the image
-  has no such channel any more, for example, is not looked for either (after 1.3.1). This holds only while the moved file
-  has the size and the SHA-256 of its manifest and was moved after the run that wrote it; so a present file that is lost
-  is still MISSING when an equal copy of an earlier run lies there.
+* A PNG or an analysis file that a later LmProc run moved to the `_superseded/` folder beside its place, because the
+  image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds only while the
+  moved file has the size and the SHA-256 of its manifest and was moved after the run that wrote it; so a present file
+  that is lost is still MISSING when an equal copy of an earlier run lies there. The time of the move is in the name of
+  the moved file. It is after the run when it is after `run.finished_utc` of the manifest (without this key, after the
+  file time of the manifest, unless that is before the start of the run), or not before the start of a later run into
+  the same output folder, one above it or one below it. Manifests with the same `run_id` are of one run. When the later
+  run wrote nothing else into the output folder, the present manifest is still the one that lists the file: the file
+  then has a line `moved` with its place, is counted apart in the last line, and does not change the exit code.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`.
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
-* Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are
-  ordered by the start of their runs (`run.created_utc`; `record.created_utc` in manifests of 1.0.0 to 1.1.0), also
-  across output folders that lie inside one another and both list the file; if one of them has no such time, all
-  are ordered by the UTC time in the file or folder name
-  (`_superseded/<UTC time>_<random>__improc_manifest.json`, `_superseded/<UTC time>/improc_manifest.json`).
+* Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are ordered
+  by the start of their runs (`run.created_utc`; `record.created_utc` in manifests of 1.0.0 to 1.1.0), also across
+  output folders that lie inside one another and both list the file; if one of them has no such time, all are ordered by
+  the UTC time in the file or folder name (`_superseded/<UTC time>_<random>__improc_manifest.json`, `_superseded/<UTC
+  time>/improc_manifest.json`).
 * Two current manifests that list the same file (a run into a folder, and a later run into a folder inside it) are
   both checked in full, so the older one reports the file as CHANGED, as in 1.2.0. It does so too when the later
   manifest has been superseded since, and it accepts the older content of the file if that was put back.

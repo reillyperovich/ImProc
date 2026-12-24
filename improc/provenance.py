@@ -966,10 +966,10 @@ CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of thi
 
 
 def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Path:
-    """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
-    whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
-    output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
-    the embedding outcome when the file was written in this process. A file that this run has already hashed
+    """Write <output_dir>/improc_manifest.json: the record, the run block (run_record(), identical_bytes, whether the
+    run asked for identical bytes, and finished_utc, the time now; `run` given: that) and, for every file, its path
+    relative to output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class)
+    and the embedding outcome when the file was written in this process. A file that this run has already hashed
     with file_sha256_remembered, and that still has the size, times and file number it had then, is not read a
     second time: its entry holds that digest.
 
@@ -1002,7 +1002,8 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Pat
                   "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
                   "run by its SHA-256."))
     doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
-           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)},
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same),
+                   "finished_utc": run.get("finished_utc") or _utc_now()},
            "hash_algorithm": "sha256", "n_files": len(entries),
            "classes": dict(CLASS_TEXT), "files": entries,
            "embedding_enabled": embedding_enabled(),
@@ -1166,7 +1167,8 @@ Recorded in the run block of every manifest and, by default, also at the end of 
   config_sha256  SHA-256 of the configuration file bytes (null if none)
 With --identical-bytes (or {ENV_IDENTICAL_BYTES}=1) these four are left out of the embedded record (kept in the
 manifest), so that two runs on the same source with the same settings write the same bytes. The manifest's run
-block also says whether the run asked for identical bytes (identical_bytes).
+block also says whether the run asked for identical bytes (identical_bytes) and when the manifest was written, at
+the end of the run (finished_utc).
 
 Where it is written:
   {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),

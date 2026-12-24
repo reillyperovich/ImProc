@@ -22,9 +22,9 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 `--match-base` and `--limit`). A series without a verified OME-TIFF (no OME-TIFF, no `conversion.json`, or `status`
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
-digest of the plane SHA-256 list recorded at conversion; `--force` analyses it again. The files of the earlier analysis are
-first moved to `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted
-or overwritten).
+digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size and channel names;
+`--force` analyses it again. The files of the earlier analysis are first moved to `<folder>/_superseded/<UTC
+time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted or overwritten).
 
 Output location (`analysis.output_root`): `null` writes into each session folder of `output_root`
 (`<output_root>/<session folder>/analysis/`); a path writes the same layout under that path, for trial runs that must
@@ -192,8 +192,10 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   counts + 1 before it replaces the combined PDF; on a mismatch the earlier combined PDF is kept. Unreadable or
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
-  status other than `ok`, or whose figures were made from other planes than those of the present conversion
-  (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), is not combined (status `not-verified`). Rows: `<work_dir>/reports/qa_combined_pdfs.csv`.
+  status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
+  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or which has figures and no
+  `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), is not combined (status
+  `not-verified`). Rows: `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 ## 7. Methods text (template for a manuscript)
 

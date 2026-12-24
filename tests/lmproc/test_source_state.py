@@ -507,7 +507,7 @@ class TestReplacedSource(SourceCase):
     def test_the_files_beside_the_main_file_in_a_record_of_windows(self):
         row = core.two_channel_row(self.tmp)
         row["path"] = self.src("v.vsi")
-        for home in ("D:\\archive", "\\\\server\\share\\archive"):
+        for home in ("D:\\archive", "\\\\server\\share\\archive", "//server/share/archive"):        # as the configuration gives it
             core.write_record(row, status="ok", source=home + "\\v.vsi", source_series=0, source_used_files_sha256={
                 home + "\\v.vsi": "1", home + "\\_v_\\stack1\\frame_t_0.ets": "2"})
             self.assertEqual(cv.recorded_sources(row), {

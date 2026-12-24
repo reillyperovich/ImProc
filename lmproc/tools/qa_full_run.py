@@ -119,10 +119,10 @@ def folder_of_rows(table, series: pd.DataFrame, analysis_dir_of) -> list:
 
 def not_fitted_reason(summary: dict) -> str:
     """Why an analysed FLIM acquisition has no own fit: what lmproc.flim wrote for its channels (own_fit_skipped; e.g.
-    fit.source is ptu and there is no .ptu file), each reason once. A summary without one (an early version) gets the
-    general reason."""
-    said = dict.fromkeys(str(c["own_fit_skipped"]) for c in (summary.get("channels") or {}).values()
-                         if c.get("own_fit_skipped"))
+    fit.source is ptu and there is no .ptu file; or skipped, for a channel that was not analysed at all), each reason
+    once. A summary without one (an early version) gets the general reason."""
+    said = dict.fromkeys(str(c.get("own_fit_skipped") or c["skipped"]) for c in (summary.get("channels") or {}).values()
+                         if c.get("own_fit_skipped") or c.get("skipped"))
     return "; ".join(said) or (
         "LAS X stored no whole-image decay histogram for this acquisition (FlimData/LifetimeDecays empty) and raw photons "
         f"('{summary.get('raw_format')}') are not decodable: own decay fit and IRF-calibrated phasor not possible; "
