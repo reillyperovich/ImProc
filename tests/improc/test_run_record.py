@@ -512,21 +512,30 @@ class TestVerifyCommand(Isolated):
         self.assertRegex(so, r"CHANGED\s+data\s+t\.csv")
 
     # ---- a file that only the manifest of an earlier run lists --------------------------------------------
-    def later_run(self, out: Path, files: dict, created: str | None = None, step="convert") -> Path:
+    def later_run(self, out: Path, files: dict, created: str | None = None, step="convert", moved=()) -> Path:
         """A run that writes `files` (relative path -> bytes) into `out` and lists only these in its manifest;
         the manifest that was there is moved to _superseded/, as every command line does. created: its
-        run.created_utc (given where two runs of one test must not fall into one second of the clock); the run then
-        ends 10 seconds later. The run block is kept in self.run."""
+        run.created_utc (given where two runs of one test must not fall into one second of the clock). moved: the files
+        that it moves aside before it writes, 5 seconds after its start, as LmProc does, and lists as moved."""
         pv.start_run(None)
+        moves = [self.move_aside(out / rel, created) for rel in moved]
         for rel, data in files.items():
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             (out / rel).write_bytes(data)
         run = pv.run_record()
         if created:
-            end = dt.datetime.fromisoformat(created) + dt.timedelta(seconds=10)
-            run = dict(run, created_utc=created, finished_utc=end.isoformat())
+            run = dict(run, created_utc=created)
         self.run_block = run
-        return pv.write_manifest(out, [out / rel for rel in files], pv.record("lmproc", step), run)
+        return pv.write_manifest(out, [out / rel for rel in files], pv.record("lmproc", step), run, moves)
+
+    @staticmethod
+    def move_aside(path: Path, created: str) -> tuple:
+        """Move a file to _superseded/ as LmProc does, in a run that began at `created`; (path, new path)."""
+        at = dt.datetime.fromisoformat(created) + dt.timedelta(seconds=5)
+        to = path.parent / "_superseded" / f"{at:%Y%m%dT%H%M%SZ}__{path.name}"
+        to.parent.mkdir(exist_ok=True)
+        path.rename(to)
+        return path, to
 
     @staticmethod
     def flagged(so: str) -> list:
@@ -836,19 +845,13 @@ class TestVerifyCommand(Isolated):
 
     def test_a_copy_of_an_earlier_run_does_not_hide_a_file_that_is_lost(self):
         """`analyse --force` moves a table aside and writes the same bytes again. When the new one is lost, the copy of
-        the run before is no explanation; one that was moved by a later run is. The same for a failed conversion."""
+        the run before is no explanation; that a later run moved the file is. The same for a failed conversion."""
         for rel in ("s/analysis/x__intensity_stats.csv", "s/tif/_failed/x.ome.tif"):
             with self.subTest(rel):
                 out = self.dir / "out"
                 shutil.rmtree(out, ignore_errors=True)
-                aside = (out / rel).parent / "_superseded"
-
-                def move(stamp):
-                    aside.mkdir(exist_ok=True)
-                    (out / rel).rename(aside / f"{stamp}__{(out / rel).name}")
                 self.later_run(out, {rel: b"same", self.REC: b"1"}, created="2020-01-01T00:00:00+00:00")
-                move("20200102T000005Z")                                     # during the second run
-                self.later_run(out, {rel: b"same", self.REC: b"2"}, created="2020-01-02T00:00:00+00:00")
+                self.later_run(out, {rel: b"same", self.REC: b"2"}, created="2020-01-02T00:00:00+00:00", moved=[rel])
                 self.assertEqual(verify_cli(out)[0], 0)
                 for later in (False, True):                                  # also when the second manifest is superseded
                     if later:
@@ -859,92 +862,110 @@ class TestVerifyCommand(Isolated):
                     self.assertEqual((code, self.flagged(so)), (1, [rel]), so + se)
                     self.assertNotIn("moved it to", so)
                     (self.dir / "lost").rename(out / rel)
-                move("20200103T000005Z")
+                self.later_run(out, {"s/png/x__a.png": b"q"}, created="2020-01-04T00:00:00+00:00", moved=[rel])
                 code, so, se = verify_cli(out)
                 self.assertEqual((code, self.flagged(so)), (0, []), so + se)
 
     def test_the_lost_file_is_found_in_every_layout(self):
-        """The case above with what a real run leaves: a second manifest of the same run (work_dir in output_root), the
-        manifest of another output that was started in between, a file server whose clock is behind, and manifests that do
-        not hold the end of the run, so that only their file time can say it."""
+        """The case above with what a real run leaves: a second manifest of the same run (work_dir in output_root), a run
+        into another folder or into one inside that began while this one ran, a clock that was set back, and manifests of
+        1.3.1, which do not list what was moved."""
         rel = "s/analysis/x__intensity_stats.csv"
-        for layout in ("plain", "work_dir inside", "another output", "clock behind", "manifests of 1.3.1",
-                       "manifests of 1.3.1, unpacked"):
+        for layout in ("plain", "work_dir inside", "another output", "another run inside", "clock set back",
+                       "manifests of 1.3.1"):
             with self.subTest(layout):
                 shutil.rmtree(self.dir / "all", ignore_errors=True)
                 out = self.dir / "all" / "out"
-                for day in (1, 2):
-                    if day == 2:
-                        (out / rel).parent.joinpath("_superseded").mkdir()
-                        (out / rel).rename((out / rel).parent / "_superseded" / f"20200102T000005Z__{Path(rel).name}")
-                    self.later_run(out, {rel: b"same", self.REC: b"%d" % day}, created=f"2020-01-0{day}T00:00:00+00:00")
+                days = ("01", "03", "02") if layout == "clock set back" else ("01", "02", "03")
+                for day in days:
+                    again = day != "01"
+                    self.later_run(out, {rel: b"same", self.REC: day.encode()}, created=f"2020-01-{day}T00:00:00+00:00",
+                                   moved=[rel] if again else [])
                     if layout == "work_dir inside":                          # the same run: one manifest in each folder
                         (out / "_pipeline").mkdir(exist_ok=True)
-                        (out / "_pipeline/t.csv").write_bytes(b"%d" % day)
+                        (out / "_pipeline/t.csv").write_bytes(day.encode())
                         pv.write_manifest(out / "_pipeline", [out / "_pipeline/t.csv"], pv.record("lmproc", "analyse"),
                                           self.run_block)
-                if layout == "another output":
-                    self.later_run(self.dir / "all" / "out 2", {"s/tif/y.ome.tif": b"y"}, created="2020-01-02T00:00:03+00:00")
+                    if layout.startswith("another"):
+                        where = out / "checks" if "inside" in layout else self.dir / "all" / "out 2"
+                        self.later_run(where, {"v.csv": day.encode()}, created=f"2020-01-{day}T00:00:03+00:00")
                 (out / rel).unlink()
-                self.later_run(out, {"s/png/x__a.png": b"p"}, created="2020-01-03T00:00:00+00:00")
-                stamp = dt.datetime(2020, 1, 2, 0, 0, 2 if layout == "clock behind" else 11, tzinfo=dt.timezone.utc).timestamp()
-                if "unpacked" in layout:                                     # a .zip with local times, in another time zone
-                    stamp -= 6 * 3600
-                for m in out.rglob("*" + pv.MANIFEST_NAME):
-                    if "manifests of 1.3.1" in layout:
+                if layout == "manifests of 1.3.1":
+                    for m in out.rglob("*" + pv.MANIFEST_NAME):
                         doc = json.loads(m.read_text(encoding="utf-8"))
-                        doc["run"].pop("finished_utc", None)
+                        del doc["moved_aside"]
                         m.write_text(json.dumps(doc), encoding="utf-8")
-                    os.utime(m, (stamp, stamp))
-                code, so, se = verify_cli(self.dir / "all")
-                self.assertEqual((code, [Path(p).name for p in self.flagged(so)]), (1, [Path(rel).name]), so + se)
-                self.assertNotIn("moved it to", so)
+                for later in (False, True):
+                    if later:
+                        self.later_run(out, {"s/png/x__a.png": b"p"}, created="2020-01-04T00:00:00+00:00")
+                    code, so, se = verify_cli(self.dir / "all")
+                    lost = [ln.split()[2].rsplit("/", 1)[1] for ln in so.splitlines() if ln.startswith("  MISSING")]
+                    self.assertEqual((code, lost), (1, [Path(rel).name]), so + se)
 
-    def test_a_later_run_that_only_moved_figures_aside(self):
-        """`analysis.output_root`: the later run made no figure, so the folder has no newer manifest. Its figures lie in
-        _superseded/ on purpose. A verified OME-TIFF that is not there is still missing, and so is a figure when the
-        manifest is checked by itself or with --include-superseded."""
+    def test_a_run_that_only_moved_figures_aside(self):
+        """A series whose conversion is no longer verified: `analyse` moves its figures aside and makes none. The run
+        writes a manifest that says so and lists no file; the figures are then not looked for, whether the copies are
+        kept or not. A verified OME-TIFF that a run moved aside is still missing, and with --include-superseded every
+        file that is gone is."""
         fig, rec = "s/analysis/x__z_profile.csv", "s/analysis/x__analysis.json"
         out = self.dir / "out"
-        m = self.later_run(out, {fig: b"z", rec: b"1", self.GOOD: b"g"}, created="2020-01-01T00:00:00+00:00")
-        for r in (fig, rec):
-            (out / r).parent.joinpath("_superseded").mkdir(exist_ok=True)
-            (out / r).rename((out / r).parent / "_superseded" / f"20200102T000005Z__{Path(r).name}")
+        self.later_run(out, {fig: b"z", rec: b"1", self.GOOD: b"g"}, created="2020-01-01T00:00:00+00:00")
+        m = self.later_run(out, {}, created="2020-01-02T00:00:00+00:00", moved=[fig, rec])
+        doc = json.loads(m.read_text(encoding="utf-8"))
+        self.assertEqual((doc["files"], doc["moved_aside"]), ([], [
+            {"path": p, "to": f"s/analysis/_superseded/20200102T000005Z__{Path(p).name}"} for p in (fig, rec)]))
         code, so, se = verify_cli(out)
         self.assertEqual((code, self.flagged(so)), (0, []), so + se)
-        self.assertIn(f"moved    data       {fig}  (a later run moved it to s/analysis/_superseded/20200102T000005Z__"
-                      "x__z_profile.csv; not counted)", so)
-        self.assertIn("0 missing; 0 run-record file(s) changed (not counted); 2 moved aside by a later run (not counted): OK",
-                      so)
-        for args in ((m,), (out, "--include-superseded")):
-            code, so, _ = verify_cli(*args)
-            self.assertEqual((code, self.flagged(so)), (1, [rec, fig]), so)
-        aside = out / "s/tif/_superseded"
-        aside.mkdir()
-        (out / self.GOOD).rename(aside / f"20200102T000005Z__{Path(self.GOOD).name}")
+        self.assertIn("2 manifest(s), 1 files", so)
+        code, so, _ = verify_cli(out, "--include-superseded")
+        self.assertEqual((code, self.flagged(so)), (1, [rec, fig]), so)
+        self.assertIn(f"{fig}  (a later run moved it to s/analysis/_superseded/20200102T000005Z__x__z_profile.csv)", so)
+        code, so, se = verify_cli(m)                                         # by itself it lists nothing to check
+        self.assertEqual((code, so.count("OK")), (2, 0), so + se)
+        self.assertIn("nothing to check", se)
+        shutil.rmtree(out / "s/analysis/_superseded")
+        self.assertEqual(verify_cli(out)[0], 0)
+        self.later_run(out, {}, created="2020-01-03T00:00:00+00:00", moved=[self.GOOD])
         code, so, _ = verify_cli(out)
         self.assertEqual((code, self.flagged(so)), (1, [self.GOOD]), so)
 
-    def test_figures_in_a_folder_of_their_own_that_a_later_run_moved_aside(self):
-        """`analysis.output_root`: no meta/ beside the figures. <name>__analysis.json names the series, also when it was
-        moved aside too (the conversion is no longer verified)."""
-        for again in (True, False):
-            with self.subTest(analysed_again=again):
+    def test_figures_that_a_stopped_run_moved_aside_are_missing(self):
+        """Ctrl-C, a closed window or a power cut during `analyse --force`: the figures were moved, the new ones not
+        made, and the run wrote no manifest. Up to a run that makes them again they are missing, also after a run of
+        another step; the line says where the earlier ones are."""
+        fig, rec = "s/analysis/x__z_profile.csv", "s/analysis/x__analysis.json"
+        out = self.dir / "out"
+        self.later_run(out, {fig: b"z", rec: b"1", self.REC: b"ok"}, created="2020-01-01T00:00:00+00:00")
+        for path in (fig, rec):
+            self.move_aside(out / path, "2020-01-02T00:00:00+00:00")
+        for report in (False, True):
+            if report:
+                self.later_run(out, {"_pipeline/t.csv": b"t"}, created="2020-01-03T00:00:00+00:00")
+            code, so, se = verify_cli(out)
+            self.assertEqual((code, self.flagged(so)), (1, [rec, fig]), so + se)
+            self.assertIn(f"{fig}  (a later run moved it to s/analysis/_superseded/20200102T000005Z__x__z_profile.csv)", so)
+        self.later_run(out, {fig: b"z", rec: b"2"}, created="2020-01-04T00:00:00+00:00")
+        self.assertEqual(verify_cli(out)[0], 0)
+
+    def test_failed_file_moved_aside_by_a_run_that_wrote_nothing_else(self):
+        """The series fails, and the next `convert` moves its failed file aside and stops with an error for it: the
+        manifest of that run lists the move only, and nothing is missing."""
+        out = self.dir / "out"
+        self.later_run(out, {self.BAD: b"bad", self.REC: b"failed"}, created="2020-01-01T00:00:00+00:00")
+        self.later_run(out, {}, created="2020-01-02T00:00:00+00:00", moved=[self.BAD])
+        code, so, se = verify_cli(out)
+        self.assertEqual((code, self.flagged(so)), (0, []), so + se)
+
+    def test_a_table_that_was_moved_and_not_written_again_is_missing(self):
+        """What a run replaces in the output folder itself, or in its reports/, belongs to no series."""
+        for rel in ("verification.csv", "reports/worked_up_images.csv"):
+            with self.subTest(rel):
                 out = self.dir / "out"
                 shutil.rmtree(out, ignore_errors=True)
-                fig, rec, pdf = "s/analysis/x__z_profile.csv", "s/analysis/x__analysis.json", "s/analysis_ALL/x__analysis_ALL.pdf"
-                self.later_run(out, {fig: b"z", rec: b"1", pdf: b"p"}, created="2020-01-01T00:00:00+00:00")
-                for rel in (fig, rec, pdf):
-                    (out / rel).parent.joinpath("_superseded").mkdir(exist_ok=True)
-                    (out / rel).rename((out / rel).parent / "_superseded" / f"20200102T000005Z__{(out / rel).name}")
-                self.later_run(out, {rec: b"2"} if again else {"t.csv": b"t"}, created="2020-01-02T00:00:00+00:00")
+                self.later_run(out, {rel: b"t", self.GOOD: b"g"}, created="2020-01-01T00:00:00+00:00")
+                self.later_run(out, {}, created="2020-01-02T00:00:00+00:00", moved=[rel])
                 code, so, se = verify_cli(out)
-                self.assertEqual((code, self.flagged(so)), (0, []), so + se)
-                self.later_run(out, {"other/y__note.csv": b"n"}, created="2020-01-03T00:00:00+00:00")
-                (out / "other/_superseded").mkdir()
-                (out / "other/y__note.csv").rename(out / "other/_superseded/20200104T000005Z__y__note.csv")
-                self.later_run(out, {"t.csv": b"u"}, created="2020-01-04T00:00:00+00:00")
-                self.assertEqual(self.flagged(verify_cli(out)[1]), ["other/y__note.csv"])      # of no series
+                self.assertEqual((code, self.flagged(so)), (1, [rel]), so + se)
 
     def test_good_file_that_a_later_run_set_aside_is_missing_and_the_line_says_where_it_is(self):
         """A verified output whose series has no output any more (a re-run did not accept it and could not replace it):

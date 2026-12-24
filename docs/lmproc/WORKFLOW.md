@@ -311,31 +311,39 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    When the attributes and the data sets agree on a size and Bio-Formats gives another one, or fewer time points or
    channels, the check fails (`MISMATCH`): Bio-Formats 8.0.0 can take the size of a second data set for the first (known
    issue 27), and the output is then a part of the image or has pixels that the file does not hold. When attributes and
-   data sets do not agree with one another, nothing is compared, and a `WARNING` says that a part of the image can be
-   missing. A time point or channel without a data set was never recorded (the acquisition was stopped, also inside a time
-   point): its planes must be zeros, are counted in `planes_not_recorded` and named in a `WARNING`, and the other planes
-   are compared. Also recorded as `not compared`, with the reason: every series but the first (the smaller resolution
-   levels), another data type than that of Bio-Formats, a layout that is not this one, a compression filter that is not
-   installed, and a file that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks
-   of the image the file holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as
-   a rule 0, for a chunk that was never written, and so does Bio-Formats: the two agree on such planes. When there is one,
-   a `WARNING` in `run.log` and the column `second_decoder_reason` say so: look at the image. The key
-   `second_decoder.enabled: false` switches the second decode off; each record then says so. A series that no second
-   decoder compared (any other format, the second decode switched off, or no pairing) is "not compared" and passes when
-   every other check passes; `run.log` counts these apart ("convert: second decode of the N series ok or already done:
-   compared and equal A, not compared B"), and so do `summary.json` (`second_decode_of_series_converted_ok`) and
-   `conversion_log.csv` (column `second_decoder`). Before this, the decode of the source was checked only by the separate
-   tool `crosscheck_lif`, and a decoding fault of Bio-Formats passed both read-backs, because Bio-Formats both decoded the
-   source and was one of the two readers. Since after 1.1.0: (f) the **check of the pixel size against the vendor
-   metadata** (`pixel_size_check`): the X and Y pixel size that Bio-Formats gives is compared with the vendor value that
-   the catalogue read without Bio-Formats' pixel-size code (section 3.1, step 3): for a `.lif`, the LAS X dimension
-   description (length / (N − 1)), from the LAS X XML as liffile reads it from the file and parsed with Python's
-   `xml.etree` (Bio-Formats parses the same XML with the Java parser `javax.xml`); for a `.vsi`, the cellSens
-   `Calibration` entry, which is read by Bio-Formats itself (its original metadata, `lmproc.bf.Source.series_metadata`),
-   and in Bio-Formats 8.0.0 the numbers read for that entry also set the pixel size (`CellSensReader.readTags`, tag 2019,
-   checked in the bytecode of the jar); and, after 1.3.1, for a smaller resolution level of an `.ims`, the extent of the
-   image that the file states (`DataSetInfo/Image`, `ExtMin` and `ExtMax`, read with h5py) / the number of pixels of the
-   level, because Bio-Formats 8.0.0 can give a level the pixel size of the full image (known issue 64). For a `.vsi` the
+   data sets do not agree with one another, nothing is compared, and the reason is recorded; when Bio-Formats does not
+   have the size of the data sets either, a `WARNING` says that a part of the image can be missing. A time point or
+   channel without a data set was never recorded (the acquisition was stopped, also inside a time point): its planes must
+   be zeros, are counted in `planes_not_recorded` and named in a `WARNING`, and the other planes are compared. Also
+   recorded as `not compared`, with the reason: every series but the first (the smaller resolution levels), another data
+   type than that of Bio-Formats, a layout that is not this one, a compression filter that is not installed, and a file
+   that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
+   holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
+   that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
+   `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false`
+   switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
+   the second decode switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log`
+   counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
+   and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
+   Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
+   Bio-Formats passed both read-backs, because Bio-Formats both decoded the source and was one of the two readers. Since
+   after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X and Y pixel
+   size that Bio-Formats gives (for an `.ims` X, Y and Z) is compared with the vendor value that the catalogue read
+   without Bio-Formats' pixel-size code (section 3.1, step 3): for a `.lif`, the LAS X dimension description (length / (N
+   − 1)), from the LAS X XML as liffile reads it from the file and parsed with Python's `xml.etree` (Bio-Formats parses
+   the same XML with the Java parser `javax.xml`); for a `.vsi`, the cellSens `Calibration` entry, which is read by
+   Bio-Formats itself (its original metadata, `lmproc.bf.Source.series_metadata`), and in Bio-Formats 8.0.0 the numbers
+   read for that entry also set the pixel size (`CellSensReader.readTags`, tag 2019, checked in the bytecode of the jar);
+   and, after 1.3.1, for every series of an `.ims`, the length of the image that the file states (`DataSetInfo/Image`,
+   `ExtMin`, `ExtMax` and `Unit`, read with h5py) / the number of pixels of the series, because Bio-Formats 8.0.0 can give
+   a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
+   takes a length in nanometres for micrometres (known issues 64 and 65). A length that was measured between the centres
+   of the first and the last pixel is taken with one pixel less when that agrees. Where the file states no length, or h5py
+   is not installed, a smaller level is compared with the size of the image itself (series 0), and the image itself is not
+   checked. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
+   second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
+   length, such as `Pixel`, was never calibrated: the number is taken out of the metadata, the OME-TIFF has no pixel size,
+   and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). For a `.vsi` the
    check therefore covers Bio-Formats' step from that entry to the OME pixel size (unit, axis, series), not its reading of
    the file: the two values agree unless that step is wrong. An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
@@ -345,23 +353,25 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    series, all within 1e-12). Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`): three were
    converted after 1.2.0, and on the 6 of their 11 series with a vendor value X and Y agreed with a relative
    difference of 0; their licence was not established, so they are in no fetch script and the measurement is not
-   repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` levels 0.3, because the
-   fault is a factor of 2 or more, and an extent can be measured between the centres of the first and the last pixel. The
-   measurement is repeatable with `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and
-   neither passed nor failed: Z (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi`
-   entry holds X and Y only), the image itself of an `.ims` (series 0), an axis without a value from one of the readers (a
-   vendor value that fills an empty field is the only value), the Y of an XT scan (time), a catalogue written before this
-   check, and every other format (FluoView: TODO). On a mismatch, `convert.on_pixel_size_mismatch` decides: `refuse`
-   (default) leaves the result not verified (the pixels are still verified), `ome` keeps the Bio-Formats value, `vendor`
-   writes the vendor value into the OME-XML over the Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y>(replaced on
-   mismatch)` with the enriched fields) and the read-backs and the scale bar then expect and use that value (source
-   `vendor_on_mismatch`). For a `.lif` both readers apply the same rule to the same stored length: the check finds a fault
-   in decoding or parsing the length, or the option `leicalif.old_physical_size` (length / N); it does not check the
-   calibration of the instrument. Pass moves the file into `tif/`; any failure puts it into `tif/_failed/` under the same
-   name (up to 1.3.0 it was `tif/<base>.FAILED.ome.tif`, which can be the output of another source file; such a file of an
-   earlier version is moved to `_superseded/` only when the record of the series names it and the catalogue gives that
-   name to no series). The comparison functions of (a), (b), (e) and (f) are in `lmproc/verify.py` (those of (a) and (b)
-   moved from `lmproc/convert.py` after 1.1.0, without a change in what they compare).
+   repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 0.05, which finds each
+   of these faults and leaves room for lengths that are stored as text with six digits (on 5 public files the values were
+   equal, because both readers take them from the same text). The measurement is repeatable with
+   `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z
+   (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi` entry holds X and Y only; of
+   an `.ims` with a single plane and the unit µm it is the thickness of that plane), an axis for which an `.ims` states no
+   length, an axis without a value from one of the readers (a vendor value that fills an empty field is the only value),
+   the Y of an XT scan (time), a catalogue written before this check, and every other format (FluoView: TODO). On a
+   mismatch, `convert.on_pixel_size_mismatch` decides: `refuse` (default) leaves the result not verified (the pixels are
+   still verified), `ome` keeps the Bio-Formats value, `vendor` writes the vendor value into the OME-XML over the
+   Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y|Z>(replaced on mismatch)` with the enriched fields) and the
+   read-backs and the scale bar then expect and use that value (source `vendor_on_mismatch`). For a `.lif` both readers
+   apply the same rule to the same stored length: the check finds a fault in decoding or parsing the length, or the option
+   `leicalif.old_physical_size` (length / N); it does not check the calibration of the instrument. Pass moves the file
+   into `tif/`; any failure puts it into `tif/_failed/` under the same name (up to 1.3.0 it was
+   `tif/<base>.FAILED.ome.tif`, which can be the output of another source file; such a file of an earlier version is moved
+   to `_superseded/` only when the record of the series names it and the catalogue gives that name to no series). The
+   comparison functions of (a), (b), (e) and (f) are in `lmproc/verify.py` (those of (a) and (b) moved from
+   `lmproc/convert.py` after 1.1.0, without a change in what they compare).
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
    point and, for time series, over Z and T. Planes whose longer side exceeds `render.max_png_px` are block-averaged by
    an integer factor (for the PNGs only).
@@ -460,11 +470,12 @@ the new conversion; one that is accepted is converted again and replaced when th
 
 PNGs and analysis files follow the image (after 1.3.1). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
-and those on another range than its display group's. `analyse` moves the files that the last analysis of the series
-listed, and every other file under the name of the series that has a name of `analyse` (an earlier version left some), to
-`analysis/_superseded/` before it analyses the series again or when the series is not verified any more; a series
-whose analysis ends with an error gets the status `FAILED` in `<base>__analysis.json`, and no combined PDF is made of it. A
-series that is analysed already for the same OME-TIFF is left as it is. Nothing is deleted.
+and those on another range than its display group's. `analyse` moves `<base>__analysis.json` and then every file under the
+name of the series that has a name of `analyse` to `analysis/_superseded/` before it analyses the series again or when the
+series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
+`<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
+whose listed files are all there, is left as it is. Nothing is deleted, and the manifest of the run lists what was moved
+(`moved_aside`).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -679,7 +690,8 @@ t-profiles, RGB histograms, detection windows and the coarse emission profile, a
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
-`ANALYSIS_OF_ANOTHER_CONVERSION`) or of an analysis that was stopped (`NOT_ANALYSED`; after 1.3.1). Every figure: vector
+`ANALYSIS_OF_ANOTHER_CONVERSION`), of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+(`ANALYSIS_FILES_MISSING`; all after 1.3.1). Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
 `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`. Resume rule and every
 definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md), [FLIM_METHODS.md](FLIM_METHODS.md).
@@ -690,7 +702,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X and Y both values and their relative difference; `not recorded` for a record written before the check), and `status_reason`: why the series is not `ok`. Two statuses are of the table, not of a record: `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all after 1.3.1) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, after 1.3.1, Z both values and their relative difference; `not recorded` for a record written before the check), and `status_reason`: why the series is not `ok`. Two statuses are of the table, not of a record: `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all after 1.3.1) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `NOT_RUN`, ...); these are not processed images |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -720,8 +732,10 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `series_to_convert` (in the scope) and `conversion_not_run`. A series is its output folder and its base name, also in
   these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
-  record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`, and
-  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`; all after 1.3.1), or when
+  record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
+  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
+  have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
+  that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
   names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
@@ -790,7 +804,11 @@ SHA-256 before and after the run is recorded and must be equal.
 1. **Source.** Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. The vendor
-   values that `convert` fills in where Bio-Formats has none are not used by this step.
+   values that `convert` fills in where Bio-Formats has none are not used by this step. After 1.3.1 the pixel size of an
+   `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
+   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). For a `.lif` or a
+   `.vsi` the size of Bio-Formats is expected, so an output that `convert` wrote with `on_pixel_size_mismatch: vendor` is
+   `not verified` here.
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
    writes; each is either handled or refused with exit code 2 and a message that names the layout:
 

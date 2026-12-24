@@ -39,6 +39,8 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
+    One exception: Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65). Where it differs
+    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes).
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -289,6 +291,42 @@ def check_out_folder(out: str, source: str, repo: str) -> None:
                       "choose a folder outside every source folder")
 
 
+def pages_of_another_size(ome_tiff: str, info: dict) -> str:
+    """The first page of the file whose directory states another height, width or number of samples than the source has
+    ("page 1 states 2147483647 x 400 x 1 (Y, X, samples), ..."); "" when all agree. A damaged number of this kind makes a
+    reader ask for more memory than there is, which is no lack of memory."""
+    import tifffile
+    want = (int(info["size_y"]), int(info["size_x"]), int(info.get("rgb_channel_count", 1) or 1))
+    with tifffile.TiffFile(ome_tiff) as tf:
+        for n, page in enumerate(tf.pages):
+            page = page.aspage()
+            found = (int(page.imagelength), int(page.imagewidth), int(page.samplesperpixel))
+            if found != want:
+                return (f"page {n} states {' x '.join(map(str, found))} (Y, X, samples), the source has "
+                        f"{' x '.join(map(str, want))}")
+    return ""
+
+
+def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
+    """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
+    it). It is the one that Bio-Formats gives for the source. For an .ims it is compared with the length that the file
+    states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
+    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65)."""
+    sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
+    if source.lower().endswith(".ims"):
+        from .catalog import ims_pixel_size
+        first = info if info["series"] == 0 else src.series_info(0)
+        check = V.check_pixel_size(info, ims_pixel_size(info, V.ims_extent(source), first), ".ims")
+        for ax, c in check["axes"].items():
+            if c["outcome"] == "mismatch":
+                sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
+                rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
+                                 source_value=_fmt(c["vendor_um"]), file_value="",
+                                 outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
+                                         "is wrong; the file is compared with the stated value"))
+    return sizes, check, rows
+
+
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
@@ -328,7 +366,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         except Exception as err:
             raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
                           [:400]) from None
-        written = V.pixel_sizes_written(info)                  # no vendor enrichment: the Bio-Formats values
+        written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
     names = list(info["ome_channel_names"])
@@ -337,9 +375,13 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     try:
         ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                      plane_zct=zct, source_gaps_not_compared=True)
-    except MemoryError as err:                             # says nothing about the file: nothing was verified
-        raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"[:400]) \
-            from None
+    except MemoryError as err:                             # says nothing about the file, unless its own numbers are wrong
+        wrong = pages_of_another_size(ome_tiff, info)
+        if not wrong:
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"
+                          [:400]) from None
+        ver = {"passed": False, "checks": {}, "error": f"{wrong}: {type(err).__name__}: {err}"[:400]}
+        broken.append(("tifffile", ver["error"]))
     except Exception as err:                               # the header was read above: damaged pixel data
         ver = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
         broken.append(("tifffile", ver["error"]))
@@ -350,6 +392,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         if ver["passed"] and out_of_java_heap(err):        # says nothing about the file: nothing was verified
             raise Refused(f"--ome-tiff {ome_tiff}: the Java heap ran out while Bio-Formats read it; run again with a "
                           f"larger --jvm-heap ({type(err).__name__}: {err})"[:400]) from None
+        if ver["passed"] and isinstance(err, MemoryError):
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while Bio-Formats read it ({err})"
+                          [:400]) from None
         if not broken:                                     # a file that it cannot open: nothing was compared with it
             try:                                           # a file that it opens has damaged pixel data
                 with Source(ome_tiff):
@@ -365,7 +410,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + _rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
+            + size_rows + _rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
@@ -388,8 +433,10 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
         "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
-                                  "does not state is not compared",
-                     "channel_names": names, "physical_size": written, "pixel_facts": want_facts},
+                                  "does not state is not compared. The pixel size of an .ims is the one that the "
+                                  "file states where Bio-Formats gives another",
+                     "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
+                     "pixel_size_check": size_check},
         "layout": layout,
         "resolution_compared": "full resolution only" + (f" ({sub} reduced copies in SubIFDs not compared)"
                                                          if sub else ""),

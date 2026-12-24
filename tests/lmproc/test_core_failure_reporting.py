@@ -1661,6 +1661,42 @@ class TestReport(unittest.TestCase):
             clean = " ".join(rp.methods_text(dict(s, series_failed=0, series_not_run=0), cfg).split())
             self.assertNotIn("failed verification and", clean)
 
+    def test_the_pixel_size_is_that_of_the_ome_tiff(self):
+        """convert.on_pixel_size_mismatch: vendor writes the size of the vendor metadata; the catalogue keeps that of
+        Bio-Formats. The table and the cover of the combined PDF took the second (KNOWN_ISSUES 65)."""
+        from lmproc import combine as cb
+        from lmproc import report as rp
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = template_cfg(tmp)
+            rows = []
+            for b in ("vendor", "no_length", "before_1_2_0"):
+                r = converted_row(cfg["output_root"], base=b, path=os.path.join("R", "s", b + ".ims"))
+                r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                         physical_size_x_um=0.5, physical_size_z_um=1.5, acq_local_date="2030-01-01",
+                         date_source="metadata", rel=os.path.join("s", b + ".ims"), root="R", session="s",
+                         construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=3, size_c=1,
+                         size_t=1, pixel_type="uint16", ext=".ims", series_class="raw")
+                rows.append(r)
+                size = {"vendor": 0.25, "no_length": None}
+                written = {"physical_size_written": {ax: dict(um=size[b], source="x") for ax in "xyz"}} if b in size else {}
+                write_record(r, status="ok", output=r["out_tif"], output_bytes=100, uncompressed_bytes=200,
+                             verification={}, **written)
+                open(r["out_tif"], "wb").close()
+            write_catalog(cfg["work_dir"], rows)
+            pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                               converted_copy="") for r in rows]).to_csv(
+                os.path.join(cfg["work_dir"], "catalog_files.csv"), index=False)
+            rp.build_reports(cfg, VERSIONS, log=lambda *x: None)
+            wu = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "worked_up_images.csv")).set_index("image")
+            self.assertEqual(wu.pixel_size_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 0.5})
+            self.assertEqual(wu.z_step_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 1.5})
+            words = "{} um/px (OME PhysicalSizeX)".format
+            self.assertEqual({r["out_base"]: cb.item_meta(r, dict(wu.loc[r["out_base"]]))["pixel_size"] for r in rows},
+                             {"vendor": words(0.25), "no_length": None, "before_1_2_0": words(0.5)})
+            for size, said in ((0.25, words(0.25)), (None, None)):       # the record of the analysis is newer than a table
+                record = {"inputs": {"pixel_size_um": {"x": size}}}
+                self.assertEqual(cb.item_meta(rows[0], dict(pixel_size_um=7.0), record)["pixel_size"], said)
+
     def test_the_versions_are_those_of_the_conversions(self):
         """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""
         from lmproc import report as rp

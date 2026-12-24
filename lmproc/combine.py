@@ -45,9 +45,9 @@ Rules
   * Only verified items are combined: a series whose conversion.json or
     __analysis.json records a status other than 'ok', or whose __analysis.json
     names other planes, another pixel size or other channel names than the
-    conversion does now (the figures of an earlier image), or whose figures have
-    no __analysis.json (the analysis did not end), gets status 'not-verified'
-    and no new combined PDF.
+    conversion does now (the figures of an earlier image) or lists a file that
+    is gone, or whose figures have no __analysis.json (the analysis did not
+    end), gets status 'not-verified' and no new combined PDF.
   * Only the figures of the last analysis are combined: a figure of a kind that
     `analyse` makes and that __analysis.json does not list is left out and named
     in `detail` and in the log.
@@ -341,9 +341,10 @@ def item_meta(row: dict, worked: dict | None = None, analysis_json: dict | None 
     folder = str(row.get("out_folder") or worked.get("out_folder") or "")
     m = re.match(r"^\d{4}_\d{2}_\d{2}_([A-Za-z]{2})_", folder)
     org = (organism_names or {}).get(m.group(1), m.group(1)) if m else None
-    px = worked.get("pixel_size_um", row.get("physical_size_x_um"))
+    size = (aj.get("inputs") or {}).get("pixel_size_um") or {}       # that of the OME-TIFF which the figures show
+    px = size["x"] if "x" in size else worked.get("pixel_size_um", row.get("physical_size_x_um"))
     try:
-        px = f"{float(px):.6g} um/px (OME PhysicalSizeX)"
+        px = f"{float(px):.6g} um/px (OME PhysicalSizeX)" if float(px) > 0 else None      # NaN: an empty cell, uncalibrated
     except (TypeError, ValueError):
         px = None
     trees = sorted({str(aj.get("lmproc_git_tree") or "")} - {""})
@@ -366,9 +367,10 @@ def _conversion_status(row: dict):
 
 
 def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, log=print,
-                tree_commits: dict | None = None, organism_names: dict | None = None) -> list[dict]:
+                tree_commits: dict | None = None, organism_names: dict | None = None, known=None) -> list[dict]:
     """Combine every item of `todo` (catalogue rows) and update
-    <wd>/reports/qa_combined_pdfs.csv (rows of other items are kept). An item whose
+    <wd>/reports/qa_combined_pdfs.csv (rows of other items are kept; `known`: the series of the catalogue,
+    lmproc.cli.catalogue_keys). An item whose
     meta/<base>.conversion.json or <base>__analysis.json records a status other than 'ok' is not combined
     (status 'not-verified'). Returns the QA rows; lmproc.cli counts statuses outside COMBINE_OK as failed."""
     import pandas as pd
@@ -390,22 +392,19 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
         adir = an.analysis_dir(r, acfg)
         if adir not in bases_cache:
             bases_cache[adir] = [*item_bases(adir), *an.bases_beside(r)]
-        aj = {}
-        ajp = os.path.join(adir, r["out_base"] + "__analysis.json")
-        if os.path.exists(ajp):
-            try:
-                with open(ajp, encoding="utf8") as fh:
-                    aj = json.load(fh)
-            except ValueError:
-                aj = {"status": "UNREADABLE"}
+        ast, aj, gone = an.analysis_status(r, acfg)
         cst = _conversion_status(r)
-        why = [f"{k} status {v}" for k, v in (("conversion", cst), ("analysis", aj.get("status") if aj else None))
+        again = ast in (an.STATUS_OF_ANOTHER_CONVERSION, an.STATUS_FILES_MISSING)       # recorded as "ok"
+        why = [f"{k} status {v}" for k, v in (("conversion", cst), ("analysis", None if again else ast))
                if v is not None and v != "ok"]
-        if not why and an.of_another_conversion(r, aj):
-            why = [f"analysis status {an.STATUS_OF_ANOTHER_CONVERSION}, run the step analyse"]
-        # `analyse` writes the record last: figures without one are those of a run that was stopped, some may be missing
-        if not why and not aj and any(is_product(p["kind"]) for p in item_inputs(adir, r["out_base"], bases_cache[adir])):
-            why = [f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]
+        if not why and again:
+            why = [f"analysis status {ast}{f' ({gone})' if gone else ''}, run the step analyse"]
+        # figures without the record of the conversion (a `convert` that was stopped: nothing says that they show the image
+        # that is there now) or without that of the analysis, which `analyse` writes last (stopped: some may be missing)
+        if not why and (cst is None or not aj) and any(is_product(p["kind"]) for p in
+                                                       item_inputs(adir, r["out_base"], bases_cache[adir])):
+            why = ["conversion status NOT_CONVERTED (no conversion record), run the step convert" if cst is None else
+                   f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]
         if why:                                  # stale figures of an unverified series are never combined
             q = {c: None for c in QA_COLUMNS}
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,
@@ -425,7 +424,7 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
     fp = os.path.join(rep, "qa_combined_pdfs.csv")
     new = pd.DataFrame(rows, columns=QA_COLUMNS)
     from .cli import rows_to_keep
-    old = rows_to_keep(fp, "item", {(str(q.get("out_folder")), str(q["item"])) for q in rows})
+    old = rows_to_keep(fp, "item", {(str(q.get("out_folder")), str(q["item"])) for q in rows}, known)
     if len(old):
         new = pd.concat([old, new], ignore_index=True)
     new.to_csv(fp, index=False)

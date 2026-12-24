@@ -358,34 +358,42 @@ class EarlierPngs:
 
     def __init__(self):
         self._names = {}                         # folder -> names, read once (a folder can hold thousands)
+        self._aside = {}                         # folder -> convert.superseded_names, also read once
 
     def set_aside(self, row: dict, made=()) -> tuple:
         """Move the PNGs of this series that are not in `made` (paths) to png/_superseded/; nothing is deleted. A PNG
         belongs to the series when it says so: its text "OME-TIFF" names the file of this series. Every other file
-        stays. Returns (number moved, [names that could not be moved])."""
-        from .convert import move_aside
+        stays. Returns (number moved, [names that could not be moved]). A PNG of the series that is not there and lies in
+        png/_superseded/ from an earlier run is noted for the manifest of this run: a run that was stopped can have moved
+        it (improc.provenance.note_absent)."""
+        from .convert import move_aside, note_absent, superseded_names
         folder = row["out_png_dir"]
         if folder not in self._names:
-            self._names[folder] = os.listdir(nm.lp(folder)) if os.path.isdir(nm.lp(folder)) else []
+            self._names[folder] = dict.fromkeys(os.listdir(nm.lp(folder)) if os.path.isdir(nm.lp(folder)) else ())
+            self._aside[folder] = superseded_names(folder)
         made = {os.path.basename(p) for p in made}
+
+        def of_this_series(f, path):
+            if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
+                return False
+            try:
+                with Image.open(path) as im:
+                    of = str(im.info.get("OME-TIFF") or "")
+            except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
+                return False
+            return of.replace("\\", "/").rsplit("/", 1)[-1] == os.path.basename(row["out_tif"])
         n, held = 0, []
         for f in self._names[folder]:
-            if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
-                continue
             p = nm.lp(os.path.join(folder, f))
-            try:
-                with Image.open(p) as im:
-                    of = str(im.info.get("OME-TIFF") or "")
-                if of.replace("\\", "/").rsplit("/", 1)[-1] != os.path.basename(row["out_tif"]):
-                    continue
-            except FileNotFoundError:
-                continue
-            except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
+            if not of_this_series(f, p):
                 continue
             try:
                 n += move_aside(p) is not None
             except OSError:                       # on Windows, a file that another program holds open
                 held.append(f)
+        for f, p in self._aside[folder].items():
+            if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
+                note_absent(os.path.join(folder, f), p)
         return n, held
 
 

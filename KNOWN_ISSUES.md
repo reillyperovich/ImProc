@@ -49,7 +49,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
   1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. Z is not
   compared (a `.lif` takes it from `dblStepSize`); FluoView `.oif`/`.oib` and every other format are not checked
-  (TODO; for the next version the smaller resolution levels of an `.ims` are, entry 64 below); for a `.lif` both readers
+  (TODO; for the next version every series of an `.ims` is, in X, Y and Z, entries 64 and 65 below); for a `.lif` both readers
   apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
   of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
   again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
@@ -131,8 +131,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it
     was found upstream.
 - A third fault concerns the smaller resolution levels of the image, which Bio-Formats lists as series of their own when
-  they have fewer Z planes. For some files it gives them the pixel size of the full image. For the next version `convert`
-  finds this (entry 64 below).
+  they have fewer Z planes. For some files it gives them the pixel size of the full image. A fourth concerns the pixel
+  size of the image itself: when a file holds several images, the last length that is read wins, and the unit of the
+  length is not read. For the next version `convert` finds both (entries 64 and 65 below).
 - Until fixed: no ImProc setting avoids the first two. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
 - For the next version, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
@@ -406,9 +407,40 @@ entry given.
 - **64.** LmProc `convert`, found in the same review, also in 1.3.1 and earlier: Bio-Formats 8.0.0 can give a smaller
   resolution level of an `.ims` the pixel size of the full image (entry 27 above). Such a series was converted with status
   `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Tried on files built for the
-  test; not seen in a real file. Now the pixel size of a level is compared with the extent of the image that the file
-  states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41). The image itself, series 0, was
-  not concerned.
+  test; not seen in a real file. Now the pixel size of a level is compared with the length of the image that the file
+  states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41).
+- **65.** LmProc `convert`, found by a further review, also in 1.3.1 and earlier: the image itself of an `.ims` could have
+  a wrong pixel size and scale bar with status `ok`. Bio-Formats 8.0.0 does not look at the unit of the length that the
+  file states, so a file in nanometres is wrong by a factor of 1000, and an image that was never calibrated (unit `Pixel`;
+  seen in one public file) got a size in micrometres; and of two images in one file, the first can get the size of the
+  second. Now every series is compared with the length that the file states, in its unit, and an image whose unit is no
+  length gets no pixel size (entry 41). The comparison needs h5py, and files that an earlier version
+  converted do not have it: `convert` says in one `WARNING` for how many files it was not made, and what to run. `lmproc
+  verify` expects the size that the file states, too (entry 45). With `convert.on_pixel_size_mismatch: vendor`, also for
+  `.lif` and `.vsi`, `worked_up_images.csv` and the cover of the combined PDF gave the size of Bio-Formats, not the one
+  that was written into the OME-TIFF (entry 47).
+- **66.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when a run was stopped before its end,
+  the series that it had analysed never got their rows in `analysis_index.csv`, `analysis_skipped.csv` and
+  `spectral_missing.csv`, because the next run took them as done; `flim_fit_summary.csv` of `qa_full_run` lacked their
+  fits. Rows of an earlier image could stay for the same reason. An archive that 1.3.1 or earlier analysed is put right by
+  one run of `analyse`, also when it was moved, holds one name in two folders, or has names that are only digits; if a run
+  of 1.3.1 or earlier was ever stopped after a source file was replaced, use `--steps analyse --force`. A figure
+  that is gone, or that has no row, makes `qa_full_run` end with exit code 1 and its name (entries 46, 51 and 52). And
+  when `convert` was stopped between the new OME-TIFF and its record, `--combine` made a combined PDF of the figures of
+  the earlier image, with status `ok` (entry 51).
+- **67.** `tools/check_install.py --repo`, found by a test of the released 1.3.1 on Windows, also in earlier versions: with a
+  clone whose text files have CRLF line ends, the default of Git for Windows, the seven configuration templates of a right
+  installation were reported as different, and the exit code was 1. Now such line ends of the clone are taken as LF, as in
+  the release, and the line says so. For 1.3.1 and earlier, make the clone with `git clone -c core.autocrlf=false`.
+- **68.** `python -m improc verify` after a run of LmProc `render` or `analyse` that was stopped, found by a further review
+  of the changes above; in part. A run lists what it moved to `_superseded/` in its manifest (entry 37), and a run that was
+  stopped writes none, so these files stayed MISSING. Now the next complete run of the step for the same series lists them,
+  if the very file that the last manifest names lies in `_superseded/`; a file that was lost stays MISSING. Still open:
+  figures that a stopped `analyse` had already made again are CHANGED until `--steps analyse --force` has run to its end,
+  because no manifest names them as they are now. The files themselves are right.
+- **69.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when an OME-TIFF gives its pixel size in a
+  unit that is no length (`pixel`, `reference frame`), the figures had a scale bar as if the number were in micrometres.
+  `render` draws none, and now `analyse` does not either (entry 47).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

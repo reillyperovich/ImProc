@@ -248,14 +248,14 @@ PIXEL_FACTS = ("dimension_order", "significant_bits", "time_increment_s", "units
 
 def expected_pixel_facts(source_facts: dict | None, written: dict | None = None) -> dict | None:
     """The facts that the written OME-XML must hold: those of the source (`lmproc.bf.Source.pixel_facts`), with
-    the unit of an axis whose pixel size was filled from the vendor metadata set to the unit it was written in
+    the unit of an axis whose pixel size was filled or replaced from the vendor metadata set to the unit it was written in
     (micrometres; `written` = pixel_sizes_written()). None when the source gives no facts."""
     if source_facts is None:
         return None
     want = {k: source_facts.get(k) for k in PIXEL_FACTS}
     units = dict(source_facts.get("units") or {})
     for ax, v in (written or {}).items():
-        if v.get("source") == "vendor":
+        if v.get("source") in ("vendor", "vendor_on_mismatch"):       # Bio-Formats gives a very small length in nm
             units[ax] = "µm"
     want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
     return want
@@ -1076,6 +1076,14 @@ IMS_FILTER_NAMES = {1: "Deflate", 2: "shuffle", 3: "Fletcher32", 32004: "LZ4", 3
 IMS_SLAB_BYTES = 256 * 2 ** 20      # read at most this many bytes of one channel and time point at a time
 
 
+def h5py_installed() -> bool:
+    try:
+        import h5py  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _open_ims(path: str):
     """h5py.File(path, "r"), with the filters of hdf5plugin registered when it is installed (a function so that tests
     can put a stand-in in its place). Raises ImportError when h5py is not installed."""
@@ -1088,18 +1096,20 @@ def _open_ims(path: str):
 
 
 def _ims_text(attrs, key):
-    """An Imaris attribute stored as text (an array of single bytes, or a string), or None."""
+    """An Imaris attribute stored as text (an array of single bytes, or a string; UTF-8 or Latin-1), or None."""
     if key not in attrs:
         return None
     v = attrs[key]
-    if isinstance(v, bytes):
-        return v.decode("latin-1")
     if isinstance(v, str):
         return v
     try:
-        return b"".join(bytes(x) for x in np.asarray(v).ravel()).decode("latin-1")
+        v = v if isinstance(v, bytes) else b"".join(bytes(x) for x in np.asarray(v).ravel())
     except Exception:
         return str(v)
+    try:
+        return v.decode("utf-8")
+    except UnicodeDecodeError:
+        return v.decode("latin-1")
 
 
 def _ims_int(attrs, key):
@@ -1108,6 +1118,43 @@ def _ims_int(attrs, key):
         return int(float(t.strip())) if t is not None and t.strip() else None
     except ValueError:
         return None
+
+
+# Imaris DataSetInfo/Image "Unit" -> micrometres. An empty or absent unit is um, as Imaris takes it.
+IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron": 1.0, "microns": 1.0,
+                   "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6,
+                   **{prefix + word: um for prefix, um in (("micro", 1.0), ("nano", 1e-3), ("milli", 1e3), ("centi", 1e4),
+                                                           ("", 1e6)) for word in ("meter", "meters", "metre", "metres")}}
+
+
+def ims_extent(path: str) -> dict:
+    """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
+    to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
+    "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
+    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
+    here, so that no pixel size in micrometres can be taken from it."""
+    try:
+        with _open_ims(path) as f:
+            a = f["DataSetInfo/Image"].attrs
+            unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
+            corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
+    except ImportError:
+        return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
+    except Exception as err:                       # another layout
+        return {"reason": f"the length of the image could not be read from the file: {type(err).__name__}: {err}"[:300]}
+    if unit.lower() not in IMS_UM_PER_UNIT:
+        return {"no_length_unit": True, "reason": f"the file gives the size of its image in the unit {unit[:40]!r}, which is "
+                                                  "no unit of length that ImProc knows: no pixel size in micrometres is taken "
+                                                  "from it"}
+    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()]}
+    for ax, (lo, hi) in zip("xyz", corners):
+        try:
+            size = abs(float(hi) - float(lo)) * out["um_per_unit"]
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(size) and size > 0:
+            out[ax] = size
+    return out
 
 
 def _ims_numbered(group, prefix: str) -> dict:
@@ -1460,7 +1507,7 @@ PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_m
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
-    ".ims": 0.3,
+    ".ims": 0.05,
 }
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
@@ -1476,11 +1523,11 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "value, X and Y agreed with a relative difference of 0. The licence of these files was not "
              "established, so they are in no fetch script and the measurement is not repeatable from this "
              "repository. TODO: repeat on a public .vsi whose licence allows it."),
-    ".ims": ("only the smaller resolution levels of an .ims are checked, against the extent of the image / the number of "
-             "pixels of the level: Bio-Formats 8.0.0 can give a level the pixel size of the full image, which is wrong "
-             "by the factor of the reduction (2 or more: a relative difference of at least 0.5). 0.3 finds that and "
-             "leaves room for an extent that is measured between the centres of the first and the last pixel. It does "
-             "not check the calibration."),
+    ".ims": ("the length of the image that the file states / the number of pixels of the series. Bio-Formats 8.0.0 can give a "
+             "smaller resolution level the pixel size of the full image (wrong by a factor of 2 or more), can take the "
+             "length of another image in the file, and does not look at the unit. 0.05 finds each of these and leaves "
+             "room for corners that are stored as text with six digits (stage coordinates: on 5 public files the "
+             "values were equal, because Bio-Formats reads the same text). It does not check the calibration."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
@@ -1507,7 +1554,7 @@ _NOT_CHECKED_BY_FORMAT = {
 }
 
 
-def _relative_difference(a: float, b: float) -> float:
+def relative_difference(a: float, b: float) -> float:
     """|a - b| / max(|a|, |b|): symmetric, 0 for equal values."""
     m = max(abs(a), abs(b))
     return 0.0 if m == 0 else abs(a - b) / m
@@ -1551,7 +1598,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
             a.update(outcome="not_checked", reason="Bio-Formats gives no value for this axis (where the vendor value "
                                                    "fills the empty field, it is the only value)")
         else:
-            d = _relative_difference(float(bf), float(v))
+            d = relative_difference(float(bf), float(v))
             a.update(relative_difference=d, outcome="ok" if d <= tolerance else "mismatch", reason="")
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]

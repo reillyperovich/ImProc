@@ -84,11 +84,10 @@ source. Before 1.2.0 it was random.
 | `created_utc` | start time of the run, ISO 8601 in UTC, e.g. `"2026-12-07T09:30:00+00:00"` |
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
 
-These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also
-holds `identical_bytes`: whether the run asked for identical bytes, and, after 1.3.1, `finished_utc`: the time at
-which the manifest was written, at the end of the run) and into the run log, and, unless the run asked for
-identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical bytes a
-file is linked to its run through its SHA-256, which the manifest lists.
+These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also holds
+`identical_bytes`: whether the run asked for identical bytes) and into the run log, and, unless the run asked for
+identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical bytes a file is
+linked to its run through its SHA-256, which the manifest lists.
 
 ## Where it is written
 
@@ -102,8 +101,7 @@ run), with:
 {
  "manifest_schema": "improc-manifest/2",
  "record": { "...": "the record above" },
- "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false,
-         "finished_utc": "..."},
+ "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false},
  "hash_algorithm": "sha256",
  "n_files": 3,
  "classes": {"data": "must match this manifest; the same bytes in two runs ... only ... with --identical-bytes",
@@ -113,12 +111,19 @@ run), with:
   {"path": "png/a__merge_all.png", "size": 90311, "sha256": "...", "class": "data", "embedded": "png: embedded (iTXt)"},
   {"path": "run.log", "size": 5120, "sha256": "...", "class": "run-record", "embedded": null}
  ],
+ "moved_aside": [
+  {"path": "png/a__ch02_grey.png", "to": "png/_superseded/20300102T101500Z__a__ch02_grey.png"}
+ ],
  "embedding_enabled": true,
  "statement": "Provenance is written to metadata and to this manifest only. ..."
 }
 ```
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
+* `moved_aside` (after 1.3.1) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
+  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
+  moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
+  lies in that folder. A run that only moved files writes a manifest without files.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
@@ -215,22 +220,21 @@ against the newest manifest that lists it:
 * LmProc `convert` writes a series that fails a check as `tif/_failed/<base>.ome.tif` (up to 1.3.0
   `tif/<base>.FAILED.ome.tif`). When a later run converts it, that file is moved to the `_superseded/` folder beside it
   and `tif/<base>.ome.tif` is written, or `tif/_failed/<base>.ome.tif` when it fails again. The failed file is then not
-  looked for. This holds only while it is gone from its place, its own manifest lists the record of `<base>` (and, for
-  the older name, none of a source named `<base>.FAILED`), and a newer manifest lists one of these two files, which is
-  checked like every other file. When the later run stopped with an error and wrote neither, the failed file itself must
-  lie in that `_superseded/` folder, with the size and the SHA-256 of its manifest.
-* A PNG or an analysis file that a later LmProc run moved to the `_superseded/` folder beside its place, because the
-  image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds only while the
-  moved file has the size and the SHA-256 of its manifest and was moved after the run that wrote it; so a present file
-  that is lost is still MISSING when an equal copy of an earlier run lies there. The time of the move is in the name of
-  the moved file. It is after the run when it is after `run.finished_utc` of the manifest (without this key, after the
-  file time of the manifest, unless that is before the start of the run), or not before the start of a later run into
-  the same output folder, one above it or one below it. Manifests with the same `run_id` are of one run. When the later
-  run wrote nothing else into the output folder, the present manifest is still the one that lists the file: the file
-  then has a line `moved` with its place, is counted apart in the last line, and does not change the exit code.
+  looked for. This holds only while it is gone from its place, its own manifest lists the record of `<base>` (and, for the
+  older name, none of a source named `<base>.FAILED`), and a newer manifest lists one of these two files, which is checked
+  like every other file. When the later run ended with an error for the series and wrote neither, its manifest must list
+  the move (`moved_aside`), or the failed file itself must lie in that `_superseded/` folder, with the size and the
+  SHA-256 of its manifest.
+* A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
+  again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
+  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
+  it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
+  move. What a stopped `analyse` had written again is CHANGED until `--steps analyse --force` has run to its end. The
+  OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
-  `(a later run moved it to ...)`.
+  `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
+  earlier one, is an earlier file with the same bytes and is not named.
 * Paths are resolved against the output folder of their own manifest, so a file of `work_dir` and a file of
   `output_root` with the same relative path are two files, each checked once.
 * Which manifest is newer: a current manifest is newer than every superseded one. The superseded manifests are ordered
@@ -271,9 +275,10 @@ verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record
 ```
 
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or
-a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a
-manifest, or a manifest that cannot be read. A changed file of class `run-record` is shown, marked as expected, and
-does not change the exit code: some of these files are rewritten by a later command in the same folder (`run.log`).
+a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
+or only with manifests that list no file, or a manifest that cannot be read. A changed file of class `run-record` is
+shown, marked as expected, and does not change the exit code: some of these files are rewritten by a later command in the
+same folder (`run.log`).
 
 ## Two classes of output
 

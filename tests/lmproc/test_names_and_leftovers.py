@@ -13,7 +13,8 @@ What is tested:
     not verified and of a display-group member without a range go to png/_superseded/; the PNGs of another series and files
     that `render` did not write stay; `python -m improc verify` does not call the moved ones missing;
   - `analyse`: a figure of an earlier image never gets into the combined PDF of the new one, and an analysis that ends
-    with an error leaves no "ok".
+    with an error, or that is stopped, leaves no "ok"; the tables in reports/ hold the rows of every series after a run
+    that was stopped.
 No Java and no microscope file: the stand-ins of test_convert_jobs and small OME-TIFFs written here.
 
     python -m unittest discover -s tests/lmproc -p test_names_and_leftovers.py -v      (repository root, env lmproc)
@@ -296,7 +297,8 @@ class TestProjectionRecordBefore100(Case):
 class TestEarlierPngs(dg.Base):
     """png/ holds, under the name of a series, only what the last render made for it."""
 
-    def step(self, rows, **render):
+    def step(self, rows, stop=False, **render):
+        """The step `render` with the manifest that a run writes at its end; `stop`: the run is ended before that."""
         wd = os.path.join(self.out, "_pipeline")
         core.write_catalog(wd, rows)
         cfg = dg.render_cfg(**render)
@@ -306,17 +308,18 @@ class TestEarlierPngs(dg.Base):
         pv.start_run(None)
         failed = cli.run_steps(core.ns(), cfg, wd, ["render"], core.VERSIONS,
                                lambda *x, at=None: logs.append(" ".join(map(str, x))))
-        self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "render").failed, [])
+        if not stop:
+            self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "render").failed, [])
         return failed["render"], logs
 
     def pngs(self, base, *sub):
         d = os.path.join(self.out, dg.FOLDER, "png", *sub)
         return sorted(f for f in (os.listdir(d) if os.path.isdir(d) else ()) if base + "__" in f)
 
-    def verify(self):
+    def verify(self, *options):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            return improc_cli.main(["verify", self.out]), out.getvalue()
+            return improc_cli.main(["verify", self.out, *options]), out.getvalue()
 
     def test_a_channel_that_is_gone(self):
         row = dg.write_series(self.out, "x", 4000.0)
@@ -343,17 +346,56 @@ class TestEarlierPngs(dg.Base):
         code, said = self.verify()                                           # moved on purpose: not missing
         self.assertEqual(code, 0, said)
 
+    def test_a_png_that_a_stopped_run_moved(self):
+        """No manifest says that it was moved, and the next run has nothing to move: it was missing for good."""
+        for verified in (True, False):
+            row = dg.write_series(self.out, "x", 4000.0)
+            self.step([row])
+            self.assertTrue([f for f in self.pngs("x") if "mCherry" in f])
+            if verified:
+                dg.write_series(self.out, "x", 4000.0, channels=dg.NO_MCHERRY)
+            else:
+                with open(cv.record_path(row), "w", encoding="utf8") as fh:
+                    json.dump({"status": "FAILED_VERIFICATION"}, fh)
+            self.step([row], stop=True)
+            self.assertIn("MISSING", self.verify()[1])
+            self.step([row])
+            code, said = self.verify()
+            self.assertEqual(code, 0, said)
+            self.step([row])                                                 # said once, not in every manifest
+            with open(os.path.join(self.out, pv.MANIFEST_NAME), encoding="utf8") as fh:
+                self.assertEqual([m for m in json.load(fh)["moved_aside"] if "mCherry" in m["path"]], [])
+
+    def test_a_png_that_is_lost_is_not_taken_for_moved(self):
+        """The next run does not make this PNG any more, and one of an earlier image lies in `_superseded/`."""
+        self.step([dg.write_series(self.out, "x", 4000.0)])
+        row = dg.write_series(self.out, "x", 3000.0)
+        self.step([row])
+        lost = next(f for f in self.pngs("x") if "mCherry" in f)
+        os.remove(os.path.join(self.out, dg.FOLDER, "png", lost))
+        dg.write_series(self.out, "x", 3000.0, channels=dg.NO_MCHERRY)
+        self.step([row])
+        code, said = self.verify()
+        self.assertEqual((code, lost in said), (1, True), said)
+
     def test_verify_still_finds_a_png_that_is_lost(self):
         row = dg.write_series(self.out, "x", 4000.0)
         self.step([row])
         gone = [f for f in self.pngs("x") if "mCherry" in f]
         dg.write_series(self.out, "x", 4000.0, channels=dg.NO_MCHERRY)
         self.step([row])
+        png = os.path.join(self.out, dg.FOLDER, "png")
         hit = [f for f in self.pngs("x", "_superseded") if f.endswith(gone[0])]
-        os.remove(os.path.join(self.out, dg.FOLDER, "png", "_superseded", hit[0]))
-        code, said = self.verify()
+        os.remove(os.path.join(png, "_superseded", hit[0]))                  # an earlier picture is no current output
+        self.assertEqual(self.verify()[0], 0)
+        code, said = self.verify("--include-superseded")
         self.assertEqual(code, 1, said)
         self.assertIn(gone[0], said)
+        lost = [f for f in self.pngs("x") if "GFP" in f][0]
+        os.remove(os.path.join(png, lost))
+        code, said = self.verify()
+        self.assertEqual(code, 1, said)
+        self.assertIn(lost, said)
 
     def test_an_image_that_is_not_verified(self):
         row = dg.write_series(self.out, "x", 4000.0)
@@ -532,6 +574,223 @@ class TestEarlierFigures(unittest.TestCase):
         self.assertIn("NOT_ANALYSED (figures without x__analysis.json), run the step analyse", pdfs.detail)
         self.assertEqual(self.step(row)[2].status, "ok")
 
+    def test_figures_without_a_conversion_record_are_not_combined(self):
+        """`convert` was stopped after it had moved the earlier record aside: nothing says which image the figures show."""
+        row = self.image(2)
+        self.step(row)
+        combined = os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf")
+        before = core.read_bytes(combined)
+        os.rename(cv.record_path(row), cv.record_path(row) + ".away")
+        for force in (False, True):
+            failed, logs, pdfs = self.step(row, combine=True, force=force)
+            self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"), logs)
+            self.assertIn("NOT_CONVERTED (no conversion record), run the step convert", pdfs.detail)
+            self.assertEqual(core.read_bytes(combined), before)
+        for f in os.listdir(os.path.join(self.tmp, FOLDER, "analysis")):
+            os.remove(os.path.join(self.tmp, FOLDER, "analysis", f))
+        self.assertEqual(self.step(row, combine=True)[2].status, "no-inputs")              # nothing was made of it yet
+
+    def verify(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            return improc_cli.main(["verify", self.tmp]), out.getvalue()
+
+    def recorded_step(self, row, stop=False, **opts):
+        """self.step with the manifest that a run writes at its end; `stop`: the run is ended between two figures, or
+        while it moves the earlier files ("moving")."""
+        before, real, n = pv.snapshot_roots([self.tmp]), cv.move_aside, []
+        pv.start_run(None)
+
+        def stopped_moving(path):
+            if len(n) == 1:
+                raise KeyboardInterrupt
+            n.append(path)
+            return real(path)
+        if stop:
+            where = mock.patch.object(cv, "move_aside", stopped_moving) if stop == "moving" else \
+                mock.patch.object(an, "_intensity_figure", side_effect=KeyboardInterrupt)
+            with where, self.assertRaises(KeyboardInterrupt):
+                self.step(row, **opts)
+            return None
+        got = self.step(row, **opts)
+        self.assertEqual(pv.write_run_manifests([self.tmp], before, "lmproc", "analyse").failed, [])
+        return got
+
+    def test_a_forced_analysis_that_was_stopped(self):
+        """The record goes first, so what is left is never an "ok" without its figures: `improc verify` finds them
+        missing, also after a later run of another step, and the next `analyse` makes them again."""
+        row = self.image(2)
+        self.recorded_step(row)
+        figures = self.figures("analysis")
+        self.assertEqual(self.verify()[0], 0)
+        for stop in ("moving", "figures"):
+            self.recorded_step(row, stop=stop, force=True)
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json")), stop)
+            code, said = self.verify()
+            self.assertEqual(code, 1, said)
+            self.assertIn("MISSING", said)
+            failed, logs, pdfs = self.recorded_step(row)
+            self.assertEqual((failed["analyse"], pdfs.status, self.figures("analysis")), (0, "ok", figures), logs)
+            code, said = self.verify()
+            self.assertEqual(code, 0, said)
+
+    def test_a_figure_that_a_stopped_run_moved_and_that_is_not_made_again(self):
+        """The next run finds nothing to move: the figure was missing for good, also when the stopped run had finished the
+        series, and for a series that is not verified any more."""
+        third = os.path.join("analysis", "x__ch02_intensity.p")
+        for case in ("stopped in the series", "stopped after the series", "not verified"):
+            with self.subTest(case):
+                self.recorded_step(self.image(3))
+                self.assertEqual(self.verify()[0], 0)
+                row = self.image(2, status="FAILED_VERIFICATION" if case == "not verified" else "ok")
+                if case == "stopped in the series":
+                    self.recorded_step(row, stop=True)
+                else:
+                    pv.start_run(None)
+                    self.step(row)                                           # and no manifest
+                self.assertIn(third, self.verify()[1].replace("/", os.sep))
+                self.recorded_step(row)
+                said = self.verify()[1].replace("/", os.sep)
+                self.assertNotIn("MISSING", said)
+                self.recorded_step(row, force=True)
+                code, said = self.verify()
+                self.assertEqual(code, 0, said)
+
+    def test_the_newest_file_that_was_moved(self):
+        aside = os.path.join(self.tmp, "_superseded")
+        os.makedirs(aside)
+        stamps = ["20300101T000000Z", *(f"20300101T000000Z_{i}" for i in range(2, 12)), "20291231T235959Z_12"]
+        for name in [*(s + "__x__a.csv" for s in stamps), stamps[0] + "__y.csv", "notes__z.csv", stamps[0] + "__"]:
+            open(os.path.join(aside, name), "w").close()
+        self.assertEqual(cv.superseded_names(self.tmp), {"x__a.csv": os.path.join(aside, "20300101T000000Z_11__x__a.csv"),
+                                                         "y.csv": os.path.join(aside, "20300101T000000Z__y.csv")})
+
+    def test_a_table_that_is_lost_is_not_taken_for_moved(self):
+        """An earlier one lies in `_superseded/`, with other or even the same bytes; no run moved the one that is gone."""
+        row, lost = self.image(1), os.path.join(self.tmp, FOLDER, "analysis", "x__ch00_intensity.csv")
+        for same in (False, True):
+            self.recorded_step(row)
+            if not same:
+                self.cfg.setdefault("analysis", {}).setdefault("intensity", {})["histogram_max_bins"] = 64
+            self.recorded_step(row, force=True)
+            to = cv.superseded_names(os.path.dirname(lost))["x__ch00_intensity.csv"]
+            self.assertEqual(core.read_bytes(to) == core.read_bytes(lost), same)
+            os.remove(lost)
+            for _ in range(2):
+                self.recorded_step(row)
+                code, said = self.verify()
+                self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
+            self.recorded_step(row, force=True)
+            self.assertEqual(self.verify()[0], 0)
+
+    def test_a_record_that_another_program_holds_stays_with_its_figures(self):
+        row = self.image(2)
+        self.step(row)
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        before, real = sorted(os.listdir(folder)), cv.move_aside
+
+        def held(path):
+            if path.endswith("x__analysis.json"):
+                raise PermissionError(13, "held open", path)
+            return real(path)
+        with mock.patch.object(cv, "move_aside", held), \
+                mock.patch.object(an, "write_failure", side_effect=PermissionError):
+            failed, logs, _ = self.step(row, force=True)
+            self.assertEqual((failed["analyse"], sorted(os.listdir(folder))), (1, before), logs)
+            _, logs, _ = self.step(self.image(2, status="FAILED_VERIFICATION"))
+            self.assertEqual(sorted(os.listdir(folder)), before)
+            for f in ("x__analysis.json", "x__ch00_intensity.pdf", "x__analysis_ALL.pdf"):       # each is named
+                self.assertTrue([x for x in logs if f"/x: {f} is not a current output" in x], (f, logs))
+        failed, logs, pdfs = self.step(self.image(2))
+        self.assertEqual((failed["analyse"], pdfs.status), (0, "up-to-date"), logs)
+        self.assertEqual(self.table("index").series.unique().tolist(), ["x"])
+
+    def table(self, name):
+        return pd.read_csv(os.path.join(self.wd, "reports", f"{name}.csv".replace("index", "analysis_index")))
+
+    def test_the_tables_after_a_run_that_was_stopped(self):
+        """The tables are written after the last series: the rows of those before the stop come from their records."""
+        x = self.image(3)
+        self.step(x)
+        x = self.image(2, um=0.5)                                            # one channel fewer, another scale bar
+        y = ta.row_for(self.tmp, "y", chans=json.loads(x["channels"]))
+        ta.write_ome(y["out_tif"], np.ones((2, 32, 48), np.uint16), "CYX", PhysicalSizeX=0.5, PhysicalSizeY=0.5)
+        with open(cv.record_path(y), "w", encoding="utf8") as fh:
+            json.dump(dict(status="ok", plane_sha256=["a", "b"], channels=json.loads(y["channels"])), fh)
+        real, seen = an.analyse_series, []
+
+        def analyse(row, *args, **kw):
+            seen.append(row["out_base"])
+            if row["out_base"] == "y" and len(seen) == 2:
+                raise KeyboardInterrupt
+            return real(row, *args, **kw)
+
+        def run():
+            core.write_catalog(self.wd, [x, y])
+            logs = []
+            cli.run_steps(core.ns(), self.cfg, self.wd, ["analyse"], ta.VERSIONS,
+                          lambda *a, at=None: logs.append(" ".join(map(str, a))))
+            return logs
+        with mock.patch.object(an, "analyse_series", analyse):
+            with self.assertRaises(KeyboardInterrupt):
+                run()
+            self.assertIn("x__ch02_intensity.pdf", " ".join(self.table("index").file).replace("png", "pdf"))
+            for _ in range(2):                                               # twice: no row is doubled
+                logs = run()
+                self.assertEqual(seen, ["x", "y", "y"], logs)
+                t = self.table("index")
+                self.assertEqual(sorted(t[t.kind == "intensity"].series), ["x", "x", "y", "y"])
+                self.assertEqual([f for f in t.file if not os.path.exists(f) or "ch02" in f], [])
+                with open(os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json"), encoding="utf8") as fh:
+                    bar = {r["scale_bar_um"] for r in json.load(fh)["index"] if r["kind"] == "intensity"}
+                self.assertEqual(set(t[(t.kind == "intensity") & (t.series == "x")].scale_bar_um), bar)
+
+    def test_records_of_1_3_1_hold_no_rows(self):
+        """Their rows in the table stay. Without any, the series is analysed again: its figures would be in no table."""
+        row = self.image(2)
+        self.step(row)
+        path = os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json")
+        with open(path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        for k in ("index", "spectral_missing"):
+            del rec[k]
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        n = len(self.table("index"))
+        _, logs, _ = self.step(row)
+        self.assertIn("ok 0, failed 0, already analysed 1", " ".join(logs))
+        self.assertEqual(len(self.table("index")), n)
+        self.table("index").iloc[:0].to_csv(os.path.join(self.wd, "reports", "analysis_index.csv"), index=False)
+        _, logs, _ = self.step(row)
+        self.assertIn("ok 1, failed 0, already analysed 0", " ".join(logs))
+        self.assertTrue([x for x in logs if "does not hold the rows of its figures" in x], logs)
+        self.assertEqual(len(self.table("index")), n)
+
+    def test_a_figure_that_is_gone_is_made_again(self):
+        row = self.image(2)
+        self.step(row)
+        lost = os.path.join(self.tmp, FOLDER, "analysis", "x__ch01_intensity.png")
+        self.assertIn(lost, self.table("index").file.tolist())
+        for gone in (lost, lost[:-4] + ".pdf"):                              # the combined PDF is made of the PDFs
+            os.remove(gone)
+            failed, _, pdfs = self.step(row, combine=True)
+            self.assertEqual((failed["combine"], pdfs.status), (1, "not-verified"))
+            self.assertIn(f"ANALYSIS_FILES_MISSING ({os.path.basename(gone)}), run the step analyse", pdfs.detail)
+            _, logs, pdfs = self.step(row)
+            self.assertIn("ok 1, failed 0, already analysed 0", " ".join(logs))
+            self.assertTrue(os.path.exists(gone))
+            self.assertIn("x__ch01_intensity.pdf", pdfs.inputs)
+
+    def test_a_record_is_never_left_in_part(self):
+        """`qa_full_run` ended in a traceback on a record that a stop had cut short."""
+        class Stop:
+            def __str__(self):
+                raise KeyboardInterrupt
+        path = os.path.join(self.tmp, "x__analysis.json")
+        with self.assertRaises(KeyboardInterrupt):
+            an.write_json(dict(status="ok", outputs=["y" * 100], rest=Stop()), path)
+        self.assertEqual([f for f in os.listdir(self.tmp) if "x__" in f], [])
+
     def test_only_what_analyse_makes_is_a_product(self):
         """Every kind that the steps write, read from their source; a file that somebody named flim_... is not one."""
         kinds = {"ch00_intensity", "ch12_intensity", "intensity_stats", "z_profile", "t_profile", "rgb_histogram",
@@ -622,6 +881,180 @@ class TestEarlierFigures(unittest.TestCase):
         self.step(self.image(2, status="FAILED_VERIFICATION"))
         self.assertEqual((self.figures("analysis"), self.figures("analysis_ALL")), ([], []))
         self.assertTrue(self.figures("analysis_ALL", "_superseded"))
+
+
+class TestArchiveOf131(unittest.TestCase):
+    """analyse and qa_full_run on what 1.3.1 left: its __analysis.json holds neither the rows of the tables nor the pixel
+    size, and its analysis_index.csv can lack the folder of a series and hold the name 001 as 1."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = os.path.realpath(d.name)
+        self.cfg = ta.base_cfg(self.tmp)
+        self.index = os.path.join(self.cfg["work_dir"], "reports", "analysis_index.csv")
+
+    def image(self, base, folder=FOLDER, um=0.25, um_z=None):
+        """A series as `convert` leaves it; with um_z a stack of 4 planes."""
+        row = ta.row_for(self.tmp, base, folder=folder, path=f"raw/{folder}/{base}.vsi",
+                         chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+        z = {} if um_z is None else dict(PhysicalSizeZ=um_z)
+        data = np.arange((4 if z else 1) * 32 * 48, dtype=np.uint16).reshape(-1, 1, 32, 48)
+        ta.write_ome(row["out_tif"], data if z else data[0], "ZCYX" if z else "CYX", PhysicalSizeX=um, PhysicalSizeY=um, **z)
+        os.makedirs(os.path.dirname(cv.record_path(row)), exist_ok=True)
+        with open(cv.record_path(row), "w", encoding="utf8") as fh:
+            json.dump(dict(status="ok", source=row["path"], source_series=0, plane_sha256=[folder + base],
+                           channels=json.loads(row["channels"]),
+                           physical_size_written={ax: dict(um=u, source="bioformats") for ax, u in zip("xyz", (um, um, um_z))}),
+                      fh)
+        return row
+
+    def step(self, rows, **opts):
+        """(the words of the last line of `analyse`, the rows of analysis_index.csv: text) after the step."""
+        core.write_catalog(self.cfg["work_dir"], rows)
+        logs = []
+        self.failed = cli.run_steps(core.ns(**opts), self.cfg, self.cfg["work_dir"], ["analyse"], ta.VERSIONS,
+                                    lambda *x, at=None: logs.append(" ".join(map(str, x))))
+        self.assertEqual(self.failed["analyse"], 0, logs)
+        said = next(x for x in logs if x.startswith("analyse: ok"))
+        return said.split(";")[0], pd.read_csv(self.index, dtype=str, keep_default_na=False)
+
+    def record(self, row):
+        return os.path.join(self.tmp, row["out_folder"], "analysis", row["out_base"] + "__analysis.json")
+
+    def as_131(self, rows, table=None):
+        """The records and the table as 1.3.1 wrote them (its second run read the names as numbers)."""
+        for row in rows:
+            with open(self.record(row), encoding="utf8") as fh:
+                rec = json.load(fh)
+            for k in ("index", "spectral_missing"):
+                rec.pop(k, None)
+            for k in ("pixel_size_um", "channel_names"):
+                rec["inputs"].pop(k, None)
+            with open(self.record(row), "w", encoding="utf8") as fh:
+                json.dump(rec, fh)
+        t = pd.read_csv(self.index) if table is None else table
+        t.drop(columns="out_folder").to_csv(self.index, index=False)
+
+    def test_a_name_of_digits(self):
+        rows = [self.image("001"), self.image("002")]
+        _, first = self.step(rows)
+        self.as_131(rows)
+        self.assertEqual(sorted(set(pd.read_csv(self.index, dtype=str).series)), ["1", "2"])
+        for _ in range(2):
+            said, t = self.step(rows)
+            self.assertEqual(said, "analyse: ok 0, failed 0, already analysed 2")
+            self.assertEqual(sorted(zip(t.series, t.out_folder, t.file)), sorted(zip(first.series, first.out_folder, first.file)))
+
+    def test_one_name_in_two_folders(self):
+        """The file of a row tells which folder it is of: a new analysis of one keeps the rows of the other."""
+        rows = [self.image("x", "2030_01_01_Ab_one"), self.image("x", "2030_01_02_Ab_two")]
+        _, first = self.step(rows)
+        self.as_131(rows)
+        said, t = self.step(rows, match="Ab_one", force=True)
+        self.assertEqual((said, len(t)), ("analyse: ok 1, failed 0, already analysed 0", len(first)))
+        self.assertEqual(sorted(t.out_folder), sorted(first.out_folder))
+        self.as_131(rows[1:], first[first.out_folder.str.endswith("one")])     # the rows of the second are not there
+        said, t = self.step(rows)
+        self.assertEqual((said, sorted(t.file)), ("analyse: ok 1, failed 0, already analysed 1", sorted(first.file)))
+
+    def test_an_archive_that_was_moved(self):
+        """The rows name the files where they are now, and `qa_full_run` finds them."""
+        row = self.image("x")
+        self.step([row])
+        t = pd.read_csv(self.index)
+        t["file"] = ["\\".join(("Q:", "old place", FOLDER, "analysis", os.path.basename(f))) for f in t.file]
+        self.as_131([row], t)
+        said, t = self.step([row])
+        self.assertEqual(said, "analyse: ok 0, failed 0, already analysed 1")
+        self.assertEqual([f for f in t.file if not os.path.isfile(f)], [])
+
+    def test_another_pixel_size(self):
+        """`convert --force` wrote another one: the side files of the figures hold the one that they show."""
+        row = self.image("x")
+        self.step([row])
+        self.as_131([row])
+        size = os.path.getsize(row["out_tif"])
+        self.assertTrue(an.already_analysed(row, an.settings(self.cfg)))
+        row = self.image("x", um=0.75)
+        self.assertEqual(os.path.getsize(row["out_tif"]), size)                # nothing but the pixel size tells
+        self.assertEqual(an.analysis_status(row, an.settings(self.cfg))[0], an.STATUS_OF_ANOTHER_CONVERSION)
+        said, _ = self.step([row])
+        self.assertEqual(said, "analyse: ok 1, failed 0, already analysed 0")
+
+    def test_another_z_step(self):
+        """It changes the axis of the profile, and no scale bar."""
+        row = self.image("x", um_z=0.3)
+        self.step([row])
+        self.as_131([row])
+        self.assertTrue(an.already_analysed(row, an.settings(self.cfg)))
+        said, _ = self.step([self.image("x", um_z=0.5)])
+        self.assertEqual(said, "analyse: ok 1, failed 0, already analysed 0")
+        t = pd.read_csv(self.record(row).replace("__analysis.json", "__z_profile.csv"))
+        self.assertEqual([round(v, 9) for v in t.z_um], [0.0, 0.5, 1.0, 1.5])
+
+    def test_a_series_that_is_not_converted_any_more(self):
+        """Its rows stay its own: they were given to the series of that name in the other folder, or of a name that reads
+        as the same number."""
+        one, two, digits, other = (self.image("001", "2030_01_01_Ab_one"), self.image("001", "2030_01_02_Ab_two"),
+                                   self.image("1", "2030_01_01_Ab_one"), self.image("x"))
+        _, first = self.step([one, two, digits, other])
+        where = sorted(zip(first.series, first.file))
+        self.as_131([one, two, digits, other], first)
+        for row in (two, digits):
+            row["action"] = "skip:excluded"
+        for match in (None, "^x$"):
+            said, t = self.step([one, two, digits, other], match_base=match)
+            self.assertIn("ok 0, failed 0", said)
+            self.assertEqual(sorted(zip(t.series, t.file)), where)
+            for folder, file in zip(t.out_folder, t.file):
+                self.assertIn(folder, file)
+
+    def test_a_name_that_only_python_reads_as_a_number(self):
+        rows = nm.SeriesOfRows({("f", "1_2"), ("f", "x")})
+        self.assertEqual((rows("12", "f"), rows("1_2", "")), ({("f", "12")}, {("f", "1_2")}))
+
+    def test_rows_without_a_file_and_a_folder(self):
+        """png_skipped.csv and qa_combined_pdfs.csv of 1.3.1: a run for one of two folders with the name keeps the row, which
+        can be that of the other."""
+        rows = [self.image("x", "2030_01_01_Ab_one"), self.image("x", "2030_01_02_Ab_two")]
+        for row in rows:
+            row["out_png_dir"] = os.path.join(self.tmp, row["out_folder"], "png")
+        wd = self.cfg["work_dir"]
+        skipped, combined = os.path.join(wd, "png_skipped.csv"), os.path.join(wd, "reports", "qa_combined_pdfs.csv")
+        self.step(rows)
+        pd.DataFrame([dict(base="x", variant="merge_all", reason="old")]).to_csv(skipped, index=False)
+        pd.DataFrame([dict(item="x", status="not-verified", detail="old", combined_pdf="")]).to_csv(combined, index=False)
+        cfg = dict(self.cfg, render=dg.render_cfg()["render"])
+        for opts, left in ((dict(match="Ab_one"), 1), ({}, 0)):
+            cli.run_steps(core.ns(**opts), cfg, wd, ["render", "analyse"], ta.VERSIONS, lambda *x, at=None: None)
+            for path, column in ((skipped, "reason"), (combined, "detail")):
+                self.assertEqual(int((pd.read_csv(path)[column] == "old").sum()), left, path)
+
+    def test_the_fields_that_are_missing_are_listed_once(self):
+        """The rows of the figures are gone from their table, those of spectral_missing.csv are not."""
+        row = self.image("x")
+        self.step([row])
+        path = os.path.join(os.path.dirname(self.index), "spectral_missing.csv")
+        first = pd.read_csv(path)
+        self.assertTrue(len(first))
+        self.as_131([row], pd.read_csv(self.index).iloc[:0])
+        said, _ = self.step([row])
+        self.assertEqual(said, "analyse: ok 1, failed 0, already analysed 0")
+        self.assertEqual(len(pd.read_csv(path)), len(first))
+
+    def test_rows_of_an_earlier_image(self):
+        """`analyse` was stopped before it wrote the table: the record is that of the new image, the rows are not."""
+        self.step([self.image("x")])
+        old = pd.read_csv(self.index)
+        row = self.image("x", um=0.75)
+        _, new = self.step([row])
+        bars = new[new.kind == "intensity"].scale_bar_um.tolist()
+        self.assertNotEqual([float(b) for b in bars], old[old.kind == "intensity"].scale_bar_um.tolist())
+        self.as_131([row], old)
+        said, t = self.step([row])
+        self.assertEqual(said, "analyse: ok 1, failed 0, already analysed 0")
+        self.assertEqual(t[t.kind == "intensity"].scale_bar_um.tolist(), bars)
 
 
 class TestCombinedOfTwoFolders(unittest.TestCase):

@@ -79,6 +79,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import datetime as dt
+import math
 import re
 from zoneinfo import ZoneInfo
 
@@ -258,6 +259,42 @@ def owner_of(name: str, bases) -> str | None:
     the series X__DECON is never taken for one of the series X. None when none fits."""
     hits = [b for b in bases if name.startswith(str(b) + "__")]
     return max(hits, key=len) if hits else None
+
+
+def _as_number(text):
+    """A cell as a table reader takes it when it looks for numbers ("001" and "1" are both 1.0); any other text as it is,
+    also what only Python takes for a number ("1_2")."""
+    if not re.fullmatch(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*", text, re.ASCII):
+        return text
+    v = float(text)
+    return v if math.isfinite(v) else text
+
+
+class SeriesOfRows:
+    """Which series a row of a table of an earlier run is of. A series is its output folder and its base name, because two
+    folders can hold the same name. Up to 1.3.1 some tables had no column out_folder, and a second run wrote a name of
+    digits as the number that it reads as (001 became 1). known: the (output folder, base name) of the catalogue."""
+
+    def __init__(self, known):
+        self._by_name = {}
+        for k in sorted({(str(f), str(b)) for f, b in known}):
+            self._by_name.setdefault(_as_number(k[1]), []).append(k)
+
+    def __call__(self, name, folder="", path="") -> set:
+        """The series that a row with these cells can be of: one, where its folder, its file (path) or a name that only one
+        folder holds tells; several, where nothing does. The row's own cells when the catalogue has no such name, or when
+        its file is in the folder, or has the name, of a series that the catalogue does not have any more."""
+        name, folder = str(name), folder if isinstance(folder, str) else ""
+        hits = [k for k in self._by_name.get(_as_number(name), ())
+                if not folder or _as_number(k[0]) == _as_number(folder)]
+        if isinstance(path, str) and path:                  # <output_root>/<output folder>/<png or analysis>/<base>__...
+            where, _, file = ("/" + path.replace("\\", "/")).rpartition("/")
+            hits = [k for k in hits if file.startswith(k[1] + "__")]
+            ends = {k: (where + "/").rfind("/" + k[0].replace("\\", "/") + "/") + len(k[0])
+                    for k in hits if "/" + k[0].replace("\\", "/") + "/" in where + "/"}
+            last = max(((end, len(k[0])) for k, end in ends.items()), default=None)
+            hits = [k for k, end in ends.items() if (end, len(k[0])) == last]
+        return set([k for k in hits if k[1] == name] or hits) or {(folder, name)}
 
 
 def files_by_base(folder: str, bases, ext: str) -> dict:

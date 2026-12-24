@@ -34,9 +34,11 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
+import tifffile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lmproc import catalog as cat  # noqa: E402
+from lmproc import convert as cv  # noqa: E402
 from lmproc import verify as V  # noqa: E402
 import test_everyday_fixes as te  # noqa: E402
 
@@ -423,33 +425,283 @@ class SecondDecodeIms(unittest.TestCase):
         self.assertEqual((rec["status"], rec["planes_not_recorded"]), ("identical", 15), rec)            # both warnings
         self.assertRegex(rec["warning"], "^15 of the 45 planes were never recorded.*Also, .* blocks of the image are not stored")
 
-    def test_the_pixel_size_of_a_smaller_resolution_level(self):
-        """Bio-Formats 8.0.0 gives every level the pixel size of the full image when the file states the spacing of the
-        recording: the catalogue takes that of the level from the extent of the image, and `convert` compares."""
-        write_ims(self.path, self.data)
+
+@unittest.skipIf(h5py is None, "h5py is not installed")
+class PixelSizeOfAnIms(unittest.TestCase):
+    """The pixel size of every series of an .ims against the length of the image that the file states. Bio-Formats 8.0.0
+    can give it the size of another level or another image of the file, and does not look at the unit."""
+
+    FULL = (0.4, 0.4, 0.5)                                         # of an image of 7 x 6 x 5 pixels (X, Y, Z)
+    LEVEL = (2.8 / 3, 0.8, 1.25)                                   # and of its smaller level of 3 x 3 x 2
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "x.ims")
+        write_ims(self.path, np.ones((2, 3, 5, 6, 7), dtype=np.uint16))
+        self.state(((-1, 1.8), (0, 2.4), (10, 12.5)))
+
+    def state(self, corners=(), unit=None):
         with h5py.File(self.path, "r+") as f:
-            for i, (lo, hi) in enumerate(((-1, 1.8), (0, 2.4), (10, 12.5))):                          # 0.4, 0.4 and 0.5 um
-                f["DataSetInfo/Image"].attrs[f"ExtMin{i}"] = text_attr(lo)
-                f["DataSetInfo/Image"].attrs[f"ExtMax{i}"] = text_attr(hi)
+            a = f["DataSetInfo/Image"].attrs
+            for i, (lo, hi) in enumerate(corners):
+                a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text_attr(lo), text_attr(hi)
+            if unit is not None:
+                a["Unit"] = np.frombuffer(unit, "S1") if unit else np.array([b""], "S1")
 
-        def series(s, z, y, x, um):
-            return dict(info_of(z, 3, 2, y, x, series=s), name=f"x.ims Resolution Level {s + 1}", is_rgb=False, ome_channel_names=[None] * 3,
-                        **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+    def checks(self, full=FULL, level=LEVEL, planes=(5, 2)):
+        """The outcome of the check of both series, when Bio-Formats gives them these sizes (X, Y, Z in um)."""
+        infos = [dict(info_of(z, 3, 2, y, x, series=s), name=f"x.ims Resolution Level {s + 1}", is_rgb=False,
+                      ome_channel_names=[None] * 3, **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)})
+                 for s, (z, y, x, um) in enumerate(((planes[0], 6, 7, full), (planes[1], 3, 3, level)))]
+        row = pd.Series(dict(path=self.path, ext=".ims", name="x.ims"))
+        with mock.patch.object(cat, "Source", te.fake_source(infos)):
+            rows, _ = cat.probe_file(row, {})
+        return [V.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".ims") for r in rows]
 
-        def outcomes(um):
-            row = pd.Series(dict(path=self.path, ext=".ims", name="x.ims"))
-            with mock.patch.object(cat, "Source", te.fake_source([series(0, 5, 6, 7, (0.4, 0.4, 0.5)), series(1, 2, 3, 3, um)])):
-                rows, _ = cat.probe_file(row, {})
-            return [V.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".ims") for r in rows]
-        first, level = outcomes((0.4, 0.4, 0.5))
-        self.assertEqual((first["outcome"], level["outcome"]), ("not_checked", "mismatch"))
+    def outcomes(self, *a, **k):
+        return tuple(c["outcome"] for c in self.checks(*a, **k))
+
+    def test_a_smaller_level_with_the_size_of_the_full_image(self):
+        self.assertEqual(self.outcomes(), ("ok", "ok"))
+        full, level = self.checks(level=self.FULL)
+        self.assertEqual((full["outcome"], level["outcome"]), ("ok", "mismatch"))
         self.assertEqual({ax: (a["outcome"], round(a["vendor_um"], 4)) for ax, a in level["axes"].items()},
                          {"x": ("mismatch", 0.9333), "y": ("mismatch", 0.8), "z": ("mismatch", 1.25)})
-        self.assertEqual(outcomes((2.8 / 3, 0.8, 1.25))[1]["outcome"], "ok")
-        with h5py.File(self.path, "r+") as f:
-            f["DataSetInfo/Image"].attrs["Unit"] = text_attr("mm")
-        self.assertEqual(outcomes((0.4, 0.4, 0.5))[1]["outcome"], "not_checked")                   # another unit: not guessed
-        self.assertEqual(cat.ims_extent(os.path.join(self.tmp.name, "none.ims")), {})
+
+    def test_the_image_itself_with_the_size_of_another_image(self):
+        self.assertEqual(self.outcomes(full=(0.8, 0.8, 0.5)), ("mismatch", "ok"))
+        self.assertEqual(self.outcomes(full=(0.43, 0.43, 0.5)), ("mismatch", "ok"))                    # 7.5 % too large
+        self.assertEqual(self.outcomes(full=(0.402, 0.399, 0.5)), ("ok", "ok"))
+
+    def test_a_mirrored_axis_is_compared_too(self):
+        self.state(((1.8, -1), (0, 2.4), (10, 12.5)))
+        self.assertEqual(self.outcomes(), ("ok", "ok"))
+        self.assertEqual(self.outcomes(level=self.FULL), ("ok", "mismatch"))
+
+    def test_the_unit_is_read(self):
+        for unit in (b"", b"um", "\u00b5m".encode("utf8"), "\u00b5m".encode("latin-1"), "\u03bcm".encode("utf8"),
+                     b"Micrometers"):
+            self.state(unit=unit)
+            self.assertEqual(self.outcomes(), ("ok", "ok"), unit)
+            self.assertEqual(self.outcomes(level=self.FULL), ("ok", "mismatch"), unit)
+        for unit, um in ((b"nm", 1e-3), (b"mm", 1e3), (b"m", 1e6), (b"nanometers", 1e-3), (b"Millimetres", 1e3),
+                         (b"cm", 1e4), (b"meters", 1e6)):
+            self.state(unit=unit)
+            full, _ = self.checks()                                # Bio-Formats takes the numbers for um
+            self.assertEqual(full["outcome"], "mismatch", unit)
+            self.assertAlmostEqual(full["axes"]["x"]["vendor_um"] / um, 0.4)
+            sizes = [tuple(v * um for v in size) for size in (self.FULL, self.LEVEL)]
+            self.assertEqual(self.outcomes(*sizes), ("ok", "ok"), unit)
+
+    def test_the_thickness_of_a_single_plane(self):
+        """In um it is what Bio-Formats gives and is not compared; in another unit it is wrong by that unit."""
+        self.assertEqual(self.checks(planes=(1, 1))[0]["axes"]["z"]["reason"], "a single plane")
+        self.state(unit=b"nm")
+        z = self.checks(planes=(1, 1))[0]["axes"]["z"]
+        self.assertEqual((z["outcome"], round(z["vendor_um"], 9)), ("mismatch", 0.0025))
+
+    def test_a_unit_that_is_no_length(self):
+        """The file says that its image is not calibrated: no size is compared, and lmproc.bf takes out the number that
+        Bio-Formats gives as micrometres."""
+        from lmproc.bf import Source
+        for unit in (b"Pixel", b"voxels", b"?"):
+            self.state(unit=unit)
+            full, level = self.checks(full=(None,) * 3, level=(None,) * 3)
+            self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "not_checked"), unit)
+            self.assertIn("no unit of length that ImProc knows", full["axes"]["x"]["reason"])
+            src = Source.__new__(Source)
+            src.path, src.meta = self.path, mock.Mock(**{"getImageCount.return_value": 2})
+            self.assertIn(unit.decode(), src._remove_pixel_size())
+            self.assertEqual([c for c in src.meta.mock_calls if c != mock.call.getImageCount()],
+                             [getattr(mock.call, f"setPixelsPhysicalSize{ax}")(None, s) for s in range(2) for ax in "XYZ"])
+        self.state(unit=b"nm")
+        src.meta = mock.Mock(**{"getImageCount.return_value": 2})
+        self.assertEqual((src._remove_pixel_size(), src.meta.mock_calls), ("", []))
+
+    def test_without_a_length_in_the_file_the_full_image_is_the_measure(self):
+        with mock.patch.object(V, "_open_ims", side_effect=ImportError("h5py is not installed")):
+            self.assertIn("h5py is not installed", V.ims_extent(self.path)["reason"])
+            full, level = self.checks(level=self.FULL)
+            self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "mismatch"))
+            self.assertIn("h5py is not installed", full["axes"]["x"]["reason"])
+            self.assertIn("series 0", level["vendor_source"])
+            self.assertEqual(self.outcomes(), ("not_checked", "ok"))
+        self.state((("", ""), (0, 2.4), (0, "nan")))                                       # one axis is stated
+        full, level = self.checks(level=self.FULL)
+        self.assertEqual([full["axes"][ax]["outcome"] for ax in "xyz"], ["not_checked", "ok", "not_checked"])
+        self.assertEqual([level["axes"][ax]["outcome"] for ax in "xyz"], ["mismatch"] * 3)
+        self.assertIn("reason", V.ims_extent(os.path.join(self.tmp.name, "none.ims")))
+
+    def test_a_length_between_the_centres_of_the_first_and_last_pixel(self):
+        """Two planes 1 um apart can have a stated length of 1 um; Bio-Formats is then right with 1 um."""
+        self.state(((0, 2.8), (0, 2.4), (0, 1)))
+        full, _ = self.checks(full=(0.4, 0.4, 1.0), planes=(2, 2))
+        self.assertEqual((full["outcome"], full["axes"]["z"]["vendor_um"]), ("ok", 1.0))
+        self.assertIn("centres", full["convention"])
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 2.0), planes=(2, 2))[0], "mismatch")
+
+    def test_the_axis_that_fails_is_named(self):
+        """A level of which only the distance of the planes is wrong: the reason in the record and the columns say so."""
+        from lmproc.convert import failure_reason
+        from lmproc.report import _pixel_size_check_columns
+        check = self.checks(level=(*self.LEVEL[:2], 0.5))[1]
+        self.assertEqual([check["axes"][ax]["outcome"] for ax in "xyz"], ["ok", "ok", "mismatch"])
+        said = failure_reason({"pixel_size_check": dict(check, refused=True)})
+        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1\.25 um \(Imaris")
+        self.assertNotIn("X:", said)
+        row = _pixel_size_check_columns(check)
+        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.25))
+        self.assertEqual(row["pixel_size_z_relative_difference"], check["axes"]["z"]["relative_difference"])
+        self.assertEqual(list(_pixel_size_check_columns(None)), list(row))
+
+    def test_a_replaced_size_is_expected_in_the_unit_in_which_it_is_written(self):
+        """convert.on_pixel_size_mismatch: vendor writes um. Bio-Formats gives a length in metres, taken for um, in nm, and
+        this unit was expected: no setting converted such a file with its right size."""
+        from lmproc.convert import failure_reason
+        facts = {"dimension_order": "XYZCT", "significant_bits": 16, "time_increment_s": None,
+                 "units": {"x": "nm", "y": "nm", "z": "\u00b5m", "t": None}}
+        written = {"x": {"um": 0.065, "source": "vendor_on_mismatch"}, "y": {"um": 0.065, "source": "vendor"},
+                   "z": {"um": 1.0, "source": "bioformats"}}
+        want = V.expected_pixel_facts(facts, written)
+        self.assertEqual(want["units"], {"x": "\u00b5m", "y": "\u00b5m", "z": "\u00b5m", "t": None})
+        self.assertEqual(V.expected_pixel_facts(facts, {"x": {"um": 0.065, "source": "bioformats"}})["units"]["x"], "nm")
+        rec, ok = V.compare_pixel_facts(want, facts)                         # a unit that differs is named in the reason
+        self.assertFalse(ok)
+        said = failure_reason({"checks": {"pixel_facts": rec}})
+        self.assertIn("unit of the pixel size X: \u00b5m expected, tifffile reads nm", said)
+        self.assertNotIn("size Z", said)
+
+    def test_the_command_verify_expects_the_size_that_the_file_states(self):
+        """`lmproc verify` called an OME-TIFF with the wrong size of Bio-Formats verified, and the right one not."""
+        from lmproc import verify_cli as VC
+        first = dict(info_of(5, 3, 2, 6, 7), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
+        level = dict(info_of(2, 3, 2, 3, 3, series=1), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
+        src = mock.Mock(**{"series_info.return_value": first})
+        sizes, check, rows = VC.expected_pixel_sizes(self.path, src, first)
+        self.assertEqual((check["outcome"], rows, {v["source"] for v in sizes.values()}), ("ok", [], {"bioformats"}))
+        sizes, check, rows = VC.expected_pixel_sizes(self.path, src, level)
+        self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.9333, "y": 0.8, "z": 1.25})
+        self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
+        self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
+        sizes, check, rows = VC.expected_pixel_sizes("x.czi", src, level)              # any other format: Bio-Formats
+        self.assertEqual(([v["um"] for v in sizes.values()], check, rows), (list(self.FULL), None, []))
+
+
+@unittest.skipIf(h5py is None, "h5py is not installed")
+class ConvertAnIms(unittest.TestCase):
+    """The steps catalog, convert, render and report on small .ims files, with Bio-Formats: a pixel size of 0.1 um in the
+    unit nm, which Bio-Formats 8.0.0 takes for 100 um, and an image without a calibration (unit Pixel)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_core_failure_reporting as core
+        why = core.java_missing()
+        if why:
+            raise unittest.SkipTest(why)
+        from lmproc.bf import start_jvm
+        start_jvm()
+
+    def run_steps(self, units, policy="refuse", without=()):
+        """Convert one file per unit; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
+        import test_analysis as ta
+        import test_core_failure_reporting as core
+        from lmproc import cli
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = os.path.realpath(d.name)
+        src, out = os.path.join(tmp, "src", "2030_01_01_test"), os.path.join(tmp, "out")
+        os.makedirs(src)
+        os.makedirs(os.path.join(tmp, "cfg"))
+        for unit, per_px in units.items():
+            path = os.path.join(src, unit + ".ims")
+            write_ims(path, np.arange(3 * 32 * 40, dtype=np.uint16).reshape(1, 1, 3, 32, 40), extra_level=False)
+            with h5py.File(path, "r+") as f:
+                for k, v in dict(ImarisDataSet="ImarisDataSet", DataSetDirectoryName="DataSet",
+                                 DataSetInfoDirectoryName="DataSetInfo").items():
+                    f.attrs[k] = text_attr(v)
+                f.attrs["NumberOfDataSets"] = np.uint32([1])
+                img = f["DataSetInfo/Image"].attrs
+                img["Unit"] = text_attr(unit)
+                for i, n in enumerate((40, 32, 3)):
+                    img[f"ExtMin{i}"], img[f"ExtMax{i}"] = text_attr("0"), text_attr(f"{n * per_px:g}")
+                ch = f.create_group("DataSetInfo/Channel 0").attrs
+                ch["Name"], ch["Color"] = text_attr("GFP"), text_attr("0.000 1.000 0.000")
+                t = f.create_group("DataSetInfo/TimeInfo").attrs
+                for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
+                    t[k] = text_attr(v)
+        cfg = ta.base_cfg(out)
+        cfg.update(sources=[os.path.join(tmp, "src")], config_dir=os.path.join(tmp, "cfg"))
+        cfg["convert"]["on_pixel_size_mismatch"], cfg["undated"]["action"] = policy, "convert"
+
+        def again(*steps, without=(), **opts):
+            logs = []
+            with mock.patch.dict(sys.modules, dict.fromkeys(without)):       # these cannot be imported
+                failed = cli.run_steps(core.ns(**opts), cfg, cfg["work_dir"], list(steps), core.VERSIONS,
+                                       lambda *x, at=None: logs.append(" ".join(map(str, x))))
+            return failed, logs
+        self.again = again
+        failed, logs = again("catalog", "convert", "render", "report", without=without)
+        records, xml = {}, {}
+        for unit in units:
+            hit = [os.path.join(r, f) for r, _, fs in os.walk(out) for f in fs if f.startswith(unit) and "_superseded" not in r]
+            with open(next(f for f in hit if f.endswith(".conversion.json")), encoding="utf8") as fh:
+                records[unit] = json.load(fh)
+            with tifffile.TiffFile(next(f for f in hit if f.endswith(".ome.tif"))) as tf:
+                xml[unit] = tf.ome_metadata
+        t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"))
+        self.bars = pd.read_csv(os.path.join(cfg["work_dir"], "scale_bars.csv"))
+        return failed, logs, records, t.set_index("image"), xml
+
+    def test_what_a_run_writes_and_says(self):
+        failed, logs, rec, table, xml = self.run_steps({"nm": 100, "Pixel": 1, "um": 0.1})
+        self.assertEqual(failed["convert"], 1, logs)
+        self.assertEqual({u: r["status"] for u, r in rec.items()}, {"nm": "FAILED_VERIFICATION", "Pixel": "ok", "um": "ok"})
+        why = "pixel size X: Bio-Formats 100"                                # in the log, the record and the table
+        self.assertTrue([x for x in logs if x.startswith("FAIL") and why in x], logs)
+        self.assertIn(why, rec["nm"]["reason"])
+        self.assertIn(why, table.status_reason["nm"])
+        self.assertNotIn("PhysicalSizeX", xml["Pixel"])                      # no size and no scale bar
+        self.assertIn("Pixels.PhysicalSize(removed)", json.dumps(rec["Pixel"]))
+        self.assertIn('PhysicalSizeX="0.1"', xml["um"])
+        self.assertEqual(set(self.bars.base), {"um"})
+
+    def test_the_size_of_the_file_is_written_when_it_is_asked_for(self):
+        failed, logs, rec, _, xml = self.run_steps({"nm": 100}, policy="vendor")
+        self.assertEqual((failed["convert"], rec["nm"]["status"]), (0, "ok"), logs)
+        self.assertIn('PhysicalSizeX="0.1"', xml["nm"])
+        self.assertEqual(set(self.bars.physical_size_x_um), {0.1})
+
+    def test_without_h5py_a_warning_says_what_is_not_checked(self):
+        """It goes by the records: what it says to do helps, and no part of it does not help without a word."""
+        def warned(logs):
+            hits = [x for x in logs if x.startswith("WARNING convert: ")]
+            for x in hits:
+                self.assertIn("2 .ims file(s) are ok without the second decode or the check of the pixel size", x)
+                self.assertIn('--steps catalog,convert --match "[.]ims$" --force', x)
+            return len(hits)
+        _, logs, rec, _, _ = self.run_steps({"nm": 100, "um": 0.1}, without=["h5py"])
+        self.assertEqual((warned(logs), rec["nm"]["status"]), (1, "ok"), logs)
+        self.assertEqual(warned(self.again("convert")[1]), 1)                # done, and still not checked
+        failed, logs = self.again("convert", force=True)                     # the catalogue holds no length
+        self.assertEqual((failed["convert"], warned(logs)), (0, 1), logs)
+        failed, logs = self.again("catalog", "convert", force=True)
+        self.assertEqual((failed["convert"], warned(logs)), (1, 0), logs)    # nm is refused, um is right
+        self.assertEqual(warned(self.again("convert", without=["h5py"], match_base="^um$")[1]), 0)
+
+    def test_a_record_of_1_3_1_was_not_checked(self):
+        rec = dict(status="ok", source="a.ims", source_series=0, verification=dict(
+            second_decoder=dict(status="not compared", reason="no second decoder for .ims"),
+            pixel_size_check=dict(vendor_source=None, axes=dict(x=dict(outcome="not_checked", reason="no vendor value")))))
+        with tempfile.TemporaryDirectory() as tmp:
+            row = dict(path="a.ims", series=0, out_base="a", out_tif=os.path.join(tmp, "tif", "a.ome.tif"))
+            os.makedirs(os.path.dirname(cv.record_path(row)))
+            checked = dict(vendor_source="Imaris", axes={"z": dict(outcome="not_checked", reason="a single plane")})
+            for change, says in (({}, True), (dict(status="FAILED_VERIFICATION"), False),
+                                 (dict(verification=dict(pixel_size_check=checked)), False)):
+                with open(cv.record_path(row), "w", encoding="utf8") as fh:
+                    json.dump({**rec, **change}, fh)
+                self.assertEqual(cv.ims_not_compared(row), says, change)
 
 
 class SecondDecodeImsWithoutAFile(unittest.TestCase):

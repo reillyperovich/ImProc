@@ -235,8 +235,10 @@ python <clone>\tools\check_install.py --repo <clone>
 
 It prints PASS or FAIL per check, or SKIP for an arm of the quick start that the installation cannot run (LmProc
 where no Java runtime and no Bio-Formats jar are found, as after a pip installation), and exits 0 when every check
-passed. The continuous integration of the
-repository runs it on a new installation of the wheel for every pull request.
+passed. Git for Windows gives the text files of a clone CRLF line ends unless `core.autocrlf` is changed; the release has LF.
+After 1.3.1 the script takes them as LF and says so. Up to 1.3.1 it printed FAIL for the seven templates of such a clone,
+although the installation was right; make the clone with `git clone -c core.autocrlf=false` for these versions. The
+continuous integration of the repository runs it on a new installation of the wheel for every pull request.
 
 ## Linux and Slurm clusters
 
