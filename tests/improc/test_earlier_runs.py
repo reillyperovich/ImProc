@@ -305,13 +305,20 @@ class TestVerifyCountsThem(Case):
         code, said = self.verify()
         self.assertEqual((code, "NOT CHECKED" in said), (0, False), said)
 
-    def test_a_folder_without_a_manifest_of_its_own(self):
-        """Files beside the output folders are not those of a run: only folders that hold a manifest are looked at."""
+    def test_the_first_conversion_was_stopped(self):
+        """The output folder has no manifest yet, only the work folder inside it, from `catalog`: the images are counted."""
+        self.run_of({"_pipeline/a.csv": b"a"}, roots=[self.out / "_pipeline"])
+        self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
+        code, said = self.verify()
+        self.assertEqual(code, 0, said)
+        self.assertIn(f"NOT CHECKED: 2 file(s) that no manifest lists: {RECORD}, {IMAGE} (made by", said)
+
+    def test_a_folder_of_earlier_runs(self):
+        """`_superseded/` itself was asked for: its manifests list the files of the folder above it."""
         self.run_of({"t.csv": b"t"})
-        (self.dir / "notes.txt").write_bytes(b"n")
-        self.write(self.out, {"extra.txt": b"e"})
-        said = self.verify(self.dir)[1]
-        self.assertIn("NOT CHECKED: 1 file(s) that no manifest lists: out/extra.txt (made by", said)
+        self.run_of({"u.csv": b"u"})
+        self.write(self.out, {"_superseded/20300101T000000Z/t.csv": b"t"})
+        self.assertNotIn("NOT CHECKED", self.verify(self.out / "_superseded")[1])
 
 
 class TestSavez(Case):

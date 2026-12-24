@@ -284,8 +284,8 @@ manifest _superseded/20300101T101500Z_1a2b3c__improc_manifest.json: 12 of 14 fil
 verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 12 file(s) checked against an earlier run's manifest; 1 superseded manifest(s) not checked (--include-superseded): DIFFERENCES FOUND
 ```
 
-Files that no manifest lists cannot be checked. Given a folder, the command counts those in the output folders of the
-manifests (after 1.3.1), before the last line, and names the first three. They were made by a run that was stopped, or put
+Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (after 1.3.1), before the
+last line, and names the first three. They were made by a run that was stopped, or put
 there by somebody. This does not change the exit code. Files in `_superseded/` and `_staging/`, temporary files and the files
 that Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
 

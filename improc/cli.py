@@ -469,9 +469,9 @@ def verify(args) -> int:
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
-        alone = pv.files_in_no_manifest(find_manifests(target, True)[0])
+        alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0])
         if alone:
-            names = [f.relative_to(target).as_posix() if f.is_relative_to(target) else f.name for f in alone[:3]]
+            names = [f.relative_to(target).as_posix() for f in alone[:3]]
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped, or put there by somebody; "
                   "the same run again, to its end, lists the files of the stopped one)")

@@ -1130,23 +1130,19 @@ def manifests_below(folder) -> list[Path]:
     return sorted(found)
 
 
-def files_in_no_manifest(manifests) -> list[Path]:
-    """The files in the output folders of these manifests (manifest_base) that none of them lists: what a run made that was
-    stopped, or what somebody put there. Not looked at: manifests, `_superseded/`, `_staging/` and temporary files, which
-    no manifest lists, and the files that Windows and macOS put into a folder to show it."""
+def files_in_no_manifest(folder, manifests) -> list[Path]:
+    """The files below `folder` that none of these manifests lists: what a run made that was stopped, or what somebody put
+    there. Not looked at: manifests, `_superseded/`, `_staging/` and temporary files, which no manifest lists, and the files
+    that Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
-    listed, bases = set(), {}
-    for m in manifests:
-        base = manifest_base(m)
-        bases[key(base)] = base
-        listed.update(key(os.path.join(base, e["path"])) for e in manifest_entries(m)[1])
-    out, seen, todo = [], set(), sorted(map(os.fspath, bases.values()))
+    listed = {key(os.path.join(manifest_base(m), e["path"])) for m in manifests for e in manifest_entries(m)[1]}
+    inside = os.path.join(key(folder), "")
+    if any(not os.path.join(key(manifest_base(m)), "").startswith(inside) for m in manifests):
+        return []
+    out, todo = [], [os.fspath(folder)]
     while todo:
         here = todo.pop()
-        if key(here) in seen:                     # a folder that lies in another one of them
-            continue
-        seen.add(key(here))
         with contextlib.suppress(OSError), os.scandir(long_path(here)) as entries:
             for e in entries:
                 p = os.path.join(here, e.name)
