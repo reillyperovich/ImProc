@@ -516,7 +516,8 @@ item that is not in table 04 (before: a `KeyError`). The message says what to do
 
 An option of `python -m lmproc.qc` that is not written in full, such as `--q` for `--qc`, or `--out` for the `--out-dir` of
 `flim-flags`, ends the command with exit code 2, before the step starts. Up to 1.3.1 a step with a shortened option for a
-folder ran without a run manifest and did not say so (known issue 85).
+folder, such as `--q`, ran without a run manifest and did not say so (known issue 85); only `--out` of `flim-flags` had one.
+A command that is refused still writes the manifest of a run that was stopped in the same folder before.
 
 **What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
 run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series

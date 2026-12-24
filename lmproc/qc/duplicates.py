@@ -183,13 +183,13 @@ def without_empty_rows(t: pd.DataFrame) -> pd.DataFrame:
 
 def same_cell(a: str, b: str, number: bool) -> bool:
     """Whether the cell `a` of table 04 says the same as `b`, however a program has written it: TRUE for True, another kind of line
-    break; in a column of numbers 0 for 0.0, a fraction with 15 digits, as spreadsheet programs save it, and a long whole number as
-    a float, as 1.3.1 could write it. Not the other way round: a whole number says more than the float that it is near to."""
+    break; in a column of numbers 0 for 0.0, a fraction with 15 digits, as spreadsheet programs save it, and a long whole number in
+    the very form in which 1.3.1 could write it, as a float. Any other number that is near to this float is another one."""
     if a.replace("\r\n", "\n") == b.replace("\r\n", "\n") or (a.lower() == b.lower() and a.lower() in ("true", "false")):
         return True
     try:
         x, y = (Decimal(c) if number else Decimal("NaN") for c in (a, b))
-        if x != y and set(a.lower()) & set(".e") and float(x) == float(y):
+        if x != y and number and a.lower() == repr(float(y)):
             return True
         return x == y or ((x % 1 != 0 or y % 1 != 0) and number and f"{float(x):.15g}" == f"{float(y):.15g}")
     except (InvalidOperation, OverflowError):                             # not a number

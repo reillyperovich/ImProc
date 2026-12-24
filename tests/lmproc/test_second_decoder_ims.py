@@ -672,8 +672,8 @@ class ConvertAnIms(unittest.TestCase):
         self.assertEqual(set(self.bars.base), {"um"})
 
     def test_the_commands_of_the_documents(self):
-        """One folder of vendor files from a settings file: a copy of the template with its placeholders filled in, then the commands
-        of README.md and RUNNING.md as they stand there, each in a process of its own."""
+        """One folder of vendor files from a settings file: a copy of the template with its placeholders filled in, then the command
+        of README.md and the four of RUNNING.md as they stand there, each in a process of its own."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = os.path.realpath(tmp).replace(os.sep, "/")
             settings, out = f"{tmp}/pipeline.yaml", f"{tmp}/out"
@@ -688,6 +688,8 @@ class ConvertAnIms(unittest.TestCase):
             with open(settings, "w", encoding="utf8") as fh:
                 fh.write(text)
             for document, command in (("README.md", "python -m lmproc     --config <your pipeline.yaml> --steps catalog,convert,render,analyse,report"),
+                                      ("RUNNING.md", "python -m lmproc --config <your pipeline.yaml> --steps catalog"),
+                                      ("RUNNING.md", "python -m lmproc --config <your pipeline.yaml> --steps convert,render,analyse,report"),
                                       ("RUNNING.md", "python -m lmproc.tools.qa_full_run --config <your pipeline.yaml>"),
                                       ("RUNNING.md", "python -m improc verify <output_root>")):
                 with self.subTest(command=command):

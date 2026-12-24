@@ -836,7 +836,7 @@ class TestQcRunManifests(unittest.TestCase):
         t.assign(long=["", *[f"176722560012345678{i}" for i in range(1, len(t))]]).to_csv(table, index=False)
         whole = apply()
         self.assertIn(b"1.7672256001234568e+18", whole)
-        for value in ("1767225600123456783", "1767225600123456700"):
+        for value in ("1767225600123456783", "1767225600123456700", "1767225600123456700.0", "1.7672256001234567e+18"):
             self.with_cell(table, 3, "long", value)
             apply(1, f"would be lost: long of {t.item_id[3]}.")
             table.write_bytes(whole)

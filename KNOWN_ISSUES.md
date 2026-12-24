@@ -641,7 +641,8 @@ entry given.
   option for a folder was shortened (`--q` for `--qc`) did its work, but wrote no run manifest and did not say so, and
   `python -m improc verify` gave the files that it had made again as CHANGED. Now every option of `lmproc.qc` has to be
   written in full: a shortened one ends the command with exit code 2, before the step starts. For 1.3.1 and earlier: write
-  them in full, and run a step that ran with a shortened one again (`intensity-metrics` with `--force`).
+  them in full, and run a step that ran with a shortened one again (`intensity-metrics` with `--force`, `flim-flags` with
+  `--refit` and `--recompute-pixel-spread`).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
