@@ -265,6 +265,18 @@ class TestAFileThatAManifestListsOtherwise(Case):
         self.damage(self.TABLE, hour=2)
         self.stays_changed(self.TABLE)
 
+    def test_the_clock_of_the_server_is_behind(self):
+        """The files have the times of the server, the copies are named with that of the computer: those that a complete run
+        of 1.3.1 moved seem to be later than its manifest. The record is not later. The damage left the times as they were."""
+        for hour in (1, 2):
+            self.lm(hour, b"image", by_1_3_1=True)
+        for rel in (*self.ALL, RECORD, pv.MANIFEST_NAME):
+            at = os.stat(self.out / rel).st_mtime
+            if rel == self.TABLE:
+                (self.out / rel).write_bytes(b"tab?e")
+            os.utime(self.out / rel, (at - 58, at - 58))
+        self.stays_changed(self.TABLE)
+
     def test_damage_after_a_stopped_run_is_not_hidden(self):
         """The table is newer than the record, which the stopped run wrote last. The rest is listed."""
         self.lm(1, b"image 1")

@@ -133,13 +133,13 @@ run), with:
   record then. The others are listed as they are, so a change that was made before is not seen. The record and the run block
   of the manifest are those of the run that lists the files; what an image file itself holds names the run that made it.
 * A file that a manifest lists with another SHA-256 is in `from_earlier_runs` only when a run without a manifest replaced
-  it. Three things have to show this. The listed file lies in the `_superseded/` folder beside its place, with its size and
+  it. All of these have to show this. The listed file lies in the `_superseded/` folder beside its place, with its size and
   SHA-256. It was moved there after the run that listed it, by the time in its name, and by no run that has a manifest
-  (`moved_aside`). And the file in its place is not newer than the record of its series, which a run writes last; for an
-  OME-TIFF, its SHA-256 has to be in that record. `source_hashes.csv` and `content_hashes.csv`, to which a run only adds
-  rows, have to begin with the listed file. Every other file stays CHANGED (see "Checking a folder"), also one that is
-  right, for example when the archive was copied and lost its file times, or when the clock was set back. A run of the step
-  with `--force`, to its end, lists it.
+  (`moved_aside`). The record of its series, which a run writes last, is newer than that manifest. And the file in its place
+  is not newer than this record; for an OME-TIFF, its SHA-256 has to be in the record. `source_hashes.csv` and
+  `content_hashes.csv`, to which a run only adds rows, have to begin with the listed file. Every other file stays CHANGED
+  (see "Checking a folder"), also one that is right, for example when the archive was copied and lost its file times, or
+  when the clock was set back. A run of the step with `--force`, to its end, lists it.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and

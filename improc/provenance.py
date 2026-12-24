@@ -1311,11 +1311,14 @@ def _copy_in(folder, name: str, entry: dict, read: dict, counts=lambda copy: Tru
 
 def _listed_as_files(root) -> dict:
     """{path (normalised, absolute): (its entry, since)} of what the manifests in `root` list as files, without those that a
-    later one says were moved aside. since(copy): whether a run WITHOUT a manifest moved this copy to `_superseded/` after
-    the run of that entry. A run that writes a file again moves the earlier one aside first, and both can have the same
-    bytes, so a copy that a run with a manifest moved shows nothing. Manifests say what their run moved ("moved_aside"); one
-    of 1.3.1 or earlier does not, so there only a copy counts that is later than the manifest itself, which the run wrote at
-    its end. In doubt no copy counts: the times of an archive can be lost, or a clock was set back."""
+    later one says were moved aside. since(copy, made): whether a run WITHOUT a manifest moved this copy to `_superseded/`
+    after the run of that entry; made: st_mtime_ns of the record that such a run would have written, which has to be later
+    than the manifest of the entry. A run that writes a file again moves the earlier one aside first, and both can have the
+    same bytes, so a copy that a run with a manifest moved shows nothing. Manifests say what their run moved ("moved_aside");
+    one of 1.3.1 or earlier does not, so there only a copy counts that is later than the manifest itself, which the run wrote
+    at its end. (The time in the name of a copy is that of the computer, the time of a file can be that of a server: `made`
+    is compared with a time of the same clock.) In doubt no copy counts: the times of an archive can be lost, or a clock was
+    set back."""
     def key(rel):
         return os.path.normcase(os.path.abspath(os.path.join(str(root), rel)))
 
@@ -1325,19 +1328,20 @@ def _listed_as_files(root) -> dict:
     for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded")]:
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):       # one that is no manifest
             doc = manifest_entries(m)[0]
-            at = os.stat(long_path(m)).st_mtime
+            at, written = (st := os.stat(long_path(m))).st_mtime, st.st_mtime_ns
             created = str((doc.get("run") or doc["record"])["created_utc"])            # in "record" up to 1.1.0
             began = re.sub(r"[-:]", "", created)[:15]
             after = began if "moved_aside" in doc else stamp(at) if stamp(at) >= began else "9"
             moves = doc.get("moved_aside") or []
-            names = {key(e["path"]) for e in moves}, {key(e["path"]): (e, after) for e in doc["files"]}
+            names = {key(e["path"]) for e in moves}, {key(e["path"]): (e, after, written) for e in doc["files"]}
             moved_by_runs.update(key(e["to"]) for e in moves)
             docs.append(((m.parent == Path(root), created, at), *names))               # the present manifest is the last one
     there: dict = {}
     for _, moved, files in sorted(docs, key=lambda d: d[0]):
         there = {**{k: e for k, e in there.items() if k not in moved}, **files}
-    return {k: (e, lambda copy, after=after: os.path.basename(copy)[:15] > after and key(copy) not in moved_by_runs)
-            for k, (e, after) in there.items()}
+    return {k: (e, lambda copy, made, after=after, written=written:
+                made > written and os.path.basename(copy)[:15] > after and key(copy) not in moved_by_runs)
+            for k, (e, after, written) in there.items()}
 
 
 def _unlisted(kept, listed, below, mine, read: dict) -> list:
@@ -1365,8 +1369,8 @@ def _unlisted(kept, listed, below, mine, read: dict) -> list:
     def aside(f):
         return os.path.join(os.path.dirname(f), "_superseded"), os.path.basename(f)
 
-    def replaced(f, entry, since):
-        return _copy_in(*aside(f), entry, read, since) is not None
+    def replaced(f, entry, since):                # `now`: the record of the group, see below
+        return _copy_in(*aside(f), entry, read, lambda copy: since(copy, made(now))) is not None
 
     def begins_with(f, entry):
         with open(long_path(f), "rb") as fh:
@@ -1374,7 +1378,7 @@ def _unlisted(kept, listed, below, mine, read: dict) -> list:
 
     def moved(f, since):
         folder, name = aside(f)
-        return any(map(since, _copies(folder, read).get(name, ())))
+        return any(since(copy, made(f)) for copy in _copies(folder, read).get(name, ()))
 
     def made(f):
         return os.stat(long_path(f)).st_mtime_ns
