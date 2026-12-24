@@ -32,6 +32,8 @@ Exit code
     dup-hash   1 when an item of table 01 names an OME-TIFF (ome_tiff_relpath not empty) that is missing or cannot be
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
+    dup-apply  1, and no file is changed, when the kept copy of table 04 has fewer rows than table 04 or its last row is not
+               complete (known issue 77).
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -43,6 +45,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import argparse
 import concurrent.futures as cf
+import csv
 import hashlib
 import os
 import shutil
@@ -102,6 +105,14 @@ def main_hash(argv=None) -> int:
     return 0
 
 
+def rows_of(path) -> tuple:
+    """(number of rows below the header, whether the last one has every column) of a CSV file that can be cut anywhere."""
+    csv.field_size_limit(2**31 - 1)                   # a list of reference items can be long
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        rows = [len(r) for r in csv.reader(fh) if r]
+    return max(len(rows) - 1, 0), bool(rows) and rows[-1] >= rows[0]
+
+
 def main_apply(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-apply", description="Apply duplicate decisions to table 04.")
     ap.add_argument("--qc", required=True)
@@ -110,10 +121,18 @@ def main_apply(argv=None) -> int:
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text: 001 stays 001 and matches lists
     refuse_inside_repository({"--qc (table 04 is rewritten)": a.qc})
     p = os.path.join(a.qc, "04_control_assignment.csv"); bak = os.path.join(a.qc, "04_control_assignment_v1_before_duplicate_resolution.csv")
-    if not os.path.exists(bak):                       # under a temporary name first: one cut short would be taken for table 04
-        tmp = _prov.temporary_name(bak)
-        shutil.copyfile(p, tmp)
-        os.replace(tmp, bak)
+    if not os.path.exists(bak):
+        with _prov.written_whole(bak) as tmp:
+            shutil.copyfile(p, tmp)
+    # table 04 is made from the copy: from one that lacks rows (up to 1.3.1 a step that was stopped could leave it cut short, or
+    # table 04 was made again since) those rows of table 04 would be lost. A table 04 that is itself cut short has fewer rows.
+    rows, whole = rows_of(bak); n = rows_of(p)[0]
+    if rows < n or not whole:
+        print(f"dup-apply: STOPPED, no file was changed: {os.path.basename(bak)} has {rows} rows"
+              + ("" if whole else ", the last one not complete,") + f" and table 04 has {n}. The copy was cut short when an "
+              "earlier run was stopped, or table 04 was made again since. If table 04 is complete, delete the copy and run "
+              "dup-apply again.", file=sys.stderr)
+        return 1
     _prov.note_kept(bak)                              # made once: the run that made it can have been stopped
     ca = pd.read_csv(bak, low_memory=False, dtype=ID_DTYPES)
     ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
@@ -140,6 +159,7 @@ def main_apply(argv=None) -> int:
     changed = (before.fillna("") != ca.control_items.fillna(""))
     if changed.any():
         ca.loc[changed, "n_control"] = [len(s.split(";")) if isinstance(s, str) else 0 for s in ca.loc[changed, "control_items"]]
-    ca.reset_index(drop=True).to_csv(p, index=False)
+    with _prov.written_whole(p) as tmp:
+        ca.reset_index(drop=True).to_csv(tmp, index=False)
     print("duplicates made non-independent:", sorted(drop), "| control lists shortened:", int(changed.sum()), "| rows:", len(ca))
     return 0

@@ -491,33 +491,40 @@ entry given.
   `exit code 1`. One thing stays: Java can fail at the moment of Ctrl+C, so that the exit code is another one than 130 (134 on
   Linux and macOS, with a file `hs_err_pid*.log` in the current folder), or in rare cases the process does not end and has to
   be ended by hand. No record is wrong then, and the next run goes on.
-- **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a crash, a power cut), found by a test on a
-  Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its end, and it lists only what it made
-  itself. The next run takes the series that the stopped one had finished as done, so their OME-TIFFs, records and
-  figures were in no manifest, then or later: `improc verify` never checked them, and did not say so. What a stopped run with
-  `--force` had made again was CHANGED for good, with exit code 1. The files are right, and `convert` itself compares every
-  OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done lists them (`from_earlier_runs` in
-  `improc_manifest.json`), also `source_hashes.csv`, `content_hashes.csv` and the caches of `lmproc.qc`, and `improc verify`
-  gives the number of files that no manifest lists in a line `NOT CHECKED` (UPGRADING, entry 54). `qa_full_run`, whose
-  tables were in no manifest, writes one. Three things stay. What was changed in a figure, a table or a record between the
-  stop and the next run is not seen when no manifest lists the file. A right file that a stopped run made again stays CHANGED
-  when nothing shows that a run replaced the listed one: the archive was copied and lost its file times, the clock was set
-  back, or the earlier file is not in `_superseded/` any more; run the step again with `--force`, to its end. And a cache of
-  `lmproc.qc` that a stopped step had written over is CHANGED until it is made again (delete the file, or use the option of
-  the step for this, and run the step). For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps
-  once with the next version, to the end. One more point of `lmproc.qc` belongs to this: a step that was stopped could leave
-  a file that is cut short under its final name, and the next run took it as complete: a cache of `flim-flags` or
-  `avg-thumbnails`, a document of `references`, or the copy of table 04 that `dup-apply` keeps, so that rows of table 04
-  were lost without a message. They are written under a temporary name first now. For 1.3.1 and earlier: after a stopped
-  step, delete the cache or the document that it was writing. After a stopped `dup-apply`, compare the last rows of
-  `04_control_assignment_v1_before_duplicate_resolution.csv` with those of table 04 before you run it again.
+- **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a power cut, a process that was ended
+  from outside), found by a test on a Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its
+  end, and it lists only what it made itself. The next run takes the series that the stopped one had finished as done, so
+  their OME-TIFFs, records and figures were in no manifest, then or later: `improc verify` never checked them, and did not
+  say so. What a stopped run with `--force` had made again was CHANGED for good, with exit code 1. The files are right,
+  and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done
+  lists them (`from_earlier_runs` in `improc_manifest.json`), also `source_hashes.csv`, `content_hashes.csv` and the
+  caches of `lmproc.qc`, and `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`
+  (UPGRADING, entry 54). `qa_full_run`, whose tables were in no manifest, writes one. Three things stay. What was changed
+  in a figure, a table or a record between the stop and the next run (or what a power cut kept from the disk) is not seen
+  when no manifest lists the file. A right file that a stopped run made again stays CHANGED in some cases, for example
+  when the archive was copied and lost its file times, until the step has run with `--force` to its end. And a cache of
+  `lmproc.qc` that a stopped step had written over is CHANGED until it is made again: delete the file and run the step, or
+  run it with its option for this (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`). For
+  an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with the next version, to the end,
+  with `--force` when the stopped run had it.
 - **76.** Every command on Windows whose output goes to a file or to another program (`> log.txt`, a scheduler), found by a review
-  of the changes above and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the
-  code page of the system does not have (a Greek letter, with the code page 1252) ended the command with
-  `UnicodeEncodeError` and exit code 1. LmProc stopped so at its end when the output folder has such a letter, and during
-  `convert` with `--jobs 2` or more when a source file has one. No file that was written is wrong, but the run did not go to
-  its end. Now such a letter is written as its number (`\u0394`; UPGRADING, entry 55). For 1.3.1 and earlier: set
-  `PYTHONUTF8=1` before the command, and run it again.
+  and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the code page of the
+  system does not have (a Greek letter, with the code page 1252) ended the command with `UnicodeEncodeError` and exit code 1.
+  LmProc stopped so at the first line that names the path: with `--jobs 2` or more, in `convert` when a source file has such a
+  letter; after `catalog`, in `analyse` before the tables of `report`, or at the end when the folder of the settings or of
+  the outputs has one. No image that was written is wrong, but the run did not go to its end. Now such a letter is written
+  as its number (`\u0394`; UPGRADING, entry 55). For 1.3.1 and earlier: set `PYTHONUTF8=1` before the command, and run it again.
+- **77.** `lmproc.qc`, found by the same review, also in 1.3.1 and earlier: a step that was stopped could leave a file
+  that is cut short under its final name. The next run took it as complete, without a message, and ended with exit code 0.
+  This holds for the copy of table 04 that `dup-apply` keeps (`04_control_assignment_v1_before_duplicate_resolution.csv`),
+  from which it makes table 04, so rows of table 04 were lost; for the caches of `flim-flags`
+  (`_cache_two_pulse_fits.csv`, `_cache_perpixel_phasor_spread.csv`) and `avg-thumbnails` (`averages/_thumbs/`); and for
+  the documents of `references` (`_source_cache/`). The time in which this could happen is short: that of writing the one
+  file. Now all of them, and table 04, get their name only when they are complete, and `dup-apply` stops with exit code 1
+  and changes nothing when the copy lacks rows of table 04. After a step of 1.3.1 or earlier that was stopped, also before
+  the first run with the next version: delete the caches and documents named here and run the step again. For `dup-apply`
+  with 1.3.1 or earlier, count the rows of table 04 and of the copy first. If the copy has fewer, delete the copy. In
+  every other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut short.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

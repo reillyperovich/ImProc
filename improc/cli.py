@@ -44,7 +44,8 @@ Exit code
     folder, superseded) that cannot be read or lists no file.
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
-    files that no manifest lists (made by a run that was stopped, or put there by somebody); the exit code stays.
+    files that no manifest lists (made by a run that was stopped or by a tool that writes no manifest, or put there
+    by somebody); the exit code stays.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
     folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
     check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
@@ -473,8 +474,8 @@ def verify(args) -> int:
         if alone:
             names = [f.relative_to(target).as_posix() for f in alone[:3]]
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
-                  + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped, or put there by somebody; "
-                  "the same run again, to its end, lists the files of the stopped one)")
+                  + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
+                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)")
     bad = counts["data_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "

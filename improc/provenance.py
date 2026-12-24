@@ -232,6 +232,21 @@ def temporary_name(path) -> str:
     return long_path(os.path.join(os.path.dirname(os.fspath(path)), f".{uuid.uuid4().hex}.tmp"))
 
 
+@contextlib.contextmanager
+def written_whole(path):
+    """`with written_whole(path) as tmp:` the file is written under the name tmp and takes its own at the end. A run that is
+    stopped leaves none that is cut short, which the next run would take for the whole one."""
+    tmp = temporary_name(path)
+    try:
+        yield tmp
+        with open(tmp, "rb+") as fh:                # on the disk before it gets its name: a power cut
+            os.fsync(fh.fileno())
+        os.replace(tmp, long_path(path))
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
 def _write_tmp(folder: Path, text: str) -> Path:
     tmp = folder / f".{INSTALL_FILE}.{uuid.uuid4().hex}.tmp"
     with open(tmp, "w", encoding="ascii", newline="\n") as fh:
@@ -509,8 +524,7 @@ def savez(path, compressed: bool = True, **arrays) -> None:
 
     import numpy as np
     method = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
-    tmp = temporary_name(path)
-    try:
+    with written_whole(path) as tmp:
         with zipfile.ZipFile(tmp, "w", compression=method, allowZip64=True) as zf:
             for name, val in arrays.items():
                 zi = zipfile.ZipInfo(name + ".npy", date_time=(1980, 1, 1, 0, 0, 0))
@@ -519,10 +533,6 @@ def savez(path, compressed: bool = True, **arrays) -> None:
                 zi.external_attr = 0o644 << 16
                 with zf.open(zi, "w", force_zip64=True) as fh:
                     np.lib.format.write_array(fh, np.asanyarray(val), allow_pickle=False)
-        os.replace(tmp, long_path(path))
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
 
 
 def record_json(rec: dict) -> str:

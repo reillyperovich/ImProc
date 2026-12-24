@@ -357,6 +357,23 @@ class TestQcRunManifests(unittest.TestCase):
         found, _ = self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))
         self.assertEqual(found, [copy.name])
         self.assertEqual(pd.read_csv(table, dtype=str).item_id.tolist(), ids)
+        whole, first = table.read_bytes(), copy.read_bytes()
+
+        def stopped(df, path, **k):
+            Path(path).write_bytes(whole[:len(whole) // 2])
+            raise KeyboardInterrupt
+        with mock.patch.object(pd.DataFrame, "to_csv", stopped), self.assertRaises(KeyboardInterrupt):
+            run("dup-apply", "--qc", str(qc))
+        self.assertEqual((table.read_bytes(), [p.name for p in qc.glob(".*.tmp")]), (whole, []))
+        for left in (whole[:len(whole) // 2], b""):                      # as 1.3.1 left it: made again from the copy
+            table.write_bytes(left)
+            self.assertEqual(run("dup-apply", "--qc", str(qc))[0], 0)
+            self.assertEqual(table.read_bytes(), whole)
+        for cut in (b"", first[:first.index(b"\n", len(first) // 2) + 1], first[:first.rindex(b"\n", 0, -1) + 8]):
+            copy.write_bytes(cut)                                        # as 1.3.1 left it: nothing is made from it
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, whole, cut), out + err)
+            self.assertIn("dup-apply: STOPPED, no file was changed", err)
 
     def test_the_documents_of_the_references(self):
         """A document that is there is not fetched again (no network here: the answers of a stand-in)."""
@@ -375,6 +392,20 @@ class TestQcRunManifests(unittest.TestCase):
                 rf.refresh_open_sources(str(cache), Session())
             self.assertEqual([f.name for f in cache.iterdir() if not f.name.endswith(".tmp")], [])       # none is cut short
             rf.refresh_open_sources(str(cache), Session())
+        there = self.base / "retrieved"                                  # those that the user has: --snapshot-from
+        (there / "articles_txt").mkdir(parents=True)
+        for s in rf.SOURCES.values():
+            (there / "articles_txt" / s["cache"]).write_text("y" * 100, encoding="utf-8")
+
+        def half(src, dst, **k):
+            Path(dst).write_bytes(Path(src).read_bytes()[:50])
+            raise KeyboardInterrupt
+        before = sorted(cache.iterdir())
+        with mock.patch.object(shutil, "copyfile", half), self.assertRaises(KeyboardInterrupt):
+            rf.snapshot(str(there), str(cache))
+        self.assertEqual(sorted(cache.iterdir()), before)
+        rf.snapshot(str(there), str(cache))
+        self.assertEqual({f.stat().st_size for f in set(cache.iterdir()) - set(before)}, {100})
         n = len(fetched)
         self.assertGreater(n, 5)
         pv.start_run(None)

@@ -61,7 +61,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 import re
-import argparse, contextlib, json, os, sys, itertools, math, warnings
+import argparse, json, os, sys, itertools, math, warnings
 import numpy as np
 import pandas as pd
 from scipy.special import erfcx, erfc
@@ -166,18 +166,12 @@ def phasor_of_tau(tau_ns):
 def write_csv(df, path, header_note):
     """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#'). Written under a temporary
     name first: a cache that a run left cut short would be taken as complete."""
-    tmp = _prov.temporary_name(path)
-    try:
-        with open(tmp, "w", encoding="utf-8", newline="") as fh:
-            fh.write(f"# {os.path.basename(path)} - {header_note}\n")
-            # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
-            fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
-            fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
-            df.to_csv(fh, index=False)
-        os.replace(tmp, _prov.long_path(path))
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
+    with _prov.written_whole(path) as tmp, open(tmp, "w", encoding="utf-8", newline="") as fh:
+        fh.write(f"# {os.path.basename(path)} - {header_note}\n")
+        # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
+        fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
+        fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
+        df.to_csv(fh, index=False)
 
 def read_csv(path, **kw):
     """Read a table written by write_csv (comment lines '#'); item-id columns are text (lmproc.qc.schema.ID_DTYPES)."""

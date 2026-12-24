@@ -463,7 +463,7 @@ class TestVerifyCountsThem(Case):
         code, said = self.verify()
         self.assertEqual(code, 0, said)
         self.assertIn(f"NOT CHECKED: 4 file(s) that no manifest below this folder lists: s/a, s/b, {RECORD}, ... (made by a run that was "
-                      "stopped, or put there by somebody;", said)
+                      "stopped or by a tool that writes no manifest, or put there by somebody;", said)
         self.assertTrue(said.splitlines()[-1].startswith("verify: "), said)    # the line that ends the output stays the last
         (self.out / "t.csv").write_bytes(b"T")
         self.assertEqual(self.verify()[0], 1)

@@ -95,7 +95,7 @@ linked to its run through its SHA-256, which the manifest lists.
 
 Written once per command-line run, at the end of the run, in each output folder of the run. It lists every
 file the run **created or changed** in that folder (found by comparing the folder before and after the
-run), with:
+run), and the files of an earlier run that no manifest lists (`from_earlier_runs`, below), with:
 
 ```json
 {
@@ -126,20 +126,25 @@ run), with:
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
 * `from_earlier_runs` (after 1.3.1) names those of the `files` that this run did not make. A run that is stopped (Ctrl+C, a
-  crash) writes no manifest, and the next run takes the series that it had finished as done. That next run lists the files
-  of such a series that no manifest lists: of LmProc `convert` the OME-TIFF and the files in `meta/`, of `analyse` the
-  record with its figures and tables, and the combined PDF; also `source_hashes.csv` and `content_hashes.csv`, and of
-  `lmproc.qc` the caches and documents that a step takes as done. The OME-TIFF has been compared with the SHA-256 in its
-  record then. The others are listed as they are, so a change that was made before is not seen. The record and the run block
-  of the manifest are those of the run that lists the files; what an image file itself holds names the run that made it.
-* A file that a manifest lists with another SHA-256 is in `from_earlier_runs` only when a run without a manifest replaced
-  it. All of these have to show this. The listed file lies in the `_superseded/` folder beside its place, with its size and
-  SHA-256. It was moved there after the run that listed it, by the time in its name, and by no run that has a manifest
-  (`moved_aside`). The record of its series, which a run writes last, is newer than that manifest. And the file in its place
-  is not newer than this record; for an OME-TIFF, its SHA-256 has to be in the record. `source_hashes.csv` and
-  `content_hashes.csv`, to which a run only adds rows, have to begin with the listed file. Every other file stays CHANGED
-  (see "Checking a folder"), also one that is right, for example when the archive was copied and lost its file times, or
-  when the clock was set back. A run of the step with `--force`, to its end, lists it.
+  power cut, a process that is ended from outside) writes no manifest, and the next run takes the series that it had
+  finished as done. That next run lists the files of such a series that no manifest lists: of LmProc `convert` the OME-TIFF
+  and the files in `meta/`, of `analyse` the record with its figures and tables, and the combined PDF; also
+  `source_hashes.csv` and `content_hashes.csv`, and of `lmproc.qc` the caches and documents that a step takes as done. The
+  OME-TIFF has been compared with the SHA-256 in its record then. The others are listed as they are, so a change that was
+  made before is not seen. The record and the run block of the manifest are those of the run that lists the files; what an
+  image file itself holds names the run that made it.
+* A file that a manifest lists with another SHA-256 is either changed, or a stopped run replaced it. It is in
+  `from_earlier_runs` only when all of this holds for the record of its series, which a run writes last, and for the file:
+  1. the listed version lies in the `_superseded/` folder beside the file, with its size and SHA-256;
+  2. it was moved there after the run that listed it, by the time in its name, and by no run that has a manifest
+     (`moved_aside`);
+  3. the record is newer than the manifest that lists the file;
+  4. the file is not newer than the record.
+
+  For an OME-TIFF only the record is asked, because it holds the SHA-256 of the OME-TIFF. `source_hashes.csv` and `content_hashes.csv`, to which a run only adds rows, have to begin with the
+  listed version instead. In every other case the file stays CHANGED (see "Checking a folder"), also when it is right, for
+  example when the archive was copied and lost its file times, or when the clock was set back. For a file of a series, a run of
+  the step with `--force`, to its end, makes it again and lists it.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
@@ -246,7 +251,7 @@ against the newest manifest that lists it:
   again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
   only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
-  move. What a stopped run had written again is CHANGED up to the same run, which lists it as it is
+  move. What a stopped run had written again is CHANGED until that next run, which lists it as it is
   (`from_earlier_runs`, on the conditions given there). The OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
@@ -298,7 +303,7 @@ does not change the exit code. Files in `_superseded/` and `_staging/`, temporar
 Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
 
 ```
-NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
+NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
 ```
 
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or

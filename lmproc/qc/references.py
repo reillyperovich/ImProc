@@ -609,22 +609,20 @@ def snapshot(workspace: str, cache: str) -> None:
             if os.path.exists(src):
                 with open(src, encoding="utf-8") as fh:
                     txt = strip_xml(fh.read())
-                with open(dst, "w", encoding="utf-8") as fh:
-                    fh.write(txt)
+                write_whole(dst, txt)
         elif name.endswith("_crossref_abstract.txt"):
             continue  # written by refresh_open_sources()
         else:
             src = os.path.join(workspace, "articles_txt", name)
             if os.path.exists(src):
-                shutil.copyfile(src, dst)
+                with _prov.written_whole(dst) as tmp:
+                    shutil.copyfile(src, tmp)
 
 
 def write_whole(path: str, text: str) -> None:
     """A document that is there is not fetched again, so it takes its name only when it is complete."""
-    tmp = _prov.temporary_name(path)
-    with open(tmp, "w", encoding="utf-8") as fh:
+    with _prov.written_whole(path) as tmp, open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
-    os.replace(tmp, path)
 
 
 def refresh_open_sources(cache: str, session) -> None:

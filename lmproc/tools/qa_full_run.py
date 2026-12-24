@@ -51,7 +51,7 @@ Writes
   reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
                                  series_to_convert (in the scope), series_in_catalogue_to_convert and
                                  conversion_not_run.
-  improc_manifest.json           in <work_dir>, the run manifest, as of every command that writes files there: it lists
+  improc_manifest.json           in <work_dir>, the run manifest, like that of `python -m lmproc`: it lists
                                  these tables for `python -m improc verify`; the manifest of the run before is kept in
                                  _superseded/ (docs/PROVENANCE.md).
 Parameters: --config; --match, --match-base and --limit as on `python -m lmproc` (above, "Scope");
