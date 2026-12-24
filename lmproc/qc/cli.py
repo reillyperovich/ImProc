@@ -130,8 +130,9 @@ def main(argv=None) -> int:
     _prov.start_run(config)
     before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
 
-    def write_manifests():                                 # a file that only other steps have listed is not one of this step
-        return _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}", lambda _rel, steps: f"qc.{step}" not in steps)
+    def write_manifests():       # a file that only other steps have listed is not one of this step; dup-apply notes all that it writes
+        return _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}",
+                                         lambda _rel, steps: step == "dup-apply" or f"qc.{step}" not in steps)
     try:
         rc = func(step_argv)
     except ConfigError as e:

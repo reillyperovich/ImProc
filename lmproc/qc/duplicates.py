@@ -33,9 +33,9 @@ Exit code
     dup-hash   1 when an item of table 01 names an OME-TIFF (ome_tiff_relpath not empty) that is missing or cannot be
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
-    dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79),
-               when table 04 has something that would be lost (84), and when a decision takes its labels from an item that is
-               not in table 04.
+    dup-apply  1, and no file is changed, when table 04 or its kept copy was cut short, or the copy was changed (known issues 77
+               and 79), when table 04 has something that would be lost or is changed during the run (84), and when a decision takes
+               its labels from an item that is not in table 04.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -208,34 +208,32 @@ def differences(a: pd.DataFrame, b: pd.DataFrame, numbers=()) -> tuple:
         both = [i for i in a.item_id if i in there] if a.item_id.is_unique and b.item_id.is_unique else []
         a, b = (t.set_index("item_id").loc[both].reset_index() for t in (a, b))
     for c in [c for c in a if c in b]:
-        items = [i for i, u, v in zip(a.item_id, a[c], b[c]) if u != v and not same_cell(u, v, c in numbers)]
+        items = [i or "a row without an item_id" for i, u, v in zip(a.item_id, a[c], b[c]) if u != v and not same_cell(u, v, c in numbers)]
         n += len(items)
         words += [f"{c} of {', '.join(items)}" if len(items) < 4 else f"{c} of {len(items)} items"] if items else []
     return n, ", ".join(words)
 
 
-def as_the_last_run_made_it(table, copy, qc) -> bool:
-    """Whether the last run of dup-apply listed table 04 with the bytes that it has now, and a run listed the copy (main_apply has
-    asked whether that is unchanged). Another step can have listed table 04 too, when it was changed while that step ran."""
-    made, copy_listed = [], False
-    for m in [Path(qc) / _prov.MANIFEST_NAME, *_prov.manifests_below(Path(qc) / "_superseded")]:
-        try:
-            doc, files = _prov.manifest_entries(m)
-            files = {e["path"]: e for e in files}
-            if doc["record"]["step"] == "qc.dup-apply" and os.path.basename(table) in files:
-                made.append((doc["run"]["created_utc"], files[os.path.basename(table)]))
-            copy_listed |= os.path.basename(copy) in files
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):                   # no manifest there, or none of ours
-            continue
-    return bool(made) and copy_listed and _prov.check_entry(table, max(made, key=lambda x: x[0])[1])["status"] == "same"
+def listed_by_dup_apply(table, copy, qc) -> bool:
+    """Whether table 04 has the bytes that the last manifest of dup-apply lists, and a manifest lists the copy (main_apply has asked
+    whether that is unchanged). Other steps can list table 04 too, when it was changed while they ran."""
+    path, bak = (os.path.normcase(os.path.abspath(p)) for p in (table, copy))
+    entry = _prov._listed_as_files(qc, of_step="qc.dup-apply").get(path)
+    return bool(entry) and bak in _prov._listed_as_files(qc) and _prov.check_entry(table, entry)["status"] == "same"
+
+
+def without_decisions(t: pd.DataFrame, marked: set) -> pd.DataFrame:
+    """Table 04, read as text, without what a decision can set. marked: the items that are marked as a duplicate."""
+    t = t.drop(columns=[c for c in ("parent_item", "unit_role", "treatment_source", "control_items", "n_control") if c in t])
+    t.loc[t.item_id.isin(marked), [c for c in RELABEL_COLS if c in t]] = ""
+    return t
 
 
 def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
-    """What table 04 has that would be lost, in words, or None. `new` is the table that dup-apply makes from the copy now. What the
-    last run of dup-apply made, and nobody has changed since, holds nothing of the user's."""
+    """What table 04 has that would be lost, in words, or None. `new` is the table that dup-apply makes from the copy now. Table 04 has
+    to be the same as this or as the copy, cell by cell. When it is as dup-apply made it, the decisions can be others now: only what
+    a decision cannot set is compared."""
     from lmproc.qc.schema import ID_DTYPES
-    if as_the_last_run_made_it(table, copy, qc):
-        return None
     text = io.StringIO(new.to_csv(index=False))
     if not rows_of(table)[1]:                                             # only cut short, within a row: it is made again
         cut = Path(table).read_bytes().replace(b"\r\n", b"\n")
@@ -248,6 +246,9 @@ def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
     if "item_id" not in now:
         return "it has no column item_id"
     numbers = [c for c, kind in pd.read_csv(copy, low_memory=False).dtypes.items() if kind.kind in "iuf" and c not in ID_DTYPES]
+    if listed_by_dup_apply(table, copy, qc):
+        marked = {i for t in (now, new) if "unit_role" in t for i in t.item_id[t.unit_role.str.fullmatch(_ROLE)]}
+        return differences(without_decisions(now, marked), without_decisions(new, marked), numbers)[1] or None
     return min((differences(now, t, numbers) for t in (new, was)), key=lambda d: d[0])[1] or None
 
 
@@ -264,6 +265,7 @@ def main_apply(argv=None) -> int:
         print(f"dup-apply: STOPPED, no file was changed: {why}", file=sys.stderr)
         return 1
     again = os.path.exists(bak)                                  # table 04 is made from the copy that the first run kept
+    at_first = _prov.file_sha256(p) if os.path.exists(p) else None
     if _prov.changed_since_listed([bak], a.qc):                  # what was changed in it would go into table 04
         return stopped(f"{os.path.basename(bak)}, from which table 04 is made, is not as the last run manifest lists it: it was "
                        "changed or damaged. If table 04 is right, move the copy to another folder and run dup-apply again. If you "
@@ -295,6 +297,8 @@ def main_apply(argv=None) -> int:
             "sets (parent_item, unit_role, treatment_source, the labels of a relabelled item, a duplicate in control_items and with it "
             f"n_control) is changed in duplicates/duplicate_sets.csv.\n  If {name} is a new one, without decisions: move the copy to another "
             f"folder.\n  If you changed nothing in it, or it is damaged: move {name} to another folder.\n  Then run dup-apply again.")
+    if (_prov.file_sha256(p) if os.path.exists(p) else None) != at_first:                    # saved after it was read here
+        return stopped(f"{os.path.basename(p)} was changed by something else while this run went on. Run dup-apply again.")
     for what, found in (("not in table 04, so not marked", [str(i) for i in dup.item_id if i not in ids]),
                         ("marked as a duplicate of an item that is not in table 04",
                          [f"{r.item_id} (of {r.keep_item})" for r in dup.itertuples() if r.item_id in ids and r.keep_item not in ids]),

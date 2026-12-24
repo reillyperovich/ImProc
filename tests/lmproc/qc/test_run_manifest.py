@@ -686,14 +686,16 @@ class TestQcRunManifests(unittest.TestCase):
 
     def test_what_the_manifests_say_about_table_04_and_its_copy(self):
         """Another step lists table 04 too when it was changed while that step ran: dup-apply then stopped at every change of the
-        decisions. And without a manifest that lists the copy, rows that the copy has lost were lost in table 04 (never in a release)."""
+        decisions, and also when the clock had been set back. And without a manifest that lists the copy, rows that the copy has lost
+        were lost in table 04 (never in a release)."""
         import pandas as pd
         qc, table, copy, decide, apply = self.dup_apply_folder("qc_listed", (1, 0, "duplicate; relabelled"))
         pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-hash"), pv.run_record())
         made = []
-        for keep in (0, 2, 3):
+        for keep, clock in ((0, "2100-01-01T00:00:00+00:00"), (2, pv._utc_now()), (3, pv._utc_now())):
             decide((1, keep, "duplicate; relabelled"))
-            made.append(apply())
+            with mock.patch.object(pv, "_utc_now", return_value=clock):
+                made.append(apply())
         self.assertEqual(len(set(made)), 3)
         self.with_cell(table, 2, "treatment", "changed while a step ran")
         pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-hash"), pv.run_record())
@@ -702,6 +704,40 @@ class TestQcRunManifests(unittest.TestCase):
         shutil.rmtree(qc / "_superseded")
         copy.write_bytes(b"".join(copy.read_bytes().splitlines(keepends=True)[:-1]))
         apply(1, f"would be lost: row {pd.read_csv(table, dtype=str).item_id.iloc[-1]}.")
+
+    def test_a_table_04_that_is_saved_while_dup_apply_runs(self):
+        """A run that stopped listed what was saved meanwhile as its own, and the next run lost it without a message; a run that went
+        on overwrote it (also in 1.3.1)."""
+        from lmproc.qc import duplicates
+        qc, table, _, decide, apply = self.dup_apply_folder("qc_meanwhile", (1, 0, "duplicate; relabelled"))
+        whole, sets = apply(), qc / "duplicates" / "duplicate_sets.csv"
+
+        def saved(function, value):
+            def meanwhile(*args):
+                result = function(*args)
+                self.with_cell(table, 4, "treatment", value)
+                return result
+            return meanwhile
+        self.with_cell(table, 4, "treatment", "first change")
+        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "second change")):
+            rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "treatment of IT-05." in err, "was changed by something else while this run went on" in err), (1, True, True))
+        apply(1, "would be lost: treatment of IT-05.")
+        table.write_bytes(whole)
+        sets.rename(qc / "later.csv")
+        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "third change")), self.assertRaises(FileNotFoundError):
+            run("dup-apply", "--qc", str(qc))
+        (qc / "later.csv").rename(sets)
+        apply(1, "would be lost: treatment of IT-05.")
+        pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-apply"), pv.run_record())             # as 1.3.1 listed it then
+        decide()
+        apply(1, "would be lost: treatment of IT-05.")
+        table.write_bytes(whole)
+        decide((1, 0, "duplicate; relabelled"))
+        with mock.patch.object(duplicates, "would_be_lost", saved(duplicates.would_be_lost, "fourth change")):
+            rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "04_control_assignment.csv was changed by something else while this run went on. Run" in err), (1, True))
+        apply(1, "would be lost: treatment of IT-05.")
 
     def test_a_first_dup_apply_that_did_not_end(self):
         """It left a copy and no manifest, and the next run lost what was changed in table 04 meanwhile."""

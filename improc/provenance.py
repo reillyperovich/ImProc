@@ -1617,10 +1617,11 @@ def _copy_in(folder, name: str, entry: dict, read: dict):
     return next((copy for copy in read[folder].get(name, ()) if _is(copy, entry)), None)
 
 
-def _listed_as_files(root, strict: bool = False) -> dict:
+def _listed_as_files(root, strict: bool = False, of_step: str | None = None) -> dict:
     """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
     one says were moved aside. "steps" and "arms" in an entry: those of every manifest that lists the file; "created": when
-    the run of the last one began. A manifest that cannot be read is passed over; strict: ValueError or OSError."""
+    the run of the last one began. A manifest that cannot be read is passed over; strict: ValueError or OSError. of_step: only
+    the manifests of this step."""
     docs, made_by = [], {}
     for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded", strict)]:
         try:
@@ -1630,6 +1631,8 @@ def _listed_as_files(root, strict: bool = False) -> dict:
             created = str((doc.get("run") or doc["record"])["created_utc"])            # in "record" up to 1.1.0
             created = min(created, str(doc.get("listed_utc") or created))              # of a stopped run (list_stopped_runs)
             step, arm = ((doc.get("record") or {}).get(k) for k in ("step", "arm"))
+            if of_step not in (None, step):
+                continue
             docs.append(((m.parent == Path(root), created, os.stat(long_path(m)).st_mtime_ns), *names))
             for k in names[1]:
                 steps, arms = made_by.setdefault(k, (set(), set()))
