@@ -62,9 +62,8 @@ that says by how many characters to shorten output_root or analysis.output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
-130 = stopped with Ctrl+C: what was not finished is not recorded as failed. Java can end the process before Python does,
-so run.log has either the last line "run stopped (Ctrl+C ...)" or none; when Java itself fails at that moment, the exit
-code is another one (134 on Linux and macOS, with a file hs_err_pid*.log in the current folder).
+130 = stopped with Ctrl+C, 5 seconds after it at the latest: what was not finished is not recorded as failed. The last line
+of run.log begins with "run stopped (Ctrl+C"; it is missing when Java was busy for longer than these 5 seconds.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -86,6 +85,7 @@ import yaml
 from . import __version__
 from .bf import ends_after_ctrl_c
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
+from .tables import earlier_table, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -285,12 +285,17 @@ def main(argv=None):
 
     def log(*x, at=None):                         # at: the time of a line made earlier in a worker process
         msg = f"[{at or dt.datetime.now():%Y-%m-%d %H:%M:%S}] " + " ".join(str(i) for i in x)
-        print(msg, flush=True)
-        logf.write(msg + "\n")
+        logf.write(msg + "\n")                    # first: the console can be gone (a program behind `|` that has ended)
         logf.flush()
+        print(msg, flush=True)
+
+    def write_manifests():
+        """In tif/, meta/ and analysis/ every file with data is noted by the step that made it (note_finished)."""
+        return _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps), ("tif", "meta", "analysis"))
 
     def stopped() -> int:
-        log("run stopped (Ctrl+C or a signal to end): what was not finished is not recorded as failed")
+        with contextlib.suppress(OSError):        # Ctrl+C ends the program behind `|` too
+            log("run stopped (Ctrl+C or a signal to end): what was not finished is not recorded as failed")
         logf.close()
         return 130
 
@@ -331,14 +336,14 @@ def main(argv=None):
         log("exit code 1: catalog_files.csv and catalog_series.csv were not written and no later step ran; "
             "see the line above")
         logf.close()
-        _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
+        write_manifests()
         return 1
     except Exception:
         import traceback
         log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc().rstrip())
         log("exit code 1: the run was stopped by an exception (traceback above)")
         logf.close()
-        _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
+        write_manifests()
         raise
     n_failed = sum(failed.values())
     if n_failed:
@@ -347,7 +352,7 @@ def main(argv=None):
     else:                                         # so that a run that was stopped is seen: it has no last line of these
         log("run ended: every requested step ran")
     logf.close()                                  # before the manifest, which holds the SHA-256 of run.log
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
+    manifests = write_manifests()
     for line in manifests.lines():
         print(line, flush=True)
     if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
@@ -681,8 +686,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
-        check_hash_table(hpath, log)
-        hcache = read_hash_rows(hpath, ("mtime", float))
+        usable = check_hash_table(hpath, log)
+        hcache = read_hash_rows(hpath, ("mtime", float)) if usable else {}
+        set_aside_changed(["source_checks.csv"], wd, log, ROWS_AWAY.format("convert"))
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
@@ -711,7 +717,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     return                        # two workers hashed the same file: one row, as with one job
                 hash_rows[k] = row["sha256"]
                 hcache[k] = row["sha256"]
-                add_hash_row(hpath, row)
+                if usable:
+                    add_hash_row(hpath, row)
             elif kind in ("ok", "retried"):
                 counts[kind] += 1
             else:
@@ -745,7 +752,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
-        if os.path.exists(hpath):                 # it gets a row only for a file that no earlier run hashed
+        if usable and os.path.exists(hpath):      # it gets a row only for a file that no earlier run hashed
             _prov.note_kept(hpath)
         left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
         if left:
@@ -780,7 +787,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "render" in steps:
         from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, plan_display_groups,
                              render_series)
-        allp, alls, bars, nobars = [], [], [], []
+        set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
+                          ROWS_AWAY.format("render"))
+        allp, alls, bars, nobars, pngs = [], [], [], [], []
         earlier, n_aside, not_moved = EarlierPngs(), 0, []
         n_png = n_rfail = n_rskip = n_rmiss = n_gskip = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
@@ -820,18 +829,20 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                 n_rfail += 1
             n_png += len(made)
+            pngs += made
             for x in alls[n_skipped:]:
                 x["out_folder"] = r["out_folder"]
             if converted:                         # png/ keeps, under the name of the series, only what was made now
                 n, held = earlier.set_aside(r, made)
                 n_aside += n
                 not_moved += [f"{r['out_folder']}/{f}" for f in held]
+        _prov.note_finished(pngs)                 # with the tables that describe them
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
             fp = os.path.join(wd, name)
             new = pd.DataFrame(rows_)
             old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
-            (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
+            save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
         log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         if n_rskip:
@@ -857,6 +868,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import analysis as an
         from .combine import COMBINE_OK, run_combine
         from .naming import vocabulary
+        set_aside_changed(["reports/qa_combined_pdfs.csv"], wd, log, ROWS_AWAY.format("analyse"))
         rows_ = run_combine(todo, wd, an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
                             organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
@@ -874,15 +886,19 @@ def run_steps(a, cfg, wd, steps, versions, log):
     return failed
 
 
+# what set_aside_changed says of a table that keeps the rows of images which a run does not make again
+ROWS_AWAY = ("The rows of images that this run does not make are in that table only; {} without --match and --limit makes those "
+             "of every image of the catalogue again")
+
+
 def write_source_checks(path: str, rows: list) -> None:
     """<work_dir>/source_checks.csv: one row per source file, sorted by path. Rows of files that this run did not look
     at (--match, --limit) stay; an earlier table is in _superseded/ (archive_previous_tables)."""
     cols = ["path", "series", "outcome", "reason", "missing_bytes", "zero_bytes_at_end", "warning"]
-    new = pd.DataFrame(rows, columns=cols)
-    if os.path.exists(path) and os.path.getsize(path) > 2:
-        old = pd.read_csv(path, dtype=str, keep_default_na=False)
+    new, old = pd.DataFrame(rows, columns=cols), earlier_table(path)
+    if "path" in old:
         new = pd.concat([old[~old.path.isin(new.path)], new], ignore_index=True)
-    new.sort_values("path", kind="stable").to_csv(path, index=False)
+    save_table(new.sort_values("path", kind="stable"), path)
 
 
 def staging_files(tif_folders) -> dict:
@@ -908,12 +924,9 @@ def earlier_rows(fp: str, column: str, known) -> tuple:
     set of the series that it can be of (naming.SeriesOfRows; `column` holds the base name, `known`: the series of the
     catalogue). Where that is one, the row gets its name and its out_folder, which 1.3.1 or before did not always write.
     An empty table when there is none."""
-    if not (os.path.exists(fp) and os.path.getsize(fp) > 2):
-        return pd.DataFrame(), []
-    try:
-        old = pd.read_csv(fp, dtype=str, keep_default_na=False)
-    except pd.errors.EmptyDataError:
-        return pd.DataFrame(), []
+    old = earlier_table(fp)
+    if not len(old.columns):
+        return old, []
     if column not in old:
         return old, [set()] * len(old)
     path = next((c for c in ("file", "png", "combined_pdf") if c in old), None)
@@ -957,6 +970,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     noted = set()                                 # the series whose figures stay: only a row "all" is made again
     kept = set()                                  # with a record of 1.3.1: spectral_missing.csv alone has those rows
     known = catalogue_keys(series)
+    set_aside_changed(["reports/analysis_index.csv", "reports/analysis_skipped.csv", "reports/spectral_missing.csv"], wd, log,
+                      ROWS_AWAY.format("analyse") + ". A series that 1.3.1 or earlier analysed is analysed again")
     table, owners = earlier_rows(os.path.join(rep, "analysis_index.csv"), "series", known)
     indexed = {}                                  # series -> its rows in analysis_index.csv
     for x, o in zip(table.to_dict("records"), owners):
@@ -1059,7 +1074,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted, known).index)]
         if name == "spectral_missing.csv":        # with the rows that stay for the series in `kept`
             n_fields = len(missing) + len(old) - len(rows_to_keep(fp, "series", done, known))
-        (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
+        save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
     if n_away:

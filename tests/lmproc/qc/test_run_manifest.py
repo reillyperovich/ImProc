@@ -306,6 +306,40 @@ class TestQcRunManifests(unittest.TestCase):
                              env=dict(os.environ, PYTHONPATH=str(ROOT)))
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
+    def test_a_cache_that_was_damaged_is_computed_again(self):
+        """A cache that changed after a manifest listed it, or that cannot be read, was used: with one digit changed the table got
+        a wrong number and the next manifest listed that table and that cache as right."""
+        import pandas as pd
+        qc = self.base / "qc_damaged"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        self.assertEqual(run("intensity-metrics", "--qc", str(qc))[0], 0)
+        cache, table = qc / "intensity" / "_cache", qc / "intensity" / "per_image_channel_metrics.csv"
+        cj, cz = cache / "IT-02.json", cache / "IT-02.npz"
+        whole, right = table.read_bytes(), {p.name: p.read_bytes() for p in cache.iterdir() if p.suffix in (".json", ".npz")}
+
+        def other_number(p):
+            res = json.loads(p.read_text(encoding="utf8"))
+            row = next(r for r in res["metrics"] if r.get("raw_mean"))
+            row["raw_mean"] = float(row["raw_mean"]) + 1
+            p.write_text(json.dumps(res), encoding="utf8")
+        for name, damage, said in (
+                ("json", lambda: other_number(cj), "IT-02.json is not as the last run manifest lists it"),
+                ("npz", lambda: cz.write_bytes(right[cz.name][:-40]), "IT-02.npz is not as the last run manifest lists it"),
+                ("json cut", lambda: cj.write_bytes(right[cj.name][:200]), "IT-02.json is not as the last run manifest lists it"),
+                ("json cut, no manifest", lambda: ([m.unlink() for m in qc.rglob("*" + pv.MANIFEST_NAME)],
+                                                   cj.write_bytes(right[cj.name][:200])), "IT-02.json cannot be read (")):
+            with self.subTest(name):
+                others = {p: p.stat().st_mtime_ns for p in cache.iterdir() if p.name in right and "IT-02" not in p.name}
+                damage()
+                rc, out, err = run("intensity-metrics", "--qc", str(qc))
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual([line for line in out.splitlines() if "WARNING" in line and "computed again" in line],
+                                 [line for line in out.splitlines() if line.startswith("WARNING: IT-02: " + said)], out)
+                self.assertIn("WARNING: IT-02: " + said, out)
+                pd.testing.assert_frame_equal(pd.read_csv(table), pd.read_csv(io.BytesIO(whole)))
+                self.assertEqual({p: p.stat().st_mtime_ns for p in others}, others)          # only this item was computed
+                self.assertNotIn("WARNING: IT-02", run("intensity-metrics", "--qc", str(qc))[1])
+
     def stopped_then_run_again(self, folder, *argv):
         """The step to its end but without its manifest, then once more; returns the files that the manifest of the stopped run
         lists, those that the second run took as done and that were in no manifest, and those that no manifest lists then."""
@@ -326,7 +360,9 @@ class TestQcRunManifests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"liffile": tf.fake_liffile([])}):
             noted, found, alone = self.stopped_then_run_again(out, "flim-flags", "evidence", "--qc", qc, "--out-dir", out,
                                                               "--config", self.cfg)
-        self.assertEqual((noted, found), (["_cache_perpixel_phasor_spread.csv"], ["_cache_two_pulse_fits.csv"]))    # part of tf's archive
+        self.assertEqual((noted, found), (["_cache_perpixel_phasor_spread.csv", "flim_evidence_per_channel.csv",
+                                           "flim_pulse_order_summary.csv", "flim_pulse_resolved_per_line.csv"],
+                                          ["_cache_two_pulse_fits.csv"]))                               # part of tf's archive
         self.assertEqual({f for f in alone if f.startswith("_cache")}, set())
 
     def test_the_scripts_beside_the_intensity_report(self):
@@ -376,6 +412,11 @@ class TestQcRunManifests(unittest.TestCase):
             rc, out, err = run("dup-apply", "--qc", str(qc))
             self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, whole, cut), out + err)
             self.assertIn("dup-apply: STOPPED, no file was changed", err)
+        for cut, code in ((first.rstrip(b"\r\n")[:-3], 1), (first.rstrip(b"\r\n"), 0)):       # cut inside the last cell: as many
+            table.write_bytes(first)                                     # rows and columns; without its last line end: whole
+            copy.write_bytes(cut)
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual((rc, table.read_bytes()), (code, first if code else whole), out + err)
 
     def test_the_documents_of_the_references(self):
         """A document that is there is not fetched again (no network here: the answers of a stand-in)."""

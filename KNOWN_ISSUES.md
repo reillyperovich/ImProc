@@ -203,6 +203,20 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `--jobs N`, keep N times that memory within the memory of the computer. After every series is converted,
   `tif/_staging/` can be deleted.
 
+#### 80. LmProc: two runs at the same time in one output folder are not supported
+
+Found by a review after 1.3.1; also in 1.3.1 and earlier.
+
+- What happens: nothing stops a second `python -m lmproc` or `python -m lmproc.qc` that is started in the same `output_root`,
+  `work_dir` or `--qc` folder while the first one goes on. Each run compares the folder at its end with what was there at its
+  start, and each writes the same tables, so a run can list a file of the other one, or lose rows of a table that both wrote.
+- What the user sees: for the next version, `improc verify` can give right files as CHANGED after such runs, mostly tables, and
+  the console can have lines `WARNING: ... was changed by something else`. Up to 1.3.1 nothing says so. No wrong
+  image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
+- What to do: use `--jobs` for more speed (entry 42), or give each run its own output folder. After two such runs, run the
+  same steps once more, alone, without `--match` and `--limit`; for a series that is CHANGED after that, with `--force` and
+  `--match`.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -490,21 +504,24 @@ entry given.
   each. Now nothing is counted as failed then, and the last line of a run that was not stopped says that it ended, or
   `exit code 1`. Java itself could fail at the moment of Ctrl+C, so that the exit code was another one than 130 (134 on Linux
   and macOS, with a file `hs_err_pid*.log` in the current folder). Now Java leaves Ctrl+C to Python, and a run ends 5 seconds
-  after it at the latest, also while Java opens a large file. For 1.3.1 and earlier: no record is wrong after such an end,
-  and the next run goes on.
+  after it at the latest, also while Java opens a large file. On Linux and macOS, an empty file `.java_pid<number>` can stay
+  in the temporary folder of the system then; it can be deleted. For 1.3.1 and earlier: no record is wrong after such an
+  end, and the next run goes on.
 - **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a power cut, a process that was ended
   from outside), found by a test on a Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its
   end, and it lists only what it made itself. The next run takes the series that the stopped one had finished as done, so
   their OME-TIFFs, records and figures were in no manifest, then or later: `improc verify` never checked them, and did not
   say so. What a stopped run with `--force` had made again was CHANGED for good, with exit code 1. The files are right,
   and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now a run of `lmproc` or `lmproc.qc` notes the
-  SHA-256 of each file as soon as a series, a table or a cache is finished, and the next run in that folder writes the
-  manifest of the stopped one from these notes (UPGRADING, entry 54). `improc verify` gives the number of files that no
-  manifest lists in a line `NOT CHECKED`. `qa_full_run`, whose tables were in no manifest, writes one.
+  SHA-256 of the files of each series, of each table and of each cache as soon as they are finished, and of the PNGs at the end
+  of `render`, and the next run in that folder writes the manifest of the stopped one from these notes (UPGRADING, entry
+  54). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`. `qa_full_run`, whose tables
+  were in no manifest, writes one.
   A run of 1.3.1 or earlier left no such notes. What it had finished before it was stopped is listed by the next run as it is
   then, when no manifest lists it, so a change in a figure, a table or a record before that run is not seen. What it had made
   again stays CHANGED. For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with the
-  next version, to the end, with `--force` when the stopped run had it.
+  next version, to the end, with `--force` when the stopped run had it. A series that is still CHANGED then was made again
+  without `--force`, because its source file had been replaced, for example: use `--force` and `--match` for it.
 - **76.** Every command on Windows whose output goes to a file or to another program (`> log.txt`, a scheduler), found by a review
   and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the code page of the
   system does not have (a Greek letter, with the code page 1252) ended the command with `UnicodeEncodeError` and exit code 1.
@@ -517,12 +534,15 @@ entry given.
   This holds for the copy of table 04 that `dup-apply` keeps (`04_control_assignment_v1_before_duplicate_resolution.csv`),
   from which it makes table 04, so rows of table 04 were lost; for the caches of `flim-flags`
   (`_cache_two_pulse_fits.csv`, `_cache_perpixel_phasor_spread.csv`) and `avg-thumbnails` (`averages/_thumbs/`); and for
-  the documents of `references` (`_source_cache/`). The time in which this could happen is short: that of writing the one
-  file. Now all of them, and table 04, get their name only when they are complete, and `dup-apply` stops with exit code 1
-  and changes nothing when the copy lacks rows of table 04. After a step of 1.3.1 or earlier that was stopped, also before
-  the first run with the next version: delete the caches and documents named here and run the step again. For `dup-apply`
-  with 1.3.1 or earlier, count the rows of table 04 and of the copy first. If the copy has fewer, delete the copy. In
-  every other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut short.
+  the documents of `references` (`_source_cache/`). After `intensity-metrics --force` it could be an `.npz` in
+  `intensity/_cache/`; there the next step ended with an error. The time in which this could happen is short: that of writing
+  the one file. Now all of them, and table 04, get their name only when they are complete, and `dup-apply` stops with exit
+  code 1 and changes nothing when the copy lacks rows of table 04 or its last row is not complete. After a step of 1.3.1 or
+  earlier that was stopped, also before the first run with the next version: delete the caches and documents named here and
+  run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, count the rows of table 04
+  and of the copy first. If the copy has fewer, delete the copy. In every other case keep it: `dup-apply` makes table 04
+  from it, also when table 04 itself was cut short. If `dup-apply` ran once more after the stop, both can lack the same rows:
+  `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says what to do.
 - **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
   SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
   one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
@@ -530,6 +550,17 @@ entry given.
   the manifest of the next run that added a row listed it. Now a part of a row is passed over, and a table that is not as the
   last run manifest lists it is moved to `_superseded/`, with a line `WARNING`, and the files are hashed again. For 1.3.1 and
   earlier: delete such a table; the next run makes it again.
+- **79.** `python -m improc verify`, found by a review of the change for known issue 75, also in 1.3.1 and earlier: a file
+  that was changed or damaged could be listed as right by a later manifest, and `improc verify` ended with `OK`.
+  This holds for a file that something else changed after a run had made it and before that run ended, or while a run that
+  did not make it went on; for a table that keeps the rows of images which a run with `--match` or `--limit` does not make
+  again (`scale_bars.csv`, `analysis_index.csv` and others; UPGRADING, entry 54, names them), because a changed value was
+  taken over into the new table; and for a cache of `lmproc.qc intensity-metrics` (a `.json` in `intensity/_cache/`), whose
+  changed value went into the tables of the step. No case is known in which this happened to real data; the review
+  changed the files on purpose. A table of this kind that was cut inside a cell with quotation marks also ended every later
+  run with a `ParserError`. Now a file is listed as the run had made it, so it is CHANGED; such a table is moved to
+  `_superseded/`, with a line `WARNING`, and such a cache is computed again. For 1.3.1 and earlier: run `improc verify` before
+  the next run, not only after it, and make again what is CHANGED (`--force`).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

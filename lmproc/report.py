@@ -50,6 +50,7 @@ from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .convert import (SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
                       recorded_conversion, second_decode_status)
+from .tables import table_or_warning
 
 
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
@@ -220,12 +221,10 @@ def _second_decoder_note(record: dict) -> str:
     return rec.get("reason") or rec.get("warning") or ""
 
 
-def source_checks(wd: str) -> dict:
+def source_checks(wd: str, log=print) -> dict:
     """{path: row} of <work_dir>/source_checks.csv: what the last `convert` found for each source file; {} without it."""
-    fp = os.path.join(wd, "source_checks.csv")
-    if not os.path.exists(fp):
-        return {}
-    return {r["path"]: r for r in pd.read_csv(fp, dtype=str, keep_default_na=False).to_dict("records")}
+    table = table_or_warning(os.path.join(wd, "source_checks.csv"), log)
+    return {} if table is None or "path" not in table else {r["path"]: r for r in table.to_dict("records")}
 
 
 def build_reports(cfg: dict, versions: dict, log=print) -> dict:
@@ -235,7 +234,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     files = read_catalog_csv(os.path.join(wd, "catalog_files.csv"))
     series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     reps = _load_reports(series)
-    checks = source_checks(wd)
+    checks = source_checks(wd, log)
 
     conv = series[series.action == "convert"]
     pngs = {d: nm.files_by_base(d, g.out_base, ".png") for d, g in conv.groupby("out_png_dir")}
@@ -339,19 +338,17 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
+    n_rows = {}                                    # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
-        if os.path.exists(src) and os.path.getsize(src) > 2:
-            pd.read_csv(src, dtype=str, keep_default_na=False).to_csv(os.path.join(rd, name), index=False)   # 001 stays 001
-        elif os.path.exists(src):
-            open(os.path.join(rd, name), "w").close()
-    def _rows(name):
-        fp = os.path.join(wd, name)
-        try:
-            return int(len(pd.read_csv(fp))) if os.path.exists(fp) and os.path.getsize(fp) > 2 else 0
-        except pd.errors.EmptyDataError:
-            return 0
+        table = table_or_warning(src, log)                                          # 001 stays 001
+        n_rows[name] = None if table is None else len(table)
+        if table is not None and os.path.exists(src):
+            if len(table.columns):
+                table.to_csv(os.path.join(rd, name), index=False)
+            else:
+                open(os.path.join(rd, name), "w").close()
 
     fc = files.file_class.value_counts().to_dict()
     scl = series.series_class.value_counts().to_dict() if "series_class" in series else {}
@@ -360,11 +357,11 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "series_classes": {k: int(v) for k, v in scl.items()},
         "series_actions": {k: int(v) for k, v in series.action.value_counts().items()},
         "series_nodate": int((fdi.status == "NODATE").sum()) if len(fdi) else 0,
-        "series_held_path_too_long": _rows("path_too_long.csv"),
+        "series_held_path_too_long": n_rows["path_too_long.csv"],
         "sessions_todo": n_todo,
-        "pngs_with_scale_bar": _rows("scale_bars.csv"),
-        "pngs_without_scale_bar": _rows("scale_bar_missing.csv"),
-        "folders_access_denied": _rows("access_denied.csv"),
+        "pngs_with_scale_bar": n_rows["scale_bars.csv"],
+        "pngs_without_scale_bar": n_rows["scale_bar_missing.csv"],
+        "folders_access_denied": n_rows["access_denied.csv"],
         "sources": cfg.get("sources"), "output_root": cfg.get("output_root"),
         "series_converted_ok": int((log_df.status == "ok").sum()),
         # of these, how many an independent second decoder compared ("identical"), and how many it did not
@@ -451,6 +448,12 @@ def _version_text(found: dict, of_this_run) -> str:
     return ", ".join(each[:-1]) + " and " + each[-1]
 
 
+def _n(s: dict, key: str) -> str:
+    """A number of the summary; None is one that is not known, because its table could not be read."""
+    n = s.get(key, 0)
+    return "an unknown number of" if n is None else str(n)
+
+
 def methods_text(s: dict, cfg: dict) -> str:
     v = {**s["versions"], **{k: _version_text((s.get("versions_of_conversions") or {}).get(k), s["versions"].get(k))
                              for k in CONVERSION_VERSIONS}}
@@ -519,9 +522,9 @@ time) were preserved in the OME-TIFFs but excluded from intensity merges.
 Every PNG carries a burned-in scale bar whose length ({sb_mant} x 10^n um, the
 value closest to {sb_frac:.0%} of the image width) was computed from the OME
 physical pixel size (X) corrected for any display block-averaging; bar length
-in um and pixels is recorded per PNG ({s.get('pngs_with_scale_bar', 0)} PNGs).
+in um and pixels is recorded per PNG ({_n(s, 'pngs_with_scale_bar')} PNGs).
 Images without a calibrated pixel size received no bar and are listed
-({s.get('pngs_without_scale_bar', 0)} PNGs). cellSens maximum-intensity
+({_n(s, 'pngs_without_scale_bar')} PNGs). cellSens maximum-intensity
 projections exported by the acquisition software (`*_Maximum_Z.vsi`) were
 converted losslessly as separate, flagged images (`__CSMIP`) and rendered in
 greyscale only because their channel names are not stored. Channel names were

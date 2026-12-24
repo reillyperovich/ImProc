@@ -113,6 +113,14 @@ def rows_of(path) -> tuple:
     return max(len(rows) - 1, 0), bool(rows) and rows[-1] >= rows[0]
 
 
+def cut_in_last_cell(copy, table) -> bool:
+    """Whether the copy is the beginning of the table and lacks more than the last line end. A copy that was cut inside its last
+    cell has as many rows and columns as the whole one."""
+    with open(copy, "rb") as a, open(table, "rb") as b:
+        first, whole = a.read(), b.read()
+    return whole.startswith(first) and bool(whole[len(first):].strip(b"\r\n"))
+
+
 def main_apply(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-apply", description="Apply duplicate decisions to table 04.")
     ap.add_argument("--qc", required=True)
@@ -122,12 +130,12 @@ def main_apply(argv=None) -> int:
     refuse_inside_repository({"--qc (table 04 is rewritten)": a.qc})
     p = os.path.join(a.qc, "04_control_assignment.csv"); bak = os.path.join(a.qc, "04_control_assignment_v1_before_duplicate_resolution.csv")
     if not os.path.exists(bak):
-        with _prov.written_whole(bak) as tmp:
+        with _prov.written_whole(bak, []) as tmp:
             shutil.copyfile(p, tmp)
-        _prov.note_finished([bak])
     # table 04 is made from the copy: from one that lacks rows (up to 1.3.1 a step that was stopped could leave it cut short, or
     # table 04 was made again since) those rows of table 04 would be lost. A table 04 that is itself cut short has fewer rows.
     rows, whole = rows_of(bak); n = rows_of(p)[0]
+    whole = whole and not cut_in_last_cell(bak, p)
     if rows < n or not whole:
         print(f"dup-apply: STOPPED, no file was changed: {os.path.basename(bak)} has {rows} rows"
               + ("" if whole else ", the last one not complete,") + f" and table 04 has {n}. The copy was cut short when an "

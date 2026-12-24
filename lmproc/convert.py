@@ -93,7 +93,6 @@ listed in <work_dir>/source_hashes.csv.
 """
 from __future__ import annotations
 
-import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -110,8 +109,7 @@ from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
-from improc.provenance import file_sha256_remembered, note_moved, note_absent, note_finished, note_kept   # one hash for both
-from improc.provenance import temporary_name
+from improc.provenance import file_sha256_remembered, note_moved, note_absent, note_kept, written_whole   # one hash for both
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -192,21 +190,14 @@ def failed_path_1_3_0(row: dict, outputs_of_the_catalogue=()) -> str | None:
     return old if mine else None
 
 
-def write_json_atomic(path: str, obj, **dump_args) -> None:
+def write_json_atomic(path: str, obj, finished=None, **dump_args) -> None:
     """Write obj as JSON to path so that path never holds a part of it: the text goes to a temporary file in the
     same folder (.<random>.tmp, a name that run manifests do not list), is flushed to disk, and takes the
     name in one step. An error or a stop of the process during the write leaves no file under the name (or the
-    earlier one, when the caller did not move it aside); the temporary file is removed when the write fails."""
-    tmp = temporary_name(path)
-    try:
-        with open(tmp, "w", encoding="utf8") as fh:
-            json.dump(obj, fh, **dump_args)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, lp(path))
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
+    earlier one, when the caller did not move it aside); the temporary file is removed when the write fails.
+    finished: the other files that are complete with it, for the notes (improc.provenance.written_whole)."""
+    with written_whole(path, finished) as tmp, open(tmp, "w", encoding="utf8") as fh:
+        json.dump(obj, fh, **dump_args)
 
 
 def file_sha256(path: str, chunk: int = 16 << 20) -> str:
@@ -949,8 +940,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
-    write_json_atomic(report_path, report, indent=1, default=str)    # whole, or not there (never a part)
-    note_finished([final, *series_records(meta_dir, base)])          # the next run takes the series as done from here on
+    # whole, or not there (never a part); from here on the next run takes the series as done, so its files are noted first
+    write_json_atomic(report_path, report, [final, *series_records(meta_dir, base)[1:]], indent=1, default=str)
     return report
 
 
@@ -1131,8 +1122,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
                              "that the manifest of the converting run lists for the output; the output had that "
                              "size and that SHA-256 when it was read again at recorded_utc.")
             move_aside(rp)                                   # the record as it was written is kept
-            write_json_atomic(rp, new, indent=1, default=str)
-            note_finished([rp])
+            write_json_atomic(rp, new, [], indent=1, default=str)
             return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
         got = file_sha256_remembered(row["out_tif"])          # for the manifest, when no earlier one lists the file
         if got != want.lower():

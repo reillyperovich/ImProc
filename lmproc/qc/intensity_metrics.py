@@ -84,7 +84,7 @@ import pandas as pd
 import tifffile
 from scipy import ndimage as ndi
 
-from improc.provenance import note_finished, note_kept
+from improc.provenance import changed_since_listed, note_kept, written_whole
 
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
@@ -282,17 +282,26 @@ def source_identity(tif_path: str, stats_csv: str) -> dict:
     return out
 
 
-def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False) -> dict:
+def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False, changed=()) -> dict:
     """Compute everything for one item; returns a dict that is also written to the cache. A cached result is
-    returned only when source_identity() of the item is unchanged."""
+    returned only when source_identity() of the item is unchanged. changed: the files of the cache that are not as the last
+    run manifest lists them; an item with one of them is computed again, and so is one whose cache cannot be read."""
     iid = row["item_id"]
     cj, cz = os.path.join(cache_dir, iid + ".json"), os.path.join(cache_dir, iid + ".npz")
     stats_csv = os.path.join(row["analysis_dir"], row["image_name"] + "__intensity_stats.csv")
     ident = source_identity(row["tif_path"], stats_csv)
     if not force and os.path.exists(cj) and os.path.exists(cz):
-        with open(cj, encoding="utf8") as fh:
-            cached = json.load(fh)
-        if cached.get("source_identity") == ident:       # same OME-TIFF and same lmproc statistics: reuse
+        why = [f"{os.path.basename(p)} is not as the last run manifest lists it" for p in (cj, cz) if p in changed]
+        cached = {}
+        if not why:
+            try:
+                with open(cj, encoding="utf8") as fh:
+                    cached = dict(json.load(fh))
+            except (OSError, ValueError, TypeError) as err:
+                why = [f"{os.path.basename(cj)} cannot be read ({type(err).__name__}: {err})"]
+        if why:
+            print(f"WARNING: {iid}: {'; '.join(why)}: the item is computed again", flush=True)
+        elif cached.get("source_identity") == ident:     # same OME-TIFF and same lmproc statistics: reuse
             note_kept(cj, [cz])
             return cached
     t0 = time.time()
@@ -526,11 +535,8 @@ def _write_cache(res: dict, npz: dict, cj: str, cz: str):
     # manifest classes it as a run record (docs/PROVENANCE.md)
     from improc.provenance import savez
     savez(cz, compressed=True, **npz)
-    tmp = cj + ".tmp"
-    with open(tmp, "w", encoding="utf8") as fh:
+    with written_whole(cj, [cz]) as tmp, open(tmp, "w", encoding="utf8") as fh:
         json.dump(res, fh)
-    os.replace(tmp, cj)
-    note_finished([cj, cz])
 
 
 # ------------------------------------------------------------------------------------------------
@@ -606,10 +612,12 @@ def main(argv=None):
     todo = todo.sort_values("fsize", ascending=False)             # big stacks first
     acq_by = {k: v for k, v in acq.groupby("item_id")}
     empty = acq.iloc[0:0]
+    changed = set() if a.force else set(changed_since_listed(
+        [os.path.join(cache, i + e) for i in todo["item_id"] for e in (".json", ".npz")], a.out or a.qc))
     results, errors = {}, {}
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        futs = {ex.submit(process_item, r, acq_by.get(r["item_id"], empty), cache, a.force): r["item_id"]
+        futs = {ex.submit(process_item, r, acq_by.get(r["item_id"], empty), cache, a.force, changed): r["item_id"]
                 for r in todo.to_dict("records")}
         for n, f in enumerate(as_completed(futs), 1):
             iid = futs[f]

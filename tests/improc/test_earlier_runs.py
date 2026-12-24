@@ -10,7 +10,9 @@ Covered (offline, synthetic files written by the tests; standard library + numpy
     * a run notes each finished file with its SHA-256 (note_finished). When it was stopped, the next run in that folder writes
       the manifest of the stopped one from the notes: what changed after it had finished a file is found, before the next run
       and after it. Notes that were cut off, that cannot be written, of several processes, of several output folders, of a
-      run that goes on; a run that ends leaves none;
+      run that goes on; a run that ends leaves none; a clock that was set back;
+    * a file is noted before it takes its name (written_whole);
+    * a file that something else changes while a run goes on: `improc verify` gives it as CHANGED;
     * a run of 1.3.1 or earlier left no notes: the next run lists what it takes as done as it is (note_kept) and names it under
       "from_earlier_runs", but only files that no manifest lists: a file that a manifest lists with other bytes stays CHANGED,
       also when a manifest cannot be read, lies in a folder above or below, or a run with --force was stopped;
@@ -240,6 +242,123 @@ class TestNotes(Case):
         self.assertIn("what is finished could not be noted", said.output[0])
         self.assertEqual(self.verify()[0], 0)
 
+    def test_notes_that_cannot_be_written_at_first(self):
+        """A disk that is full for a moment. The head of the notes was lost with the first of them, and so were all the later
+        ones; and another program can hold the file for a moment (Windows)."""
+        real = open
+        for refused, times in ((OSError(28, "No space left on device"), 1), (PermissionError("no"), 3)):
+            with self.subTest(refused):
+                self.setUp()
+                self.run_of({}, stop=True, notes=True)
+                left = [refused] * times
+
+                def opens(path, mode="r", *a, **k):
+                    if "a" in mode and left:
+                        raise left.pop()
+                    return real(path, mode, *a, **k)
+                with mock.patch("builtins.open", opens), contextlib.suppress(AssertionError), self.assertLogs(pv.log, "WARNING"):
+                    self.write(self.out, self.FILES)
+                    for f in self.FILES:
+                        pv.note_finished([self.out / f])
+                self.assertEqual((left, len(self.notes())), ([], 1))
+                self.run_of()
+                self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], sorted(self.FILES))
+
+    def test_it_is_noted_before_it_takes_its_name(self):
+        """The next run takes a series as done when its record is there. Up to then it was noted a moment later: a run that was
+        stopped in between left right files CHANGED for good."""
+        self.run_of({**self.FILES, "t.csv": b"t"}, notes=True)
+        for stopped_before in (True, False):
+            with self.subTest(before=stopped_before):
+                self.run_of({}, stop=True, notes=True)
+                real = os.replace
+
+                def replace(a, b):
+                    if not stopped_before:
+                        real(a, b)
+                    raise KeyboardInterrupt
+                new = b"image %d" % stopped_before
+                self.write(self.out, {IMAGE: new})
+                os.remove(self.out / RECORD)
+                with mock.patch.object(pv.os, "replace", replace), self.assertRaises(KeyboardInterrupt), \
+                        pv.written_whole(self.out / RECORD, [self.out / IMAGE]) as tmp:
+                    Path(tmp).write_bytes(b"new record")
+                self.assertEqual(sorted(p.name for p in (self.out / "s" / "meta").iterdir()),
+                                 [] if stopped_before else [Path(RECORD).name])                       # and nothing half written
+                if stopped_before:                                            # there is no record: the next run makes it again
+                    self.run_of({IMAGE: b"image again", RECORD: b"record again"}, notes=True)
+                else:
+                    self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
+                self.assertEqual(self.changed(), (0, []))
+                self.assertNotIn("NOT CHECKED", self.verify()[1])
+
+    def test_what_something_else_changes_while_a_run_goes_on(self):
+        """The manifest was made from the files as they are at the end of the run: damage in between was listed as right."""
+        inside, outside = "s/tif/other.ome.tif", "s/other.csv"
+        self.run_of({inside: b"1", outside: b"2", "s/tif/again.ome.tif": b"3"}, notes=True)
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out], "lmproc", "convert")
+        self.write(self.out, self.FILES)
+        pv.note_finished([self.out / f for f in self.FILES])
+        os.makedirs(self.out / "_superseded" / "s")
+        os.replace(self.out / "s/tif/again.ome.tif", self.out / "_superseded" / "s" / "again")           # by this run itself
+        pv.note_moved(self.out / "s/tif/again.ome.tif", self.out / "_superseded" / "s" / "again")
+        self.write(self.out, {"s/tif/again.ome.tif": b"4"})
+        for f in (IMAGE, inside, outside):
+            (self.out / f).write_bytes(b"something else")
+        (self.out / RECORD).touch()                                           # another time, the same bytes
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            pv.write_run_manifests([self.out], before, "lmproc", "convert", noted_dirs=("tif", "meta"))
+        self.assertEqual([x.split(self.out.as_posix())[1] for x in said.getvalue().replace(os.sep, "/").splitlines()], [
+            f"/{IMAGE} was changed by something else after this run had finished it; `improc verify` gives it as CHANGED",
+            f"/{inside} was changed by something else while this run went on; `improc verify` gives it as CHANGED"])
+        self.assertEqual({e["path"]: e["sha256"] for e in self.doc(self.out)["files"]}[IMAGE], hashlib.sha256(b"image").hexdigest())
+        for _ in range(2):
+            self.assertEqual(self.changed(), (1, [inside, IMAGE]))            # outside: a file of any program, as it was at the end
+            self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
+
+    def test_a_clock_that_was_set_back(self):
+        """The stopped run began at noon, the later ones at eleven: what they made is newer all the same."""
+        def at(hour, *a, **k):
+            with mock.patch.object(pv, "_utc_now", return_value=f"2030-01-01T{hour}:00+00:00"):
+                self.run_of(*a, notes=True, **k)
+        at("10:00", self.FILES)
+        at("12:00", {IMAGE: b"image 2"}, stop=True)
+        at("11:05", {IMAGE: b"image 3"})
+        for hour in ("11:10", "11:15", "18:00"):
+            self.assertEqual(self.changed(), (0, []))
+            at(hour, kept=[(RECORD, [IMAGE])])
+        self.assertEqual(pv.changed_since_listed([self.out / f for f in self.FILES], self.out), [])
+
+    def test_a_table_that_lost_rows_after_it_was_noted(self):
+        """It has the bytes that the stopped run had noted for it some rows earlier: that was called right."""
+        self.run_of({"t.csv": b"1\n"}, stop=True, notes=True)
+        for rows in (b"1\n2\n", b"1\n2\n3\n"):
+            self.write(self.out, {"t.csv": rows})
+            pv.note_finished([self.out / "t.csv"])
+        self.write(self.out, {"t.csv": b"1\n2\n"})
+        self.run_of(notes=True)
+        self.assertEqual(self.changed(), (1, ["t.csv"]))
+        self.assertEqual(pv.changed_since_listed([self.out / "t.csv", self.out / "none"], self.out), [self.out / "t.csv"])
+
+    def test_other_files_in_the_folder(self):
+        """macOS and Windows put a file of their own there; notes without a head name no run. The line NOTE came for ever."""
+        self.run_of(self.FILES, notes=True)
+        self.write(self.out / pv.NOTES_DIR, {".DS_Store": b"x"})
+        self.assertNotIn("NOTE", self.verify()[1])
+        self.write(self.out / pv.NOTES_DIR, {"0_0.jsonl": b""})
+        self.assertIn("NOTE", self.verify()[1])
+        with self.assertLogs(pv.log, "WARNING") as said:
+            self.run_of(notes=True)
+        self.assertIn("the notes of a run that was stopped cannot be read", said.output[0])
+        self.assertNotIn("NOTE", self.verify()[1])
+        self.assertTrue((self.out / "_superseded" / "0_0.jsonl").exists())
+
+    def test_the_first_run_was_stopped(self):
+        self.run_of(self.FILES, stop=True, notes=True)
+        code, said = self.verify()
+        self.assertEqual((code, "NOTE: a run in " in said, "no improc_manifest.json" in said), (2, True, True), said)
+
     def test_several_processes(self):
         """Each has a file of its own; a worker gets the folders and the run from the environment."""
         code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom improc import provenance as pv\n"
@@ -288,6 +407,25 @@ class TestNotes(Case):
         self.assertEqual((sorted(e["path"] for e in self.doc(self.out)["files"]), self.verify()[0]), (["a", "b", "t.csv"], 0))
         self.assertEqual(self.notes(), [])
 
+    def test_a_run_that_notes_more_while_another_one_starts(self):
+        """The other one read its notes and deleted them unread, with what had been added in between."""
+        self.run_of({"a": b"a"}, stop=True, notes=True)
+        setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
+
+        def put(*a, **k):
+            now = dict(pv._run)
+            with mock.patch.dict(os.environ, {pv.ENV_RUN_NOTES: setting}), mock.patch.dict(pv._run, run):
+                self.write(self.out, {"b": b"b"})
+                pv.note_finished([self.out / "b"])
+            self.assertEqual(pv._run, now)
+            return real(*a, **k)
+        with mock.patch.object(pv, "_put_manifest", put):
+            self.run_of()
+        self.assertEqual(len(self.notes()), 1)
+        self.run_of()
+        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (["a", "b"], [], 0))
+        self.assertNotIn("NOT CHECKED", self.verify()[1])
+
     def test_an_output_folder_inside_another(self):
         """A file is noted in the innermost one, as in the manifests. A run in the outer folder writes both; one in the inner
         folder leaves the notes above it, and takes nothing for a file that is in no manifest because of them."""
@@ -305,19 +443,23 @@ class TestNotes(Case):
         self.assertEqual(self.changed(), (1, [IMAGE, IMAGE[2:]]))             # listed in both folders by now
 
     def test_another_spelling_and_a_link_inside(self):
-        """No run lists what lies behind a link to a folder, so it is not noted either."""
+        """No run lists what lies behind a link that leads out of the folder, so it is not noted either. Behind one that leads
+        to a folder inside, a file is listed, and noted, where it lies."""
         (self.dir / "elsewhere").mkdir()
+        (self.out / "s").mkdir()
         try:
             (self.dir / "link").symlink_to(self.out, target_is_directory=True)
+            (self.out / "y").symlink_to(self.out / "s", target_is_directory=True)
             (self.out / "z").symlink_to(self.dir / "elsewhere", target_is_directory=True)
         except OSError as err:
             self.skipTest(f"no links here: {err}")
-        self.run_of({"s/a": b"a", "z/b": b"b"}, stop=True)
+        self.run_of({"s/a": b"a", "z/b": b"b", "y/c": b"c"}, stop=True)
         pv.start_run(None)
         pv.snapshot_roots([self.out], "lmproc", "convert")
-        pv.note_finished([self.dir / "link" / "s" / "a", self.out / "z" / "b", self.dir / "elsewhere" / "b", self.out / "none"])
+        pv.note_finished([self.dir / "link" / "s" / "a", self.out / "z" / "b", self.dir / "elsewhere" / "b", self.out / "none",
+                          self.out / "y" / "c"])
         self.run_of()
-        self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["s/a"])
+        self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["s/a", "s/c"])
 
 
 class TestTheNextRunListsThem(Case):

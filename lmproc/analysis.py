@@ -219,10 +219,10 @@ def write_csv(df, path: str):
     return path
 
 
-def write_json(obj, path: str):
+def write_json(obj, path: str, finished=None):
     from .convert import write_json_atomic
     _aside(path)
-    write_json_atomic(path, obj, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
+    write_json_atomic(path, obj, finished, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
     return path
 
 
@@ -1052,8 +1052,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
                 n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
-    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"))
-    _prov.note_finished([os.path.join(out_dir, f) for f in (f"{base}__analysis.json", *product_files(row, acfg))])
+    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
+               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 

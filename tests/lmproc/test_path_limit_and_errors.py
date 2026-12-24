@@ -317,10 +317,10 @@ class TestConversionThatEndsWithAnError(Case):
         """run_convert, where b_01 fails when the file `step` of its meta/ folder is written: the OME-TIFF has its name."""
         real = cv.write_json_atomic
 
-        def write(path, obj, **dump_args):
+        def write(path, obj, *finished, **dump_args):
             if path.endswith("b_01" + step):
                 raise OSError(errno.ENOSPC, "No space left on device")
-            return real(path, obj, **dump_args)
+            return real(path, obj, *finished, **dump_args)
         with mock.patch.object(cv, "write_json_atomic", write):
             return self.run_convert(name, n_jobs, **kw)
 

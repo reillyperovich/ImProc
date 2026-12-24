@@ -166,7 +166,7 @@ def phasor_of_tau(tau_ns):
 def write_csv(df, path, header_note):
     """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#'). Written under a temporary
     name first: a cache that a run left cut short would be taken as complete."""
-    with _prov.written_whole(path) as tmp, open(tmp, "w", encoding="utf-8", newline="") as fh:
+    with _prov.written_whole(path, []) as tmp, open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(f"# {os.path.basename(path)} - {header_note}\n")
         # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
         fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
@@ -665,7 +665,6 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         res = fit_all_decays(decays)
         fit_cache = pd.DataFrame(res)
         write_csv(fit_cache, cache_fit, "cache of the pulse-resolved fits of the LAS X-stored whole-image decays (pulse A leads, pulse B lags)")
-        _prov.note_finished([cache_fit])
     else:
         log(f"[evidence] using cached pulse-resolved fits: {cache_fit}")
         _prov.note_kept(cache_fit)
@@ -685,7 +684,6 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 v.update(item_id=item_id, flim_channel=ch); res.append(v)
         px_cache = pd.DataFrame(res)
         write_csv(px_cache, cache_px, "cache of the per-pixel calibrated phasor centroid and spread (photon-weighted)")
-        _prov.note_finished([cache_px])
     else:
         log(f"[evidence] using cached per-pixel phasor spread: {cache_px}")
         _prov.note_kept(cache_px)

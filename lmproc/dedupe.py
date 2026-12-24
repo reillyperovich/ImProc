@@ -67,7 +67,7 @@ import re
 
 import pandas as pd
 
-from improc.provenance import changed_since_listed, note_finished
+from improc.provenance import note_finished
 
 
 # --------------------------------------------------------------------------
@@ -218,15 +218,14 @@ def hash_rows(csv_path: str, key: tuple) -> dict:
     return out
 
 
-def check_hash_table(csv_path: str, log=print) -> None:
+def check_hash_table(csv_path: str, log=print) -> bool:
     """Called once in a run, before it uses such a table. A row is taken for the hash of a file without reading the file, so
     the rows have to be those that a run wrote. A table that is not as the last manifest lists it is moved to `_superseded/`,
-    and the files are hashed again. (That is also so for the rows that a run of 1.3.1 or earlier added before it was
-    stopped: nothing shows who wrote them.)"""
-    if changed_since_listed(csv_path):
-        from .convert import move_aside
-        log(f"WARNING: {os.path.basename(csv_path)} is not as the last run manifest lists it: it is not used, it is now "
-            f"{move_aside(csv_path)}, and files are hashed again")
+    and the files are hashed again (lmproc.tables). False: it could not be moved, and this run neither reads the table nor adds
+    a row to it, so that it does not become one that a run has listed."""
+    from .tables import set_aside_changed
+    folder, name = os.path.split(csv_path)
+    return not set_aside_changed([name], folder, log, "Files are hashed again", readable=False) or not os.path.exists(csv_path)
 
 
 def add_hash_row(csv_path: str, row: dict) -> None:

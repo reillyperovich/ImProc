@@ -615,16 +615,14 @@ def snapshot(workspace: str, cache: str) -> None:
         else:
             src = os.path.join(workspace, "articles_txt", name)
             if os.path.exists(src):
-                with _prov.written_whole(dst) as tmp:
+                with _prov.written_whole(dst, []) as tmp:
                     shutil.copyfile(src, tmp)
-                _prov.note_finished([dst])
 
 
 def write_whole(path: str, text: str) -> None:
     """A document that is there is not fetched again, so it takes its name only when it is complete."""
-    with _prov.written_whole(path) as tmp, open(tmp, "w", encoding="utf-8") as fh:
+    with _prov.written_whole(path, []) as tmp, open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
-    _prov.note_finished([path])
 
 
 def refresh_open_sources(cache: str, session) -> None:

@@ -306,9 +306,9 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         if os.path.exists(out):
             from .convert import move_aside
             move_aside(out)                          # never overwrite
+        _prov.embed_pdf(tmp_out, "lmproc", "analyse.combine", name=out)     # incremental update, pages untouched
+        _prov.note_finished([out], {out: tmp_out})   # before it has its name: the next run takes it as done from then on
         os.replace(tmp_out, out)
-        _prov.embed_pdf(out, "lmproc", "analyse.combine")   # incremental update, pages untouched
-        _prov.note_finished([out])
     except Exception as e:
         row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:300])
         for p in (tmp_out,):
@@ -447,10 +447,11 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
     fp = os.path.join(rep, "qa_combined_pdfs.csv")
     new = pd.DataFrame(rows, columns=QA_COLUMNS)
     from .cli import rows_to_keep
+    from .tables import save_table
     old = rows_to_keep(fp, "item", {(str(q.get("out_folder")), str(q["item"])) for q in rows}, known)
     if len(old):
         new = pd.concat([old, new], ignore_index=True)
-    new.to_csv(fp, index=False)
+    save_table(new, fp)
     st = pd.Series([q["status"] for q in rows]).value_counts().to_dict() if rows else {}
     log(f"combine: {len(rows)} items; status {st}; -> {fp}")
     return rows

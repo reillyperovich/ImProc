@@ -66,6 +66,21 @@ def flip(path):
         fh.write(bytes([b[0] ^ 1]))
 
 
+@contextlib.contextmanager
+def stop_at(name, before):
+    """Ctrl+C at the moment when the file `name` gets its name, or just after it."""
+    real = os.replace
+
+    def replace(a, b, *more, **k):
+        if os.path.basename(os.fspath(b)) != name:
+            return real(a, b, *more, **k)
+        if not before:
+            real(a, b)
+        raise KeyboardInterrupt
+    with mock.patch.object(os, "replace", replace):
+        yield
+
+
 class TestConvert(tj.JobsCase):
     def go(self, name, n_jobs, stop_after=None, force=False, notes=True):
         """The step as the command line runs it. stop_after: the run ends after that many series, without a manifest. notes:
@@ -118,7 +133,7 @@ class TestConvert(tj.JobsCase):
         the code page of the computer: the path of a source with a Greek letter ended the run (KNOWN_ISSUES 76)."""
         sources, self.tmp = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "\u03b1")
         os.renames(sources, os.path.join(self.tmp, "src"))
-        for notes, line in ((True, r"\(of a run that was stopped: the 1[23] file\(s\) that it had finished\)"),
+        for notes, line in ((True, r"\(of a run that was stopped: the 1[2-4] file\(s\) that it had finished\)"),
                             (False, r"\(also lists 1[23] file\(s\) of a run that was stopped or wrote no manifest\)")):
             with self.subTest(notes=notes):
                 shutil.rmtree(os.path.join(self.tmp, "out"), ignore_errors=True)
@@ -172,6 +187,24 @@ class TestConvert(tj.JobsCase):
                     if not notes:
                         self.go(name, n_jobs, force=True)
                         self.assertEqual(verify(root)[0], 0)
+
+    def test_stopped_when_the_record_gets_its_name(self):
+        """A moment before, or after: the next run makes the series again, or takes it as done. Up to then the notes came after
+        the name, and a stop in between left right files CHANGED for good."""
+        for before in (True, False):
+            for force in (True, False):
+                with self.subTest(before=before, force=force):
+                    name = f"o{before}{force}"
+                    if force:
+                        self.go(name, 1)
+                    pv.start_run(None)
+                    with stop_at("b_01.conversion.json", before), self.assertRaises(KeyboardInterrupt):
+                        self.run_convert(name, 1, force=force, notes=True)
+                    (_, logs, root), _ = self.go(name, 1)
+                    n = (1 if before else 0) if force else (4 if before else 3)
+                    self.assertTrue([x for x in logs if x.startswith(f"convert: ok {n}, failed 0, already done {6 - n}")], logs)
+                    code, said = verify(root)
+                    self.assertEqual((code, "/tif/" in said, "/meta/" in said), (0, False, False), said)
 
     def test_an_image_that_changed_since_is_converted_again(self):
         self.go("o", 1, stop_after=3)
@@ -231,6 +264,25 @@ class TestAnalyse(unittest.TestCase):
                     code, said = verify(self.tmp)
                     self.assertEqual((code, "x__ch00_intensity.csv" in said), (1, True), said)
                     self.go(row)
+
+    def test_stopped_when_the_record_or_the_combined_pdf_gets_its_name(self):
+        from improc.provenance import read_pdf
+        for name in ("x__analysis.json", "x__analysis_ALL.pdf"):
+            for before in (True, False):
+                with self.subTest(name, before=before):
+                    self.setUp()
+                    row = self.image(2)
+                    self.go(row)
+                    pv.start_run(None)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        pv.snapshot_roots([self.tmp], "lmproc", "analyse")
+                    with stop_at(name, before), self.assertRaises(KeyboardInterrupt):
+                        self.step(row, force=True)
+                    self.go(row)
+                    code, said = verify(self.tmp)
+                    self.assertEqual((code, bool(re.search("NOT CHECKED: .*/analysis", said))), (0, False), said)
+                    self.assertEqual(read_pdf(os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf"))["step"],
+                                     "analyse.combine")                      # embedded before it had its name
 
     def test_a_figure_that_changed_after_the_stop(self):
         """Up to 1.3.1 nothing could show that: the next run lists the file as it is. Now the stopped run has noted it."""

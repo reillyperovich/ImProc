@@ -53,17 +53,23 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   issue 68).
 - **Finished files of a run that was stopped have a manifest, and `python -m improc verify` checks them** (known issue 75;
   UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done; and what a stopped run with
-  `--force` had made again stayed CHANGED. Now a run of `lmproc` or `lmproc.qc` notes the SHA-256 of each file as soon as a
-  series, a table or a cache is finished (folder `_unfinished/`), and the next run writes the manifest of the stopped one from
-  that (`"stopped": true`). What a stopped run of 1.3.1 or earlier had finished is listed as it is, when no manifest lists it
+  `--force` had made again stayed CHANGED. Now a run of `lmproc` or `lmproc.qc` notes the SHA-256 of what it has finished, a
+  series, a table, a cache or the PNGs of `render` (folder `_unfinished/`), and the next run writes the manifest of the stopped
+  one from that (`"stopped": true`). What a stopped run of 1.3.1 or earlier had finished is listed as it is, when no manifest lists it
   (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`; its exit
   code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
+- **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
+  damaged is not taken over into the next one** (known issue 79; UPGRADING, entry 54). The manifest lists each file as the run
+  had made it. The tables that keep the rows of images which a run does not make again, and the caches of
+  `lmproc.qc intensity-metrics`, are used only when they are as the last run manifest lists them. A table that was cut short no
+  longer ends every later run with a `ParserError`.
 - **LmProc: Ctrl+C ends a run within 5 seconds, whatever Java does** (known issue 74). Java leaves Ctrl+C to Python now (its
   option `-Xrs`). Its own way to end the process could crash while Java started, with exit code 134.
 - **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
   77; UPGRADING, entry 54). The caches, table 04 and its copy (`dup-apply`), the tables of `flim-flags` and the documents of
   `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
-  stops now when the copy lacks rows.
+  stops now when the copy lacks rows or its last one is not complete.
+- LmProc: a combined PDF that is stopped at the moment when it gets its name has its embedded provenance record.
 - **Every command, on Windows with the output in a file or another program: a path with a letter that the code page does not have
   no longer ends the run** (known issue 76; UPGRADING, entry 55). Such a letter is written as its number.
 - LmProc: a part of a row in `content_hashes.csv` or `source_hashes.csv`, which a full disk or a power cut can leave, no longer

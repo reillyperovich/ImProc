@@ -15,7 +15,7 @@ The numbers of the entries never change.
 
 # From 1.3.1 to the next version
 
-Changes in LmProc, one new line of `python -m improc verify` (entry 54), and what every command shows of a name (entry 55). No
+Changes in LmProc, two new lines of `python -m improc verify` (entry 54), and what every command shows of a name (entry 55). No
 setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one more package, h5py**
 (entry 41).
@@ -41,7 +41,7 @@ setting was removed or renamed. The one new setting, `convert.on_suspect_source`
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
-| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 lacks rows | | a line `NOT CHECKED` where files are in no manifest |
+| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 
 ### 35. Files under an output name are used only for the series they were made from
@@ -97,8 +97,8 @@ verify` does not look for a PNG or an analysis file in the place from which a la
 A run that is stopped before its end writes no manifest. What it moved is MISSING for `improc verify` until the next complete
 run of that step for the same series, which makes the file again or lists it as moved. It is listed only when the very file
 that the last manifest names, with its size and SHA-256, lies in `_superseded/`; a file that was lost in another way stays
-MISSING. What a stopped run had already made again is CHANGED until that next run, or longer in the cases that entry 54
-names.
+MISSING. What a stopped run had already made again is CHANGED until that next complete run at the latest; entry 54 has the
+exceptions.
 
 **What to do.** Figures that 1.3.1 or earlier left of an earlier image lie in `analysis/` until the series is analysed again.
 They do not go into a combined PDF any more (entry 51), and `--steps analyse --force` moves them. A script that takes
@@ -334,8 +334,11 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
   also when a run manifest could not be written, which only the console said, or when an exception stopped the run (known
   issue 74). A run that was stopped with Ctrl+C has the exit code 130 and neither of these lines; its last line begins with
   `run stopped (Ctrl+C`. It ends 5 seconds after Ctrl+C at the latest. When Java needs longer than that, for example to
-  open a large file, the line is missing. Only a run that is stopped after its last step, while it writes the run manifests,
-  has one of the other two; an `improc_manifest.json` can then still be that of the run before.
+  open a large file, the line is missing. In an interactive session (`python -i`, Jupyter) there is no such limit. Only a run
+  that is stopped after its last step, while it writes the run manifests, has one of the other two; an
+  `improc_manifest.json` can then still be that of the run before. In this moment, and in the first second, while Python
+  starts, Ctrl+C ends the process as it ends any Python program, sometimes with a traceback: a shell of Linux or macOS
+  gives the exit code 130 then too, Windows gives 3221225786 (or -1073741510, the same number).
   `convert` without `--force` goes on in the next run with the series that are not done. A stopped run with `--force` has
   to be repeated with `--force`: the series that it did not reach keep their earlier output and count as done (`--match`
   selects them).
@@ -464,12 +467,18 @@ convert,render,analyse,report` once: PNGs that `render` made of an image without
 **What changed.** A run writes `improc_manifest.json` at its end and lists what it made itself. When a run was stopped
 (Ctrl+C, a power cut, a process that was ended from outside), the next one took the series that were finished as done, so
 their files were in no manifest for good, and `python -m improc verify` never checked them and did not say so (known issue
-75). And when the stopped run had made a series again (`--force`, a changed setting), `improc verify` gave its new files as
-CHANGED for good, with exit code 1, although they are right.
+75). And when the stopped run had made a series again (`--force`, a source file that was replaced, or an output that was not
+accepted as done), `improc verify` gave its new files as CHANGED for good, with exit code 1, although they are right.
 
-Now a run notes the size and the SHA-256 of each file as soon as a series, a table or a cache is finished, in the folder
-`_unfinished/` of the output folder, and deletes these notes when it has written its manifest. When it was stopped, the next run in
-that folder first writes the manifest of the stopped one from them.
+Now a run notes the size and the SHA-256 of what it has finished, in the folder `_unfinished/` of the output folder: the files
+of each series that `convert` or `analyse` has done, a table or a cache as soon as it is written, and the PNGs when `render`
+has made all of them. It deletes these notes when it has written its manifest. When it was stopped, the next run in that
+folder first writes the manifest of the stopped one from them.
+
+The notes also show when something else changed or damaged a file between the moment when the run had made it and the end of
+the run: then the file is CHANGED for `improc verify`. Up to 1.3.1 it was listed as it was at the end, so as right (known
+issue 79). For the same reason, a table that a run takes over from the run before is used only when it is as the last run
+manifest lists it.
 
 **What you see.** After a run that was stopped: a folder `_unfinished/` in the output folders until the next run. Do not
 delete it. The next run begins with a line `provenance manifest: ... (of a run that was stopped: the 12 file(s) that it had
@@ -477,7 +486,16 @@ finished)`. That manifest has `"stopped": true`. After a usual run there is no s
 
 `improc verify` of a folder has a line `NOT CHECKED: 8 file(s) that no manifest below this folder lists: ...` when there are
 such files. It also counts what a tool without a manifest wrote there and what somebody put there. Before the next run it also
-has a line `NOTE: a run in ... was stopped, or goes on`. The last line and the exit code are as before.
+has a line `NOTE: a run in ... was stopped, or goes on` for each output folder with such notes, also when there is no manifest
+yet, because the first run there was stopped (exit code 2, as before). The last line and the exit code are as before.
+
+When a run that was ended from outside, and not with Ctrl+C, had `--jobs 2` or more, its worker processes first finish the
+image that they hold, which can take half a minute or more. Start the next run after that. What a worker finishes later is
+listed by the run after the next one, and until then the folder and the line `NOTE` stay.
+
+A line `improc: WARNING: ... was changed by something else after this run had finished it` (or `while this run went on`) on the
+console names a file that is CHANGED for `improc verify` from then on. It was opened and saved in another program, damaged,
+or written by another run in the same folder at the same time (known issue 80).
 
 The first run after one of 1.3.1 or earlier that was stopped can say `(also lists 8 file(s) of a run that was stopped or wrote
 no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty otherwise.
@@ -486,16 +504,20 @@ no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` na
 the exit code is 1.
 
 `python -m lmproc.qc dup-apply` stops with exit code 1, and changes nothing, when the copy of table 04 from which it makes
-table 04 lacks rows of it.
+table 04 lacks rows of it, or its last row is not complete.
 
 **What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
 run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series
-that it did not reach still have their earlier files, and `improc verify` cannot tell you that. Those that a run of 1.3.1
-or earlier had made again stay CHANGED until then. Without `--force`, a series that is done is not converted or analysed
-again, with these exceptions: a series that a stopped `analyse` had finished is analysed again when `analysis_index.csv`
-lacks its rows (entry 52, which also says when `--force` is safer), a series whose OME-TIFF the stopped run had made again
-is analysed again, and an OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. Then run
-`qa_full_run` once more if you used it. From then on `improc verify` checks every file that these commands made.
+that it did not reach still have their earlier files, and `improc verify` cannot tell you that. Without `--force`, a series
+that is done is not converted or analysed again, with these exceptions: a series that a stopped `analyse` had finished is
+analysed again when `analysis_index.csv` lacks its rows (entry 52, which also says when `--force` is safer), one whose new
+OME-TIFF has another size, other planes, another pixel size or other channel names than the one that was analysed is analysed
+again, and an OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. Then run `qa_full_run` once
+more if you used it. From then on `improc verify` checks every file that these commands made.
+
+A file can still be CHANGED after that although it is right: the stopped run of 1.3.1 or earlier had made a series again, also
+without `--force`, for example because its source file had been replaced, and the run after it took the series as done. Run
+its step once more with `--force` and `--match` for this series, to the end.
 
 If a step of `lmproc.qc` of 1.3.1 or earlier was stopped, it can have left a file that is cut short, and the next run, also
 one of this version, takes it as complete. Before you run the step again, delete these files, which it makes again:
@@ -505,7 +527,14 @@ one of this version, takes it as complete. Before you run the step again, delete
 - `references`: the documents in `_source_cache/`, with the options with which they got there (`--refresh-open-sources`, and
   `--snapshot-from` with the folder that you gave)
 
-`dup-apply` needs nothing: it stops with a message when its copy was cut short (known issue 77).
+`intensity-metrics --force` can have left an `intensity/_cache/<item>.npz` that is cut short beside a complete `.json`: run it
+again with `--force`.
+
+`dup-apply` stops with a message when its copy was cut short (known issue 77). But when 1.3.1 or earlier ran it once more after
+that stop, it has made table 04 from the cut copy, and both lack the same rows, which no message says. If `dup-apply` was ever
+stopped, run `python -m lmproc.qc validate --qc <folder>`: it names the items of the other tables that are not in
+`04_control_assignment.csv`. If there are such items, put your own table 04 back, delete
+`04_control_assignment_v1_before_duplicate_resolution.csv`, and run `dup-apply` again.
 
 What a run of 1.3.1 or earlier had finished is listed as it is at the first run of this version. `convert` compares each
 OME-TIFF with the SHA-256 in its record at every run, and converts the series again when they differ. The files in `meta/` and
@@ -513,13 +542,24 @@ the figures have no such record: what was changed in them before that run is not
 
 A file that a manifest lists and that was changed or damaged later stays CHANGED. To make it again, run the step with
 `--force`, to its end (`--match` selects one image). The caches of `lmproc.qc` are made again when they are deleted, or with
-the option of the step (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`).
+the option of the step (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`). A cache of
+`intensity-metrics` that was changed or cannot be read is made again without this, and a line `WARNING` names the item.
 
 `catalog` and `convert` keep the SHA-256 of files that they have read in `content_hashes.csv` and `source_hashes.csv`. When such
 a table is not as the last run manifest lists it, a line `WARNING: content_hashes.csv is not as the last run manifest lists it`
 says so, the table is moved to `_superseded/`, and the files are hashed again (known issue 78). This takes as long as reading
-them, once. It happens to a table that was saved with Excel, and after a `catalog` of 1.3.1 or earlier that was stopped while
-it hashed files. There is nothing to do.
+them, once. It happens to a table that was saved with Excel, and after a run of 1.3.1 or earlier that was stopped after
+`catalog` or `convert` had added a row. There is nothing to do.
+
+The same holds for the tables that keep the rows of images which a run with `--match` or `--limit` does not make again:
+`source_checks.csv` (`convert`), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv` and `scale_bar_missing.csv`
+(`render`), and, in `reports/`, `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and `qa_combined_pdfs.csv`
+(`analyse`). A table of them that was changed, or that cannot be read, is moved to `_superseded/` with a line `WARNING` when
+the step begins (known issue 79). A run without `--match` and `--limit` makes the rows of every image of the catalogue again;
+after one with these options, run the step once without them. When `analysis_index.csv` was moved aside, each series with a
+record of 1.3.1 or earlier is analysed again, because only that table holds its rows (entry 52). This also happens to the
+tables of a run of 1.3.1 or earlier that was stopped after the step. `report` only reads such tables: it names one that it
+cannot read, makes its reports without it, and writes no number for it in `summary.json` (`null`).
 
 ### 55. Names with letters that the output cannot show
 

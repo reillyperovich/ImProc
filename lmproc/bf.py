@@ -63,6 +63,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 
 import numpy as np
 
@@ -267,34 +268,51 @@ def outside_jvm_notice(jvm: str, found_by: str) -> str:
 def ends_after_ctrl_c(limit: float = 5.0):
     """For the main function of a command line: Ctrl+C ends this process `limit` seconds later at the latest, with exit code
     130. Python takes Ctrl+C (start_jvm), and its main thread can do that only when the call that it waits for is over: Java
-    can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits for the main
-    thread, and then ends the process as it is. No output is spoilt by that: each file takes its name only when it is
-    complete, and what is finished is noted at once (improc.provenance.note_finished)."""
-    if threading.current_thread() is not threading.main_thread():
+    can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits, and then ends the
+    process as it is, also when the main function has returned by then: at its end Python waits for every thread and worker
+    process, which can take minutes or never end. An OME-TIFF, a record, a cache and a table that the next run reads take
+    their names only when they are complete, and are noted before that (improc.provenance.written_whole). A PNG, a figure or
+    another table can be cut short; the step that makes it makes it again.
+
+    In an interactive session (python -i, Jupyter) Ctrl+C ends the call and not the session, however long Java needs."""
+    pair = None
+    if threading.current_thread() is threading.main_thread() and not getattr(sys, "ps1", sys.flags.interactive):
+        with contextlib.suppress(OSError):        # on Windows this is a network connection inside the computer, which can be
+            pair = socket.socketpair()            # forbidden: then there is no limit
+    if pair is None:
         yield
         return
-    over = threading.Event()
-    woken, wake = socket.socketpair()             # Python writes the number of a signal into `wake` when it arrives
+    woken, wake = pair                            # Python writes the number of a signal into `wake` when it arrives
     wake.setblocking(False)
 
+    def say():
+        with contextlib.suppress(OSError):
+            os.write(2, b"\nlmproc: stopping (Ctrl+C)\n")
+
     def watch():
-        with woken:
+        with woken:                               # open to the end: a second Ctrl+C is written too
             got = woken.recv(64)
             while got and signal.SIGINT not in got:
                 got = woken.recv(64)
-        if got:                                   # empty: the main function has returned
-            with contextlib.suppress(OSError):
-                os.write(2, b"\nlmproc: stopping (Ctrl+C)\n")
-            if not over.wait(limit):
-                os._exit(130)
+            if got:                               # empty: the main function has returned
+                threading.Thread(target=say, daemon=True).start()            # it waits as long as nobody reads a full pipe
+                time.sleep(limit)
+                end_process(130)
     before = signal.set_wakeup_fd(wake.fileno(), warn_on_full_buffer=False)
     threading.Thread(target=watch, name="lmproc-ctrl-c", daemon=True).start()
     try:
         yield
     finally:
-        over.set()
         signal.set_wakeup_fd(before)
         wake.close()
+
+
+def end_process(code: int) -> None:
+    """End this process now, as it is. On Windows os._exit() still runs the code with which each library ends, and that can wait
+    for ever for a lock of a thread that is gone; TerminateProcess (os.kill) does not."""
+    if os.name == "nt":
+        os.kill(os.getpid(), code)
+    os._exit(code)
 
 
 def start_jvm(max_heap: str = "1g") -> None:
