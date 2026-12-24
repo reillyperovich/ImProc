@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 55. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -42,6 +42,16 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
   another image, and `ok` in the tables. The status is now `RECORD_OF_ANOTHER_SOURCE`. A record that cannot be read is
   `UNREADABLE`, where `report` ended in a traceback.
+- **LmProc and SEmProc: no figure, no table and no PNG is made of a file that was changed after `convert` verified it** (known
+  issues 86, 87 and 89; UPGRADING, entry 56). `convert` compared an OME-TIFF with its record on every run, but `analyse`, run by
+  itself, read what was there: figures and tables of a changed image had the status `ok`, and they stayed when `convert`
+  had made the right file again. Now `analyse` compares the size and the SHA-256 first, and the image is an error of the run. Figures that
+  1.3.1 or earlier can have made of a changed file are made again once. The projection file from which `render` draws has
+  its SHA-256 in the conversion record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF
+  with `out_sha256` of `conversion.csv`.
+- **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
+  issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
+  the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.
 - **LmProc `convert --force`: an output that is not the image of the series, or not the file that was verified, does not stay
   `ok` when the new conversion fails** (known issue 59; UPGRADING, entry 38).
 - **LmProc `render` and `analyse`: what a run does not make again is moved to `_superseded/`** (known issues 31 and 60;

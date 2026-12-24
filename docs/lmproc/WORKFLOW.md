@@ -632,7 +632,8 @@ What follows from this:
 
 ### 3.3 `render` (`lmproc/render.py`, `scalebar.py`)
 
-Reads `meta/<base>.proj.npz` (the projections of the verified pixels). One linear display range per channel and
+Reads `meta/<base>.proj.npz` (the projections of the verified pixels). A file that does not have the SHA-256 of the
+conversion record (`projection.sha256`, after 1.3.1) is an error of the series, and no PNG is made of it. One linear display range per channel and
 projection, shared by every PNG of that image so that a channel looks the same alone and in merges: lo, hi =
 percentiles of the projection (`render.fl_percentiles` 1 / 99.99 for FL and UNKNOWN, `render.tl_percentiles`
 0.5 / 99.5 for TL); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black while
@@ -699,7 +700,9 @@ quantification: outside a display group, brightness is not comparable between im
 
 ### 3.4 `analyse` (`lmproc/analysis.py`, `spectral.py`, `flim.py`, `combine.py`)
 
-Reads the verified OME-TIFF, its `conversion.json` and `proj.npz`, the catalogue row and the vendor metadata. Writes
+Reads the verified OME-TIFF, its `conversion.json` and `proj.npz`, the catalogue row and the vendor metadata. An OME-TIFF or
+a `proj.npz` that is not the file of the conversion record (size, SHA-256) is an error of the series and is not analysed (after 1.3.1).
+Writes
 per series, into `<folder>/analysis/` (or under `analysis.output_root`): intensity figures and statistics, z- and
 t-profiles, RGB histograms, detection windows and the coarse emission profile, and, for Leica acquisitions with a raw
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in

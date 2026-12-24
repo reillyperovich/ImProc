@@ -215,7 +215,8 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
 - What to do: use `--jobs` for more speed (known issue 42), or give each run its own output folder. After two such runs, run the
   same steps once more, alone, without `--match` and `--limit`; for a series that is CHANGED after that, with `--force` and
-  `--match`.
+  `--match`. When a step of `lmproc.qc` still says that something else changed a file that is right, move this file to
+  another folder and run the step again.
 
 #### 81. LmProc: a folder inside the output root that was replaced by a link is not followed
 
@@ -643,6 +644,29 @@ entry given.
   written in full: a shortened one ends the command with exit code 2, before the step starts. For 1.3.1 and earlier: write
   them in full, and run a step that ran with a shortened one again (`intensity-metrics` with `--force`, `flim-flags` with
   `--refit` and `--recompute-pixel-spread`).
+- **86.** LmProc `analyse`, found by a review of what a figure rests on, also in 1.3.1 and earlier: an OME-TIFF that was
+  changed or damaged after `convert` had verified it was analysed when `analyse` ran by itself (`--steps analyse`). The
+  status was `ok`, and no message said that the figures and tables were those of another image. The next run with
+  `convert` found the file and made it again, but the figures stayed, `already analysed`, and `python -m improc verify` was OK.
+  Now `analyse` compares the size and the SHA-256 with the conversion record first; an image that differs is not analysed, `run.log` and
+  `analysis_skipped.csv` name it, and the exit code is 1. When `convert` found such a file once, with this version or with
+  1.3.1, the figures that 1.3.1 or earlier made of this image are made again (entry 56). `improc verify` finds a changed
+  OME-TIFF in every version. Not compared: the OME-TIFFs that `lmproc.qc` reads, other than by `avg-thumbnails`;
+  `intensity-metrics` compares its numbers with the tables of `analyse`.
+- **87.** LmProc `render` and `analyse`, also in 1.3.1 and earlier: the projection of an image (`meta/<base>.proj.npz`), from which the PNGs
+  and the display ranges are made, was not compared with anything. PNGs of a changed file had no message, and no later run
+  made the file again; only `improc verify` gave it as CHANGED. Now the conversion record holds its SHA-256: `render` and `analyse`
+  refuse a file that differs, with exit code 1, and `convert` makes the image and its projection again (entry 56). For an
+  image that 1.3.1 or earlier converted the record has no SHA-256 of it, and `render` says for how many images it could
+  not compare. When `improc verify` gives such a file as CHANGED, run `--steps convert,render,analyse --force` with `--match` for it.
+- **88.** `lmproc.qc avg-thumbnails`, also in 1.3.1 and earlier: an existing thumbnail (`averages/_thumbs/<item>.npz`) was kept
+  also when the image had been converted again from another source file, or when its channels, their classes or the pixel size
+  had been changed in the tables. `avg-build` then put the earlier picture or scale bar beside the new numbers. Now a thumbnail
+  holds what it was made from and is made again when that differs; those of 1.3.1 and earlier are made again once (entry
+  56). For 1.3.1 and earlier: delete the folder `averages/_thumbs/` before the step.
+- **89.** SEmProc `render` and `analyse`, run by themselves, also in 1.3.1 and earlier: as 86, an OME-TIFF that was changed
+  after `convert` gave a PNG and measures with status `ok`. Now both compare it with `out_sha256` of
+  `convert/conversion.csv`; a micrograph that differs has the status `failed` with the reason, and the exit code is 1 (entry 56).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 55). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -15,8 +15,8 @@ The numbers of the entries never change.
 
 # From 1.3.1 to the next version
 
-Changes in LmProc, two new lines of `python -m improc verify` (entry 54), and what every command shows of a name (entry 55). No
-setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
+Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), and one
+check in SEmProc (entry 56). No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one more package, h5py**
 (entry 41).
 
@@ -43,6 +43,7 @@ setting was removed or renamed. The one new setting, `convert.on_suspect_source`
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
+| 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures and thumbnails that an earlier version can have made of one are made again |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -593,6 +594,36 @@ always UTF-8.
 
 **What to do.** Nothing. A program that reads paths from such output can set `PYTHONUTF8=1` for the command: every letter is
 written as UTF-8 then.
+
+### 56. A file that was changed after `convert` is not used
+
+**What changed.** `convert` writes the SHA-256 of each OME-TIFF that it has verified into the conversion record, and compares it on
+every run. The steps after it did not, when they ran without `convert` (known issues 86 to 89):
+- LmProc `analyse` compares the OME-TIFF and its projection (`meta/<base>.proj.npz`) with the conversion record before it
+  analyses an image, `render` the projection, and `convert` both. The record has the SHA-256 of the projection too
+  (`projection.sha256`).
+- SEmProc `render` and `analyse` compare the OME-TIFF with `out_sha256` of `convert/conversion.csv`.
+- `lmproc.qc avg-thumbnails` compares the OME-TIFF with the conversion record when it makes a thumbnail. An existing one is kept
+  only while the image, the channels, their classes and the pixel size are those that it was made from.
+
+**What you see.**
+- For a changed file, a line in `run.log` and exit code 1. In LmProc, `analyse ERROR <folder>/<image>: the OME-TIFF is not the file
+  that convert verified (...): not analysed, run convert`, with the size or both SHA-256; the figures and tables that the
+  image has stay. For the projection, the same line with `the projection (proj.npz) is not the file that was written with the output`, or
+  `render ERROR <image>: ... is not the file that convert wrote (...): run convert`; the PNGs of the image go to `png/_superseded/`. In SEmProc, the
+  status `failed` with the reason in `render/display_ranges.csv` or `analyse/image_quality.csv`.
+- A run with all steps repairs it, as before: `NOT ACCEPTED AS DONE`, the image is converted again, exit code 0.
+- Once, for an image of which 1.3.1 or this version found a changed OME-TIFF and made it again: `analyse <folder>/<image>: its
+  figures can be those of a changed OME-TIFF that convert has made again since (version 1.3.1 or earlier): analysed again`. 1.3.1
+  left such figures in place, with the status `ok`.
+- In an archive that 1.3.1 or earlier converted, `render` says at every run for how many images the projection could not be compared,
+  because the record has no SHA-256 of it. For a record of 1.2.0 or earlier without a SHA-256 of the OME-TIFF, `analyse`
+  says the same of the image. Nothing is refused or made again for that.
+- The first `avg-thumbnails` makes every thumbnail of 1.3.1 or earlier again.
+
+**What to do.** Run `python -m improc verify <output_root>` once on an archive of 1.3.1 or earlier. A projection that is CHANGED there is
+not made again by a normal run: run `--steps convert,render,analyse --force` with `--match` for this image. When an image was converted
+again, or table 01 or 03 changed, after the thumbnails had been made, run `avg-thumbnails`, `avg-build` and `avg-summary` again.
 
 # From 1.3.0 to 1.3.1
 

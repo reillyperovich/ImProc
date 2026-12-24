@@ -289,7 +289,7 @@ Notes:
   `$ENV/bin/lmproc`, which starts it); `CONDA_PREFIX` is not searched. Setting it as above does no harm, and
   ImProc 1.2.0 and earlier also looked there.
 - Size memory from the data: a vEmProc `session-read` of a session with about 0.66 billion label voxels needed
-  about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc 1.1 uses no GPU.
+  about 14.3 GiB ([RUNNING.md](../RUNNING.md)). ImProc uses no GPU.
 - Python environments that keep pip packages outside `site-packages` (on a separate path added only to the
   interpreter that the tool itself starts) hide them from the subprocesses that some tests start with
   `PYTHONPATH` set to the repository root; build the environment with conda, mamba or micromamba as above.

@@ -65,7 +65,8 @@ SHA-256 of the source files, `sha256('<source path>::<series>')`), every paramet
 
 ## 3. Intensity analysis
 
-**Data.** Analyses are run on the verified lossless OME-TIFFs. Planes are read with tifffile, independently of
+**Data.** Analyses are run on the verified lossless OME-TIFFs: a file without the size and the SHA-256 of its conversion
+record is not analysed (after 1.3.1). Planes are read with tifffile, independently of
 Bio-Formats.
 
 **Populations.** `all_voxels` = every pixel of every plane of the channel (all Z and T) at full resolution. `mip` =
