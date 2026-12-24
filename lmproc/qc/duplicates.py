@@ -46,7 +46,9 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import argparse
 import concurrent.futures as cf
 import csv
+import filecmp
 import hashlib
+import io
 import os
 import shutil
 import sys
@@ -106,11 +108,15 @@ def main_hash(argv=None) -> int:
 
 
 def rows_of(path) -> tuple:
-    """(number of rows below the header, whether the last one has every column) of a CSV file that can be cut anywhere."""
+    """(number of rows below the header, whether the last one is complete) of a CSV file that can be cut anywhere. A last row with
+    fewer cells than the header is complete when a line end follows it, outside quotation marks: a spreadsheet program can leave
+    out the empty cells at the end of a row."""
     csv.field_size_limit(2**31 - 1)                   # a list of reference items can be long
     with open(path, encoding="utf-8", errors="replace", newline="") as fh:
-        rows = [len(r) for r in csv.reader(fh) if r]
-    return max(len(rows) - 1, 0), bool(rows) and rows[-1] >= rows[0]
+        text = fh.read()
+    rows = [len(r) for r in csv.reader(io.StringIO(text, newline="")) if r]
+    ended = text.endswith(("\n", "\r")) and text.count('"') % 2 == 0
+    return max(len(rows) - 1, 0), bool(rows) and (rows[-1] >= rows[0] or ended)
 
 
 def cut_in_last_cell(copy, table) -> bool:
@@ -136,7 +142,9 @@ def main_apply(argv=None) -> int:
     # table 04 was made again since) those rows of table 04 would be lost. A table 04 that is itself cut short has fewer rows.
     rows, whole = rows_of(bak); n = rows_of(p)[0]
     whole = whole and not cut_in_last_cell(bak, p)
-    if rows < n or not whole:
+    if not whole and filecmp.cmp(bak, p, shallow=False):     # nothing of table 04 is lost
+        print(f"dup-apply: WARNING: the last row of {os.path.basename(p)} is not complete: was the table cut short?", file=sys.stderr)
+    elif rows < n or not whole:
         print(f"dup-apply: STOPPED, no file was changed: {os.path.basename(bak)} has {rows} rows"
               + ("" if whole else ", the last one not complete,") + f" and table 04 has {n}. The copy was cut short when an "
               "earlier run was stopped, or table 04 was made again since. If table 04 is complete, move the copy to another "

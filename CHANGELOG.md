@@ -61,7 +61,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
   damaged is not taken over into the next one** (known issue 79, which names what is still open; UPGRADING, entry 54). The
   manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files of
-  earlier runs that something else changed in that time. A file that was deleted after the run had made it is MISSING. The
+  earlier runs that something else changed in that time, also those in the output folder of another command inside its own
+  (`analysis_AVG/`). A file that was deleted after the run had made it is MISSING. The
   tables that keep the rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics`, are
   used only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with
   a `ParserError`.
@@ -70,7 +71,10 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
   77; UPGRADING, entry 54). The caches, table 04 and its copy (`dup-apply`), the tables of `flim-flags` and the documents of
   `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
-  stops now when the copy lacks rows or its last one is not complete.
+  stops now when the copy lacks rows or its last one is not complete, unless table 04 itself is the same.
+- **LmProc: an image whose file name has no Latin letter and no digit, or is `NA`, `None` or a similar word, no longer ends every
+  run** (known issue 82). `convert` stopped there with a `TypeError`, and the images after it were not converted. The outputs
+  of such an image are named `image_` and 8 characters, or `image_NA`, and `run.log` says so. All other names are as before.
 - LmProc: a combined PDF that is stopped at the moment when it gets its name has its embedded provenance record.
 - LmProc: a table, a record or a manifest that Windows refuses to replace for a moment, because another program reads it, is
   written after up to three more attempts within a second.

@@ -79,8 +79,10 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import math
 import re
+import unicodedata
 from zoneinfo import ZoneInfo
 
 # Neutral default: no organism vocabulary (every proposal is 'Xx').
@@ -218,6 +220,17 @@ def safe(text: str, maxlen: int = 80) -> str:
     s = re.sub(r"[^A-Za-z0-9._+-]+", "_", text).strip("._-")
     s = re.sub(r"_+", "_", s)
     return s[:maxlen]
+
+
+# what a table gives back as a missing value (pandas.read_csv): no image is found again under such a name
+READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
+
+
+def stand_in(stem: str) -> str:
+    """The output base name of an image when safe() keeps nothing of its file name (one in Greek or Chinese letters, for
+    example), or a text of READ_AS_MISSING: `image_` and the first 8 hex digits of the SHA-1 of the file name without its
+    ending, or that text. It depends on the file name only."""
+    return "image_" + (safe(stem) or hashlib.sha1(unicodedata.normalize("NFC", stem).encode("utf8", "surrogatepass")).hexdigest()[:8])
 
 
 def folder_name(date: dt.date | None, organism: str, description: str) -> str:

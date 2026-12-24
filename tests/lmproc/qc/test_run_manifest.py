@@ -20,7 +20,8 @@ What is tested (offline, the synthetic archive of qc_synth.py; docs/PROVENANCE.m
     * a step that stops with an error still lists what it wrote before stopping;
     * the caches of a step that was killed, which the same step takes as done, are listed by it (KNOWN_ISSUES 75), also those
       of flim-flags, the copy of table 04 that dup-apply makes once, and the documents of references; a table, a copy or a
-      document that could not be written to its end is not there.
+      document that could not be written to its end is not there;
+    * dup-apply goes on with a table 04 whose last row lacks its empty cells, or that is the same as its copy (KNOWN_ISSUES 77).
 Chain: intensity-metrics, intensity-flags, intensity-report, consolidate, review-select (round 1), review-sheets,
 avg-thumbnails, avg-build, avg-summary. Not covered here: the steps flim-flags, dup-hash, dup-apply and references
 (TODO: synthetic inputs for a two-run comparison of those steps).
@@ -428,6 +429,39 @@ class TestQcRunManifests(unittest.TestCase):
             copy.write_bytes(cut)
             rc, out, err = run("dup-apply", "--qc", str(qc))
             self.assertEqual((rc, table.read_bytes()), (code, first if code else whole), out + err)
+
+    def test_a_table_04_without_the_empty_cells_at_its_end(self):
+        """A spreadsheet program can leave out the empty cells at the end of a row. The table is whole when a line end follows its
+        last row; without one, and in a copy that is no longer table 04, the row can have been cut."""
+        import pandas as pd
+        qc = self.base / "qc_short"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        table, copy = qc / "04_control_assignment.csv", qc / "04_control_assignment_v1_before_duplicate_resolution.csv"
+        t = pd.read_csv(table, dtype=str, keep_default_na=False)
+        (qc / "duplicates").mkdir(exist_ok=True)
+        pd.DataFrame([dict(item_id=t.item_id[1], keep_item=t.item_id[0], action="duplicate", basis="x")]).to_csv(
+            qc / "duplicates" / "duplicate_sets.csv", index=False)
+        rows = t.assign(remark="").to_csv(index=False).splitlines()
+        self.assertEqual(rows[-1][-1:], ",")
+        short = "\n".join([*rows[:-1], rows[-1].rstrip(",")]).encode()
+
+        def apply():
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            return rc, out + err, pd.read_csv(table, dtype=str).fillna("").values.tolist()
+        table.write_bytes(short + b"\n")
+        first = apply()
+        self.assertEqual((first[0], [r[0] for r in first[2]], "WARNING" in first[1]), (0, t.item_id.tolist(), False), first[1])
+        self.assertEqual(apply(), first)                                 # made from the copy now
+        copy.unlink()
+        table.write_bytes(short)                                         # no line end: said, and nothing is lost
+        rc, said, result = apply()
+        self.assertEqual((rc, result), (0, first[2]), said)
+        self.assertIn("WARNING: the last row of 04_control_assignment.csv is not complete", said)
+        whole = table.read_bytes()
+        for cut in (short, short[:short.rindex(b"\n") + 1] + b'"a remark\n'):     # in the last row; in a cell of two lines
+            copy.write_bytes(cut)
+            rc, said, _ = apply()
+            self.assertEqual((rc, "STOPPED, no file was changed" in said, table.read_bytes()), (1, True, whole), said)
 
     def test_the_documents_of_the_references(self):
         """A document that is there is not fetched again (no network here: the answers of a stand-in)."""

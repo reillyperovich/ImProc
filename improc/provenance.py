@@ -156,6 +156,7 @@ IDENTICAL_BYTES_NO_EFFECT_HELP = ("accepted as on every ImProc command line (sam
                                   "command embeds no record in any file, so the switch changes nothing here")
 ENV_RUN_ID, ENV_RUN_CREATED, ENV_RUN_CONFIG = "IMPROC_RUN_ID", "IMPROC_RUN_CREATED_UTC", "IMPROC_RUN_CONFIG_SHA256"
 ENV_RUN_NOTES = "IMPROC_RUN_NOTES"           # where the processes of a run note what is finished (snapshot_roots)
+MAX_SETTING = 16000                        # characters of ENV_RUN_NOTES: Windows allows 32767
 NOTES_DIR = "_unfinished"                  # in an output folder: what a run that has not ended has finished (note_finished)
 SKIP_DIRS = ("_superseded", "_staging", NOTES_DIR)   # previous versions moved aside, staging areas, notes: not outputs
 SYSTEM_FILES = (".ds_store", "desktop.ini", "thumbs.db")      # what macOS and Windows put into a folder to show it
@@ -170,6 +171,7 @@ _moved: list[tuple] = []                   # (path, new path) of the files that 
 _absent: list[tuple] = []                  # the same of files that a run which was stopped can have moved, see note_absent
 _kept: list[tuple] = []                    # outputs of an earlier run that this run takes as done, see note_kept
 _notes: dict[tuple, dict] = {}             # (run id, output folder) -> the file with the notes of this process, and what waits
+_long_setting: list[str] = []              # what is in ENV_RUN_NOTES, when it is too long for that (snapshot_roots)
 _synced = [0.0]                            # when these notes were last forced to the disk
 
 
@@ -391,6 +393,7 @@ def start_run(config=None) -> dict:
         os.environ[ENV_RUN_CREATED] = _run["created_utc"]
         os.environ[ENV_RUN_CONFIG] = _run["config_sha256"] or ""
         os.environ.pop(ENV_RUN_NOTES, None)
+        _long_setting.clear()
         return dict(_run)
 
 
@@ -969,14 +972,15 @@ def note_finished(files, now=None) -> list:
 
     Nothing is noted outside a command-line run (snapshot_roots). Notes that cannot be written do not stop the run: they are
     written with the next ones."""
-    setting, unnamed = os.environ.get(ENV_RUN_NOTES), []
+    setting, unnamed = os.environ.get(ENV_RUN_NOTES) or "".join(_long_setting), []
     if not setting:
         return unnamed
     try:
         setting = json.loads(setting)
         left, now = list(dict.fromkeys(_plain(*files))), {_plain(f)[0]: tmp for f, tmp in (now or {}).items()}
-        for root in setting["roots"]:             # the innermost folder that holds the file comes first (_innermost_first)
-            spelled = _spelled_below(root)
+        resolved: dict = {}
+        for root, real in setting["roots"]:       # the innermost folder that holds the file comes first (_innermost_first)
+            spelled = _spelled_below(root, real, resolved)
             mine = {f: p for f in left for p in [spelled(f)] if p}
             folders = {d: _without_links(root, d) for d in {os.path.dirname(p) for p in mine.values()}}
             mine = {f: os.path.join(d, os.path.basename(p)) for f, p in mine.items() for d in [folders[os.path.dirname(p)]] if d}
@@ -1513,25 +1517,28 @@ def verify_manifest(path, base=None) -> list[str]:
             if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
 
 
-def _innermost_first(roots) -> list:
-    """The output folders of a run, each once, one that lies in another before that one. Two of them can have different
-    spellings (a link, or a drive letter for a network path), so the real paths are compared."""
+def _innermost_first(roots) -> dict:
+    """{output folder of a run: its real path}, each folder once, one that lies in another before that one. Two of them can have
+    different spellings (a link, or a drive letter for a network path), so the real paths are compared."""
     real: dict = {}
     for r in roots:
         if r:
-            real.setdefault(os.path.normcase(os.path.realpath(str(r))), r)
-    return [real[path] for path in sorted(real, key=len, reverse=True)]
+            path = os.path.realpath(str(r))
+            real.setdefault(os.path.normcase(path), (str(r), path))
+    return dict(real[path] for path in sorted(real, key=len, reverse=True))
 
 
-def _folders_in(root, roots) -> tuple:
-    """Those of `roots` that lie in the folder `root`, relative to it: by their names, and by their real paths. A file whose
-    relative path begins with one of them belongs to the manifest there."""
-    found = set()
-    for real in (os.path.abspath, os.path.realpath):
-        base = os.path.join(os.path.normcase(real(str(root))), "")
-        paths = [os.path.join(os.path.normcase(real(str(r))), "") for r in roots if r]
-        found |= {p[len(base):] for p in paths if p.startswith(base) and p != base}
-    return tuple(found)
+def _spellings(roots) -> dict:
+    """{output folder: its path and its real path}, both as _folders_in() compares them."""
+    return {str(r): tuple(os.path.join(os.path.normcase(how(str(r))), "") for how in (os.path.abspath, os.path.realpath))
+            for r in roots if r}
+
+
+def _folders_in(root, spellings: dict) -> tuple:
+    """Those of the output folders (_spellings) that lie in the folder `root`, one of them, relative to it: by their names, and by
+    their real paths. A file whose relative path begins with one of them belongs to the manifest there."""
+    return tuple({p[len(base):] for paths in spellings.values() for p, base in zip(paths, spellings[str(root)])
+                  if p.startswith(base) and p != base})
 
 
 def snapshot_roots(roots, arm: str | None = None, step: str | None = None) -> dict:
@@ -1545,7 +1552,11 @@ def snapshot_roots(roots, arm: str | None = None, step: str | None = None) -> di
         for manifest, n in list_stopped_runs(folder):
             print(f"provenance manifest: {manifest} (of a run that was stopped: the {n} file(s) that it had finished)", flush=True)
     if arm:
-        os.environ[ENV_RUN_NOTES] = json.dumps({"roots": _innermost_first(roots), "arm": arm, "step": step})
+        setting = json.dumps({"roots": list(_innermost_first(roots).items()), "arm": arm, "step": step})
+        if len(setting) <= MAX_SETTING:           # so that the worker processes have it too
+            os.environ[ENV_RUN_NOTES] = setting
+        else:                                     # one output folder for each of hundreds of sessions (`lmproc.qc avg-build`,
+            _long_setting[:] = [setting]          # which has no worker process)
     return out
 
 
@@ -1565,12 +1576,13 @@ class ManifestRun(list):
                                                "manifest)" if m in self.earlier else "") for m in self]
 
 
-def _spelled_below(root):
+def _spelled_below(root, real=None, folders=None):
     """A function that gives a path as `root` spells it, or None when it does not lie below `root`. The paths of a run come
     from its catalogue, `root` from its configuration: one can have another spelling (a link, or a drive letter for a network
-    path)."""
+    path). real: the real path of `root`, when it is known; folders: a dict that keeps the real paths of the folders of these
+    files, for the next `root`."""
     base = os.path.join(os.path.abspath(str(root)), "")
-    real, folders = os.path.join(os.path.realpath(base), ""), {}
+    real, folders = os.path.join(real or os.path.realpath(base), ""), {} if folders is None else folders
 
     def spelled(p):
         if os.path.normcase(p).startswith(os.path.normcase(base)):
@@ -1584,9 +1596,10 @@ def _spelled_below(root):
     return spelled
 
 
-def _below(root, moves) -> list:
-    """The (path, new path) of `moves` that lie below `root`, also under another spelling of the folder."""
-    spelled = _spelled_below(root)
+def _below(root, moves, *known) -> list:
+    """The (path, new path) of `moves` that lie below `root`, also under another spelling of the folder. known: as for
+    _spelled_below()."""
+    spelled = _spelled_below(root, *known)
     found = [tuple(spelled(p) for p in m) for m in moves]
     return [m for m in found if None not in m]
 
@@ -1606,9 +1619,9 @@ def _copy_in(folder, name: str, entry: dict, read: dict):
 
 def _listed_as_files(root, strict: bool = False) -> dict:
     """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
-    one says were moved aside. "steps" in an entry: the steps of every manifest that lists the file. A manifest that cannot be
-    read is passed over; strict: ValueError or OSError."""
-    docs, steps = [], {}
+    one says were moved aside. "steps" and "arms" in an entry: those of every manifest that lists the file. A manifest that
+    cannot be read is passed over; strict: ValueError or OSError."""
+    docs, made_by = [], {}
     for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded", strict)]:
         try:
             doc = manifest_entries(m)[0]
@@ -1616,10 +1629,12 @@ def _listed_as_files(root, strict: bool = False) -> dict:
                      for k in ("moved_aside", "files")]
             created = str((doc.get("run") or doc["record"])["created_utc"])            # in "record" up to 1.1.0
             created = min(created, str(doc.get("listed_utc") or created))              # of a stopped run (list_stopped_runs)
-            step = (doc.get("record") or {}).get("step")
+            step, arm = ((doc.get("record") or {}).get(k) for k in ("step", "arm"))
             docs.append(((m.parent == Path(root), created, os.stat(long_path(m)).st_mtime_ns), *names))
             for k in names[1]:
-                steps.setdefault(k, set()).add(step)
+                steps, arms = made_by.setdefault(k, (set(), set()))
+                steps.add(step)
+                arms.add(arm)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
             if strict and os.path.lexists(long_path(m)):
                 raise ValueError(f"{m} cannot be read: {type(err).__name__}: {err}") from err
@@ -1628,7 +1643,24 @@ def _listed_as_files(root, strict: bool = False) -> dict:
         for k in moved:
             there.pop(k, None)
         there.update(files)
-    return {k: {**e, "steps": steps[k]} for k, e in there.items()}
+    return {k: {**e, "steps": made_by[k][0], "arms": made_by[k][1]} for k, e in there.items()}
+
+
+def _listed_by_another(root, path, above: list, read: dict) -> dict:
+    """The entry of a file in the manifests of another output folder, or {}: the innermost one between the file and `root` that
+    lists it (`lmproc.qc avg-build` has an output folder in every session folder of LmProc), or else one of `above`, the output
+    folders of this run that hold `root`. read: what was read before."""
+    path = os.path.normcase(os.path.abspath(path))
+    base, folder, folders = os.path.normcase(os.path.abspath(str(root))), os.path.dirname(path), []
+    while len(folder) > len(base):
+        folders.append(folder)
+        folder = os.path.dirname(folder)
+    for folder in [*folders, *above]:
+        if folder not in read:
+            read[folder] = _listed_as_files(folder)
+        if path in read[folder]:
+            return read[folder][path]
+    return {}
 
 
 def changed_since_listed(paths, folder) -> list:
@@ -1697,17 +1729,21 @@ def _in_no_manifest(root, kept: list, usable, listed) -> dict:
     return out
 
 
-def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, not_ours, listed) -> tuple:
+def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, not_ours, listed, by_another, arm: str) -> tuple:
     """What something else changed while this run went on, of the `files` that are new or changed in `root`; was: what lay
     there when it began (snapshot); noted: what it had noted there ({path: [entries]}, _read_notes).
       - {file: (size, SHA-256)} as this run had made it, of a file that has other bytes than it noted when the file had its
         name ("mtime_ns" is in the other notes: a name can be refused), or that is gone, unless this run moved that very file
         aside: a copy with the same bytes that lay there when it began is another one;
       - the files with data that a manifest lists with other bytes, that this run neither noted nor moved aside, and that it
-        does not write without a note or a move: not_ours(path, steps), see write_run_manifests."""
+        does not write without a note or a move: not_ours(path, steps), see write_run_manifests; or that another arm made in
+        its own output folder (by_another: _listed_by_another);
+      - of these files, those that have the very bytes that are listed (only the time is another), and the files that only a
+        manifest in such another folder lists, with the bytes that they have: the run did not make them."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     mine, as_noted, strange, aside = {os.path.normcase(rel): entries for rel, entries in noted.items()}, {}, [], {}
+    elsewhere = []
     for path, to in moved:
         aside.setdefault(key(path), []).append(to)
     for f in files:
@@ -1718,8 +1754,18 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
         named = [e for e in entries if "mtime_ns" not in e]
         if named:
             as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
-        elif (not_ours and rel in was and output_class(rel) == DATA and k not in aside and k in listed()
-                and not_ours(rel, listed()[k]["steps"]) and _sha256_for_manifest(f)[1] != listed()[k].get("sha256")):
+            continue
+        if k in aside or output_class(rel) != DATA:
+            continue
+        entry = listed().get(k) if not_ours and rel in was else None
+        if entry and not_ours(rel, entry["steps"]):
+            (elsewhere if _sha256_for_manifest(f)[1] == entry.get("sha256") else strange).append(f)
+            continue
+        entry = by_another(f)
+        if entry and _sha256_for_manifest(f)[1] == entry.get("sha256"):
+            if k not in listed():
+                elsewhere.append(f)
+        elif entry and (arm not in entry["arms"] or (not_ours and not_ours(rel, entry["steps"]))):
             strange.append(f)
     for rel, entries in noted.items():
         f, named = Path(root) / rel, [e for e in entries if "mtime_ns" not in e]
@@ -1727,7 +1773,7 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
             at_first = {os.path.normcase(x): state for x, state in was.items()}.get(os.path.normcase(rel)) if key(f) in aside else None
             if not any(_is(to, named[-1]) and _state(to) != at_first for to in aside.get(key(f), ())):
                 as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
-    return as_noted, strange
+    return as_noted, strange, elsewhere
 
 
 def _state(path) -> tuple:
@@ -1760,29 +1806,37 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     left out, and stays CHANGED against the manifest that lists it. Both are said on stderr. For the second, the caller knows
     which files it writes: not_ours(path relative to the root, steps of all manifests that list the file) is true for a file
     that this run does not write, or that it notes or moves aside whenever it does. Every other file whose size or time
-    changed during the run is listed as it is at the end."""
+    changed during the run is listed as it is at the end. Below a root another command can have its output folder, with its own
+    manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, and has the bytes that are
+    listed, is not listed here too."""
     rec = record(arm, step)
     run = run_record()
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
     os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
-    written, failed, earlier, read = [], [], {}, {}
-    for root in map(Path, _innermost_first(roots)):
-        k = os.path.normcase(os.path.abspath(str(root)))
+    _long_setting.clear()
+    written, failed, earlier, read, resolved, lists, spellings = [], [], {}, {}, {}, {}, _spellings(roots)
+    for name, real in _innermost_first(roots).items():
+        root = Path(name)
+        k = os.path.normcase(os.path.abspath(name))
         try:
-            inner = _folders_in(root, roots)
+            inner = _folders_in(name, spellings)
 
             def here(f):
                 return not inner or not os.path.normcase(os.path.relpath(f, root)).startswith(inner)
             now, was = snapshot(root), before.get(k, {})
             files = [f for f in (Path(root) / x for x in sorted(now) if was.get(x) != now[x]) if here(f)]
-            moved, absent = ([m for m in _below(root, t) if here(m[0])] for t in (all_moved, all_absent))
-            entries: list = []                    # what the manifests in this folder list: read once, when it is needed
+            moved, absent = ([m for m in _below(root, t, real, resolved) if here(m[0])] for t in (all_moved, all_absent))
 
-            def listed():
-                if not entries:
-                    entries.append(_listed_as_files(root))
-                return entries[0]
+            def listed():                         # what the manifests in this folder list: read once, when it is needed
+                if k not in lists:
+                    lists[k] = _listed_as_files(root)
+                return lists[k]
+
+            above = [os.path.dirname(p) for p, _ in spellings.values() if k.startswith(p)]
+
+            def by_another(f):
+                return _listed_by_another(root, f, sorted(above, key=len, reverse=True), lists)
             own = {os.path.normcase(m[0]) for m in moved}
             for path, to in dict.fromkeys(absent):                              # what this run did not move itself, once
                 entry = None if os.path.normcase(path) in own else listed().get(os.path.normcase(path))
@@ -1793,7 +1847,7 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
             if all_kept:                          # of what `snapshot` finds: not what lies behind a link to a folder
                 mine = {os.path.normcase(os.path.abspath(f)) for f in files}
                 seen = {os.path.normcase(os.path.abspath(Path(root) / x)) for x in now} - mine
-                spelled = _spelled_below(root)
+                spelled = _spelled_below(root, real, resolved)
 
                 def usable(f):
                     p = spelled(f)
@@ -1809,8 +1863,8 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                            for line in n["waiting"] for e in line["files"]]
             for e in waiting:
                 noted.setdefault(e["path"], []).append(e)
-            as_noted, strange = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed)
-            there, left_out = set(files), set(strange)
+            as_noted, strange, elsewhere = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed, by_another, arm)
+            there, left_out = set(files), {*strange, *elsewhere}
             gone = {f for f in as_noted if f not in there}
             files = [f for f in files if f not in left_out] + sorted(gone)
             for f in [*as_noted, *strange]:

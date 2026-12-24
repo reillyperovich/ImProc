@@ -18,7 +18,7 @@ Covered (offline, synthetic files written by the tests; standard library + numpy
       "from_earlier_runs", but only files that no manifest lists: a file that a manifest lists with other bytes stays CHANGED,
       also when a manifest cannot be read, lies in a folder above or below, or a run with --force was stopped;
     * output folders inside each other, a folder under another spelling or behind a link, a file outside every output folder,
-      gone, or not readable;
+      gone, or not readable; the output folder of another command inside one of this run; hundreds of output folders;
     * a worker process hands over what it took as done, for its own run only;
     * `improc verify` says how many files no manifest lists, and that a run was stopped, with its exit code unchanged; not
       counted: `_superseded/`, `_staging/`, `_unfinished/`, manifests, temporary files and the files that Windows and macOS put
@@ -467,6 +467,69 @@ class TestNotes(Case):
                     outer = self.doc(self.out)
                     self.assertEqual(([e["path"] for e in outer["files"]], outer["moved_aside"]), ([f"{n}.csv"], []))
                     self.assertEqual([e["path"] for e in self.doc(inner)["files"]], ["a.csv"])
+
+    def test_the_output_folder_of_another_command(self):
+        """It lies below the output folder of this run and has its own manifests (`lmproc.qc avg-build` has one in every session
+        folder). A file there that something else changes in this run stays CHANGED against them, and one that has the bytes
+        they list is not listed twice: when the other command makes it again, the second entry would call it changed."""
+        mine = {n: f"s/analysis_AVG/{n}" for n in ("a.pdf", "b.pdf", "c.pdf", "new.pdf")}
+
+        def run(roots, step, files, arm="lmproc", not_ours=lambda _, steps: "qc.avg-build" in steps):
+            pv.start_run(None)
+            before = pv.snapshot_roots(roots)
+            self.write(self.out, files)
+            for f in files:
+                os.utime(self.out / f, (2e9, 2e9))
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(pv.write_run_manifests(roots, before, arm, step, not_ours).failed, [])
+            return [x.split(" was ")[0].split(os.sep)[-1] for x in err.getvalue().splitlines()]
+        build = dict(not_ours=lambda _, steps: "qc.avg-build" not in steps)
+        for folders, arm, rule in ((["."], "lmproc", {}), (["."], "sem", dict(not_ours=None)), (["s", "."], "lmproc", {})):
+            with self.subTest(arm, folders=folders):
+                self.setUp()
+                roots, inner = [self.out / f for f in folders], self.out / "s" / "analysis_AVG"
+                self.assertEqual(run([inner], "qc.avg-build", {mine[n]: b"right" for n in ("a.pdf", "b.pdf", "c.pdf")}, **build), [])
+                self.assertEqual(run([inner], "qc.avg-build", {mine["a.pdf"]: b"made again"}, **build), [])    # b and c: only in
+                self.assertEqual(run(roots, "x", {"t.csv": arm.encode(), mine["b.pdf"]: b"damaged",             # the earlier one
+                                                  mine["c.pdf"]: b"right", mine["new.pdf"]: b"new"}, arm, **rule), ["b.pdf"])
+                self.assertEqual([e["path"].split("/")[-1] for r in roots for e in self.doc(r)["files"]], ["new.pdf", "t.csv"])
+                self.assertEqual((self.changed(), self.verify(inner)[0]), ((1, ["b.pdf"]), 1))
+                self.assertEqual(run([inner], "qc.avg-build", {mine["b.pdf"]: b"made again"}, **build), [])
+                self.assertEqual((self.changed(), self.verify(inner)[0]), ((0, []), 0))
+
+    def test_a_folder_that_became_an_output_folder_of_its_own(self):
+        """Its files are in the manifest of the outer one, and the first run that writes one there must not hide a change."""
+        inner = self.out / "_pipeline"
+        self.run_of({"_pipeline/a.csv": b"a", "_pipeline/b.csv": b"b"}, notes=True)
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out, inner], "lmproc", "analyse")
+        self.write(self.out, {"_pipeline/a.csv": b"damaged", "_pipeline/b.csv": b"made again", "t.csv": b"t"})
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            pv.write_run_manifests([self.out, inner], before, "lmproc", "analyse", lambda rel, _: rel == "a.csv")
+        self.assertEqual(err.getvalue().count(" was changed by something else while this run went on"), 1)
+        self.assertEqual([e["path"] for e in self.doc(inner)["files"]], ["b.csv"])
+        self.assertEqual(self.changed(), (1, ["_pipeline/a.csv"]))
+
+    def test_hundreds_of_output_folders(self):
+        """`lmproc.qc avg-build` has one for each session. Windows refuses a setting of more than 32767 characters, and Linux ends
+        every command that is started with one of 131072: the list stays in the process then. Each folder is resolved once."""
+        roots = [self.out / f"2030_01_{n:04d}_a_session_with_a_long_name" / "analysis_AVG" for n in range(400)]
+        self.assertGreater(len(json.dumps([str(r) for r in roots])), 32767)
+        real = os.path.realpath
+        with mock.patch.object(pv.os.path, "realpath", side_effect=real) as resolved:
+            pv.start_run(None)
+            before = pv.snapshot_roots(roots, "lmproc", "qc.avg-build")
+            self.assertLess(sum(len(v) for k, v in os.environ.items() if k.startswith("IMPROC_")), pv.MAX_SETTING + 500)
+            self.write(roots[7], {"a.pdf": b"a"})
+            pv.note_finished([roots[7] / "a.pdf"])
+            self.assertEqual(len(self.notes(roots[7])), 1)
+            self.write(roots[7], {"a.pdf": b"b"})
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                got = pv.write_run_manifests(roots, before, "lmproc", "qc.avg-build", lambda *_: True)
+        self.assertLess(resolved.call_count, 4 * len(roots))
+        self.assertEqual((got, err.getvalue().count("was changed by something else after this run")), ([roots[7] / pv.MANIFEST_NAME], 1))
+        pv.note_finished([roots[7] / "a.pdf"])                                # the run has ended: nothing is noted
+        self.assertEqual(self.notes(roots[7]), [])
 
     def test_a_manifest_that_something_else_wrote(self):
         """Its "record" is no object: it is passed over. Every later run ended with a KeyError."""

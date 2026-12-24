@@ -1280,6 +1280,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
     series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}))
+    for r in series[series.action == "convert"].itertuples() if not series.empty else ():
+        if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
+            log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
+                "or is a word that a table gives back as missing (NA, for example)")
     # header-only / unreadable files: is there a same-name copy that WAS converted?
     conv_by_name = {}
     if not series.empty:
@@ -1657,6 +1661,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
             tag = r.session_container if isinstance(r.get("session_container", ""), str) and \
                 r.get("session_container", "") else os.path.basename(str(r.root))
             s.at[i, "out_base"] = r.out_base + "__" + nm.safe(tag, 30)
+    for i in s.index[(s.action == "convert") & s.out_base.isin(nm.READ_AS_MISSING)]:
+        s.at[i, "out_base"] = nm.stand_in(s.at[i, "stem"])
     s = unique_out_bases(s)
     s["out_tif"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "tif", r.out_base + ".ome.tif")
                            if r.action == "convert" else "", axis=1)

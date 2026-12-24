@@ -183,6 +183,9 @@ class TestDamagedTables(tp.Case):
             self.assertTrue(cli.is_noted_or_not_ours(rel, steps), rel)
         for rel in ("reports/summary.json", "notes.txt", "s/figs/x.pdf"):
             self.assertFalse(cli.is_noted_or_not_ours(rel, steps), rel)
+        self.assertTrue(cli.is_noted_or_not_ours("earlier/reports/summary.json", steps))       # of another work_dir
+        self.assertTrue(cli.is_noted_or_not_ours("s/analysis_AVG/x.pdf", steps, {"qc.avg-build", "qc.avg-summary"}))
+        self.assertFalse(cli.is_noted_or_not_ours("s/analysis_AVG/x.pdf", steps, {"qc.avg-build", "analyse"}))
 
     def test_an_error_that_ends_render(self):
         """The PNGs that it had made were in no note: they would be left out of the manifest as changed by something else."""

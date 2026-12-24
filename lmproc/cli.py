@@ -235,16 +235,19 @@ NOTED_TABLES = frozenset((
 NOTED_REPORTS = frozenset(("analysis_index.csv", "analysis_skipped.csv", "spectral_missing.csv", "qa_combined_pdfs.csv"))
 
 
-def is_noted_or_not_ours(rel: str, steps) -> bool:
+def is_noted_or_not_ours(rel: str, steps, made_by=()) -> bool:
     """For improc.provenance.write_run_manifests: whether the file `rel` of an output folder is one that a run with these
     steps does not write, or that it notes (note_finished) or moves aside whenever it does. When such a file has other
-    bytes than a manifest lists, and the run did neither, something else changed it. False for a file that LmProc does
-    not know."""
+    bytes than a manifest lists, and the run did neither, something else changed it. made_by: the steps of the manifests that
+    list it. False for a file that LmProc does not know."""
     *folders, name = rel.split("/")
     folder = folders[-1] if folders else ""
-    if folder == "reports":                       # `report` writes the others without a note
+    if made_by and all(str(step).startswith("qc.") for step in made_by):          # a step of lmproc.qc made it
+        return True
+    if folders == ["reports"]:                    # in work_dir; `report` writes the others without a note
         return "report" not in steps or name in NOTED_REPORTS or name.startswith("qa_") or name == "flim_fit_summary.csv"
-    return folder in ("tif", "_failed", "meta", "png", "analysis") or name.endswith(ALL_SUFFIX) or name in NOTED_TABLES
+    return (folder in ("tif", "_failed", "meta", "png", "analysis", "reports")    # these reports: of an earlier work_dir
+            or name.endswith(ALL_SUFFIX) or name in NOTED_TABLES)
 
 
 @ends_after_ctrl_c()
@@ -314,7 +317,7 @@ def main(argv=None):
 
     def write_manifests():
         return _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps),
-                                         lambda rel, _steps: is_noted_or_not_ours(rel, steps))
+                                         lambda rel, made_by: is_noted_or_not_ours(rel, steps, made_by))
 
     def stopped() -> int:
         nonlocal logf

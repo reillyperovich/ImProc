@@ -133,9 +133,15 @@ CATALOG_TEXT_COLUMNS = (
 def read_catalog_csv(path: str) -> pd.DataFrame:
     """Read catalog_files.csv or catalog_series.csv with every column of CATALOG_TEXT_COLUMNS as text (str).
 
-    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored.
+    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored. An image can be called NA or
+    None, so the names are read as they are.
     Raises pandas.errors.EmptyDataError for an empty file, like pandas.read_csv."""
-    return pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS})
+    table = pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS})
+    names = [c for c in ("name", "stem", "out_base") if c in table and table[c].isna().any()]
+    if names:
+        text = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=names)[names]
+        table[names] = text.where(text != "", table[names])
+    return table
 
 
 def _is_date(d) -> bool:
