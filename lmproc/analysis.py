@@ -694,7 +694,9 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
 
 def why_again(row: dict, acfg: dict) -> str:
     """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
-    status, _, detail = analysis_status(row, acfg)
+    status, j, detail = analysis_status(row, acfg)
+    if status == "ok" and can_show_a_changed_file(row, j.get("inputs") or {}):
+        return "its figures can be those of a changed OME-TIFF that convert has made again since (version 1.3.1 or earlier)"
     if status is None:
         try:
             left = product_files(row, acfg)
@@ -708,6 +710,15 @@ def why_again(row: dict, acfg: dict) -> str:
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
 
 
+def can_show_a_changed_file(row: dict, inputs: dict) -> bool:
+    """Whether figures that are "ok" can be those of an OME-TIFF that was changed after `convert` and that `convert` has made
+    again since: 1.3.1 and earlier did not compare the file before they analysed it, and kept its figures when the right
+    file was there again (KNOWN_ISSUES 86). inputs: those of the analysis record."""
+    from .convert import changed_output_replaced, recorded_conversion
+    return (not inputs.get("ome_tiff_compared") and bool(recorded_conversion(row)[1].get("output_sha256"))
+            and changed_output_replaced(row))
+
+
 def already_analysed(row: dict, acfg: dict) -> bool:
     """True when <base>__analysis.json says "ok" for the image that is there now, and every file that it lists is there
     (analysis_status)."""
@@ -716,7 +727,7 @@ def already_analysed(row: dict, acfg: dict) -> bool:
         if status != "ok":
             return False
         was, now = j.get("inputs", {}), input_identity(row)
-        return all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
+        return not can_show_a_changed_file(row, was) and all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
     except Exception:
         return False
 
@@ -885,14 +896,15 @@ def load_projection(row: dict, st: OmeStack, mode: str):
 
 
 def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = None,
-                   lif_occurrence: int = 0, log=print) -> dict:
+                   lif_occurrence: int = 0, log=print, compared: bool = False) -> dict:
     """All analysis products of one converted series. Returns
     {'index': [...], 'skipped': [...], 'spectral_missing': [...], 'status': ..., 'errors': [...]}.
     status is 'ok' when every track ran, including tracks that skipped by design (no such data, not
     applicable); it is 'partial' when the spectral track raised, the LIF structure could not be read, the FLIM
     module was unavailable or a FLIM image raised. 'errors' lists those failures; they are also rows of
     'skipped'. <base>__analysis.json records the same status, so a 'partial' series is analysed again on the
-    next run (already_analysed requires 'ok')."""
+    next run (already_analysed requires 'ok'). compared: the caller found that the OME-TIFF has the size and the
+    SHA-256 of its conversion record (convert.output_changed); the record says so ("ome_tiff_compared")."""
     from . import scalebar as sbar
     from . import spectral as spx
     import pandas as pd
@@ -913,7 +925,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     _cc = recorded_conversion(row)[1].get("channels")      # channels as written at conversion (e.g. CSMIP names
     if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
         chans = _cc
-    ident = input_identity(row)
+    ident = dict(input_identity(row), ome_tiff_compared=compared)
     # no creation time in the side files (since 1.2.0): they are data outputs, identical between runs; the time of
     # the run is in the run manifest (improc_manifest.json, "run")
     common_side = {"author": AUTHOR, "orcid": ORCID_URL, "inputs": ident,

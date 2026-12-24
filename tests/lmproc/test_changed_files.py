@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Tests of the steps after `convert` on files that were changed after it (KNOWN_ISSUES 86 and 87).
+
+Purpose
+    `convert` compares an OME-TIFF with its conversion record on every run; `render` and `analyse`, run by themselves, did not:
+    figures and tables of a changed image were given with status ok, and they stayed after `convert` had made the image again.
+    These tests show that
+      * `analyse` refuses an OME-TIFF that is not the file that was verified (size or SHA-256), counts it as failed, names it in
+        run.log and analysis_skipped.csv, writes nothing and leaves the figures that are there;
+      * `render` and `analyse` refuse a projection file (proj.npz) that is not the one that `convert` wrote, and `convert`
+        makes both files again;
+      * after that the next run ends without an error, and an analysis of 1.3.1 or earlier is made again when the image that it
+        read was one that `convert` did not accept;
+      * unchanged files are used as before, and a record without a SHA-256 (1.2.0, or for the projection 1.3.1) is not refused:
+        the run says that the file was not compared.
+Inputs
+    none: the stand-in reader of test_convert_jobs.py (no Java, no microscope file) in a temporary folder.
+How to run
+    python -m unittest discover -s tests/lmproc -p test_changed_files.py -v    (repository root, environment lmproc)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import json
+import os
+import sys
+import unittest
+
+import numpy as np
+import pandas as pd
+import tifffile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from improc import provenance as pv  # noqa: E402
+from lmproc import convert as cv  # noqa: E402
+import test_names_and_leftovers as tn  # noqa: E402
+
+FOLDER = tn.FOLDER
+
+
+class Changed(tn.Case):
+    FILES = (("a.vsi", 1), ("b.vsi", 1))
+
+    def setUp(self):
+        super().setUp()
+        failed, _, self.root = self.run_convert("o", 1)
+        self.assertEqual(failed["convert"], 0)
+        self.a, self.b = self.rows(self.root)
+
+    def run_steps(self, *steps, **opts):
+        pv.start_run(None)                         # a run of the command line keeps no digest of an earlier one
+        return self.steps(self.root, self.rows(self.root), list(steps), **opts)
+
+    def convert_again(self):
+        return self.run_convert("o", 1)
+
+    @staticmethod
+    def change_pixels(row, size=False):
+        """One grey level changed in place (the file keeps its size), or a longer file."""
+        with tifffile.TiffFile(row["out_tif"]) as tf:
+            at = tf.pages.first.dataoffsets[0] + 5
+        with open(row["out_tif"], "r+b") as fh:
+            fh.seek(at)
+            value = fh.read(1)[0]
+            fh.seek(at)
+            fh.write(bytes([value ^ 1]))
+            if size:
+                fh.seek(0, 2)
+                fh.write(b"\0")
+
+    @staticmethod
+    def proj(row):
+        return cv.series_records(os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta"), row["out_base"])[2]
+
+    def change_projection(self, row):
+        """The same arrays with twice the grey values: a file that opens as before and gives another picture."""
+        with np.load(self.proj(row)) as z:
+            arrays = {k: z[k] * 2 if k in ("t0", "tmax") else z[k] for k in z.files}
+        np.savez(self.proj(row), **arrays)
+
+    @staticmethod
+    def edit_record(row, change):
+        with open(cv.record_path(row), encoding="utf8") as fh:
+            rec = json.load(fh)
+        change(rec)
+        with open(cv.record_path(row), "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+
+    def analysis_json(self, base):
+        for d, _, names in os.walk(os.path.join(self.root, FOLDER)):
+            if base + "__analysis.json" in names and "_superseded" not in d:
+                return os.path.join(d, base + "__analysis.json")
+        return None
+
+    def analysis_files(self, base):
+        """name -> bytes of every file of the analysis of one series (not the combined PDF, which --force makes again of them)."""
+        found = {}
+        for d, _, names in os.walk(os.path.join(self.root, FOLDER)):
+            for n in names:
+                if n.startswith(base) and os.path.basename(d) == "analysis":
+                    with open(os.path.join(d, n), "rb") as fh:
+                        found[n] = fh.read()
+        return found
+
+    def skipped(self, base):
+        t = pd.read_csv(os.path.join(self.root, "_pipeline", "reports", "analysis_skipped.csv"))
+        return t[(t.series == base) & (t.kind == "all")].reason.tolist()
+
+
+class TestAnOmeTiffChangedAfterConvert(Changed):
+    def test_analyse_refuses_it_and_goes_on_with_the_others(self):
+        for size in (False, True):
+            with self.subTest(size=size):
+                self.change_pixels(self.a, size)
+                failed, logs = self.run_steps("analyse", force=True)
+                self.assertEqual(failed["analyse"], 1, logs)
+                line, = [x for x in logs if x.startswith(f"analyse ERROR {FOLDER}/a_01: ")]
+                self.assertIn("the OME-TIFF is not the file that convert verified (" + (
+                    f"{os.path.getsize(self.a['out_tif'])} bytes, the record has " if size else "SHA-256 "), line)
+                self.assertIn("): not analysed, run convert. Figures and tables that it has stay as they are", line)
+                self.assertEqual(self.analysis_files("a_01"), {})
+                self.assertTrue(self.analysis_files("b_01"))
+                reason, = self.skipped("a_01")
+                self.assertIn("not analysed, run convert", reason)
+
+    def test_the_figures_of_the_right_image_stay(self):
+        self.assertEqual(self.run_steps("analyse")[0]["analyse"], 0)
+        before = self.analysis_files("a_01")
+        self.change_pixels(self.a)
+        failed, _ = self.run_steps("analyse", force=True)
+        self.assertEqual((failed["analyse"], self.analysis_files("a_01")), (1, before))
+        index = pd.read_csv(os.path.join(self.root, "_pipeline", "reports", "analysis_index.csv"))
+        self.assertTrue((index.series == "a_01").any())                      # with their rows
+        self.convert_again()                                                 # the right image again, analysed before
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 0, logs)
+        self.assertTrue([x for x in logs if "already analysed 2" in x], logs)
+        self.assertEqual(self.skipped("a_01"), [])
+
+    def test_figures_that_1_3_1_made_of_it_are_made_again(self):
+        """1.3.1 analysed the changed file: its record says ok, and convert then gives the right file with the same planes. Whether
+        1.3.1 or this version made the file again, the record of that in meta/_superseded/ tells it."""
+        self.assertEqual(self.run_steps("analyse")[0]["analyse"], 0)
+        for base in ("a_01", "b_01"):                                        # records as 1.3.1 wrote them
+            with open(self.analysis_json(base), encoding="utf8") as fh:
+                j = json.load(fh)
+            self.assertTrue(j["inputs"].pop("ome_tiff_compared"))
+            with open(self.analysis_json(base), "w", encoding="utf8") as fh:
+                json.dump(j, fh)
+        self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])     # nothing changed: kept
+        self.change_pixels(self.a)
+        failed, logs, _ = self.convert_again()
+        self.assertEqual(failed["convert"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith(f"NOT ACCEPTED AS DONE {FOLDER}/a_01")], logs)
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 0, logs)
+        self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF" in x], logs)
+        self.assertTrue([x for x in logs if "ok 1, failed 0, already analysed 1" in x], logs)
+        self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])     # once
+
+    def test_a_record_without_a_sha256_is_used_and_said(self):
+        self.edit_record(self.a, lambda rec: rec.pop("output_sha256"))
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 0, logs)
+        with open(self.analysis_json("a_01"), encoding="utf8") as fh:
+            self.assertFalse(json.load(fh)["inputs"]["ome_tiff_compared"])
+        self.assertTrue([x for x in logs if x.startswith("analyse: 1 OME-TIFF(s) could not be compared")], logs)
+        self.assertFalse([x for x in self.run_steps("analyse")[1] if "could not be compared" in x])  # nothing analysed now
+
+
+class TestAProjectionChangedAfterConvert(Changed):
+    def pngs(self, base):
+        return [f for f in self.names(self.root, "png") if f.startswith(base)]
+
+    def test_render_refuses_it_and_convert_makes_it_again(self):
+        self.assertEqual(self.run_steps("render")[0]["render"], 0)
+        whole = self.pngs("a_01")
+        self.change_projection(self.a)
+        failed, logs = self.run_steps("render")
+        self.assertEqual(failed["render"], 1, logs)
+        line, = [x for x in logs if x.startswith("render ERROR a_01: ")]
+        self.assertIn("a_01.proj.npz is not the file that convert wrote (SHA-256 ", line)
+        self.assertIn("run convert", line)
+        self.assertEqual((self.pngs("a_01"), len(self.pngs("b_01"))), ([], len(whole)))
+        failed, logs, _ = self.convert_again()
+        self.assertEqual(failed["convert"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith(f"NOT ACCEPTED AS DONE {FOLDER}/a_01: {cv.RESUME_PROJECTION}")], logs)
+        self.assertFalse([x for x in logs if x.startswith(f"NOT ACCEPTED AS DONE {FOLDER}/b_01")], logs)
+        failed, logs = self.run_steps("render")
+        self.assertEqual((failed["render"], self.pngs("a_01")), (0, whole), logs)
+
+    def test_analyse_refuses_it_too(self):
+        """The figures and the table hold the display range of the projection."""
+        self.change_projection(self.a)
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual((failed["analyse"], self.analysis_files("a_01")), (1, {}), logs)
+        self.assertIn(cv.RESUME_PROJECTION + " (SHA-256 ", self.skipped("a_01")[0])
+        os.unlink(self.proj(self.a))                                         # not there: computed from the OME-TIFF, as before
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual((failed["analyse"], bool(self.analysis_files("a_01"))), (0, True), logs)
+
+    def test_a_record_of_1_3_1_is_used_and_said(self):
+        for r in (self.a, self.b):
+            self.edit_record(r, lambda rec: rec["projection"].pop("sha256"))
+        failed, logs = self.run_steps("render")
+        self.assertEqual(failed["render"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith("render: the projections of 2 series could not be compared")], logs)
+        failed, logs, _ = self.convert_again()
+        self.assertEqual(failed["convert"], 0, logs)
+        self.assertFalse([x for x in logs if "NOT ACCEPTED" in x], logs)     # nothing is made again
+
+    def test_nothing_is_said_of_unchanged_files(self):
+        failed, logs = self.run_steps("render", "analyse")
+        self.assertEqual((failed["render"], failed["analyse"]), (0, 0), logs)
+        self.assertFalse([x for x in logs if "compared" in x or "ERROR" in x or "WARNING" in x], logs)
+        self.assertFalse([x for x in self.convert_again()[1] if "NOT ACCEPTED" in x])
+
+
+if __name__ == "__main__":
+    unittest.main()

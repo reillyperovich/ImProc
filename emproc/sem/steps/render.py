@@ -31,7 +31,7 @@ import numpy as np
 
 from emproc.sem import png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to
+from emproc.sem.steps._common import Errors, need_table, read_converted, rel_to
 from emproc.sem.tables import num, write_csv
 
 PERCENTILES = (0.1, 99.9)
@@ -60,7 +60,7 @@ def run(cfg) -> int:
         m = micro[rid]
         row = {"id": rid, "status": "failed", "message": ""}
         try:
-            frame = read_frame(cfg.work_dir / c["out_file"])
+            frame = read_converted(cfg, c)
             valid = int(m["valid_rows"]) if m["valid_rows"] else frame.shape[0]
             region = frame[:valid]
             if region.dtype in png.STORED_DTYPES:     # stored grey levels: the PNG shows 0..dtype max as stored

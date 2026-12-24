@@ -161,8 +161,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_SOURCE_CHANGED,
-                          convert_series, file_sha256, recorded_second_decode, resume_state, second_decode_status, source_state)
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_PROJECTION,
+                          RESUME_SOURCE_CHANGED, convert_series, file_sha256, recorded_second_decode, resume_state,
+                          second_decode_status, source_state)
 
     def log(text):
         emit("log", dt.datetime.now(), text)
@@ -214,7 +215,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
 
     rows, refused = [], []                        # refused: (row, why there is no output to accept)
-    unproven = []                                 # (row, why) of the outputs whose record holds no SHA-256: see below
+    unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
     for r in records:
         # --force asks the same questions of the present output: it converts a good one again too, but one that is not
         # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
@@ -239,7 +240,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             rows.append(r)
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES)):
                 not_accepted(r, why)
-            elif why.startswith(RESUME_NO_HASH):
+            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION)):
                 unproven.append((r, why))
     emit("skip", len(records) - len(rows) - len(refused))
     if refused:
@@ -301,8 +302,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
                 "present file and its record stay as they are")
         return
-    # Nothing shows that an output of an earlier version without a SHA-256 is wrong. It is moved aside only now that its
-    # source file could be opened, so that a folder whose source files are not there (another disk, an archive) keeps it.
+    # Nothing shows that an output of an earlier version without a SHA-256 is wrong, or one of which only the projection was
+    # changed. It is moved aside only now that its source file could be opened, so that a folder whose source files are not
+    # there (another disk, an archive) keeps it.
     for r, why in unproven:
         not_accepted(r, why)
     try:
