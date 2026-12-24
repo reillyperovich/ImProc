@@ -62,10 +62,10 @@ Read this first. Last updated 2026-12-23.
    | `qc/test_failure_review_flim` | 12 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5) |
    | `qc/test_run_manifest` | 11 | run manifests and identical bytes of the QC steps |
 
-   `tests/tools` holds 47: 15 of the private-reference check and the installation check, 23 of the evaluation scripts in
+   `tests/tools` holds 51: 19 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
 6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 804, `tests/emproc` 302
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 138 (1 skipped), `tests/tools` 47; and the wheel installed
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 138 (1 skipped), `tests/tools` 51; and the wheel installed
    from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

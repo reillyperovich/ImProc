@@ -422,6 +422,10 @@ entry given.
   `spectral_missing.csv`, because the next run took them as done; `flim_fit_summary.csv` of `qa_full_run` lacked their
   fits. And when `convert` was stopped between the new OME-TIFF and its record, `--combine` made a combined PDF of the
   figures of the earlier image, with status `ok` (entry 52).
+- **67.** `tools/check_install.py --repo`, found by a test of the released 1.3.1 on Windows, also in earlier versions: with a
+  clone whose text files have CRLF line ends, the default of Git for Windows, the seven configuration templates of a right
+  installation were reported as different, and the exit code was 1. Now such line ends of the clone are taken as LF, as in
+  the release, and the line says so. For 1.3.1 and earlier, make the clone with `git clone -c core.autocrlf=false`.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

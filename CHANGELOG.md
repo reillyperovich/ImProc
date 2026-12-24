@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
+Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
 [docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 52. Each fix has tests that fail without it.
 
 ### Added
@@ -116,6 +116,9 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   its source files are compared, also those of a network drive, and the tables give the paths where the files are now.
 - LmProc `report`: no traceback when no series is to be converted, and names that are only digits are copied as they are; and
   the parent of a cellSens projection is found in an archive that was moved (known issue 63; UPGRADING, entry 47).
+- `tools/check_install.py --repo`: a clone with CRLF line ends, the default of Git for Windows, passes when the
+  installation is right (known issue 67). The seven templates were reported as different, because the wheel has the LF of
+  the release.
 
 ## 1.3.1 - 2026-12-23
 

@@ -15,7 +15,10 @@ Purpose
       4. `python -m improc templates --list` finds every template inside the installed package (improc/_config,
          improc/_macros), none MISSING;
       5. each template copied with `python -m improc templates <name> --out ...` is byte-identical to the
-         installed file and, with --repo, to the file of that repository (the release the wheel was built from);
+         installed file and, with --repo, to the file of that repository (the release the wheel was built from).
+         Git for Windows gives the text files of a clone CRLF line ends unless core.autocrlf is changed, while the
+         release and the wheel have LF: a file of the clone that differs only by this passes, and the line says so.
+         An installed file with CRLF where the clone has LF is a FAIL: that wheel was not built from the release;
       6. `lmproc --config <unfilled copy of the LmProc template> --steps catalog` stops with exit code 2 because of
          the placeholders, not because a template is missing, and starts nothing;
       7. the LmProc analysis settings come from the installed parameter block;
@@ -98,6 +101,24 @@ def script_path(name: str) -> str | None:
 def _inside(path: str, folder: str) -> bool:
     p, r = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(folder))
     return p == r or p.startswith(r.rstrip(os.sep) + os.sep)
+
+
+def same_as_release(installed: str, repo_file: str) -> tuple[bool, str]:
+    """(True, note) when the file `installed` has the bytes of `repo_file` in a clone, as the release stores it. The
+    line ends of the clone may be CRLF where the installed file has LF (git's core.autocrlf); never the reverse."""
+    if not os.path.isfile(repo_file):
+        return False, f"{repo_file} does not exist"
+    with open(installed, "rb") as fh:
+        have = fh.read()
+    with open(repo_file, "rb") as fh:
+        want = fh.read()
+    if have == want:
+        return True, ""
+    if have == want.replace(b"\r\n", b"\n"):
+        return True, "the clone has CRLF line ends, taken as LF"
+    if have.replace(b"\r\n", b"\n") == want:
+        return False, f"has CRLF line ends, {repo_file} has LF"
+    return False, f"differs from {repo_file}"
 
 
 class Checker:
@@ -221,9 +242,7 @@ def main(argv=None) -> int:
             same = r.returncode == 0 and os.path.isfile(dest) and open(dest, "rb").read() == open(path, "rb").read()
             why = r.stderr.strip()
             if same and a.repo:
-                repo_file = os.path.join(a.repo, *rel.split("/"))
-                same = os.path.isfile(repo_file) and open(dest, "rb").read() == open(repo_file, "rb").read()
-                why = "" if same else f"differs from {repo_file}"
+                same, why = same_as_release(dest, os.path.join(a.repo, *rel.split("/")))
             c.report(same, f"template {name} copied byte-identical" + (" to the release" if a.repo else ""), why)
 
         # 6: an unfilled LmProc template is refused for its placeholders, before anything starts
