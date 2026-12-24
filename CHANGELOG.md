@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 51. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 52. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -32,7 +32,7 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
   stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
   and the exit code are as before.
 - `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
-  `improc_manifest.json` gives the end of the run (`run.finished_utc`), beside its start.
+  `improc_manifest.json` lists the files that the run moved to `_superseded/` (`moved_aside`).
 - `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
   column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
@@ -47,15 +47,27 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 - **LmProc `render` and `analyse`: what a run does not make again is moved to `_superseded/`** (known issues 31 and 60;
   UPGRADING, entry 37). PNGs of a channel or variant that is gone, of an image that is not verified, and of a
   display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
-  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. `python -m improc verify` knows these
-  moves, and gives those of a run that wrote nothing else into the folder in lines `moved`.
+  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. Each run lists these moves in its
+  manifest, and `python -m improc verify` does not look for these files in their earlier place. What a run moved that was
+  stopped before its end is still missing.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
-  one** (known issue 62; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size and the
-  channel names are compared as well as the planes. A combined PDF holds only the figures that the last analysis lists;
-  others are named in `qa_combined_pdfs.csv`. None is made of the figures of an analysis that was stopped.
-- **LmProc `convert`: a smaller resolution level of an `.ims` with the pixel size of the full image is found** (known
-  issue 64; UPGRADING, entry 41). Bio-Formats 8.0.0 gives this size for some files, and the scale bar was wrong with
-  status `ok`. The pixel size of a level is compared with the extent of the image that the file states.
+  one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
+  and the channel names are compared as well as the planes. A combined PDF holds only the figures that the last analysis
+  lists; others are named in `qa_combined_pdfs.csv`. None is made of the figures of an analysis that was stopped, or of a
+  series without a record of its conversion.
+- **LmProc `convert`: a wrong pixel size of an `.ims` is found** (known issues 64 and 65; UPGRADING, entry 41).
+  Bio-Formats 8.0.0 can give a smaller resolution level the pixel size of the full image, or an image that of another
+  image in the file, and it takes a length in nanometres for micrometres; the scale bar was then wrong with status `ok`.
+  X, Y and Z of every series are compared with the length of the image that the file states, in its unit. An image whose
+  unit is no length (`Pixel`) gets no pixel size and no scale bar, where it had one in micrometres.
+- LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when
+  `convert.on_pixel_size_mismatch: vendor` replaced that of Bio-Formats (known issue 65; UPGRADING, entry 47).
+  `conversion_log.csv` has the check of Z in three columns, and `status_reason`, the record and `run.log` say why a
+  verification failed.
+- **LmProc `analyse`: a run that was stopped leaves no gap in the tables** (known issue 66; UPGRADING, entry 52). The rows
+  of the series that were analysed before the stop never got into `analysis_index.csv`, `analysis_skipped.csv` and
+  `spectral_missing.csv`. They are in `<base>__analysis.json` now, and the next run takes them from there. A series of
+  which a listed figure is gone is analysed again.
 - **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
   UPGRADING, entry 39).
 - **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders
@@ -72,7 +84,7 @@ Changes after 1.3.1, for the next version. All are in LmProc. What a user of 1.3
 - **LmProc `verify`: damaged pixel data give a record** (known issue 33; UPGRADING, entry 45): outcome `not verified`, exit code 1,
   with the reader and its message, where a traceback ended the run without a record. A source that Bio-Formats cannot
   decode is refused with exit code 2 and a record. When the Java heap or the memory runs out, the command refuses too and
-  says so, because that tells nothing about the file.
+  says so, because that tells nothing about the file, unless a wrong number in the file asked for the memory.
 - **LmProc `verify`: a single file that was renamed is compared** (known issue 35; UPGRADING, entry 45), because the UUID beside
   the earlier name is its own.
 - **LmProc `qa_full_run`, `analyse` and `render`: a series is its output folder and its name** (known issue 50; UPGRADING,

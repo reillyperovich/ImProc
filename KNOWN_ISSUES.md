@@ -131,8 +131,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it
     was found upstream.
 - A third fault concerns the smaller resolution levels of the image, which Bio-Formats lists as series of their own when
-  they have fewer Z planes. For some files it gives them the pixel size of the full image. For the next version `convert`
-  finds this (entry 64 below).
+  they have fewer Z planes. For some files it gives them the pixel size of the full image. A fourth concerns the pixel
+  size of the image itself: when a file holds several images, the last length that is read wins, and the unit of the
+  length is not read. For the next version `convert` finds both (entries 64 and 65 below).
 - Until fixed: no ImProc setting avoids the first two. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
 - For the next version, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
@@ -406,9 +407,21 @@ entry given.
 - **64.** LmProc `convert`, found in the same review, also in 1.3.1 and earlier: Bio-Formats 8.0.0 can give a smaller
   resolution level of an `.ims` the pixel size of the full image (entry 27 above). Such a series was converted with status
   `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Tried on files built for the
-  test; not seen in a real file. Now the pixel size of a level is compared with the extent of the image that the file
-  states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41). The image itself, series 0, was
-  not concerned.
+  test; not seen in a real file. Now the pixel size of a level is compared with the length of the image that the file
+  states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41).
+- **65.** LmProc `convert`, found by a further review, also in 1.3.1 and earlier: the image itself of an `.ims` could have
+  a wrong pixel size and scale bar with status `ok`. Bio-Formats 8.0.0 does not look at the unit of the length that the
+  file states, so a file in nanometres is wrong by a factor of 1000, and an image that was never calibrated (unit `Pixel`;
+  seen in one public file) got a size in micrometres; and of two images in one file, the first can get the size of the
+  second. Now every series is compared with the length that the file states, in its unit, and an image whose unit is no
+  length gets no pixel size (entry 41). With `convert.on_pixel_size_mismatch: vendor`, also for `.lif` and `.vsi`,
+  `worked_up_images.csv` and the cover of the combined PDF gave the size of Bio-Formats, not the one that was written into
+  the OME-TIFF (entry 47).
+- **66.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when a run was stopped before its end,
+  the series that it had analysed never got their rows in `analysis_index.csv`, `analysis_skipped.csv` and
+  `spectral_missing.csv`, because the next run took them as done; `flim_fit_summary.csv` of `qa_full_run` lacked their
+  fits. And when `convert` was stopped between the new OME-TIFF and its record, `--combine` made a combined PDF of the
+  figures of the earlier image, with status `ok` (entry 52).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

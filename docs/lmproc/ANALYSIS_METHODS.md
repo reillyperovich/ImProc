@@ -22,9 +22,10 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 `--match-base` and `--limit`). A series without a verified OME-TIFF (no OME-TIFF, no `conversion.json`, or `status`
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
-digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size and channel names;
-`--force` analyses it again. The files of the earlier analysis are first moved to `<folder>/_superseded/<UTC
-time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted or overwritten).
+digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size and channel names, and when
+every file that it lists is there; `--force` analyses it again. The files of the earlier analysis are first moved to
+`<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted or
+overwritten).
 
 Output location (`analysis.output_root`): `null` writes into each session folder of `output_root`
 (`<output_root>/<session folder>/analysis/`); a path writes the same layout under that path, for trial runs that must
@@ -43,14 +44,15 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
-| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) |
+| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) and, after 1.3.1, the rows of the series in the tables below (`index`, `skipped`, `spectral_missing`) |
 | `../analysis_ALL/<base>__analysis_ALL.pdf` | cover page and every analysis PDF of the series, copied page by page, with bookmarks (section 6) |
 
 In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`,
 `out_folder`; every image panel has a bar length or the reason it has none), `analysis_skipped.csv` (`series`, `kind`,
 `channel`, `reason`, `out_folder`) and `spectral_missing.csv` (`series`, `source`, `channel`, `field`, `reason`,
-`out_folder`). A series is its output folder and its base name (`out_folder` after 1.3.1). Rows of series not analysed in the
-current run are kept.
+`out_folder`). A series is its output folder and its base name (`out_folder` after 1.3.1). Rows of series that the current
+run was not asked for are kept. Those of a series that is analysed already are taken from its `<base>__analysis.json`, so
+a run that was stopped leaves none out (after 1.3.1).
 
 Every figure is written as a vector PDF and a 300-dpi PNG, with the Okabe and Ito colour-blind-safe palette (the
 saturation line uses the orange-red alarm hue `#D55E00`, never a data colour in that panel), units on every axis,
@@ -194,8 +196,9 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
   than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or which has figures and no
-  `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), is not combined (status
-  `not-verified`). Rows: `<work_dir>/reports/qa_combined_pdfs.csv`.
+  `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
+  because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). Rows:
+  `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 ## 7. Methods text (template for a manuscript)
 
