@@ -619,18 +619,35 @@ def bases_beside(row: dict) -> list:
 
 
 def already_analysed(row: dict, acfg: dict) -> bool:
-    p = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
-    if not os.path.exists(p):
+    """True when <base>__analysis.json says "ok" for the image that is there now, and every file that it lists is there."""
+    folder = analysis_dir(row, acfg)
+    if not os.path.exists(os.path.join(folder, row["out_base"] + "__analysis.json")):
         return False
     try:
-        with open(p, encoding="utf8") as fh:
-            j = json.load(fh)
-        ident = input_identity(row)
+        j, ident = analysis_record(row, acfg), input_identity(row)
         return (j.get("status") == "ok" and j.get("inputs", {}).get("plane_sha256_digest") == ident["plane_sha256_digest"]
                 and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"]
-                and not of_another_conversion(row, j))
+                and not of_another_conversion(row, j)
+                and all(os.path.exists(os.path.join(folder, f)) for f in listed_outputs(j) or [] if f))
     except Exception:
         return False
+
+
+def analysis_record(row: dict, acfg: dict) -> dict:
+    """The content of <base>__analysis.json."""
+    with open(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json"), encoding="utf8") as fh:
+        return json.load(fh)
+
+
+def recorded_rows(record: dict, folder: str):
+    """(index, skipped, spectral_missing): the rows of the tables in reports/ as <base>__analysis.json holds them (after
+    1.3.1), so that a run that was stopped before it wrote the tables leaves none out. The files are given in `folder`,
+    the present analysis folder. None for a record of 1.3.1 or before, which has no such rows."""
+    if "index" not in record or "spectral_missing" not in record:
+        return None
+    index = [dict(r, file=os.path.join(folder, os.path.basename(str(r["file"]).replace("\\", "/")))) if r.get("file") else r
+             for r in record["index"]]
+    return index, record.get("skipped") or [], record["spectral_missing"]
 
 
 PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or table of the analysis is written as
@@ -640,31 +657,42 @@ def product_files(row: dict, acfg: dict) -> list:
     """The names of the figures and tables of this series that lie in its analysis folder and are of a kind that `analyse`
     makes. A file <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
     from .combine import is_product
-    from .naming import files_by_base
+    from .naming import lp, owner_of
     folder, base = analysis_dir(row, acfg), str(row["out_base"])
-    return [f for ext in PRODUCT_EXTS for f in files_by_base(folder, bases_beside(row), ext).get(base, ())
-            if is_product(os.path.splitext(f)[0][len(base) + 2:])]
+    if not os.path.isdir(lp(folder)):
+        return []
+    mine = [f for f in sorted(os.listdir(lp(folder))) if f.startswith(base + "__") and f.lower().endswith(PRODUCT_EXTS)
+            and is_product(os.path.splitext(f)[0][len(base) + 2:])]
+    bases = bases_beside(row) if mine else []
+    return [f for f in mine if owner_of(f, bases) == base]
 
 
 def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
-    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): its figures and tables
-    (product_files), whether <base>__analysis.json lists them or not (1.3.1 or before left the figures of a channel that
-    was gone, and no record lists them); then the record; with `combined` the combined PDF too. The new run writes its
-    own files under the same names, but a figure of a channel that the image no longer has would stay beside them as a
-    current one, and after an error the earlier "ok" would stay too (KNOWN_ISSUES 60). Returns (number moved, [names
-    that could not be moved])."""
+    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the record
+    <base>__analysis.json; then its figures and tables (product_files), whether the record lists them or not (1.3.1 or
+    before left the figures of a channel that was gone, and no record lists them); with `combined` the combined PDF too.
+    The new run writes its own files under the same names, but a figure of a channel that the image no longer has would
+    stay beside them as a current one, and after an error the earlier "ok" would stay too (KNOWN_ISSUES 60). The record
+    goes first, and when it cannot be moved nothing is: a run that is stopped in between leaves figures without a record,
+    which the next `analyse` makes again, never an "ok" without its figures. Returns (number moved, [names that could not
+    be moved])."""
     from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
     from .convert import move_aside
     folder, base = analysis_dir(row, acfg), row["out_base"]
-    paths = [os.path.join(folder, f) for f in [*product_files(row, acfg), base + "__analysis.json"]]
+    paths = [os.path.join(folder, f) for f in product_files(row, acfg)]
     if combined:
         paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
                                   base + ALL_SUFFIX))
-    n, held = 0, []
+    record = base + "__analysis.json"
+    try:
+        n = int(move_aside(os.path.join(folder, record)) is not None)
+    except OSError:                               # on Windows, a file that another program holds open
+        return 0, [record, *([os.path.basename(p) for p in paths if os.path.exists(p)] if combined else [])]
+    held = []
     for p in paths:
         try:
             n += move_aside(p) is not None
-        except OSError:                           # on Windows, a file that another program holds open
+        except OSError:
             held.append(os.path.basename(p))
     return n, held
 
@@ -873,7 +901,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
 
     status = "partial" if errors else "ok"
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
-                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors)
+                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
+                index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"))
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 

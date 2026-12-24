@@ -341,9 +341,10 @@ def item_meta(row: dict, worked: dict | None = None, analysis_json: dict | None 
     folder = str(row.get("out_folder") or worked.get("out_folder") or "")
     m = re.match(r"^\d{4}_\d{2}_\d{2}_([A-Za-z]{2})_", folder)
     org = (organism_names or {}).get(m.group(1), m.group(1)) if m else None
-    px = worked.get("pixel_size_um", row.get("physical_size_x_um"))
+    size = (aj.get("inputs") or {}).get("pixel_size_um") or {}       # that of the OME-TIFF which the figures show
+    px = size["x"] if "x" in size else worked.get("pixel_size_um", row.get("physical_size_x_um"))
     try:
-        px = f"{float(px):.6g} um/px (OME PhysicalSizeX)"
+        px = f"{float(px):.6g} um/px (OME PhysicalSizeX)" if float(px) > 0 else None      # NaN: an empty cell, uncalibrated
     except (TypeError, ValueError):
         px = None
     trees = sorted({str(aj.get("lmproc_git_tree") or "")} - {""})
@@ -403,9 +404,12 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
                if v is not None and v != "ok"]
         if not why and an.of_another_conversion(r, aj):
             why = [f"analysis status {an.STATUS_OF_ANOTHER_CONVERSION}, run the step analyse"]
-        # `analyse` writes the record last: figures without one are those of a run that was stopped, some may be missing
-        if not why and not aj and any(is_product(p["kind"]) for p in item_inputs(adir, r["out_base"], bases_cache[adir])):
-            why = [f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]
+        # figures without the record of the conversion (a `convert` that was stopped: nothing says that they show the image
+        # that is there now) or without that of the analysis, which `analyse` writes last (stopped: some may be missing)
+        if not why and (cst is None or not aj) and any(is_product(p["kind"]) for p in
+                                                       item_inputs(adir, r["out_base"], bases_cache[adir])):
+            why = ["conversion status NOT_CONVERTED (no conversion record), run the step convert" if cst is None else
+                   f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]
         if why:                                  # stale figures of an unverified series are never combined
             q = {c: None for c in QA_COLUMNS}
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,

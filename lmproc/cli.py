@@ -875,14 +875,26 @@ def rows_to_keep(fp: str, column: str, done: set) -> pd.DataFrame:
                           for f, b in zip(folders, old[column])], index=old.index, dtype=bool)]
 
 
+def series_in(fp: str, column: str) -> set:
+    """{(output folder, base name)} of the rows of the table `fp` of earlier runs; (None, base name) for a row without an
+    out_folder. Empty when there is no such table."""
+    old = rows_to_keep(fp, column, set())
+    if column not in old:
+        return set()
+    return {(f if isinstance(f, str) else None, b)
+            for f, b in zip(old["out_folder"] if "out_folder" in old else [None] * len(old), old[column])}
+
+
 def run_analyse(a, cfg, wd, series, todo, versions, log):
     """STEP 'analyse' (after convert): intensity, spectral and FLIM analysis
     figures per converted series (lmproc/analysis.py). Resumable; respects
     --match/--limit/--force. Writes <work_dir>/reports/analysis_index.csv,
     analysis_skipped.csv and spectral_missing.csv (rows of series not
     re-analysed in this run are kept; a series is its output folder and base name, columns out_folder and
-    series: two folders can hold the same base name). Returns the number of series that failed: an exception, or a status
-    other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
+    series: two folders can hold the same base name). The rows of a series that is already analysed come from its
+    <base>__analysis.json, so that a run that was stopped before the tables were written leaves none out. Returns the
+    number of series that failed: an exception, or a status other than 'ok' from analyse_series (a spectral or FLIM
+    track that raised)."""
     from . import analysis as an
     from .convert import STATUS_RECORD_UNREADABLE, recorded_conversion
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -894,6 +906,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     noted = set()                                 # the series whose figures stay: only a row "all" is made again
     n_ok = n_skip = n_fail = n_aside = 0
     t0 = time.time()
+    indexed = series_in(os.path.join(rep, "analysis_index.csv"), "series")
     for r in todo.to_dict("records"):
         base = r["out_base"]
         key = (str(r["out_folder"]), str(base))
@@ -919,9 +932,16 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                         "_superseded/ (is it open in another program?); do not use it")
             continue
         if not a.force and an.already_analysed(r, acfg):
-            n_skip += 1
-            noted.add(key)
-            continue
+            rec = an.analysis_record(r, acfg)
+            rows_ = an.recorded_rows(rec, an.analysis_dir(r, acfg))
+            if rows_ is not None or indexed & {key, (None, key[1])} or not an.listed_outputs(rec):
+                n_skip += 1
+                for t, new in zip((idx, skipped, missing), rows_ or ()):
+                    t += [dict(x, out_folder=key[0]) for x in new]
+                (noted if rows_ is None else done).add(key)     # a record of 1.3.1 or before: the present rows stay
+                continue
+            log(f"analyse {r['out_folder']}/{base}: its figures are not in analysis_index.csv (an earlier run was "
+                "stopped before it wrote the table): analysed again")
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
             if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
@@ -969,7 +989,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
-    log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; {len(idx)} outputs indexed, "
+    log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {len(missing)} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail
 
