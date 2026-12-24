@@ -488,9 +488,9 @@ run, and converts the series again when they differ. The files in `meta/` and th
 was changed in them before the next run is not seen when no manifest lists them.
 
 A file that a manifest lists and that was changed or damaged later stays CHANGED. So does a file that a stopped run made again
-when this cannot be told from a change: the earlier file is not in `_superseded/` any more, or the archive was copied and
-lost its file times, or the clock was set back ([PROVENANCE.md](PROVENANCE.md) gives the conditions). When you know that
-the file is right, run the step again with `--force`, to its end.
+when this cannot be told from a change: `analyse --force` of 1.3.1 or earlier was stopped in the middle of a series, the
+earlier file is not in `_superseded/` any more, the archive was copied and lost its file times, or the clock was set back
+([PROVENANCE.md](PROVENANCE.md) gives the conditions). In all these cases run the step again with `--force`, to its end.
 
 ### 55. Names with letters that the output cannot show
 

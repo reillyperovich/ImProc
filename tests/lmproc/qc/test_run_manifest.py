@@ -227,6 +227,16 @@ class TestQcRunManifests(unittest.TestCase):
                 carriers += 1
         self.assertGreater(carriers, 0)
 
+    def test_no_cache_stays_open(self):
+        """avg-build left the thumbnails open until Python collected them. On Windows a folder with an open file cannot be
+        moved, so the test above failed there now and then."""
+        import numpy as np
+        read, load = [], np.load
+        with mock.patch.object(np, "load", lambda *a, **k: read.append(load(*a, **k)) or read[-1]):
+            self.avg_build_on_a_copy("closed")
+        self.assertGreater(len(read), 0)
+        self.assertEqual([z for z in read if z.zip is not None], [])
+
     def test_two_runs_identical_data_outputs(self):
         differ, classes = [], {}
         for folder in ("qc", "work", "archive"):
