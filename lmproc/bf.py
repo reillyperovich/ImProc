@@ -59,6 +59,7 @@ from __future__ import annotations
 import glob
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -260,7 +261,8 @@ def outside_jvm_notice(jvm: str, found_by: str) -> str:
 
 
 def start_jvm(max_heap: str = "1g") -> None:
-    """Start the JVM once per process with Bio-Formats on the classpath."""
+    """Start the JVM once per process with Bio-Formats on the classpath. Raises KeyboardInterrupt when Ctrl+C ended Java
+    while it started (stop_if_jvm_gone)."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -272,11 +274,35 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    try:
+        jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    except Exception:
+        time.sleep(2)                     # after Ctrl+C at this moment Java ends the process before this is over
+        raise
+    _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
-    from loci.common import DebugTools
-    DebugTools.setRootLevel("ERROR")      # Bio-Formats log noise off
-    _JVM_STARTED = True
+    try:
+        from loci.common import DebugTools
+        DebugTools.setRootLevel("ERROR")  # Bio-Formats log noise off
+    except Exception:
+        stop_if_jvm_gone()
+        raise
+
+
+def jvm_gone() -> bool:
+    """True when the JVM of this process was started and runs no more. Ctrl+C, or a signal to end the process, reaches Java
+    first: it ends its virtual machine and then, some tenths of a second later, the process (exit code 130 or 143). What
+    fails in between fails for that reason and says nothing about a file, so it is not recorded (KNOWN_ISSUES 73)."""
+    if not _JVM_STARTED:
+        return False
+    import jpype
+    return not jpype.isJVMStarted()
+
+
+def stop_if_jvm_gone() -> None:
+    """Raise KeyboardInterrupt when the JVM of this process was ended (jvm_gone): the run is being stopped."""
+    if jvm_gone():
+        raise KeyboardInterrupt("the Java virtual machine was ended") from None
 
 
 def jvm_max_heap() -> int:

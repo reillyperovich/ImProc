@@ -364,6 +364,23 @@ def item_meta(row: dict, analysis_json: dict | None = None,
             "pixel_size": px, "figures_code": fig_code}
 
 
+def _earlier_combined(path: str, failed: bool) -> str:
+    """What becomes of the combined PDF of an earlier run when none can be made now, as the end of the line in run.log.
+    failed: the conversion or the analysis of the series ended with an error, so its earlier figures are in
+    _superseded/, and the PDF goes there too. Otherwise a next run can still find that it is a current one."""
+    if not os.path.exists(path):
+        return ""
+    if failed:
+        from .convert import move_aside
+        try:
+            move_aside(path)
+            return ". The combined PDF of an earlier run is now in _superseded/"
+        except OSError as e:                      # on Windows, a file that another program holds open
+            return (f". WARNING: the combined PDF of an earlier run could not be moved to _superseded/ (is it open in another "
+                    f"program?); do not use it: {path} ({type(e).__name__})")
+    return f". The combined PDF of an earlier run stays, and nothing shows that it is still right: {path}"
+
+
 def _conversion_status(row: dict):
     """Status of the conversion of this series (lmproc.convert.recorded_conversion): None without a record,
     'UNREADABLE' if not parsable, 'RECORD_OF_ANOTHER_SOURCE' for that of another source file or series."""
@@ -410,7 +427,10 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             q.update(item=r["out_base"], out_folder=r.get("out_folder", ""), analysis_dir=adir, n_inputs=0,
                      status="not-verified", detail="; ".join(why) + ": not combined", combined_pdf="", inputs="")
             rows.append(q)
-            log(f"combine {r['out_base']}: not-verified ({'; '.join(why)}); not combined")
+            old = os.path.join(combined_dir_of(adir, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
+                               r["out_base"] + ALL_SUFFIX)
+            log(f"combine {r['out_base']}: not-verified ({'; '.join(why)}); not combined" + _earlier_combined(
+                old, failed=cst not in (None, "ok") or ast in ("FAILED", "partial")))
             continue
         meta = item_meta(r, aj, tree_commits, organism_names)
         q = combine_item(adir, r["out_base"], meta, bases_cache[adir], force=force, combine_code=code,

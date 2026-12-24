@@ -58,15 +58,19 @@ at all, since 1.3.1 with a message and no traceback), the run stopped with an ex
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
 an output path would be longer than 250 characters: the series concerned are held, listed in path_too_long.csv and not
 converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
-that says by how many characters to shorten output_root;
+that says by how many characters to shorten output_root or analysis.output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
+130 = stopped with Ctrl+C: what was not finished is not recorded as failed. Java can end the process before Python does,
+so run.log has either the last line "run stopped (Ctrl+C ...)" or none; when Java itself fails at that moment, the exit
+code is another one (134 on Linux and macOS, with a file hs_err_pid*.log in the current folder).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -80,7 +84,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, how_to_shorten, lp
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -215,8 +219,8 @@ def archive_previous_tables(wd: str) -> None:
         for name in os.listdir(d):
             p = os.path.join(d, name)
             if os.path.isfile(p) and name not in keep and name.endswith((".csv", ".json", ".yaml", ".md")):
-                os.makedirs(os.path.join(dst, sub), exist_ok=True)
-                shutil.copy2(p, os.path.join(dst, sub, name))   # copy: later steps still read it
+                os.makedirs(lp(os.path.join(dst, sub)), exist_ok=True)       # up to 75 characters longer than work_dir
+                shutil.copy2(lp(p), lp(os.path.join(dst, sub, name)))        # copy: later steps still read it
 
 
 def main(argv=None):
@@ -282,9 +286,15 @@ def main(argv=None):
         logf.write(msg + "\n")
         logf.flush()
 
+    def stopped() -> int:
+        log("run stopped (Ctrl+C or a signal to end): what was not finished is not recorded as failed")
+        logf.close()
+        return 130
+
+    jvm_gone = None
     try:                                          # could not start (nothing was run): exit code 2, one line
         archive_previous_tables(wd)
-        from .bf import start_jvm
+        from .bf import jvm_gone, start_jvm, stop_if_jvm_gone
         start_jvm(cfg.get("jvm_heap", "1g"))
         git_state = {}
         versions = collect_versions(repo, git_state)
@@ -292,7 +302,9 @@ def main(argv=None):
             yaml.safe_dump({"config": cfg, "versions": versions, "argv": sys.argv,
                             "git_check": git_state.get("git_check", "not checked: no outcome was reported")},
                            fh, sort_keys=False)
-    except Exception as e:
+    except (Exception, KeyboardInterrupt) as e:
+        if isinstance(e, KeyboardInterrupt) or (jvm_gone and jvm_gone()):
+            return stopped()
         msg = f"lmproc: could not start, nothing was run: {type(e).__name__}: {e}".replace("\n", " ")[:500]
         print(msg, file=sys.stderr)
         logf.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}\n")
@@ -305,7 +317,12 @@ def main(argv=None):
                                "holds no run id or time"
                                if same_bytes else "off: the record embedded in outputs carries the run id and time"))
     try:
-        failed = run_steps(a, cfg, wd, steps, versions, log) or {}
+        try:
+            failed = run_steps(a, cfg, wd, steps, versions, log) or {}
+        finally:
+            stop_if_jvm_gone()                    # an error for this reason is no error of the run
+    except KeyboardInterrupt:                     # Java often ends the process before this line is reached
+        return stopped()
     except OutputPathTooLong as e:                # a planned stop of the catalogue: the message says what to do
         log(f"catalog stopped: {e}")
         log("exit code 1: catalog_files.csv and catalog_series.csv were not written and no later step ran; "
@@ -315,7 +332,8 @@ def main(argv=None):
         return 1
     except Exception:
         import traceback
-        log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc())
+        log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc().rstrip())
+        log("exit code 1: the run was stopped by an exception (traceback above)")
         logf.close()
         _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
         raise
@@ -323,13 +341,18 @@ def main(argv=None):
     if n_failed:
         log(f"exit code 1: failed or not verified: {', '.join(f'{k} {v}' for k, v in failed.items() if v)}; "
             "see run.log and the step tables in <work_dir>/reports")
-    logf.close()
+    else:                                         # so that a run that was stopped is seen: it has no last line of these
+        log("run ended: every requested step ran")
+    logf.close()                                  # before the manifest, which holds the SHA-256 of run.log
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
     for m in manifests:
         print(f"provenance manifest: {m}", flush=True)
     if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
-        print(f"lmproc: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",
-              file=sys.stderr, flush=True)
+        line = (f"exit code 1: {len(manifests.failed)} run manifest(s) not written: "
+                + "; ".join(f"{root}: {why}" for root, why in manifests.failed))
+        print(f"lmproc: {line}", file=sys.stderr, flush=True)
+        with contextlib.suppress(OSError), open(os.path.join(wd, "run.log"), "a", encoding="utf8") as fh:
+            fh.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] {line}\n")
         return 1
     return 1 if n_failed else 0
 
@@ -615,16 +638,19 @@ def run_steps(a, cfg, wd, steps, versions, log):
     todo = series[series.action == "convert"]
     n_convertible = len(todo)
     todo = select_todo(todo, a.match, getattr(a, "match_base", None))
-    from .catalog import PATH_TOO_LONG
+    from .catalog import PATH_TOO_LONG, how_to_shorten, output_places
     held = series[series.action == PATH_TOO_LONG]
     held = select_todo(held, a.match, getattr(a, "match_base", None)) if len(held) else held
     if len(held):                                 # said in every run: these images are not converted
+        how = how_to_shorten(held, output_places(cfg))
         names = [f"{f}/{b}" for f, b in zip(held.out_folder, held.out_base)]
         log(f"NOT CONVERTED: {len(held)} series would write output paths longer than {MAX_OUTPUT_PATH} characters (Windows "
-            f"allows 260) and are held (path_too_long.csv); {how_to_shorten(int(held.max_path_len.max()), cfg['output_root'])}: "
+            f"allows 260) and are held (path_too_long.csv); {how}: "
             + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
-            + ". The series of these sessions that are converted already (with a shorter output_root: every series) get a new "
-            "folder too and are converted again; their files in the earlier folder stay and can be deleted")
+            + ". With another description the series of these sessions that are converted already, and with a shorter "
+            "output_root every series, get a new folder and are converted again; their files in the earlier folder stay and "
+            "can be deleted then. A shorter analysis.output_root changes the place of the figures only: the converted "
+            "images stay where they are and in use")
         failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
@@ -751,7 +777,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                              render_series)
         allp, alls, bars, nobars = [], [], [], []
         earlier, n_aside, not_moved = EarlierPngs(), 0, []
-        n_rfail = n_rskip = n_rmiss = n_gskip = 0
+        n_png = n_rfail = n_rskip = n_rmiss = n_gskip = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
         groups = (cfg.get("render") or {}).get("display_groups") or {}
@@ -777,7 +803,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 from .render import conversion_status
                 cst = conversion_status(r)
                 if cst is None:                   # no conversion record: the series was not converted
-                    log(f"render: no projection for {r['out_base']} (not converted)")
+                    log(f"render: no PNG of {r['out_base']} (not converted: it has no conversion record)")
                     converted = False
                 else:                             # recorded as converted, yet a file is missing: a failure
                     log(f"render ERROR {r['out_base']}: conversion recorded as {cst} but {e!r}"[:400])
@@ -788,6 +814,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             except Exception as e:
                 log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                 n_rfail += 1
+            n_png += len(made)
             for x in alls[n_skipped:]:
                 x["out_folder"] = r["out_folder"]
             if converted:                         # png/ keeps, under the name of the series, only what was made now
@@ -800,7 +827,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             new = pd.DataFrame(rows_)
             old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
             (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
-        log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
+        log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         if n_rskip:
             log(f"render: {n_rskip} series NOT rendered because their conversion is not verified (png_skipped.csv)")

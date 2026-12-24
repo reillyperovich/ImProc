@@ -127,9 +127,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails
-    (`InvalidRangeException`): `run.log` has a line `ERROR`, the tables say `NOT_RUN`, no OME-TIFF is written for this
-    series, and the run ends with exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no
-    report of it was found upstream.
+    (`InvalidRangeException`): `run.log` has a line `ERROR`, the tables say `NOT_RUN` (in the next version
+    `FAILED_NOT_CONVERTED`, with the error; entry 73 below), no OME-TIFF is written for this series, and the run ends with
+    exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it was found upstream.
 - Of 23 public `.ims`, 17 were converted. Three are of the first kind and one of the second. Two more are `unreadable`, with
   `Invalid argument` (not compressed with LZ4) and `Invalid C size: 0`; their cause was not looked for.
 - A third fault concerns the smaller resolution levels of the image, which Bio-Formats lists as series of their own when
@@ -457,6 +457,40 @@ entry given.
   a small script shows it every time. No result was wrong. The workers are new interpreters now, as on Windows and macOS,
   and the fits have the same values. Workers also stayed in memory after a run was stopped, on every system; they end with
   the run now. For 1.3.1 and earlier: stop the run and its workers, and set `analysis: {flim: {fit: {n_workers: 1}}}`.
+- **72.** LmProc and SEmProc on Windows without long paths, also in 1.3.1 and earlier: a PNG of LmProc `render` whose path
+  has 222 to 239 characters, and a figure of `analyse` or of `lmproc.qc`, a combined PDF or a PNG of SEmProc `render`
+  whose path has 222 or more, could stay without its embedded provenance record. The record is put in with a temporary
+  file, whose name was 38 characters longer than that of the output, and Windows refuses a path of 260 or more. The
+  console said `provenance png skipped` or `provenance pdf skipped` with a `FileNotFoundError`; `run.log` and the exit
+  code said nothing. In `improc_manifest.json` the field `embedded` of such a file begins with `png: skipped` or
+  `pdf: skipped`. The image or figure is right, and the manifest lists it with its SHA-256. No OME-TIFF is concerned. Now
+  the temporary name does not hold that of the output, and the names of images, figures, records and run manifests are
+  opened in the form that Windows accepts at any length. This also holds for the copies in `_superseded/`: with a
+  `work_dir` of 195 or more characters, every run after the first ended with exit code 2 and `could not start`. (From 224
+  characters on, the tables in `reports/` are still too long, and the run stops with a `FileNotFoundError`: choose a
+  shorter `work_dir`.) And `improc verify` gave files with a path of 260 or more characters as `MISSING`, for example
+  after a copy to a longer place. The length that `catalog` checks (entry 61) counts the folder of `analysis.output_root`
+  too. For 1.3.1 and earlier: choose an `output_root` so short that no path has more than 221 characters. To add the
+  missing records with the next version: LmProc `--steps render,analyse --force`, SEmProc its step `render` again,
+  `lmproc.qc` the same step again.
+- **73.** LmProc `convert`, found by a test on a Windows workstation, also in 1.3.1 and earlier: a series whose conversion
+  ended with an error (a line `ERROR` in `run.log`, exit code 1) had no record, so the tables gave it as `NOT_RUN`, like a
+  series that no run had tried, and `summary.json` did not count it as failed. When the error came after the OME-TIFF had
+  its name, for example on a full disk, this file stayed in `tif/` without a record, and `render` made PNGs of it. Now such
+  a series is `FAILED_NOT_CONVERTED`, with the step and the error, an OME-TIFF without a record is moved to
+  `_superseded/`, and no PNG is made of an image without a record (UPGRADING, entry 53). It stays `NOT_RUN`, or has the error
+  of an earlier run, when the disk is so full that this record cannot be written either; `run.log` says so. For 1.3.1 and
+  earlier: use only an OME-TIFF that has a `meta/<base>.conversion.json` with the status `ok`.
+- **74.** LmProc, smaller points found by the same test, also in 1.3.1 and earlier (UPGRADING, entries 47 and 53). When
+  `analyse` failed for a series, the combined PDF of an earlier run stayed in `analysis_ALL/`, and nothing said so; now it is
+  moved to `_superseded/` like the other figures, or named in a `WARNING` when another program holds it open. The line of
+  `render` counted the scale bar of a PNG that could not be written. `qa_full_run` gave the PNGs of an archive that was moved
+  as `NOT IN scale_bars.csv`, although they have a scale bar. And nothing in `run.log` told a run that was stopped with Ctrl+C
+  (exit code 130) from one that ended: when Java had ended before Python, the files that were left even gave a line `ERROR`
+  each. Now nothing is counted as failed then, and the last line of a run that was not stopped says that it ended, or
+  `exit code 1`. One thing stays: Java can fail at the moment of Ctrl+C, so that the exit code is another one than 130 (134 on
+  Linux and macOS, with a file `hs_err_pid*.log` in the current folder), or in rare cases the process does not end and has to
+  be ended by hand. No record is wrong then, and the next run goes on.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

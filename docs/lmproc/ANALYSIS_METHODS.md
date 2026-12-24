@@ -200,7 +200,8 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
   than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
-  because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). Rows:
+  because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). When the conversion
+  or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (after 1.3.1). Rows:
   `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 ## 7. Methods text (template for a manuscript)

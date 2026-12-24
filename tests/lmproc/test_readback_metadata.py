@@ -382,6 +382,8 @@ class RenderNamesThePixelSizeSource(unittest.TestCase):
         np.savez_compressed(os.path.join(meta, base + ".proj.npz"),
                             t0=np.random.default_rng(7).random((1, 300, 400)).astype(np.float32), bin=np.int32(1),
                             meta=np.bytes_(json.dumps(pm)))
+        with open(os.path.join(meta, base + ".conversion.json"), "w", encoding="utf8") as fh:
+            json.dump(dict(status="ok"), fh)                      # no PNG is made of an image without a record
         bars, miss = [], []
         pngs, _ = rd.render_series(row, {"render": dict(RENDER_CFG, scale_bar={})}, {"lmproc": "t"},
                                    bars=bars, bars_missing=miss)

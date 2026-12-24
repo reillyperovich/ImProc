@@ -788,8 +788,8 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(folder)), before)
             for f in ("x__analysis.json", "x__ch00_intensity.pdf", "x__analysis_ALL.pdf"):       # each is named
                 self.assertTrue([x for x in logs if f"/x: {f} is not a current output" in x], (f, logs))
-        failed, logs, pdfs = self.step(self.image(2))
-        self.assertEqual((failed["analyse"], pdfs.status), (0, "up-to-date"), logs)
+        failed, logs, pdfs = self.step(self.image(2))             # `combine` itself moved the PDF of the failed one aside
+        self.assertEqual((failed["analyse"], pdfs.status), (0, "ok"), logs)
         self.assertEqual(self.table("index").series.unique().tolist(), ["x"])
 
     def table(self, name):
@@ -937,7 +937,7 @@ class TestEarlierFigures(unittest.TestCase):
         failed, logs, pdfs = self.step(row)                                  # closed: the next run makes them
         self.assertEqual((failed["analyse"], pdfs.status, "ch02" in pdfs.inputs), (0, "ok", False), logs)
 
-    def test_an_error_leaves_no_ok_and_no_new_combined_pdf(self):
+    def test_an_error_leaves_no_ok_and_no_combined_pdf(self):
         self.step(self.image(3))
         combined = os.path.join(self.tmp, FOLDER, "analysis_ALL", "x__analysis_ALL.pdf")
         before = core.read_bytes(combined)
@@ -953,7 +953,8 @@ class TestEarlierFigures(unittest.TestCase):
             failed, logs, pdfs = self.step(row)
         self.assertEqual((failed["analyse"], pdfs.status), (1, "not-verified"), logs)
         self.assertIn("analysis status FAILED", pdfs.detail)
-        self.assertEqual(core.read_bytes(combined), before)
+        self.assertFalse(os.path.exists(combined))                           # the earlier one: KNOWN_ISSUES 74
+        self.assertEqual(core.read_bytes(cv.superseded_names(os.path.dirname(combined))["x__analysis_ALL.pdf"]), before)
         with open(os.path.join(self.tmp, FOLDER, "analysis", "x__analysis.json"), encoding="utf8") as fh:
             rec = json.load(fh)
         self.assertEqual((rec["status"], [os.path.basename(f) for f in rec["outputs"] if f.endswith(".pdf")]),

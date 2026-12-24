@@ -28,6 +28,7 @@ import datetime as dt
 import json
 import multiprocessing as mp
 import os
+import time
 from multiprocessing.connection import wait
 
 from improc import provenance as _prov
@@ -46,6 +47,10 @@ HEAP_JOBS = "with --jobs N (convert.jobs), N times jvm_heap must fit the memory 
 HEAP_RETRY_PASSED = "  (after a retry for Java heap)"
 HEAP_RECORD_KEPT = (" The output of an earlier conversion and its conversion.json are left as they are; this "
                     "failure is in run.log only.")
+# Exit codes of a process that Ctrl+C has stopped: 130 from Java and from _worker, -2 (SIGINT) from Linux and macOS and
+# STATUS_CONTROL_C_EXIT from Windows when it comes before Python could take it
+STOPPED = (130, -2, 0xC000013A)
+WAIT_FOR_JAVA = 5                                 # seconds in which a worker leaves its end to Java (_worker)
 
 
 def metadata_heap(characters: int) -> tuple:
@@ -136,6 +141,16 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
     if kept:
         log(f"{kept} output(s) of an earlier conversion of {path} are left as they are: they were not made from the file "
             "as it is now, or their records do not show from which file")
+
+
+def keep_error(row: dict, error: str, versions: dict, log, step: str | None = None) -> None:
+    """convert.record_error for a series that failed; when the record cannot be written, run.log says it."""
+    from .convert import record_error
+    try:
+        record_error(row, error[:500], versions, step)
+    except Exception as e:                        # a full disk, a folder without write access
+        log(f"ERROR {row.get('out_base')}: conversion.json could not be written: {e!r}"[:400]
+            + "; the tables give this series as not run, or with an earlier error")
 
 
 def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dict, hcache: dict, emit) -> None:
@@ -259,7 +274,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
 
     def close_source():
         while opened:
-            opened.pop().__exit__(None, None, None)
+            try:
+                opened.pop().__exit__(None, None, None)
+            except Exception:
+                bf.stop_if_jvm_gone()             # Ctrl+C: nothing is left to close
+                raise
 
     try:
         src = open_source()
@@ -271,11 +290,12 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         close_source()
         raise
     except Exception as e:
+        bf.stop_if_jvm_gone()                     # Ctrl+C: the file is not at fault, nothing is recorded
         close_source()
         emit("fail", len(rows))
         log(f"ERROR opening {path}: {e!r}"[:500])
         for r in rows:
-            cv.note_failure(r, f"the source file could not be opened: {e!r}"[:500])
+            keep_error(r, f"the source file could not be opened: {e!r}", versions, log)
         for r, why in unproven:
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
                 "present file and its record stay as they are")
@@ -292,6 +312,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except _Stop:
             raise
         except Exception:
+            bf.stop_if_jvm_gone()
             xml_chars[0] = None
         warning = heap_warning(path, xml_chars[0], bf.jvm_max_heap(), cfg.get("jvm_heap", "1g"))
         if warning:
@@ -325,10 +346,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 except _Stop:
                     raise
                 except Exception as e:
+                    bf.stop_if_jvm_gone()
                     if not bf.out_of_java_heap(e):
                         emit("fail", 1)
                         log(f"ERROR {r['out_base']}: {e!r}"[:500])
-                        cv.note_failure(r, repr(e)[:500])
+                        keep_error(r, repr(e), versions, log, cv.current_step())
                     elif retried:
                         emit("fail", 1)
                         step = cv.current_step()
@@ -360,10 +382,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 except _Stop:
                     raise
                 except Exception as e:
+                    bf.stop_if_jvm_gone()
                     emit("fail", len(rows) - n)
                     log(f"ERROR opening {path} again: {e!r}"[:500] + f" ({len(rows) - n} series not converted)")
                     for r2 in rows[n:]:
-                        cv.note_failure(r2, f"the source file could not be opened again: {e!r}"[:500])
+                        keep_error(r2, f"the source file could not be opened again: {e!r}", versions, log)
                     return
     finally:
         close_source()
@@ -398,8 +421,21 @@ class _Stop(Exception):
     """The parent process is gone: the worker stops (raised by the worker's emit)."""
 
 
-def _worker(conn, cfg: dict, versions: dict, force: bool, hcache: dict, init) -> None:
-    """A worker process: its own Java virtual machine, then one source file after the other from the parent."""
+def _worker(conn, *args) -> None:
+    """A worker process. Ctrl+C reaches every process of the run: this one ends with the exit code of a stopped run and
+    records nothing about the file that it holds. When only this process was told to end (SIGTERM), Java ends it with
+    another exit code (143), and run_jobs() goes on without it."""
+    try:
+        _work(conn, *args)
+    except KeyboardInterrupt:
+        from . import bf
+        if bf.jvm_gone():
+            time.sleep(WAIT_FOR_JAVA)             # Java ends the process before this is over; its exit code says why
+        os._exit(STOPPED[0])
+
+
+def _work(conn, cfg: dict, versions: dict, force: bool, hcache: dict, init) -> None:
+    """Its own Java virtual machine, then one source file after the other from the parent."""
     broken = None
     try:
         if init is not None:
@@ -426,8 +462,10 @@ def _worker(conn, cfg: dict, versions: dict, force: bool, hcache: dict, init) ->
         try:
             if broken is not None:
                 emit("fail", len(records))
-                emit("log", dt.datetime.now(),
-                     f"ERROR opening {path}: the worker process could not start: {broken}"[:500])
+                why = f"the worker process could not start: {broken}"
+                emit("log", dt.datetime.now(), f"ERROR opening {path}: {why}"[:500])
+                for r in records:
+                    keep_error(r, why, versions, lambda text: emit("log", dt.datetime.now(), text))
             else:
                 convert_file(path, records, force, cfg, versions, hcache, emit)
             emit("digests", _prov.hand_over_digests())
@@ -446,6 +484,7 @@ class _Worker:
         child.close()                             # the parent keeps one end only: a dead worker closes the pipe
         self.file = None                          # index of the file it holds
         self.reported = 0                         # series of that file already counted
+        self.given = None                         # when it got that file (UTC)
 
 
 def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, hcache: dict, apply,
@@ -459,7 +498,11 @@ def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, h
     A worker that stops without finishing its file (an error of the interpreter or of Java, or the process was
     ended) fails the series of that file that it had not yet reported, with one ERROR line; the other files are
     not touched and another worker is started while files remain. A file is never given to a worker twice in a
-    run: a series that was being converted is left for the next run, which converts it again."""
+    run: a series that was being converted is left for the next run, which converts it again.
+
+    Ctrl+C is not such a stop: KeyboardInterrupt is raised and nothing is recorded of what was not converted yet."""
+    from . import bf
+    from .convert import failed_since
     n = len(files)
     if not n:
         return
@@ -507,12 +550,20 @@ def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, h
         w.conn.close()
         if i is None:
             return
+        if w.proc.exitcode in STOPPED:
+            raise KeyboardInterrupt
+        time.sleep(0.5)                           # Ctrl+C reaches the workers and this process in any order: wait for
+        bf.stop_if_jvm_gone()                     # the sign of it here before the file is called failed
         left = max(0, len(files[i][1]) - w.reported)
         deliver(i, ("fail", left))
         deliver(i, ("log", dt.datetime.now(),
                     f"ERROR worker process {w.number} stopped (exit code {w.proc.exitcode}) while it converted "
                     f"{files[i][0]}: {left} series of this file not finished and counted as failed; "
                     "run again to convert them"[:500]))
+        for r in files[i][1] if left else ():     # those with a record were reported, or keep an earlier output
+            if not failed_since(r, w.given):      # a series that failed before has its own error
+                keep_error(r, f"the worker process stopped (exit code {w.proc.exitcode})", versions,
+                           lambda text: deliver(i, ("log", dt.datetime.now(), text)))
         finish(i)
 
     def assign():
@@ -531,7 +582,7 @@ def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, h
                 w = _Worker(ctx, started, cfg, versions, force, hcache, init)
                 workers.append(w)
             pending.remove(i)
-            w.file, w.reported = i, 0
+            w.file, w.reported, w.given = i, 0, dt.datetime.now(dt.timezone.utc)
             try:
                 w.conn.send((i, files[i][0], files[i][1]))
             except (OSError, ValueError):
@@ -539,6 +590,7 @@ def run_jobs(files: list, n_jobs: int, force: bool, cfg: dict, versions: dict, h
 
     try:
         while len(done) < n:
+            bf.stop_if_jvm_gone()
             assign()
             busy = [w for w in workers if w.file is not None]
             if not busy:

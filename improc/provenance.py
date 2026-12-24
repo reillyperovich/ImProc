@@ -204,6 +204,32 @@ def _new_uuid4() -> str:
     return str(uuid.uuid4())
 
 
+WINDOWS = os.name == "nt"
+
+
+def long_path(path) -> str:
+    """The path as Windows opens it whatever its length. Windows refuses a file name of 260 or more characters, and a
+    folder of 248 or more to create, unless long paths are switched on in the system or the path has the prefix \\\\?\\
+    (\\\\?\\UNC\\ for a network path). A path of 240 or more characters gets the prefix; every other one, and every path on
+    another system, is returned as it is. Take it on the name that is opened: a temporary name, or one in
+    `_superseded/`, is longer than the output that it belongs to."""
+    path = os.fspath(path)
+    if not WINDOWS or path.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    whole = os.path.abspath(path)
+    if len(whole) < 240:
+        return path
+    return "\\\\?\\UNC" + whole[1:] if whole.startswith("\\\\") else "\\\\?\\" + whole
+
+
+def temporary_name(path) -> str:
+    """A name beside `path` for a file that is written there first and then takes its name in one step (os.replace):
+    .<random>.tmp, which run manifests do not list. It does not hold the name of the output: up to 1.3.1 it did, was 38
+    characters longer, and Windows refused it for an output whose path has 222 or more (KNOWN_ISSUES 72). For short names
+    in a deep folder it can still be the longer one, so it goes through long_path() too."""
+    return long_path(os.path.join(os.path.dirname(os.fspath(path)), f".{uuid.uuid4().hex}.tmp"))
+
+
 def _write_tmp(folder: Path, text: str) -> Path:
     tmp = folder / f".{INSTALL_FILE}.{uuid.uuid4().hex}.tmp"
     with open(tmp, "w", encoding="ascii", newline="\n") as fh:
@@ -513,7 +539,7 @@ def embedding_disabled():
 
 
 def _note(path, fmt: str, status: str, detail: str = "") -> str:
-    where = str(path) if str(path).startswith("<") else os.path.abspath(str(path))
+    where = str(path) if str(path).startswith("<") else _plain(path)[0]          # as a manifest looks it up
     EMBED_LOG.append({"path": where, "format": fmt, "status": status, "detail": detail})
     (log.info if status in ("embedded", "disabled") else log.warning)(
         "provenance %s %s: %s %s", fmt, status, os.path.basename(str(path)), detail)
@@ -928,17 +954,16 @@ def _sha256_for_manifest(path) -> tuple:
 
 
 def _atomic_write(path, data: bytes) -> None:
-    path = Path(path)
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    tmp = temporary_name(path)
     try:
         with open(tmp, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        os.replace(tmp, long_path(path))
     finally:
         with contextlib.suppress(OSError):
-            tmp.unlink()
+            os.remove(tmp)
 
 
 def _skipped(rel_parts) -> bool:
@@ -1049,10 +1074,25 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     if target.exists():
         sup = out / "_superseded"
         sup.mkdir(exist_ok=True)
-        os.replace(target, sup / (_dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                                  + f"_{uuid.uuid4().hex[:6]}__{MANIFEST_NAME}"))
+        os.replace(long_path(target), long_path(sup / (_dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                                                       + f"_{uuid.uuid4().hex[:6]}__{MANIFEST_NAME}")))
     _atomic_write(target, (json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     return target
+
+
+def manifests_below(folder) -> list[Path]:
+    """Every manifest in a folder and in the folders below it, sorted by path, whatever the length of a path (long_path).
+    A folder that cannot be read is passed over, and so is a link to a folder."""
+    found, todo = [], [os.fspath(folder)]
+    while todo:
+        here = todo.pop()
+        with contextlib.suppress(OSError), os.scandir(long_path(here)) as entries:
+            for e in entries:
+                if e.is_dir(follow_symlinks=False):
+                    todo.append(os.path.join(here, e.name))
+                elif os.path.normcase(e.name).endswith(MANIFEST_NAME) and e.is_file():
+                    found.append(Path(here) / e.name)
+    return sorted(found)
 
 
 def manifest_base(path) -> Path:
@@ -1093,7 +1133,7 @@ def check_manifest(path, base=None) -> list[dict]:
     out = []
     for e in manifest_entries(path)[1]:
         p = root / e["path"]
-        if archived is not None and (archived / e["path"]).is_file():
+        if archived is not None and os.path.isfile(long_path(archived / e["path"])):
             p = archived / e["path"]
         out.append(check_entry(p, e))
     return out
@@ -1103,7 +1143,7 @@ def manifest_entries(path) -> tuple[dict, list]:
     """(the manifest as read, its list of file entries). Raises as check_manifest() does for a file that cannot
     be read, is not a manifest, or lists no file. The list is empty for a run that only moved files ("moved_aside")."""
     path = Path(path)
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc = json.loads(Path(long_path(path)).read_text(encoding="utf-8"))
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, list):
         raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)")
@@ -1114,10 +1154,10 @@ def manifest_entries(path) -> tuple[dict, list]:
 
 def check_entry(file, entry: dict) -> dict:
     """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest()."""
-    p = Path(file)
-    if not p.is_file():
+    p = long_path(file)                           # the folder can have been copied to a longer place
+    if not os.path.isfile(p):
         st = "missing"
-    elif p.stat().st_size != entry["size"] or file_sha256(p) != entry["sha256"]:
+    elif os.path.getsize(p) != entry["size"] or file_sha256(p) != entry["sha256"]:
         st = "changed"
     else:
         st = "same"
@@ -1171,12 +1211,11 @@ def _below(root, moves) -> list:
 def _copy_in(folder, name: str, entry: dict):
     """The file <UTC time>__<name> in the `_superseded/` folder `folder` that has the size and the SHA-256 of the manifest
     entry, or None. Several runs that were stopped can have left several: the newest need not be the listed one."""
-    pre = "\\\\?\\" if os.name == "nt" and not folder.startswith("\\\\") else ""        # long paths on Windows
     with contextlib.suppress(OSError):
-        for f in sorted(os.listdir(pre + folder), reverse=True):
+        for f in sorted(os.listdir(long_path(folder)), reverse=True):
             if re.fullmatch(r"\d{8}T\d{6}Z(_\d+)?__", f[:len(f) - len(name)]) and f.endswith(name):
                 p = os.path.join(folder, f)
-                if os.path.getsize(pre + p) == entry.get("size") and file_sha256(pre + p) == entry.get("sha256"):
+                if os.path.getsize(long_path(p)) == entry.get("size") and file_sha256(long_path(p)) == entry.get("sha256"):
                     return p
     return None
 
@@ -1185,13 +1224,13 @@ def _listed_as_files(root) -> dict:
     """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
     one says were moved aside."""
     docs = []
-    for m in [Path(root) / MANIFEST_NAME, *(Path(root) / "_superseded").rglob("*" + MANIFEST_NAME)]:
+    for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded")]:
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):       # one that is no manifest
             doc = manifest_entries(m)[0]
             names = [{os.path.normcase(os.path.abspath(os.path.join(str(root), e["path"]))): e for e in doc.get(k) or []}
                      for k in ("moved_aside", "files")]
             created = (doc.get("run") or doc["record"])["created_utc"]                 # in "record" up to 1.1.0
-            docs.append(((str(created), m.stat().st_mtime_ns, m.parent == Path(root)), *names))
+            docs.append(((str(created), os.stat(long_path(m)).st_mtime_ns, m.parent == Path(root)), *names))
     there: dict = {}
     for _, moved, files in sorted(docs, key=lambda d: d[0]):
         there = {**{k: e for k, e in there.items() if k not in moved}, **files}

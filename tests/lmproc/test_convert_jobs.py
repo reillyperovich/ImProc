@@ -47,8 +47,16 @@ import test_core_failure_reporting as core  # noqa: E402
 
 SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
                                      "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
-ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE)
+FAIL, STOP, STOP_AT_OPEN = "LMPROC_TEST_FAIL", "LMPROC_TEST_STOP", "LMPROC_TEST_STOP_AT_OPEN"
+TERM = "LMPROC_TEST_TERM"
+ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM)
 _patches = []
+_java_ended = []                                  # not empty: Ctrl+C has ended the Java virtual machine of this process
+
+
+def _java_ends():
+    _java_ended.append(True)
+    raise RuntimeError("Java Virtual Machine is not running")
 
 
 def _ordered(var, path) -> bool:
@@ -82,7 +90,9 @@ def _trace(event) -> None:
 class Src(core.FakeVendorSource):
     """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, BAD fails to open it,
     END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
-    file is closed, when the worker waits for its next file."""
+    file is closed, when the worker waits for its next file. FAIL gives an error for the first series. STOP is Ctrl+C when
+    the second series is read, STOP_AT_OPEN when the file is opened: Java ends first, and every call of it fails. TERM is a
+    signal to this process alone when the second series is read: Java ends too, and then the process with exit code 143."""
 
     def __init__(self, path):
         self.path = str(path)
@@ -94,6 +104,8 @@ class Src(core.FakeVendorSource):
             time.sleep(1.5)
         if _ordered(BAD, self.path):
             raise OSError("this file cannot be opened")
+        if _java_ended or _ordered(STOP_AT_OPEN, self.path):
+            _java_ends()
         return self
 
     def __exit__(self, *a):
@@ -107,6 +119,13 @@ class Src(core.FakeVendorSource):
 
     def series_info(self, s):
         self.read.add(s)
+        if len(self.read) == 1 and _ordered(FAIL, self.path):
+            raise RuntimeError("a damaged plane")
+        if len(self.read) == 2 and _ordered(TERM, self.path):
+            threading.Timer(0.3, os._exit, (143,)).start()
+            _java_ends()
+        if _java_ended or (len(self.read) == 2 and _ordered(STOP, self.path)):
+            _java_ends()
         if len(self.read) == 2:
             if _ordered(END, self.path):
                 os._exit(3)
@@ -123,6 +142,9 @@ def worker_setup():
     ctx.enter_context(core.bioformats_replaced())
     ctx.enter_context(mock.patch.object(bf, "start_jvm", lambda *a, **k: None))
     ctx.enter_context(mock.patch.object(bf, "Source", Src))
+    _java_ended.clear()
+    ctx.enter_context(mock.patch.object(bf, "jvm_gone", lambda: bool(_java_ended)))
+    ctx.enter_context(mock.patch.object(jobs, "WAIT_FOR_JAVA", 2))
     _patches.append(ctx)
     return ctx
 
@@ -356,6 +378,10 @@ class TestWorkerThatFails(JobsCase):
 
     def test_worker_that_is_killed(self):
         self.check_lost_file(KILL)
+
+    def test_worker_that_gets_a_signal_to_end(self):
+        """Not Ctrl+C, although Java ends first here too: the other files go on."""
+        self.check_lost_file(TERM)
 
     def test_file_that_cannot_be_opened_fails_its_series_only(self):
         os.environ[BAD] = "a.vsi"

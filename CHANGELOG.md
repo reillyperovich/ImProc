@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 52. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 53. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -70,6 +70,17 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **LmProc `analyse` on Linux: the FLIM fit no longer waits for ever** (known issue 71). Its worker processes are new
   interpreters, no longer copies of a process in which Java runs. The fits have the same values. The workers end with the
   run, also after Ctrl+C.
+- **LmProc `convert`: a series whose conversion ends with an error is `FAILED_NOT_CONVERTED`, not `NOT_RUN`** (known issue 73;
+  UPGRADING, entry 53). The record and the tables hold the step and the error. An OME-TIFF that had its name before the error
+  does not stay without a record, and `render` makes no PNG of an image without one. What a run that is stopped with Ctrl+C
+  (exit code 130) had not finished is not recorded as failed.
+- **Windows without long paths: PNGs and PDFs with a path of 222 or more characters get their embedded record** (known issue
+  72). The temporary file of the write no longer has the name of the output, and names of 240 or more characters are opened
+  in the form that Windows accepts at any length, also by `improc verify`. The length that LmProc `catalog` checks counts
+  `analysis.output_root`, and the message names the folder to shorten (UPGRADING, entry 44).
+- LmProc, smaller points (known issue 74; UPGRADING, entry 47): the combined PDF of an earlier run is moved to `_superseded/` when
+  the analysis fails; `render` counts only PNGs that were written; `qa_full_run` finds the scale bars of an archive that was
+  moved; the last line of `run.log` says that the run ended, or `exit code 1`, also for a run manifest that is not written.
 - LmProc `analyse` gives a `WARNING` with the number of series whose converted image is not where the catalogue says, for
   example after the archive was moved (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
 - **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An

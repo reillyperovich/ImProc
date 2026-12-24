@@ -57,11 +57,12 @@ from .convert import (SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STAT
 STATUS_OUTPUT_MISSING = "OUTPUT_MISSING"
 STATUS_NOT_RUN = "NOT_RUN"
 _WHY = {
-    STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, or it ended with an error, which "
-                    "run.log names",
+    STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, was stopped before its end, or ended "
+                    "with an error whose record could not be written (run.log names it)",
     STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, and this one is not "
                               "converted yet: run convert",
-    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert, or put the file back",
+    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
+                           "names it), or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
 }
 

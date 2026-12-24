@@ -387,6 +387,9 @@ class OutsideJvmIsNotSilent(LocateCase):
             patcher = mock.patch.object(bf, name, getattr(bf, name))      # restored after the test
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(bf.time, "sleep")
+        self.sleep = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def start(self) -> str:
         err = io.StringIO()
@@ -423,6 +426,22 @@ class OutsideJvmIsNotSilent(LocateCase):
         path, found_by = bf.locate_jvm()
         self.assertEqual((norm(path), found_by), (norm(own), bf.FOUND_IN_PREFIX))
         self.assertEqual(self.start(), "")
+
+    def test_ctrl_c_while_java_starts(self):
+        """Java ends its virtual machine first, so what start_jvm does next fails; that is a stopped run, no fault."""
+        self.start()
+        self.sleep.assert_called_once()                       # startJVM itself failed: Java has the time to end the process
+        self.assertFalse(bf.jvm_gone())
+        fake, runs = sys.modules["jpype"], []
+        fake.startJVM = lambda *a, **k: None
+        fake.isJVMStarted = lambda: bool(runs)
+        with mock.patch.dict(sys.modules, {"loci": None, "loci.common": None}), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                bf.start_jvm()
+            bf._JVM_STARTED = False
+            fake.startJVM = lambda *a, **k: runs.append(1)    # Java runs: a jar that is damaged stays an error
+            with self.assertRaises(ImportError):
+                bf.start_jvm()
 
     def test_java_home_inside_the_running_environment_gives_no_note(self):
         """Found by JPype (a layout that _JVM_PATHS does not list), but inside sys.prefix: nothing to report."""
