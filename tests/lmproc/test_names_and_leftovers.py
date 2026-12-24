@@ -850,7 +850,7 @@ class TestEarlierFigures(unittest.TestCase):
         self.table("index").iloc[:0].to_csv(os.path.join(self.wd, "reports", "analysis_index.csv"), index=False)
         _, logs, _ = self.step(row)
         self.assertIn("ok 1, failed 0, already analysed 0", " ".join(logs))
-        self.assertTrue([x for x in logs if "does not hold the rows of its figures" in x], logs)
+        self.assertTrue([x for x in logs if "the tables in reports/ do not hold its rows" in x], logs)
         self.assertEqual(len(self.table("index")), n)
 
     def test_a_figure_that_is_gone_is_made_again(self):

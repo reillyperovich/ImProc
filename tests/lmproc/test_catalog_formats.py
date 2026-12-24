@@ -920,7 +920,8 @@ class TestExclusionAndCache(unittest.TestCase):
             self.assertEqual(dd.hash_rows(table, ("mtime", float)), {(files[0], 3, row["mtime"]): "a" * 64})
 
     def test_a_hash_table_that_was_changed(self):
-        """It is not used, whatever was changed: a row is taken for the hash of a file that nobody reads again."""
+        """It is not used when a listed row was changed or is gone: a row is taken for the hash of a file that nobody reads again.
+        Rows behind the listed ones, whole or in part, are dropped, and the listed ones stay in use."""
         rows = [dict(path=f"{n}, a.lif", bytes=3, mtime=1751234567.1234567, sha256=n * 64) for n in "abc"]
         with tempfile.TemporaryDirectory() as tmp:
             table, said = os.path.join(tmp, "source_hashes.csv"), []
@@ -939,7 +940,15 @@ class TestExclusionAndCache(unittest.TestCase):
             self.assertEqual(said, [])
             with open(table, "rb") as fh:
                 three = fh.read()
-            for other in (three.replace(b"b" * 64, b"b" * 63 + b"c"), three[:-70], three + b"x", three + three[-90:], b""):
+            for more in (b"x", three[-90:], b"d, a.lif,3,1751234567.1234567," + b"d" * 64 + b"\n"):
+                with self.subTest(more=more):
+                    write(table, three + more)
+                    self.assertEqual((run(), len(said)), ("abc", 1))
+                    self.assertIn("source_hashes.csv: the rows behind those that the last run manifest lists are not used", said.pop())
+                    with open(table, "rb") as fh:
+                        self.assertEqual(fh.read(), three)
+                    self.assertEqual((run(), said), ("abc", []))
+            for other in (three.replace(b"b" * 64, b"b" * 63 + b"c"), three.replace(b"b" * 64, b"c" * 64) + b"x", three[:-70], b""):
                 with self.subTest(other=other[-20:]):
                     write(table, other)
                     self.assertEqual((run(), len(said), os.path.exists(table)), ("", 1, False))
