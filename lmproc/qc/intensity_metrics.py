@@ -577,7 +577,7 @@ PROV_COLUMNS = ["item_id", "colliding_item_not_converted", "ome_tiff", "conversi
 
 # ------------------------------------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-metrics", description=__doc__.split("\n")[1])
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-metrics", allow_abbrev=False, description=__doc__.split("\n")[1])
     ap.add_argument("--qc", required=True, help="QC folder with tables 01, 03, 04")
     ap.add_argument("--out", default=None, help="output folder (default <qc>/intensity)")
     ap.add_argument("--workers", type=int, default=12)

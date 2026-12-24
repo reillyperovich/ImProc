@@ -63,10 +63,10 @@ Continuous integration runs the unit tests of every arm, of the provenance packa
 each pull request and on each change of `main` and `staging`, on runners hosted by GitHub, each arm in its pinned
 environment with Python 3.11.18:
 
-| System | Runner image when this was written (2026-12-13) | What runs there |
+| System | Runner image when this was written (2026-12-23) | What runs there |
 |---|---|---|
-| Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261129.15.1) | the unit tests; the timed installation and quick start |
-| Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261207.335.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
+| Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261214.36.1) | the unit tests; the timed installation and quick start |
+| Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261213.340.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
 
 `ubuntu-latest` and `windows-latest` move to newer images over time; the log of each run names the image it used.
 The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04). macOS is not tested. Only
@@ -193,12 +193,12 @@ clone on a short path: package extraction under deep folders exceeds the 260-cha
 How long an installation takes, measured on the continuous-integration runners (workflow
 [install time](https://github.com/reillyperovich/ImProc/blob/v1.3.1/.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
 environment file, without any cache, as on a computer that installs ImProc for the first time; one run on
-2026-12-13, so a sample and not a guarantee, since download speed varies):
+2026-12-23, so a sample and not a guarantee, since download speed varies):
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc | 38 s | 94 s |
-| emproc | 19 s | 74 s |
+| lmproc | 45 s | 148 s |
+| emproc | 20 s | 50 s |
 
 Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
 
@@ -255,8 +255,8 @@ Time it took on the continuous-integration runners (the same run as the installa
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc (SEmProc and LmProc) | 2.2 s | 3.0 s |
-| emproc (SEmProc) | 0.7 s | 2.0 s |
+| lmproc (SEmProc and LmProc) | 1.9 s | 4.0 s |
+| emproc (SEmProc) | 0.6 s | 1.5 s |
 
 What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/RUNNING.md), "Quick start".
 

@@ -124,7 +124,7 @@ def round2(D, ind, chs, um, key1, scores1):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc review-select", description=__doc__.split("\n")[1])
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc review-select", allow_abbrev=False, description=__doc__.split("\n")[1])
     ap.add_argument("--qc", required=True); ap.add_argument("--round", type=int, choices=(1, 2), required=True)
     ap.add_argument("--out", required=True); ap.add_argument("--flags"); ap.add_argument("--assignment")
     ap.add_argument("--check", action="store_true", help="compare code, item and reason with the stored key in <qc>/visual_review")

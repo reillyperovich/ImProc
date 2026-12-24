@@ -564,17 +564,17 @@ entry given.
   ended with an error. The time in which this could happen is short: that of writing the one file. Now all of them, and
   table 04, get their name only when they are complete, and `dup-apply` stops with exit code 1 and changes nothing when the
   copy lacks rows of table 04, when its last row is not complete, or when it was changed after the last run manifest listed
-  it. It stops too when there is no copy yet and the last row of table 04 itself has too few cells (a cut inside its last
-  cell cannot be told from a table without a line end), and when table 04 was changed since (84). After a step of 1.3.1 or
-  earlier that was stopped, also before the first run with the next version: delete the caches and documents named here and
-  run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, look at the copy first.
-  It was cut short when it has fewer rows than table 04, when its last row has fewer cells than its first line has names
-  and no line end follows it, or when it is the same as table 04 up to a place inside the last row, where it ends. Only
-  then move it to another folder. In every other case keep it: `dup-apply` makes table 04 from it, also when table 04
-  itself was cut short, and it holds the values that `dup-apply` replaced in table 04. That a row of table 04 is longer is
-  no sign: `dup-apply` can add the column `treatment_source`. If `dup-apply` ran once more after the stop, both can lack
-  the same rows: `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says
-  what to do.
+  it. It stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end (a cut
+  inside its last cell cannot be told from a table without a line end), and when table 04 was changed since (84). After a
+  step of 1.3.1 or earlier that was stopped, also before the first run with the next version: delete the caches and
+  documents named here and run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier,
+  look at the copy first. It was cut short when it has fewer rows than table 04, when its last row has fewer cells than its
+  first line has names and no line end follows it, or when it is the same as table 04 up to a place inside the last row,
+  where it ends. Only then move it to another folder. In every other case keep it: `dup-apply` makes table 04 from it, also
+  when table 04 itself was cut short, and it holds the values that `dup-apply` replaced in table 04. That a row of table 04
+  is longer is no sign: `dup-apply` can add the column `treatment_source`. If `dup-apply` ran once more after the stop,
+  both can lack the same rows: `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING,
+  entry 54, says what to do.
 - **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
   SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
   one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
@@ -639,9 +639,9 @@ entry given.
   Before you run `dup-apply` again after a change, do with the copy what is described here.
 - **85.** `lmproc.qc`, found by a review of the changes for the next version, also in 1.3.1 and earlier: a step whose
   option for a folder was shortened (`--q` for `--qc`) did its work, but wrote no run manifest and did not say so, and
-  `python -m improc verify` gave the files that it had made again as CHANGED. Now `--qc`, `--qc-dir`, `--out`, `--out-dir`,
-  `--work`, `--root`, `--group` and `--config` have to be written in full: a shortened one ends the command with exit code
-  2 before anything starts. For 1.3.1 and earlier: write them in full, and run a step that ran with a shortened one again.
+  `python -m improc verify` gave the files that it had made again as CHANGED. Now every option of `lmproc.qc` has to be
+  written in full: a shortened one ends the command with exit code 2, before the step starts. For 1.3.1 and earlier: write
+  them in full, and run a step that ran with a shortened one again (`intensity-metrics` with `--force`).
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

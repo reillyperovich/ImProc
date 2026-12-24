@@ -342,7 +342,7 @@ def build_report():
 
 def main(argv=None) -> int:
     global QC, ROOT, AVG, REFS, CFG, ORGN, OSHORT
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-summary", description="Cross-date summary report of the QC flags.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-summary", allow_abbrev=False, description="Cross-date summary report of the QC flags.")
     ap.add_argument("--qc", required=True, help="QC folder")
     ap.add_argument("--root", required=True, help="folder that holds the session folders (paths in avg_build_log.csv are relative to it)")
     ap.add_argument("--config", default=None, help="YAML configuration (averages.seed is required)")

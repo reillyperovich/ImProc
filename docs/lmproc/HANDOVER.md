@@ -17,8 +17,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 935 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 822 for the core package and 113 for `lmproc.qc`.
+5. Tests: 937 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 823 for the core package and 114 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -40,7 +40,7 @@ Read this first. Last updated 2026-12-23.
    | `test_everyday_fixes` | 18 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_second_decoder` | 35 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
-   | `test_second_decoder_ims` | 42 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`; the pixel size of every series against the length that the file states, in its unit |
+   | `test_second_decoder_ims` | 43 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
    | `test_names_and_leftovers` | 59 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 33 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
    | `test_display_groups` | 23 | renders of a set of images on one stated display range |
@@ -64,11 +64,11 @@ Read this first. Last updated 2026-12-23.
    | `qc/test_pipeline` | 9 | the QC steps in order on a synthetic QC folder |
    | `qc/test_qc_failure_reporting` | 24 | QC failures that must not pass silently: rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
    | `qc/test_failure_review_flim` | 12 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5) |
-   | `qc/test_run_manifest` | 33 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
+   | `qc/test_run_manifest` | 34 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
 
    `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 935, `tests/emproc` 302
+6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 937, `tests/emproc` 302
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 204 (1 skipped), `tests/tools` 52; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

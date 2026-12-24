@@ -81,7 +81,7 @@ def run(QC):
     return log
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", description="Cache per-channel thumbnails for the averaged analyses.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", allow_abbrev=False, description="Cache per-channel thumbnails for the averaged analyses.")
     ap.add_argument("--qc", required=True, help="QC folder (reads treatment_flags.csv and tables 01, 03, 04)")
     qc = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository

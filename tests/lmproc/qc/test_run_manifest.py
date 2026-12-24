@@ -826,18 +826,46 @@ class TestQcRunManifests(unittest.TestCase):
             rc, said, _ = apply()
             self.assertEqual((rc, "STOPPED, no file was changed" in said, table.read_bytes()), (1, True, whole), said)
 
-    def test_a_shortened_option_for_a_folder(self):
-        """The parser of a step takes --q for --qc, the one that reads the folders of the run manifests does not: the step ran without
+    def test_a_long_whole_number_that_the_person_puts_right(self):
+        """With an empty cell in its column, dup-apply writes a whole number above 2**53 as a float, which is not the number that the
+        copy has. The right one, put into table 04 by hand, is near to this float: it was undone without a message (never in a
+        release)."""
+        import pandas as pd
+        _, table, _, _, apply = self.dup_apply_folder("qc_long", (1, 0, "duplicate"))
+        t = pd.read_csv(table, dtype=str, keep_default_na=False)
+        t.assign(long=["", *[f"176722560012345678{i}" for i in range(1, len(t))]]).to_csv(table, index=False)
+        whole = apply()
+        self.assertIn(b"1.7672256001234568e+18", whole)
+        for value in ("1767225600123456783", "1767225600123456700"):
+            self.with_cell(table, 3, "long", value)
+            apply(1, f"would be lost: long of {t.item_id[3]}.")
+            table.write_bytes(whole)
+        self.assertEqual(apply(), whole)
+
+    def test_a_shortened_option(self):
+        """The parsers of the steps took --q for --qc, the one that reads the folders of the run manifests does not: the step ran without
         a manifest and without a message (known issue 85, also up to 1.3.1)."""
         qc, _, copy, _, _ = self.dup_apply_folder("qc_shortened", (1, 0, "duplicate"))
-        for given, full in ((["--q", str(qc)], "--q: write --qc or --qc-dir in full"), ([f"--qc-d={qc}"], "--qc-d: write --qc-dir in full"),
-                            (["--qc", str(qc), "--ou", str(qc / "o")], "--ou: write --out or --out-dir in full")):
-            code, out, err = run("dup-apply", *given)
-            self.assertEqual((code, out, full in err), (2, "", True), err)
-            self.assertNotIn(str(qc), err)
-        self.assertEqual([f.name for f in (copy, qc / pv.MANIFEST_NAME, qc / "o") if f.exists()], [])
-        for step, *more in (("dup-apply",), ("intensity-metrics", "--worker", "1", "--forc")):      # any other option as before
-            self.assertEqual(run(step, "--qc", str(qc), *more)[0], 0)
+        for step in cli.STEPS:
+            with self.subTest(step=step):
+                self.assertRegex(self.usage_error(step, *(["all"] if step == "flim-flags" else []), "--q", str(qc)),
+                                 "required: .*--(qc|out|work)|--qc and --out-dir are|unrecognized")
+        for argv in (("dup-apply", f"--q={qc}"), ("intensity-metrics", "--qc", str(qc), "--ou", str(qc / "o")), ("flim-flags", "all", "--qc", str(qc),
+                     "--out", str(qc / "o")), ("avg-build", "--qc", str(qc), "--root", str(qc), "--conf", str(qc / "c")),
+                     ("avg-build", "--qc", str(qc), "--group", "a", "b", "c", f"--ro={qc} 2")):
+            self.assertRegex(self.usage_error(*argv), "required: |unrecognized|--qc and --out-dir are")
+        self.assertEqual([f.name for f in (copy, qc / pv.MANIFEST_NAME, qc / pv.NOTES_DIR, qc / "o") if f.exists()], [])
+
+    def usage_error(self, *argv) -> str:
+        """The message of a command line that is refused with exit code 2."""
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            try:
+                code = cli.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        self.assertEqual(code, 2, err.getvalue())
+        return err.getvalue()
 
     def test_the_documents_of_the_references(self):
         """A document that is there is not fetched again (no network here: the answers of a stand-in)."""

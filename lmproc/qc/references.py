@@ -877,7 +877,7 @@ def write_notes(out, summary, ver, arows, stamp, sw, n_rows):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc references", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc references", allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
     ap.add_argument("--snapshot-from", default=None)
     ap.add_argument("--refresh-open-sources", action="store_true")

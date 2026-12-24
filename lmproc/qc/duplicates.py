@@ -34,8 +34,8 @@ Exit code
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
     dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79), when
-               there is no copy yet and the last row of table 04 has too few cells, when table 04 has something that would be lost
-               or is changed during the run (84), and when a decision takes its labels from an item that is not in table 04.
+               there is no copy yet and the last row of table 04 has too few cells and no line end, when table 04 has something that
+               would be lost or is changed during the run (84), and when a decision takes its labels from an item that is not in it.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -67,7 +67,7 @@ RELABEL_COLS = ["treatment", "reference_class", "treatment_rule", "expected_colo
 
 
 def main_hash(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-hash", description="SHA-1 of the pixel array of every OME-TIFF; duplicate sets.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-hash", allow_abbrev=False, description="SHA-1 of the pixel array of every OME-TIFF; duplicate sets.")
     ap.add_argument("--qc", required=True, help="QC folder (reads table 01, writes duplicates/)")
     ap.add_argument("--root", required=True, help="folder that ome_tiff_relpath of table 01 is relative to")
     ap.add_argument("--threads", type=int, default=8)
@@ -182,14 +182,15 @@ def without_empty_rows(t: pd.DataFrame) -> pd.DataFrame:
 
 
 def same_cell(a: str, b: str, number: bool) -> bool:
-    """Whether two cells say the same, however a program has written them: TRUE for True, another kind of line break; in a column of
-    numbers 0 for 0.0, and a fraction with 15 digits, as spreadsheet programs save it."""
+    """Whether the cell `a` of table 04 says the same as `b`, however a program has written it: TRUE for True, another kind of line
+    break; in a column of numbers 0 for 0.0, a fraction with 15 digits, as spreadsheet programs save it, and a long whole number as
+    a float, as 1.3.1 could write it. Not the other way round: a whole number says more than the float that it is near to."""
     if a.replace("\r\n", "\n") == b.replace("\r\n", "\n") or (a.lower() == b.lower() and a.lower() in ("true", "false")):
         return True
     try:
         x, y = (Decimal(c) if number else Decimal("NaN") for c in (a, b))
-        if x != y and any(set(c.lower()) & set(".e") for c in (a, b)) and float(x) == float(y):
-            return True                                                   # a long whole number that was written as a float
+        if x != y and set(a.lower()) & set(".e") and float(x) == float(y):
+            return True
         return x == y or ((x % 1 != 0 or y % 1 != 0) and number and f"{float(x):.15g}" == f"{float(y):.15g}")
     except (InvalidOperation, OverflowError):                             # not a number
         return False
@@ -255,7 +256,7 @@ def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
 
 
 def main_apply(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-apply", description="Apply duplicate decisions to table 04.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc dup-apply", allow_abbrev=False, description="Apply duplicate decisions to table 04.")
     ap.add_argument("--qc", required=True)
     a = ap.parse_args(argv)
     from lmproc.qc.guards import refuse_inside_repository

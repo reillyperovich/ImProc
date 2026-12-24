@@ -636,7 +636,7 @@ def set_paths(qc: str, root: str) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-build", description="Averaged analysis per sampling date x instrument family x treatment.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-build", allow_abbrev=False, description="Averaged analysis per sampling date x instrument family x treatment.")
     ap.add_argument("--qc", required=True, help="QC folder")
     ap.add_argument("--root", required=True, help="folder that holds the session folders (lmproc analysis/ tables; analysis_AVG/ is written there)")
     ap.add_argument("--config", default=None, help="YAML configuration (averages.seed is required)")

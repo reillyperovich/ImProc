@@ -1790,7 +1790,7 @@ def step_sensitivity(qc_dir, out_dir):
 
 # ----------------------------------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc flim-flags", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc flim-flags", allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "evidence", "baseline", "shift", "reference", "flags", "qcplot", "selftest", "sensitivity", "_fitworker"])
     ap.add_argument("--qc", "--qc-dir", dest="qc_dir", default=None, help="QC folder with the input tables 03 and 04 (required except selftest)")
     ap.add_argument("--out-dir", default=None, help="output folder, created (required except selftest)")

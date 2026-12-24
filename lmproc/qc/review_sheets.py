@@ -201,7 +201,7 @@ def render_round2(WS: str) -> list:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc review-sheets", description="Blinded visual-review contact sheets.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc review-sheets", allow_abbrev=False, description="Blinded visual-review contact sheets.")
     ap.add_argument("--round", type=int, choices=(1, 2), required=True)
     ap.add_argument("--work", required=True, help="folder that holds review/ (render_list*.csv from review-select)")
     ap.add_argument("--qc", default=None, help="QC folder (round 1: intensity/per_image_channel_metrics.csv)")

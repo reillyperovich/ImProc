@@ -203,7 +203,7 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", description="Checks of the intensity tables and INTENSITY_METHODS.md.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", allow_abbrev=False, description="Checks of the intensity tables and INTENSITY_METHODS.md.")
     ap.add_argument("--qc", required=True, help="QC folder with table 04")
     ap.add_argument("--out", default=None, help="folder of the intensity tables (default <qc>/intensity)")
     ap.add_argument("--config", default=None, help="YAML configuration (lmproc.qc.config)")
