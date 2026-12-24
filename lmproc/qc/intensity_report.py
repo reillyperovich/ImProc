@@ -203,7 +203,7 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", description="Checks of the intensity tables and INTENSITY_METHODS.md.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", allow_abbrev=False, description="Checks of the intensity tables and INTENSITY_METHODS.md.")
     ap.add_argument("--qc", required=True, help="QC folder with table 04")
     ap.add_argument("--out", default=None, help="folder of the intensity tables (default <qc>/intensity)")
     ap.add_argument("--config", default=None, help="YAML configuration (lmproc.qc.config)")
@@ -643,7 +643,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
     for f in ("intensity_metrics.py", "intensity_flags.py", "intensity_report.py"):
         src = os.path.join(here, f)
         if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(os.path.join(out, f)):
-            shutil.copy2(src, os.path.join(out, f))
+            shutil.copyfile(src, os.path.join(out, f))              # with the time of now, so that the manifest lists it
     with open(os.path.join(out, "report_key_numbers.json"), "w", encoding="utf8") as fh:
         json.dump(key, fh, indent=1, default=str)
     print("wrote INTENSITY_METHODS.md")

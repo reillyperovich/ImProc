@@ -6,7 +6,8 @@ tests/lmproc/qc/test_lifetime_references.py -- lifetime step (lmproc.qc.lifetime
 Covered
     * phasor of a mono-exponential, two-component unmixing (known fraction, zero residual), Hotelling prediction region,
       exact permutation test, Monte Carlo permutation test refused without flim.rng_seed;
-    * single-pulse decay fit recovers a known lifetime (synthetic, Poisson noise);
+    * single-pulse decay fit recovers a known lifetime (synthetic, Poisson noise); worker processes and the serial
+      fall-back give the same values and leave no scratch folder;
     * configure() sets the constants; the synthetic reference table follows the configured rules; select_reference
       applies direct, substitute and none rules; worker constants survive a JSON round trip;
     * flim-flags refuses to run without --qc/--out-dir, and without flim.rng_seed for steps that need it;
@@ -26,6 +27,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -84,6 +86,22 @@ class TestLifetimeMaths(unittest.TestCase):
         r = L.fit_two_pulse_channel(t, d, dict(fixed_nm=None, tunable_nm=920))
         self.assertEqual(r["p2_status"], "fitted")
         self.assertAlmostEqual(r["pA_tau_int"], 2.5, delta=0.05)
+
+    def test_the_scratch_folder_of_the_fits(self):
+        """In the temporary folder of the system. Up to 1.3.1 in the output folder, where a step that was killed left it."""
+        t = (np.arange(127) + 0.5) * L.BIN_NS
+        d = np.round(L.model_counts(t, np.array([10.0, 1.5, 7.96, 0.05, math.log(1e5), 2.5]), 1, 0))
+        seen = []
+        real = tempfile.TemporaryDirectory
+        with real() as system, mock.patch.object(tempfile, "tempdir", system), mock.patch.object(
+                tempfile, "TemporaryDirectory", side_effect=lambda *a, **k: seen.append(real(*a, **k)) or seen[-1]):
+            workers = quiet(L.fit_all_decays, {("i", 1): (t, d, dict(fixed_nm=None, tunable_nm=920))})
+            with mock.patch("subprocess.Popen", side_effect=OSError("refused")):
+                serial = quiet(L.fit_all_decays, {("i", 1): (t, d, dict(fixed_nm=None, tunable_nm=920))})
+            self.assertEqual([os.path.dirname(f.name) for f in seen], [system] * 2)
+            self.assertEqual(os.listdir(system), [])
+        self.assertEqual(json.dumps(workers, sort_keys=True), json.dumps(serial, sort_keys=True))
+        self.assertAlmostEqual(serial[0]["pA_tau_int"], 2.5, delta=0.05)
 
     def test_configured_rules(self):
         self.assertEqual(L.RNG_SEED, 3)

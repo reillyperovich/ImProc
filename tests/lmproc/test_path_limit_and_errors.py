@@ -204,7 +204,7 @@ class TestAtTheLimit(Case):
                 place, to = os.path.join(root, *e["path"].split("/")), improc_cli.moved_aside(pathlib.Path(root), e)
                 self.assertIsNotNone(to, e["path"])
                 self.assertGreater(len(str(to)), len(place))
-                self.assertEqual(pv._copy_in(os.path.join(os.path.dirname(place), "_superseded"), os.path.basename(place), e),
+                self.assertEqual(pv._copy_in(os.path.join(os.path.dirname(place), "_superseded"), os.path.basename(place), e, {}),
                                  str(to))
         self.assertGreater(max(len(e["path"]) for e in entries) + len(root) + len("/_superseded/20300101T000000Z__"), FILE)
 
@@ -317,10 +317,10 @@ class TestConversionThatEndsWithAnError(Case):
         """run_convert, where b_01 fails when the file `step` of its meta/ folder is written: the OME-TIFF has its name."""
         real = cv.write_json_atomic
 
-        def write(path, obj, **dump_args):
+        def write(path, obj, *finished, **dump_args):
             if path.endswith("b_01" + step):
                 raise OSError(errno.ENOSPC, "No space left on device")
-            return real(path, obj, **dump_args)
+            return real(path, obj, *finished, **dump_args)
         with mock.patch.object(cv, "write_json_atomic", write):
             return self.run_convert(name, n_jobs, **kw)
 

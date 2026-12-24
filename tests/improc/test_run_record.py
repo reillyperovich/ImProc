@@ -50,6 +50,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -267,6 +268,16 @@ class TestIdenticalBytesSwitch(Isolated):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(icli.main(argv), 0)
             self.assertIn(line, out.getvalue())
+
+
+    def test_every_command_line_shows_every_name(self):
+        """Each one that takes the option above also sees to it that a letter which its output cannot hold is shown as an
+        escape and does not end the run (KNOWN_ISSUES 76; the effect: tests/improc/test_earlier_runs.py)."""
+        texts = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8")
+                 for arm in ("improc", "lmproc", "emproc") for p in (ROOT / arm).rglob("*.py")}
+        takes = {p for p, text in texts.items() if re.search(r"^ +(\w+ = )?_?\w+\.identical_bytes_switch\(", text, re.M)}
+        self.assertGreater(len(takes), 10)
+        self.assertEqual({p for p in takes if ".show_every_name()\n" not in texts[p]}, {"improc/quickstart.py"})   # from improc.cli
 
 
 class TestRecordIsTheSameInEveryRun(Isolated):

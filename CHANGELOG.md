@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 53. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 55. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -50,7 +50,49 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. Each run lists these moves in its
   manifest, and `python -m improc verify` does not look for these files in their earlier place. What a run moved that was
   stopped before its end is listed by the next complete run of the step, if the very file lies in `_superseded/` (known
-  issue 68, which stays open in part).
+  issue 68).
+- **Finished files of a run that was stopped have a manifest, and `python -m improc verify` checks them** (known issue 75;
+  UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done; and what a stopped run with
+  `--force` had made again stayed CHANGED. Now a run of `lmproc` or `lmproc.qc` notes the SHA-256 of what it has finished, a
+  series, a table, a cache or the PNGs of `render` (folder `_unfinished/`), and the next run writes the manifest of the stopped
+  one from that (`"stopped": true`). What a stopped run of 1.3.1 or earlier had finished is listed as it is, when no manifest lists it
+  (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`; its exit
+  code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
+- **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
+  damaged is not taken over into the next one** (known issue 79, which names what is still open; UPGRADING, entry 54). The
+  manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files
+  of earlier runs that something else changed in that time, also those that another step made in its own output folder
+  inside this one (`analysis_AVG/`). A file that was deleted after the run had made it is MISSING. The tables that keep the
+  rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics` and `flim-flags`, are used
+  only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with a
+  `ParserError`.
+- **LmProc: Ctrl+C ends a run within 5 seconds, whatever Java does** (known issue 74). Java leaves Ctrl+C to Python now (its
+  option `-Xrs`). Its own way to end the process could crash while Java started, with exit code 134.
+- **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
+  77; UPGRADING, entry 54). The caches, table 04 and its copy (`dup-apply`), the tables of `flim-flags` and the documents of
+  `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
+  stops now when the copy lacks rows, was changed, or ends inside its last row, and when table 04 itself does at the first run.
+- **`lmproc.qc dup-apply` does not overwrite a table 04 that was changed or made again after its first run** (known issue 84).
+  It makes table 04 from the copy of that first run. The change was lost without a message; now the step names it, stops and
+  says what to do. A decision on an item that is not in table 04 no longer adds a row without an `item_id`: a line `WARNING`
+  names the item.
+- **`lmproc.qc` refuses a shortened option** (`--q` for `--qc`; known issue 85) with exit code 2. When it named a folder, the step
+  ran without a run manifest and did not say so.
+- **LmProc: an image whose file name has no Latin letter and no digit, or is `NA`, `None` or a similar word, no longer ends every
+  run** (known issue 82). `convert` stopped there with a `TypeError`, and the images after it were not converted. The outputs
+  of such an image are named `image_` and 8 characters, or `image_NA`, and `run.log` says so. All other names are as before. An
+  image of this name inside a `.lif` has its spectral and FLIM analysis now (UPGRADING, entry 47), and what is filled into
+  `sessions.csv` for a session folder of this name is used.
+- LmProc: a combined PDF that is stopped at the moment when it gets its name has its embedded provenance record.
+- LmProc: a table, a record or a manifest that Windows refuses to replace for a moment, because another program reads it, is
+  written after up to three more attempts within a second.
+- **Every command, on Windows with the output in a file or another program: a path with a letter that the code page does not have
+  no longer ends the run** (known issue 76; UPGRADING, entry 55). Such a letter is written as its number.
+- LmProc: a part of a row in `content_hashes.csv` or `source_hashes.csv`, which a full disk or a power cut can leave, no longer
+  ends every later `catalog` or `convert`, and such a table that was changed after the run that wrote it is not used any
+  more; when rows were only added, the others stay in use (known issue 78). `flim-flags evidence` has its scratch files in
+  the temporary folder of the system, not in its output folder, where they stayed when the step was killed.
+- `lmproc.qc avg-build` closes the caches that it reads. Windows does not move a folder with an open file.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
   and the channel names are compared as well as the planes, and `run.log` says why `analyse` makes the figures of a series

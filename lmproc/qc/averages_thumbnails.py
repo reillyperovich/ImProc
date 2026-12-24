@@ -27,7 +27,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os, sys, json, time, argparse, numpy as np, pandas as pd
-from improc.provenance import savez   # numpy.savez_compressed with the same bytes on every platform
+from improc.provenance import note_kept, savez   # savez: numpy.savez_compressed with the same bytes on every platform
 P = 256      # target size of the shorter image side, in pixels
 
 def cyx_mip(path):
@@ -63,7 +63,7 @@ def run(QC):
     log = []
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
-        if os.path.exists(dst): rec["status"] = "cached"; log.append(rec); continue      # delete a file to rebuild it
+        if os.path.exists(dst): rec["status"] = "cached"; log.append(rec); note_kept(dst); continue      # delete a file to rebuild it
         try:
             a = cyx_mip(ca.loc[it, "tif_path"]); ks = [int(float(c)) for c, _ in chs[it]]; cl = [k for _, k in chs[it]]
             small = []; f = 1
@@ -71,7 +71,7 @@ def run(QC):
                 s_, f = area_mean(a[c], P); small.append(s_)
             try: um = float(px.get(it)) * f                                          # pixel size of the down-sampled image
             except Exception: um = np.nan
-            savez(dst, compressed=True, chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]))   # same bytes on every platform
+            savez(dst, compressed=True, finished=[], chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]))   # same bytes on every platform
         except Exception as e:
             rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:100]
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)
@@ -81,7 +81,7 @@ def run(QC):
     return log
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", description="Cache per-channel thumbnails for the averaged analyses.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", allow_abbrev=False, description="Cache per-channel thumbnails for the averaged analyses.")
     ap.add_argument("--qc", required=True, help="QC folder (reads treatment_flags.csv and tables 01, 03, 04)")
     qc = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository

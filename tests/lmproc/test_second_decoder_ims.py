@@ -27,6 +27,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,6 +43,7 @@ from lmproc import convert as cv  # noqa: E402
 from lmproc import verify as V  # noqa: E402
 import test_everyday_fixes as te  # noqa: E402
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
     import h5py
 except ImportError:            # the tests that need a real HDF5 file skip themselves
@@ -602,6 +604,24 @@ class ConvertAnIms(unittest.TestCase):
         from lmproc.bf import start_jvm
         start_jvm()
 
+    @staticmethod
+    def whole_ims(path, unit, per_px):
+        """An .ims of 40 x 32 pixels and 3 planes that Bio-Formats reads: one channel, a date, per_px of the unit for each pixel."""
+        write_ims(path, np.arange(3 * 32 * 40, dtype=np.uint16).reshape(1, 1, 3, 32, 40), extra_level=False)
+        with h5py.File(path, "r+") as f:
+            for k, v in dict(ImarisDataSet="ImarisDataSet", DataSetDirectoryName="DataSet", DataSetInfoDirectoryName="DataSetInfo").items():
+                f.attrs[k] = text_attr(v)
+            f.attrs["NumberOfDataSets"] = np.uint32([1])
+            img = f["DataSetInfo/Image"].attrs
+            img["Unit"] = text_attr(unit)
+            for i, n in enumerate((40, 32, 3)):
+                img[f"ExtMin{i}"], img[f"ExtMax{i}"] = text_attr("0"), text_attr(f"{n * per_px:g}")
+            ch = f.create_group("DataSetInfo/Channel 0").attrs
+            ch["Name"], ch["Color"] = text_attr("GFP"), text_attr("0.000 1.000 0.000")
+            times = f.create_group("DataSetInfo/TimeInfo").attrs
+            for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
+                times[k] = text_attr(v)
+
     def run_steps(self, units, policy="refuse", without=()):
         """Convert one file per unit; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
         import test_analysis as ta
@@ -614,22 +634,7 @@ class ConvertAnIms(unittest.TestCase):
         os.makedirs(src)
         os.makedirs(os.path.join(tmp, "cfg"))
         for unit, per_px in units.items():
-            path = os.path.join(src, unit + ".ims")
-            write_ims(path, np.arange(3 * 32 * 40, dtype=np.uint16).reshape(1, 1, 3, 32, 40), extra_level=False)
-            with h5py.File(path, "r+") as f:
-                for k, v in dict(ImarisDataSet="ImarisDataSet", DataSetDirectoryName="DataSet",
-                                 DataSetInfoDirectoryName="DataSetInfo").items():
-                    f.attrs[k] = text_attr(v)
-                f.attrs["NumberOfDataSets"] = np.uint32([1])
-                img = f["DataSetInfo/Image"].attrs
-                img["Unit"] = text_attr(unit)
-                for i, n in enumerate((40, 32, 3)):
-                    img[f"ExtMin{i}"], img[f"ExtMax{i}"] = text_attr("0"), text_attr(f"{n * per_px:g}")
-                ch = f.create_group("DataSetInfo/Channel 0").attrs
-                ch["Name"], ch["Color"] = text_attr("GFP"), text_attr("0.000 1.000 0.000")
-                t = f.create_group("DataSetInfo/TimeInfo").attrs
-                for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
-                    t[k] = text_attr(v)
+            self.whole_ims(os.path.join(src, unit + ".ims"), unit, per_px)
         cfg = ta.base_cfg(out)
         cfg.update(sources=[os.path.join(tmp, "src")], config_dir=os.path.join(tmp, "cfg"))
         cfg["convert"]["on_pixel_size_mismatch"], cfg["undated"]["action"] = policy, "convert"
@@ -665,6 +670,39 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn("Pixels.PhysicalSize(removed)", json.dumps(rec["Pixel"]))
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
+
+    def test_the_commands_of_the_documents(self):
+        """One folder of vendor files from a settings file: a copy of the template with its placeholders filled in, then the command
+        of README.md and the four of RUNNING.md as they stand there, each in a process of its own."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp).replace(os.sep, "/")
+            settings, out = f"{tmp}/pipeline.yaml", f"{tmp}/out"
+            os.makedirs(f"{tmp}/data/2030_01_01_test")
+            self.whole_ims(f"{tmp}/data/2030_01_01_test/one.ims", "um", 0.1)
+            with open(os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml"), encoding="utf8") as fh:
+                text = fh.read()
+            for a, b in (("'<data-root>'", f"'{tmp}/data'"), ("'<output-root>", f"'{out}"), ("'<folder for sessions.csv>'", f"'{tmp}/sessions'"),
+                         ("'<iana-time-zone>'", "'America/Vancouver'"), ("action: 'hold'", "action: 'convert'")):     # Bio-Formats gives no
+                self.assertIn(a, text)                                                                   # date for an .ims
+                text = text.replace(a, b)
+            with open(settings, "w", encoding="utf8") as fh:
+                fh.write(text)
+            for document, command in (("README.md", "python -m lmproc     --config <your pipeline.yaml> --steps catalog,convert,render,analyse,report"),
+                                      ("RUNNING.md", "python -m lmproc --config <your pipeline.yaml> --steps catalog"),
+                                      ("RUNNING.md", "python -m lmproc --config <your pipeline.yaml> --steps convert,render,analyse,report"),
+                                      ("RUNNING.md", "python -m lmproc.tools.qa_full_run --config <your pipeline.yaml>"),
+                                      ("RUNNING.md", "python -m improc verify <output_root>")):
+                with self.subTest(command=command):
+                    with open(os.path.join(REPO, document), encoding="utf8") as fh:
+                        self.assertIn(command + "\n", fh.read())
+                    words = [{"python": sys.executable, "<settings>": settings, "<output_root>": out}.get(w, w)
+                             for w in command.replace("<your pipeline.yaml>", "<settings>").split()]
+                    r = subprocess.run(words, cwd=REPO, capture_output=True, text=True, encoding="utf8", errors="replace", timeout=600,
+                                       check=False)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            made = [os.path.relpath(os.path.join(d, f), out).replace(os.sep, "/") for d, _, fs in os.walk(out) for f in fs]
+        for end in (".ome.tif", ".conversion.json", ".png", ".pdf", "METHODS_batch_conversion.md", "conversion_log.csv", "improc_manifest.json"):
+            self.assertTrue([f for f in made if f.endswith(end)], (end, made))
 
     def test_the_size_of_the_file_is_written_when_it_is_asked_for(self):
         failed, logs, rec, _, xml = self.run_steps({"nm": 100}, policy="vendor")

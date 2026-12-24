@@ -164,8 +164,9 @@ def phasor_of_tau(tau_ns):
     return 1.0 / (1.0 + x * x), x / (1.0 + x * x)
 
 def write_csv(df, path, header_note):
-    """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#')."""
-    with open(path, "w", encoding="utf-8", newline="") as fh:
+    """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#'). Written under a temporary
+    name first: a cache that a run left cut short would be taken as complete."""
+    with _prov.written_whole(path, []) as tmp, open(tmp, "w", encoding="utf-8", newline="") as fh:
         fh.write(f"# {os.path.basename(path)} - {header_note}\n")
         # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
         fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
@@ -361,16 +362,17 @@ def _fit_worker(in_json, out_json):
         res.append(one)
     json.dump(res, open(out_json, "w", encoding="utf-8"))
 
-def fit_all_decays(decays, out_dir):
+def fit_all_decays(decays):
     """Fit every stored decay.  Independent worker processes (plain subprocesses running this module; a process
     pool can be refused by sandboxed systems) with a serial fall-back.  Results do not depend on the route."""
     import subprocess, tempfile
     keys = sorted(decays)
     jobs = [dict(item_id=k[0], flim_channel=k[1], t=list(map(float, decays[k][0])), d=list(map(float, decays[k][1])),
                  lines=decays[k][2]) for k in keys]
+    scratch = None
     try:
-        tmp = tempfile.mkdtemp(prefix="flimfit_", dir=out_dir)
-        procs = []
+        scratch = tempfile.TemporaryDirectory(prefix="flimfit_", ignore_cleanup_errors=True)   # not in out_dir: a step
+        tmp, procs = scratch.name, []                                          # that is killed would leave it there
         pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # folder that holds lmproc/
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([pkg_root] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])))
         for w in range(N_WORKERS):
@@ -385,8 +387,6 @@ def fit_all_decays(decays, out_dir):
             if pr.wait() != 0:
                 raise RuntimeError("fit worker failed")
             res += json.load(open(fout, encoding="utf-8"))
-        import shutil
-        shutil.rmtree(tmp, ignore_errors=True)       # scratch folder created by this function inside out_dir
         log(f"[evidence]   {len(res)} decays fitted in {len(procs)} worker processes")
         return res
     except Exception as e:
@@ -398,6 +398,9 @@ def fit_all_decays(decays, out_dir):
             if (i + 1) % 20 == 0:
                 log(f"[evidence]   {i + 1}/{len(jobs)} decays fitted")
         return res
+    finally:
+        if scratch:
+            scratch.cleanup()
 
 # ----------------------------------------------------------------------------------------------
 # STEP 1 - per-channel lifetime evidence
@@ -507,8 +510,11 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
     cache_fit = os.path.join(out_dir, "_cache_two_pulse_fits.csv")
     cache_px = os.path.join(out_dir, "_cache_perpixel_phasor_spread.csv")
-    fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit) else None
-    px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px) else None
+    changed = _prov.changed_since_listed([cache_fit, cache_px], out_dir)          # its values would go into the tables
+    for c in changed:
+        log(f"[evidence] WARNING: {c} is not as the last run manifest lists it: it is not used, and computed again")
+    fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit and cache_fit not in changed) else None
+    px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
     rows, decays, px_jobs = [], {}, []
     for _, it in flim.iterrows():
@@ -659,11 +665,12 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     if fit_cache is None:
         keys = sorted(decays)
         log(f"[evidence] fitting {len(keys)} stored decays with the pulse-resolved model ...")
-        res = fit_all_decays(decays, out_dir)
+        res = fit_all_decays(decays)
         fit_cache = pd.DataFrame(res)
         write_csv(fit_cache, cache_fit, "cache of the pulse-resolved fits of the LAS X-stored whole-image decays (pulse A leads, pulse B lags)")
     else:
         log(f"[evidence] using cached pulse-resolved fits: {cache_fit}")
+        _prov.note_kept(cache_fit)
     ev = ev.merge(fit_cache, on=["item_id", "flim_channel"], how="left")
 
     # ---- per-pixel phasor spread from the LAS X maps (cached)
@@ -682,6 +689,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         write_csv(px_cache, cache_px, "cache of the per-pixel calibrated phasor centroid and spread (photon-weighted)")
     else:
         log(f"[evidence] using cached per-pixel phasor spread: {cache_px}")
+        _prov.note_kept(cache_px)
     # read errors of the per-pixel maps (rows flim_channel 0 with px_error) stay visible: column ph_px_error of every
     # channel row of the acquisition, a clause of value_caveat, and exit code 1 of the step (see main)
     px_err = (px_cache.loc[px_cache["px_error"].notna(), ["item_id", "px_error"]].drop_duplicates("item_id")
@@ -1782,7 +1790,7 @@ def step_sensitivity(qc_dir, out_dir):
 
 # ----------------------------------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc flim-flags", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc flim-flags", allow_abbrev=False, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["all", "evidence", "baseline", "shift", "reference", "flags", "qcplot", "selftest", "sensitivity", "_fitworker"])
     ap.add_argument("--qc", "--qc-dir", dest="qc_dir", default=None, help="QC folder with the input tables 03 and 04 (required except selftest)")
     ap.add_argument("--out-dir", default=None, help="output folder, created (required except selftest)")

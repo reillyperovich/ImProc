@@ -42,7 +42,7 @@ import numpy as np
 import pandas as pd
 
 from lmproc import verify as V
-from lmproc.bf import Source, start_jvm
+from lmproc.bf import Source, ends_after_ctrl_c, start_jvm
 from improc import provenance as _prov
 
 
@@ -90,6 +90,7 @@ def check_file(path, g, liffile, rows: list, checked: set) -> None:
                              mismatched=rec.get("n_mismatched", 0), status=status, error=error))
 
 
+@ends_after_ctrl_c()
 def main(argv=None):
     """Exit code: 0 = every series 'identical'; 1 = at least one series MISMATCH, 'no liffile match' or ERROR, or
     no .lif series to check (NOT VERIFIED); 2 = wrong command line (argparse), --out inside the code repository,
@@ -100,6 +101,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output CSV")
     _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
+    _prov.show_every_name()
     try:                                                 # the switch of every command line (docs/PROVENANCE.md)
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:

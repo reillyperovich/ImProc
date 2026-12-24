@@ -56,9 +56,13 @@ WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
+import signal
+import socket
 import sys
+import threading
 import time
 
 import numpy as np
@@ -260,9 +264,65 @@ def outside_jvm_notice(jvm: str, found_by: str) -> str:
             f"{FOUND_BY_JPYPE}.")
 
 
+@contextlib.contextmanager
+def ends_after_ctrl_c(limit: float = 5.0):
+    """For the main function of a command line: Ctrl+C ends this process `limit` seconds later at the latest, with exit code
+    130. Python takes Ctrl+C (start_jvm), and its main thread can do that only when the call that it waits for is over: Java
+    can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits, and then ends the
+    process as it is, also when the main function has returned by then: at its end Python waits for every thread and worker
+    process, which can take minutes or never end. A record, a cache and a table that is written whole take their names only
+    when they are complete, and are noted before that (improc.provenance.written_whole). An OME-TIFF takes its name when it is
+    complete and is noted before its record gets its name; without a record the next run converts it again. The two tables of
+    hashes are appended to, and a part of a row is passed over. A PNG, a figure or another table can be cut short; the step
+    that makes it makes it again.
+
+    In an interactive session (python -i, Jupyter) Ctrl+C ends the call and not the session, however long Java needs."""
+    pair = None
+    if threading.current_thread() is threading.main_thread() and not getattr(sys, "ps1", sys.flags.interactive):
+        with contextlib.suppress(OSError):        # on Windows this is a network connection inside the computer, which can be
+            pair = socket.socketpair()            # forbidden: then there is no limit
+    if pair is None:
+        yield
+        return
+    woken, wake = pair                            # Python writes the number of a signal into `wake` when it arrives
+    wake.setblocking(False)
+
+    def say():
+        with contextlib.suppress(OSError):
+            os.write(2, b"\nlmproc: stopping (Ctrl+C)\n")
+
+    def watch():
+        with woken:                               # open to the end: a second Ctrl+C is written too
+            got = woken.recv(64)
+            while got and signal.SIGINT not in got:
+                got = woken.recv(64)
+            if got:                               # empty: the main function has returned
+                threading.Thread(target=say, daemon=True).start()            # it waits as long as nobody reads a full pipe
+                time.sleep(limit)
+                end_process(130)
+    before = signal.set_wakeup_fd(wake.fileno(), warn_on_full_buffer=False)
+    threading.Thread(target=watch, name="lmproc-ctrl-c", daemon=True).start()
+    try:
+        yield
+    finally:
+        signal.set_wakeup_fd(before)
+        wake.close()
+
+
+def end_process(code: int) -> None:
+    """End this process now, as it is. On Windows os._exit() still runs the code with which each library ends, and that can wait
+    for ever for a lock of a thread that is gone; TerminateProcess (os.kill) does not."""
+    if os.name == "nt":
+        os.kill(os.getpid(), code)
+    os._exit(code)
+
+
 def start_jvm(max_heap: str = "1g") -> None:
-    """Start the JVM once per process with Bio-Formats on the classpath. Raises KeyboardInterrupt when Ctrl+C ended Java
-    while it started (stop_if_jvm_gone)."""
+    """Start the JVM once per process with Bio-Formats on the classpath.
+
+    -Xrs: Java leaves Ctrl+C and the signals to end a process to Python and to the system. Its own handler ended the process
+    at any moment through exit() of the C library: then HDF5 cleans up and calls h5py, which waits for the lock that the main
+    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -274,11 +334,7 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    try:
-        jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
-    except Exception:
-        time.sleep(2)                     # after Ctrl+C at this moment Java ends the process before this is over
-        raise
+    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
     _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
     try:
@@ -290,9 +346,9 @@ def start_jvm(max_heap: str = "1g") -> None:
 
 
 def jvm_gone() -> bool:
-    """True when the JVM of this process was started and runs no more. Ctrl+C, or a signal to end the process, reaches Java
-    first: it ends its virtual machine and then, some tenths of a second later, the process (exit code 130 or 143). What
-    fails in between fails for that reason and says nothing about a file, so it is not recorded (KNOWN_ISSUES 73)."""
+    """True when the JVM of this process was started and runs no more. Then every call of Java fails, which says nothing about
+    a file, so it is not recorded (KNOWN_ISSUES 73). Up to 1.3.1 every Ctrl+C had this effect; now Java leaves that to Python
+    (start_jvm), and this is for a JVM that ends for another reason."""
     if not _JVM_STARTED:
         return False
     import jpype
@@ -300,7 +356,7 @@ def jvm_gone() -> bool:
 
 
 def stop_if_jvm_gone() -> None:
-    """Raise KeyboardInterrupt when the JVM of this process was ended (jvm_gone): the run is being stopped."""
+    """Raise KeyboardInterrupt when the JVM of this process has ended (jvm_gone): the run stops."""
     if jvm_gone():
         raise KeyboardInterrupt("the Java virtual machine was ended") from None
 

@@ -61,6 +61,10 @@ class TestQaWithoutFlim(unittest.TestCase):
             r = subprocess.run([sys.executable, "-m", "lmproc.tools.qa_full_run", "--config", cfg], cwd=REPO,
                                capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
+            with open(os.path.join(wd, "improc_manifest.json"), encoding="utf8") as fh:       # for `python -m improc verify`
+                self.assertEqual([e["path"] for e in json.load(fh)["files"]],
+                                 [f"reports/{f}" for f in ("flim_fit_summary.csv", "qa_scale_bars.csv", "qa_series_status.csv",
+                                                           "qa_summary.json")])
 
             rep = os.path.join(wd, "reports")
             with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:

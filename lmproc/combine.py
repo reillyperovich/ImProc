@@ -262,6 +262,8 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         ok = row["combined_pages"] == total + 1
         row.update(status="up-to-date" if ok else "page-mismatch",
                    detail=left_out if ok else f"combined has {row['combined_pages']} pages, expected {total + 1}")
+        if ok:
+            _prov.note_kept(out)
         return row
     # table of contents: page numbers in the combined file (cover = 1)
     toc, page = [], 2
@@ -304,8 +306,10 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         if os.path.exists(out):
             from .convert import move_aside
             move_aside(out)                          # never overwrite
-        os.replace(tmp_out, out)
-        _prov.embed_pdf(out, "lmproc", "analyse.combine")   # incremental update, pages untouched
+        _prov.embed_pdf(tmp_out, "lmproc", "analyse.combine", name=out)     # incremental update, pages untouched
+        noted = _prov.note_finished([out], {out: tmp_out})   # before it has its name: the next run takes it as done from then on
+        _prov.again(lambda: os.replace(tmp_out, out))
+        _prov.note_named(noted)
     except Exception as e:
         row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:300])
         for p in (tmp_out,):
@@ -444,10 +448,11 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
     fp = os.path.join(rep, "qa_combined_pdfs.csv")
     new = pd.DataFrame(rows, columns=QA_COLUMNS)
     from .cli import rows_to_keep
+    from .tables import save_table
     old = rows_to_keep(fp, "item", {(str(q.get("out_folder")), str(q["item"])) for q in rows}, known)
     if len(old):
         new = pd.concat([old, new], ignore_index=True)
-    new.to_csv(fp, index=False)
+    save_table(new, fp)
     st = pd.Series([q["status"] for q in rows]).value_counts().to_dict() if rows else {}
     log(f"combine: {len(rows)} items; status {st}; -> {fp}")
     return rows

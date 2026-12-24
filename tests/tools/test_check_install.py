@@ -53,6 +53,11 @@ class TestCheckInstall(unittest.TestCase):
         self.assertTrue(words[2].startswith("import lmproc, emproc, improc;"))
         self.assertEqual(ci.split_command("lmproc --help"), ["lmproc", "--help"])
 
+    def test_a_folder_name_that_the_output_cannot_show(self):
+        r = subprocess.run([sys.executable, str(ROOT / "tools" / "check_install.py"), "--repo", "\u0394"], capture_output=True,
+                           text=True, env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+        self.assertEqual((r.returncode, r.stderr.strip()), (2, "check_install: --repo \\u0394 holds no config/ folder"))
+
     def test_inside(self):
         self.assertTrue(ci._inside(str(ROOT / "tools"), str(ROOT)))
         self.assertFalse(ci._inside(str(ROOT.parent), str(ROOT)))

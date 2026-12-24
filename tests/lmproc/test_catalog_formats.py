@@ -48,6 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 
+from improc import provenance as pv  # noqa: E402
 from lmproc import catalog as cat  # noqa: E402
 from lmproc import channels as ch  # noqa: E402
 from lmproc import dedupe as dd  # noqa: E402
@@ -889,6 +890,72 @@ class TestExclusionAndCache(unittest.TestCase):
         self.assertEqual(c.get(p), hashlib.sha256(b"abc").hexdigest())
         c2 = dd.HashCache(os.path.join(tmp, "cache.csv"))      # persisted with integer mtime_ns
         self.assertIn((p, 3, os.stat(p).st_mtime_ns), c2.d)
+
+    def test_a_part_of_a_row_in_the_hash_cache(self):
+        """A full disk or a power cut can leave one: it is passed over, and the next row gets a line of its own. Up to 1.3.1
+        every later `catalog` ended with a ValueError."""
+        with tempfile.TemporaryDirectory() as tmp:
+            table, files = os.path.join(tmp, "cache.csv"), [os.path.join(tmp, f"{n}, a.bin") for n in "bcd"]
+            for p in files:
+                write(p, p.encode())
+            for p in files[:2]:
+                dd.HashCache(table).get(p)
+            with open(table, "rb") as fh:
+                whole = fh.read()
+            last = whole.index(b"\n", whole.index(b"\n") + 1) + 1               # where the second row begins
+            for cut in (last + 1, last + 20, len(whole) - 70 - len(os.linesep), len(whole) - 10):
+                with open(table, "wb") as fh:
+                    fh.write(whole[:cut])
+                self.assertEqual([k[0] for k in dd.HashCache(table).d], files[:1])
+                for _ in range(2):
+                    self.assertEqual(dd.HashCache(table).get(files[2]), hashlib.sha256(files[2].encode()).hexdigest())
+                self.assertEqual({k[0] for k in dd.HashCache(table).d} - {files[2]}, set(files[:1]))
+            self.assertEqual(dd.hash_rows(os.path.join(tmp, "none.csv"), ("mtime", float)), {})
+            for nothing in (b"", b"path,bytes,mtime\r\na,1,2.5\r\n"):
+                write(table, nothing)
+                self.assertEqual(dd.hash_rows(table, ("mtime", float)), {})
+            row = dict(path=files[0], bytes=3, mtime=1751234567.1234567, sha256="a" * 64)
+            write(table, b"")
+            dd.add_hash_row(table, row)
+            self.assertEqual(dd.hash_rows(table, ("mtime", float)), {(files[0], 3, row["mtime"]): "a" * 64})
+
+    def test_a_hash_table_that_was_changed(self):
+        """It is not used when a listed row was changed or is gone: a row is taken for the hash of a file that nobody reads again.
+        Rows behind the listed ones, whole or in part, are dropped, and the listed ones stay in use."""
+        rows = [dict(path=f"{n}, a.lif", bytes=3, mtime=1751234567.1234567, sha256=n * 64) for n in "abc"]
+        with tempfile.TemporaryDirectory() as tmp:
+            table, said = os.path.join(tmp, "source_hashes.csv"), []
+
+            def run(add=None):
+                pv.start_run(None)
+                before = pv.snapshot_roots([tmp])
+                dd.check_hash_table(table, said.append)
+                if add:
+                    dd.add_hash_row(table, add)
+                self.assertEqual(pv.write_run_manifests([tmp], before, "lmproc", "convert").failed, [])
+                return "".join(sha[0] for sha in dd.hash_rows(table, ("mtime", float)).values())
+            self.assertEqual(run(), "")                                      # there is none
+            dd.add_hash_row(table, rows[0])
+            self.assertEqual([run(), run(rows[1]), run(rows[2]), run()], ["a", "ab", "abc", "abc"])
+            self.assertEqual(said, [])
+            with open(table, "rb") as fh:
+                three = fh.read()
+            for more in (b"x", three[-90:], b"d, a.lif,3,1751234567.1234567," + b"d" * 64 + b"\n"):
+                with self.subTest(more=more):
+                    write(table, three + more)
+                    self.assertEqual((run(), len(said)), ("abc", 1))
+                    self.assertIn("source_hashes.csv: the rows behind those that the last run manifest lists are not used", said.pop())
+                    with open(table, "rb") as fh:
+                        self.assertEqual(fh.read(), three)
+                    self.assertEqual((run(), said), ("abc", []))
+            for other in (three.replace(b"b" * 64, b"b" * 63 + b"c"), three.replace(b"b" * 64, b"c" * 64) + b"x", three[:-70], b""):
+                with self.subTest(other=other[-20:]):
+                    write(table, other)
+                    self.assertEqual((run(), len(said), os.path.exists(table)), ("", 1, False))
+                    self.assertIn("WARNING: source_hashes.csv is not as the last run manifest lists it", said.pop())
+                    self.assertEqual([run(r) for r in rows], ["a", "ab", "abc"])
+                    with open(table, "rb") as fh:
+                        self.assertEqual(fh.read(), three)
 
 
 if __name__ == "__main__":

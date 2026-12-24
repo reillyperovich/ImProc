@@ -44,6 +44,7 @@ Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -169,6 +170,9 @@ def main(argv=None) -> int:
     ap.add_argument("--expect-version", default=None)
     ap.add_argument("--repo", default=None, help="clone of the release, to compare the templates with")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):       # as improc.provenance.show_every_name: a user name can have a Greek letter
+        with contextlib.suppress(AttributeError, ValueError, OSError):
+            stream.reconfigure(errors="backslashreplace")
     if a.repo and not os.path.isdir(os.path.join(a.repo, "config")):
         print(f"check_install: --repo {a.repo} holds no config/ folder", file=sys.stderr)
         return 2

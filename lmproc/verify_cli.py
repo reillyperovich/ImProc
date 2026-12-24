@@ -81,6 +81,7 @@ import numpy as np
 
 from . import __version__
 from . import verify as V
+from .bf import ends_after_ctrl_c
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -486,6 +487,7 @@ def write_outputs(rec: dict, out: str) -> list:
     return [jp, cp]
 
 
+@ends_after_ctrl_c()
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="lmproc verify", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -500,6 +502,7 @@ def main(argv=None) -> int:
         a = ap.parse_args(argv)
     except SystemExit as e:                                # argparse: 0 for --help, 2 for a wrong command line
         return int(e.code or 0)
+    _prov.show_every_name()
     try:
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:
@@ -535,7 +538,7 @@ def main(argv=None) -> int:
         print(f"lmproc verify: refused, nothing verified: {e}", file=sys.stderr)
     rec.update(started_utc=started, versions=versions, provenance=_prov.record("lmproc", "verify"))
     paths = write_outputs(rec, out)
-    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify")
+    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +

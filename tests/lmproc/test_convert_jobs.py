@@ -48,8 +48,8 @@ import test_core_failure_reporting as core  # noqa: E402
 SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
                                      "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
 FAIL, STOP, STOP_AT_OPEN = "LMPROC_TEST_FAIL", "LMPROC_TEST_STOP", "LMPROC_TEST_STOP_AT_OPEN"
-TERM = "LMPROC_TEST_TERM"
-ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM)
+TERM, OTHER = "LMPROC_TEST_TERM", "LMPROC_TEST_OTHER"
+ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM, OTHER)
 _patches = []
 _java_ended = []                                  # not empty: Ctrl+C has ended the Java virtual machine of this process
 
@@ -92,7 +92,8 @@ class Src(core.FakeVendorSource):
     END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
     file is closed, when the worker waits for its next file. FAIL gives an error for the first series. STOP is Ctrl+C when
     the second series is read, STOP_AT_OPEN when the file is opened: Java ends first, and every call of it fails. TERM is a
-    signal to this process alone when the second series is read: Java ends too, and then the process with exit code 143."""
+    signal to this process alone when the second series is read: Java ends too, and then the process with exit code 143.
+    OTHER gives other pixels, so that a second conversion has other bytes, as the time of the run gives a real one."""
 
     def __init__(self, path):
         self.path = str(path)
@@ -133,6 +134,9 @@ class Src(core.FakeVendorSource):
                 os.kill(os.getpid(), signal.SIGTERM)
                 time.sleep(30)
         return super().series_info(s)
+
+    def read_plane(self, s, i, *a):
+        return super().read_plane(s, i, *a) ^ (1 if _ordered(OTHER, self.path) else 0)
 
 
 def worker_setup():
@@ -182,8 +186,9 @@ class JobsCase(unittest.TestCase):
                 out.append(row)
         return out
 
-    def run_convert(self, name, n_jobs, rows=None, force=False):
-        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root)."""
+    def run_convert(self, name, n_jobs, rows=None, force=False, notes=False):
+        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root). notes: it notes what it has
+        finished, as a run of the command line does."""
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, self.rows(root) if rows is None else rows(root))
@@ -194,6 +199,8 @@ class JobsCase(unittest.TestCase):
 
         cfg = dict(core.CONVERT_CFG, output_root=root)
         pv.start_run(None)
+        if notes:
+            pv.snapshot_roots([root], "lmproc", "convert")
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
         return failed, logs, root

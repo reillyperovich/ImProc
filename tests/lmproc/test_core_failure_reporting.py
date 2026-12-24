@@ -720,12 +720,21 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         with open(self.record_path, encoding="utf8") as fh:
             self.assertNotEqual(files["img.ome.tif"]["sha256"], json.load(fh).get("output_sha256"))
 
-    def test_the_resume_check_keeps_no_digest_for_the_manifest(self):
+    def test_the_digest_of_the_resume_check_is_that_of_the_file_as_it_is(self):
+        """A manifest that lists an image of a run that was stopped does not read it again (KNOWN_ISSUES 75), unless it was
+        changed after the check."""
         from improc import provenance as pv
         from lmproc.convert import resume_state
         pv.start_run(None)                                               # a later run
-        resume_state(self.row, self.tmp)                                 # hashes the output where a digest is known
-        self.assertEqual(pv._hashed, {})
+        self.assertTrue(resume_state(self.row, self.tmp)[0])
+        tif, want = self.row["out_tif"], hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        with mock.patch.object(pv, "file_sha256", side_effect=AssertionError("read again")):
+            self.assertEqual(pv._sha256_for_manifest(tif), (os.path.getsize(tif), want))
+        st = os.stat(tif)
+        self.flip_one_byte()
+        os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        self.assertEqual(pv._sha256_for_manifest(tif)[1], hashlib.sha256(read_bytes(tif)).hexdigest())
+        self.assertNotEqual(pv._sha256_for_manifest(tif)[1], want)
 
     def test_one_changed_byte_of_the_same_size_is_not_done(self):
         from lmproc.convert import RESUME_CHANGED, already_done, resume_state
@@ -965,6 +974,7 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
     test_rerun_skips_an_unchanged_output_without_a_message = None
     test_rerun_converts_a_changed_output_again_and_says_so = None
     test_rerun_converts_a_record_without_a_digest_again_and_says_so = None
+    test_the_digest_of_the_resume_check_is_that_of_the_file_as_it_is = None
 
     def test_unchanged_output_listed_by_the_manifest_of_its_run_is_done_and_the_digest_recorded(self):
         from lmproc.convert import RESUME_ADOPTED, resume_state

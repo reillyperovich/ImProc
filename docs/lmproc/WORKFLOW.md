@@ -206,6 +206,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `undated.inherit_container_date` is true, that date; (3) otherwise `action = hold:NODATE` (not converted), listed
    with status `NODATE`. With `undated.action: convert` such a series is converted into a `NODATE_` folder instead
    and is still listed with status `NODATE`; only dated images take part in the `FOLDER_DATE_MISMATCH` check.
+   Bio-Formats 8.0.0 gives no date for an `.ims` of Imaris 5.5 (HDF5), so a folder of such files needs this setting.
 6. **Output folder names** `YYYY_MM_DD_<Org>_<description>`. The organism code is proposed from path tokens with the
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in
    `<config_dir>/sessions.csv` (columns `organism_confirmed`, `description_confirmed`). A confirmed code is two
@@ -459,9 +460,8 @@ full disk, or a record that another program holds open): the earlier file and it
 and the next run converts the series. When the record of the error cannot be written either, `run.log` says so and the
 series is `NOT_RUN`, or has the error of an earlier run. No later step uses an OME-TIFF without a record.
 A run that is stopped with Ctrl+C ends with exit code 130, and what it had not finished is not recorded as failed (after
-1.3.1); only an output that was not accepted as done stays `FAILED_NOT_CONVERTED` until its new conversion passes. Java can
-fail at the moment of Ctrl+C: the exit code is then another one (134 on Linux and macOS, with a file `hs_err_pid*.log` in
-the current folder), or in rare cases the process has to be ended by hand. The next run goes on in every case.
+1.3.1); only an output that was not accepted as done stays `FAILED_NOT_CONVERTED` until its new conversion passes. The run
+ends 5 seconds after Ctrl+C at the latest, whatever Java does at that moment. The next run goes on.
 `--force` converts every selected series again and reads its source files again for their SHA-256. After 1.3.1 it makes
 the same check of the present output first ("Whose files these are", below). With `convert.on_suspect_source: refuse`, an
 accepted output of a file that ends in zeros or was not closed stays, also with `--force`.
@@ -489,7 +489,8 @@ name of the series that has a name of `analyse` to `analysis/_superseded/` befor
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
 whose listed files are all there, is left as it is. Nothing is deleted, and the manifest of the run lists what was moved
-(`moved_aside`).
+(`moved_aside`). A run that is stopped writes no manifest: the next run writes it, from the notes that the
+stopped one left in `_unfinished/` ([PROVENANCE.md](../PROVENANCE.md)).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
@@ -735,7 +736,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 ### 3.6 Tools (`lmproc/tools/`)
 
 - **`qa_full_run`** (after `catalog,convert,render,analyse`; reads `work_dir` from the configuration; writes only
-  into `<work_dir>/reports/`): `qa_series_status.csv` (every series to convert: conversion and analysis status, reason
+  into `<work_dir>/reports/`, and, after 1.3.1, the run manifest in `work_dir` that lists its tables): `qa_series_status.csv` (every series to convert: conversion and analysis status, reason
   for anything not ok), `qa_scale_bars.csv` (every PNG under each converted series' `png/` folder and every analysis
   figure: bar present or reason), `flim_fit_summary.csv` (one row per FLIM acquisition × channel × fit type; a run
   without FLIM gives the header only) and `qa_summary.json`. It checks every series that the catalogue has to
@@ -753,7 +754,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
-  names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
+  names the table and the steps that have to run; no table is written), or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv] [--counts]`.
   The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders

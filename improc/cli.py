@@ -43,7 +43,9 @@ Exit code
     or a listed file is missing; 2 wrong command line, no manifest found, or a manifest (current or, for a
     folder, superseded) that cannot be read or lists no file.
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
-    printed with its class and does not change the exit code.
+    printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
+    files that no manifest lists (made by a run that was stopped or by a tool that writes no manifest, or put there
+    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
     folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
     check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
@@ -204,6 +206,7 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # that passed tif/<base>.ome.tif
 _FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
+_HASH_TABLES = ("content_hashes.csv", "source_hashes.csv")       # of LmProc, in the output folder itself
 
 
 class UnreadableManifest(ValueError):
@@ -229,10 +232,11 @@ def _utc(text, fmt: str | None = None):
 
 def _created(doc: dict):
     """created_utc of the run of a manifest: its start; None where absent. Manifests of 1.0.0 to 1.1.0 have no "run" block
-    and hold it in "record"."""
+    and hold it in "record". For the manifest of a stopped run, the start of the run that wrote it ("listed_utc") when that is
+    earlier: the clock was set back in between."""
     for block in ("run", "record"):
         if isinstance(doc.get(block), dict) and _utc(doc[block].get("created_utc")):
-            return _utc(doc[block]["created_utc"])
+            return min(t for t in (_utc(doc[block]["created_utc"]), _utc(doc.get("listed_utc"))) if t)
     return None
 
 
@@ -310,7 +314,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         failed file aside ("moved_aside"), or the failed file itself lies in `_superseded/` with the size and the SHA-256
         of its entry (moved_aside; 1.3.1 and earlier did not list what they moved).
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
-    aside: LmProc `render` and `analyse` do that with what they do not make again. A run that was stopped writes no manifest,
+    aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
+    not made again when no file needs a hash. A run that was stopped writes no manifest,
     so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
@@ -355,7 +360,7 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
-            return bool(session) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
+            return bool(session or rel in _HASH_TABLES) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         if (_path_key(base, record + ".conversion.json") not in listed
@@ -406,6 +411,10 @@ def verify(args) -> int:
             left_out -= len(earlier)
         if not manifests and not earlier:
             print(f"python -m improc verify: no {pv.MANIFEST_NAME} below {display_path(target)}", file=sys.stderr)
+            pv.files_in_no_manifest(target, [], notes := [])
+            for folder in notes:
+                print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. The next run there writes the manifest of "
+                      "what it had finished")
             return 2
     elif os.path.isfile(pv.long_path(str(target))):
         manifests, left_out, shown_base = [target], 0, target.parent
@@ -467,6 +476,17 @@ def verify(args) -> int:
     if not counts["files"]:                        # manifests of runs that only moved files: nothing was checked
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
+    if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
+        notes: list = []
+        alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0], notes)
+        for folder in notes:
+            print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
+                  "their end, files that it made again can be given above as CHANGED or MISSING")
+        if alone:
+            names = [f.relative_to(target).as_posix() for f in alone[:3]]
+            print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
+                  + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
+                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)")
     bad = counts["data_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "
@@ -484,6 +504,7 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:
         return int(err.code or 0)
+    pv.show_every_name()
     if args.command:                               # every command takes the switch and refuses a value it does not know
         try:
             pv.identical_bytes_switch(args.identical_bytes)

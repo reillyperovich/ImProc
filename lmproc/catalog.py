@@ -147,12 +147,14 @@ from collections import defaultdict
 
 import pandas as pd
 
+from improc.provenance import note_kept
 from . import channels as ch
 from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
+from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -1211,14 +1213,17 @@ def build_catalog(cfg: dict, log=print) -> dict:
                           denied=denied, excluded=excluded,
                           session_containers=cfg.get("session_containers") or [],
                           exclude_files=cfg.get("exclude_files") or [])
-    pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]).to_csv(
-        os.path.join(wd, "access_denied.csv"), index=False)
-    excluded_table(excluded, cfg).to_csv(os.path.join(wd, "excluded_paths.csv"), index=False)
+    save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
+    save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
-    files = classify_files(walked, cfg, cache_csv=os.path.join(wd, "content_hashes.csv"), log=log)
+    hashes = os.path.join(wd, "content_hashes.csv")
+    usable = dd.check_hash_table(hashes, log)
+    files = classify_files(walked, cfg, cache_csv=hashes if usable else None, log=log)
+    if usable and os.path.exists(hashes):          # it gets a row only for a file that no earlier run hashed
+        note_kept(hashes)
     todo = files[files.file_class.isin(PIXEL_CLASSES)]
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
@@ -1275,6 +1280,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
     series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}))
+    for r in series[series.action == "convert"].itertuples() if not series.empty else ():
+        if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
+            log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
+                "or is a word that a table gives back as missing (NA, for example)")
     # header-only / unreadable files: is there a same-name copy that WAS converted?
     conv_by_name = {}
     if not series.empty:
@@ -1284,17 +1293,17 @@ def build_catalog(cfg: dict, log=print) -> dict:
         lambda r: conv_by_name.get(r["name"].lower(), "") if r.file_class in
         ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
     stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
-    files.to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
-    series.to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+    save_table(files, os.path.join(wd, "catalog_files.csv"))
+    save_table(series, os.path.join(wd, "catalog_series.csv"))
     from .report import derived_table, folder_date_issues
-    derived_table(files, series).to_csv(os.path.join(wd, "derived_not_reprocessed.csv"), index=False)
-    missing_pixel_table(files, cfg).to_csv(os.path.join(wd, "missing_pixel_data.csv"), index=False)
+    save_table(derived_table(files, series), os.path.join(wd, "derived_not_reprocessed.csv"))
+    save_table(missing_pixel_table(files, cfg), os.path.join(wd, "missing_pixel_data.csv"))
     dfile = duplicates_csv(files)
     dser = duplicate_series_csv(series)
-    pd.concat([dfile.assign(level="container"), dser.assign(level="series")], ignore_index=True).to_csv(
-        os.path.join(wd, "duplicates.csv"), index=False)
-    folder_date_issues(series).to_csv(os.path.join(wd, "folder_date_issues.csv"), index=False)
-    path_too_long_table(series).to_csv(os.path.join(wd, "path_too_long.csv"), index=False)
+    save_table(pd.concat([dfile.assign(level="container"), dser.assign(level="series")], ignore_index=True),
+               os.path.join(wd, "duplicates.csv"))
+    save_table(folder_date_issues(series), os.path.join(wd, "folder_date_issues.csv"))
+    save_table(path_too_long_table(series), os.path.join(wd, "path_too_long.csv"))
     # n_unreadable and the denied folders are failures of the step (lmproc.cli counts them in the exit code).
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
@@ -1518,7 +1527,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
         if (r.dates_in_name and r.acq_local_date is not None) else None, axis=1)
     # 4. sessions: (session folder, date) -> organism, description
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
-    old = pd.read_csv(sess_path, dtype=str).fillna("") if os.path.exists(sess_path) else pd.DataFrame()
+    old = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
     # Which session folder's words describe an image?
     #   a) its own folder, if that folder's name carries the acquisition date;
     #   b) if its own folder is dated but with a DIFFERENT date (misfiled or
@@ -1652,6 +1661,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
             tag = r.session_container if isinstance(r.get("session_container", ""), str) and \
                 r.get("session_container", "") else os.path.basename(str(r.root))
             s.at[i, "out_base"] = r.out_base + "__" + nm.safe(tag, 30)
+    for i in s.index[(s.action == "convert") & s.out_base.isin(nm.READ_AS_MISSING)]:
+        s.at[i, "out_base"] = nm.stand_in(s.at[i, "stem"])
     s = unique_out_bases(s)
     s["out_tif"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "tif", r.out_base + ".ome.tif")
                            if r.action == "convert" else "", axis=1)

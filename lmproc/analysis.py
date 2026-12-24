@@ -219,10 +219,10 @@ def write_csv(df, path: str):
     return path
 
 
-def write_json(obj, path: str):
+def write_json(obj, path: str, finished=None):
     from .convert import write_json_atomic
     _aside(path)
-    write_json_atomic(path, obj, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
+    write_json_atomic(path, obj, finished, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
     return path
 
 
@@ -731,10 +731,9 @@ def recorded_rows(record: dict, folder: str):
 
 
 def indexed_rows(record: dict, index: list, folder: str):
-    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv. The
-    rows of spectral_missing.csv are in that table alone: []. None when a listed file has no row in the index, or one with
-    another scale bar than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the
-    table."""
+    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv; []
+    for spectral_missing.csv (missing_fields). None when a listed file has no row in the index, or one with another scale bar
+    than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the table."""
     rows = {(os.path.basename(str(r["file"]).replace("\\", "/")), r.get("kind"), r.get("channel")): r
             for r in index if r.get("file")}      # 1.3.1 could hold a row twice (a name of digits)
     listed = set(listed_outputs(record) or [])
@@ -746,6 +745,22 @@ def indexed_rows(record: dict, index: list, folder: str):
         if bar is not None and not _same_size(bar.get("scale_bar_um"), r.get("scale_bar_um")):
             return None
     return in_folder(mine, folder), record.get("skipped") or [], []
+
+
+def missing_fields(record: dict, folder: str):
+    """The rows of a series in spectral_missing.csv from the side file of its diagram of the detection windows, which holds them
+    in every version. Without a diagram the record says why in its row for analysis_skipped.csv: a colour-camera image has no
+    detection windows and no such rows, and an image that was not found in its .lif file has one row, with this reason. None
+    when the rows are not known."""
+    base = str(record.get("series"))
+    fields = side_file(folder, base + "__spectral_windows.png").get("missing")
+    source = (record.get("inputs") or {}).get("source")
+    why = {str(s.get("kind")): s.get("reason") for s in record.get("skipped") or []}
+    if fields is None and "spectral" in why:
+        fields = []
+    elif fields is None and why.get("spectral_windows", "no channel records") != "no channel records":
+        fields = [dict(channel="", field="all", reason=why["spectral_windows"])]
+    return [dict(series=base, source=source, **m) for m in fields] if isinstance(fields, list) else None
 
 
 def in_folder(index: list, folder: str) -> list:
@@ -800,6 +815,19 @@ def note_absent_products(row: dict, acfg: dict, made=(), combined: bool = False,
     for at, f, to in mine:
         if not os.path.lexists(lp(os.path.join(at, f))):
             note_absent(os.path.join(at, f), to)
+
+
+def note_kept_products(row: dict, acfg: dict, there: dict) -> None:
+    """For a series that is already analysed: its record, and its figures and tables, are noted for the manifest of this run,
+    for the case that no manifest lists them (improc.provenance.note_kept). there: the names in these folders, each folder
+    read once, at the end of the run (folder -> names)."""
+    from .naming import lp
+    folder = analysis_dir(row, acfg)
+
+    def files():
+        names = there[folder] if folder in there else there.setdefault(folder, os.listdir(lp(folder)))
+        return [os.path.join(folder, f) for f in products_among(names, row)]
+    _prov.note_kept(os.path.join(folder, row["out_base"] + "__analysis.json"), files)
 
 
 def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
@@ -1039,7 +1067,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
                 n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
-    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"))
+    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
+               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 

@@ -15,7 +15,7 @@ read.
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 875 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 917 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 113 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/HANDOVER.md)) |
@@ -46,8 +46,8 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
 - Every run of `python -m lmproc`, `python -m lmproc.qc`, `python -m emproc.vem` and `python -m emproc.sem` writes
   `improc_manifest.json`, listing each output file with its SHA-256 alongside the tool version and a hash of the
-  settings used, so a figure or table can be traced back to the run that produced it (the lmproc tools do not write
-  one yet); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
+  settings used, so a figure or table can be traced back to the run that produced it (of the lmproc tools, only
+  `qa_full_run` writes one); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
   OME-TIFF and PDF names the run that wrote it (run identifier and start time). With `--identical-bytes` (or
   `IMPROC_IDENTICAL_BYTES=1`), two runs of one version on the same input with the same settings write the same
   bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/PROVENANCE.md) for every field recorded, and for
@@ -63,10 +63,10 @@ Continuous integration runs the unit tests of every arm, of the provenance packa
 each pull request and on each change of `main` and `staging`, on runners hosted by GitHub, each arm in its pinned
 environment with Python 3.11.18:
 
-| System | Runner image when this was written (2026-12-13) | What runs there |
+| System | Runner image when this was written (2026-12-23) | What runs there |
 |---|---|---|
-| Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261129.15.1) | the unit tests; the timed installation and quick start |
-| Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261207.335.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
+| Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261214.36.1) | the unit tests; the timed installation and quick start |
+| Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261213.340.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
 
 `ubuntu-latest` and `windows-latest` move to newer images over time; the log of each run names the image it used.
 The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04). macOS is not tested. Only
@@ -193,12 +193,12 @@ clone on a short path: package extraction under deep folders exceeds the 260-cha
 How long an installation takes, measured on the continuous-integration runners (workflow
 [install time](https://github.com/reillyperovich/ImProc/blob/v1.3.1/.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
 environment file, without any cache, as on a computer that installs ImProc for the first time; one run on
-2026-12-13, so a sample and not a guarantee, since download speed varies):
+2026-12-23, so a sample and not a guarantee, since download speed varies):
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc | 38 s | 94 s |
-| emproc | 19 s | 74 s |
+| lmproc | 45 s | 148 s |
+| emproc | 20 s | 50 s |
 
 Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
 
@@ -255,8 +255,8 @@ Time it took on the continuous-integration runners (the same run as the installa
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc (SEmProc and LmProc) | 2.2 s | 3.0 s |
-| emproc (SEmProc) | 0.7 s | 2.0 s |
+| lmproc (SEmProc and LmProc) | 1.9 s | 4.0 s |
+| emproc (SEmProc) | 0.6 s | 1.5 s |
 
 What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/RUNNING.md), "Quick start".
 

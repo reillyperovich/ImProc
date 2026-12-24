@@ -95,7 +95,7 @@ linked to its run through its SHA-256, which the manifest lists.
 
 Written once per command-line run, at the end of the run, in each output folder of the run. It lists every
 file the run **created or changed** in that folder (found by comparing the folder before and after the
-run), with:
+run), and finished files of an earlier run that no manifest lists (`from_earlier_runs`, below), with:
 
 ```json
 {
@@ -114,6 +114,7 @@ run), with:
  "moved_aside": [
   {"path": "png/a__ch02_grey.png", "to": "png/_superseded/20300102T101500Z__a__ch02_grey.png"}
  ],
+ "from_earlier_runs": [],
  "embedding_enabled": true,
  "statement": "Provenance is written to metadata and to this manifest only. ..."
 }
@@ -124,10 +125,45 @@ run), with:
   new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
+* `stopped` (after 1.3.1) is `true` in the manifest of a run that was stopped (Ctrl+C, a power cut, a process that is ended
+  from outside), and is not there otherwise. Such a run does not come to the point where it writes its manifest. So `lmproc`
+  and `lmproc.qc` note the size and the SHA-256 of what is finished, in the folder `_unfinished/` of the output folder:
+  the files of a series that `convert` or `analyse` has done, a table or a cache as soon as it is written, and the PNGs when
+  `render` has made all of them. A run deletes its notes when it has written its manifest. A run that
+  finds notes of another one, there or in a folder below, first writes the manifest of that run from them, and says so:
+  `(of a run that was stopped: the 12 file(s) that it had finished)`. It has the record and the run block of the stopped run,
+  the time at which it was written (`listed_utc`), and the files as that run had finished them. So a file that was changed
+  after that is CHANGED for `improc verify`. When a run with `--jobs 2` or more is ended from outside, and not with Ctrl+C,
+  each worker process first finishes the image that it holds, which can take half a minute or more. What it notes after the
+  next run has begun is listed by the run after that one.
+* `from_earlier_runs` (after 1.3.1) names those of the `files` that this run did not make: it takes them as done, and no
+  manifest lists them, because the run that made them was one of 1.3.1 or earlier that was stopped. These are of
+  LmProc `convert` the OME-TIFF and the files in `meta/`, of `analyse` the record with its figures and tables, and the
+  combined PDF; also `source_hashes.csv` and `content_hashes.csv`, and of `lmproc.qc` the caches and documents that a step
+  takes as done. The OME-TIFF has been compared with the SHA-256 in its record then. The others are listed as they are, so a
+  change that was made before is not seen. The record and the run block of the manifest are those of the run that lists
+  the files; what an image file itself holds names the run that made it.
+* A file that any manifest lists, in this folder, below it or above it, never comes into `from_earlier_runs`, whatever its
+  SHA-256 is now, and nothing does when one of these manifests cannot be read. So a file that was changed after a manifest
+  listed it stays CHANGED (see "Checking a folder"). That is also so for a right file that a run of 1.3.1 or earlier had made
+  again and that was stopped: the step has to run with `--force`, to its end.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
-* `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
+* `sha256` is the hash of the file as the run made it (after any embedding). An OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
-  file number are those it had when it was hashed, and every other file is hashed when the manifest is written), so the
+  file number are those it had when it was hashed; every other file is hashed when the manifest is written. When a file then
+  has other bytes than the run noted for it (after 1.3.1; `_unfinished/`, above), something else changed or damaged it in
+  between. It is listed as the run had made it, so it is CHANGED for `improc verify`, and a line `WARNING: ... was changed by
+  something else after this run had finished it` on the console says so; one that is gone is MISSING (`was deleted by something
+  else`). A file with data of an earlier run that something else changed while a run of `lmproc` or `lmproc.qc` went on is
+  not listed by that run, and stays CHANGED too (`... while this run went on`), when the run does not write it, or notes it
+  or moves it aside whenever it does. For `lmproc` these are the files with data in `tif/`, `meta/`, `png/` and `analysis/`, the
+  combined PDFs, the tables in `work_dir`, and those in `reports/`; for `lmproc.qc` the files that the step never listed. The
+  same holds for the files of another step that has its own output folder, with its own manifest, inside one of this run:
+  `analysis_AVG/` in a session folder of LmProc, or the folder of `lmproc.qc` or SEmProc in the output root.
+  Any other file that changed while a run went on is listed as it is at the end: the tables of `report` in a run with this
+  step, most files of a step of `lmproc.qc` in a run of the same step, every file of the class `run-record`
+  (`<base>.conversion.json`, for example), every output of SEmProc and vEmProc, and a file that
+  no manifest listed before, for example one that somebody saved into the folder in that time. The
   manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see
   "Checking a folder") or, in Python, `improc.provenance.verify_manifest(path)`, which returns the list of missing
   files and of changed files of class `data`. A manifest that a later run moved to `_superseded/`, checked in
@@ -141,8 +177,8 @@ run), with:
   `verify_manifest(path, base=<folder>)` names the folder explicitly, for a manifest that was copied elsewhere.
 * `embedded` says whether the record was also embedded in the file, or why not (`null`: not an embeddable
   format, or written by another process).
-* Files unchanged by the run (for example series skipped because already converted), previous versions
-  moved to `_superseded/`, and `_staging/` folders are not listed. `python -m improc verify <folder>` still checks
+* Files unchanged by the run (for example series skipped because already converted, unless no manifest lists them),
+  previous versions moved to `_superseded/`, and the folders `_staging/` and `_unfinished/` are not listed. `python -m improc verify <folder>` still checks
   the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
 * A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
 
@@ -151,6 +187,7 @@ Output folders per command line:
 | command | manifest(s) |
 | --- | --- |
 | `python -m lmproc` | one in `work_dir`, one in `output_root`, one in `analysis.output_root` (if set); a file is listed only in the innermost of these folders that contains it |
+| `python -m lmproc.tools.qa_full_run` (after 1.3.1) | one in `work_dir`, for its tables in `reports/` |
 | `python -m emproc.vem` (and the alias `python -m emproc`) | one in each step folder `<work_dir>/<step>/` that the run used (the `work_dir` itself holds only step folders) |
 | `python -m emproc.sem` | one in `work_dir` |
 | `python -m lmproc.qc <step>` (since 1.2.0) | one in each folder given with `--qc` (`--qc-dir`), `--out`, `--out-dir` or `--work` that holds a file the step created or changed; `avg-build` also writes one in each `<root>/<session>/analysis_AVG/` folder it writes into, never at `--root` itself, where the manifest of the LmProc run lies |
@@ -227,10 +264,12 @@ against the newest manifest that lists it:
   SHA-256 of its manifest.
 * A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
   again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
-  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
+  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped lists none, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
-  move. What a stopped `analyse` had written again is CHANGED until `--steps analyse --force` has run to its end. The
-  OME-TIFF and the record of a series are always looked for.
+  move. What a stopped run had made again and noted is CHANGED until the next run in that folder begins, which writes the
+  manifest of the stopped one (`stopped`, above). What it had not noted yet, the PNGs of a `render` that was stopped or the
+  tables of `report`, for example, is CHANGED until that step has run to its end. A line `NOTE` says so when there are notes
+  of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
@@ -274,9 +313,20 @@ manifest _superseded/20300101T101500Z_1a2b3c__improc_manifest.json: 12 of 14 fil
 verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 12 file(s) checked against an earlier run's manifest; 1 superseded manifest(s) not checked (--include-superseded): DIFFERENCES FOUND
 ```
 
+Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (after 1.3.1), before the
+last line, and names the first three. They were made by a run that was stopped or by a tool that writes no manifest
+(`crosscheck_lif --out`, for example), or somebody put them there, like the input tables in a folder of `lmproc.qc`. This
+does not change the exit code. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
+Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
+
+```
+NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
+```
+
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or
 a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
-or only with manifests that list no file, or a manifest that cannot be read. A changed file of class `run-record` is
+or only with manifests that list no file, or a manifest that cannot be read. When the first run in a folder was stopped, there
+is no manifest until the next run, and a line `NOTE` says so (after 1.3.1). A changed file of class `run-record` is
 shown, marked as expected, and does not change the exit code: some of these files are rewritten by a later command in the
 same folder (`run.log`).
 
@@ -451,5 +501,8 @@ well as under the name given above.
   `run` block, with `identical_bytes`. Each file entry of the manifest gains `class`, and the manifest gains
   `classes`. The readers (`read_png`, `read_tiff`, `read_pdf`, `verify`) read schemas 1 and 2, with or without
   the run keys.
+* After 1.3.1, the manifest has two more lists, `moved_aside` and `from_earlier_runs`, and `stopped` in that of a run that was
+  stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
+  them is read as before.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """
 lmproc.tools.qa_full_run -- post-run QA for an lmproc run (read-only on sources and outputs;
-writes only into <work_dir>/reports).
+writes only its tables into <work_dir>/reports, and the run manifest that lists them).
 
 Purpose
     After `python -m lmproc ... --steps catalog,convert,render,analyse`, check that every series to
@@ -51,12 +51,16 @@ Writes
   reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
                                  series_to_convert (in the scope), series_in_catalogue_to_convert and
                                  conversion_not_run.
+  improc_manifest.json           in <work_dir>, the run manifest, like that of `python -m lmproc`: it lists
+                                 these tables for `python -m improc verify`; the manifest of the run before is kept in
+                                 _superseded/ (docs/PROVENANCE.md).
 Parameters: --config; --match, --match-base and --limit as on `python -m lmproc` (above, "Scope");
     --identical-bytes is accepted, as on every command line of the toolkit, and changes nothing here (no record is
     embedded in the tables). Requires pandas, pyyaml.
 Exit code 0 every series in the scope converted and analysed; 1 at least one is not, or the scope holds no series
     (nothing was checked), or a table of the run is not there (catalog_series.csv, scale_bars.csv or
-    reports/analysis_index.csv: the message names the step that writes it; nothing is checked or written);
+    reports/analysis_index.csv: the message names the step that writes it; nothing is checked or written), or the run
+    manifest could not be written;
     2 work_dir inside the code repository, a wrong command line (an invalid --match or
     --match-base, a negative --limit), or a value of IMPROC_IDENTICAL_BYTES other than 1, 0 or empty.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -140,7 +144,8 @@ def not_fitted_reason(summary: dict) -> str:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.tools.qa_full_run",
-                                 description="Post-run QA tables of an lmproc run (writes <work_dir>/reports only).")
+                                 description="Post-run QA tables of an lmproc run (writes <work_dir>/reports and the run "
+                                             "manifest only).")
     ap.add_argument("--config", required=True, help="run configuration used for the run (key work_dir is read)")
     ap.add_argument("--match", default=None,
                     help="the --match of the run: check only the series whose source path matches (regex)")
@@ -150,6 +155,7 @@ def main(argv=None):
                     help="the --limit of the run: check only the first N series selected (0 = no limit)")
     _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
+    _prov.show_every_name()
     try:                                                 # the switch of every command line (docs/PROVENANCE.md)
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:
@@ -192,6 +198,8 @@ def main(argv=None):
               "found no image that could be read; see catalog_files.csv, column reason); nothing was checked",
               file=sys.stderr)
         return 1
+    _prov.start_run(a.config)
+    before = _prov.snapshot_roots([wd])
     T_all = S[S.action == "convert"]
     T = select_todo(T_all, a.match, a.match_base)
     if a.limit:                                          # --limit 0 (or none) = no limit, as in the run
@@ -334,7 +342,10 @@ def main(argv=None):
                     [float(FS.chi2_red.min()), float(FS.chi2_red.max())] if FS.chi2_red.notna().any() else None),
                 flim_chi2_red_median_selected_reconvolution=median_or_none(FS[FS.fit_type == "reconvolution"].chi2_red),
                 flim_chi2_red_median_selected_tail=median_or_none(FS[FS.fit_type == "tail"].chi2_red))
-    json.dump(summ, open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8"), indent=1, default=str)
+    with open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8") as fh:
+        json.dump(summ, fh, indent=1, default=str)
+    mine = ("reports/flim_fit_summary.csv", "reports/qa_scale_bars.csv", "reports/qa_series_status.csv", "reports/qa_summary.json")
+    no_manifest = bool(_prov.write_run_manifests([wd], before, "lmproc", "qa_full_run", lambda rel, _: rel not in mine).failed)
     print(json.dumps({k: (v if not isinstance(v, list) else len(v)) for k, v in summ.items()}, default=str))
     # Exit code, as for the pipeline: 0 = every series in the scope converted and analysed with status ok,
     # 1 = at least one series is not (listed in qa_series_status.csv with the reason), or the scope holds no series
@@ -354,7 +365,7 @@ def main(argv=None):
                 "to check only the series the run selected")
         print(f"qa_full_run: {n_bad} of {len(ST)} series NOT ok (conversion or analysis) {where}, "
               f"{n_not_run} of them not run (no conversion record){hint}; see {status_csv}", file=sys.stderr)
-    return 1 if n_bad else 0
+    return 1 if n_bad or no_manifest else 0
 
 
 if __name__ == "__main__":

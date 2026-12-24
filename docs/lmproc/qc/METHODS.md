@@ -113,8 +113,15 @@ signal above autofluorescence (everything else). The pre-specified intensity fla
 dup-hash computes the SHA-1 of the pixel array (with shape and data type) of every OME-TIFF and lists sets of identical
 images. An item whose OME-TIFF is named in table 01 but is missing or unreadable has no hash and is absent from
 duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv); dup-apply marks every other
-member as a copy of the kept one and removes it from every reference list, always starting from the untouched table
-04, so it can be repeated.
+member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
+untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
+changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
+was changed or made again after dup-apply, because the change is not in the copy; the message names the cells. To change
+table 04 after dup-apply, make the change in the copy, move the copy to 04_control_assignment.csv and run dup-apply
+again; what a decision sets (parent_item, unit_role, the labels of a relabelled item with treatment_source, and n_control
+where a duplicate was taken out of control_items) is changed in duplicates/duplicate_sets.csv. For a whole new table 04,
+move the copy to another folder first. A decision on an item that is not in table 04 is left out, and a warning names the
+item.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 
