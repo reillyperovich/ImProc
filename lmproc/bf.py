@@ -270,9 +270,11 @@ def ends_after_ctrl_c(limit: float = 5.0):
     130. Python takes Ctrl+C (start_jvm), and its main thread can do that only when the call that it waits for is over: Java
     can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits, and then ends the
     process as it is, also when the main function has returned by then: at its end Python waits for every thread and worker
-    process, which can take minutes or never end. An OME-TIFF, a record, a cache and a table that the next run reads take
-    their names only when they are complete, and are noted before that (improc.provenance.written_whole). A PNG, a figure or
-    another table can be cut short; the step that makes it makes it again.
+    process, which can take minutes or never end. A record, a cache and a table that is written whole take their names only
+    when they are complete, and are noted before that (improc.provenance.written_whole). An OME-TIFF takes its name when it is
+    complete and is noted before its record gets its name; without a record the next run converts it again. The two tables of
+    hashes are appended to, and a part of a row is passed over. A PNG, a figure or another table can be cut short; the step
+    that makes it makes it again.
 
     In an interactive session (python -i, Jupyter) Ctrl+C ends the call and not the session, however long Java needs."""
     pair = None

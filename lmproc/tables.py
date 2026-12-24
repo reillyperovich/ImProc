@@ -11,6 +11,8 @@ an error (KNOWN_ISSUES 78 and 79).
 
     set_aside_changed(names, work_dir, log)   before a step reads them: a table that is not as the last run manifest lists it,
                                               or that cannot be read, goes to _superseded/ with a WARNING
+    drop_unlisted_rows(name, work_dir, log)   the same for a table to which rows are only added: the rows that the last manifest
+                                              lists stay
     earlier_table(path)                       its rows, every cell as the text that it is; no row when it is not there
     table_or_warning(path, log)               the same for `report`, which only reads: None for one that cannot be read
     save_table(table, path)                   writes it whole and notes it for the manifest (improc.provenance.written_whole)
@@ -22,7 +24,7 @@ import os
 
 import pandas as pd
 
-from improc.provenance import changed_since_listed, current_run, written_whole
+from improc.provenance import changed_since_listed, current_run, listed_beginning, written_whole
 
 _not_used: set = set()                            # (run id, path) of tables that could not be moved: nothing of them is used
 
@@ -50,6 +52,27 @@ def set_aside_changed(names, work_dir: str, log=print, then: str = "", readable:
             _not_used.add((current_run()["run_id"], os.path.normcase(p)))
         log(f"WARNING: {paths[p]} {why}: it is not used, {where}" + (f". {then}" if then else ""))
     return [paths[p] for p in bad]
+
+
+def drop_unlisted_rows(name: str, work_dir: str, log=print) -> None:
+    """For a table to which rows are only added, one at a time. A run of 1.3.1 or earlier that was stopped, or this version when
+    it is stopped between a row and its note, leaves rows behind those that the last manifest lists. Nothing shows who wrote
+    them, so they are not used, and the others stay."""
+    from .convert import move_aside
+    path = os.path.join(work_dir, name)
+    size = listed_beginning(path, work_dir)
+    if size is None:
+        return
+    with open(path, "rb") as fh:
+        rows = fh.read(size)
+    try:
+        where = move_aside(path)
+    except OSError:                                # set_aside_changed says it
+        return
+    with written_whole(path, []) as tmp, open(tmp, "wb") as fh:
+        fh.write(rows)
+    log(f"{name}: the rows behind those that the last run manifest lists are not used (a run was stopped); the table with them is "
+        f"now {where}")
 
 
 def _read(path: str) -> pd.DataFrame:

@@ -538,7 +538,7 @@ def main(argv=None) -> int:
         print(f"lmproc verify: refused, nothing verified: {e}", file=sys.stderr)
     rec.update(started_utc=started, versions=versions, provenance=_prov.record("lmproc", "verify"))
     paths = write_outputs(rec, out)
-    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify")
+    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +

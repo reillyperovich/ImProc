@@ -340,6 +340,17 @@ class TestQcRunManifests(unittest.TestCase):
                 self.assertEqual({p: p.stat().st_mtime_ns for p in others}, others)          # only this item was computed
                 self.assertNotIn("WARNING: IT-02", run("intensity-metrics", "--qc", str(qc))[1])
 
+        def another_step(argv):                   # it does not write the table, and listed it as right with the change
+            table.write_bytes(whole + b"x")
+            return 0
+        with mock.patch("lmproc.qc.schema.main", another_step):
+            rc, out, err = run("validate", "--qc", str(qc))
+        self.assertEqual((rc, err), (0, f"improc: WARNING: {table} was changed by something else while this run went on; "
+                                        "`improc verify` gives it as CHANGED\n"))
+        self.assertEqual([e["status"] for m in all_manifests(qc)[:1] for e in pv.check_manifest(m[0]) if e["path"].endswith(table.name)],
+                         ["changed"])
+        self.assertEqual(run("intensity-metrics", "--qc", str(qc))[::2], (0, ""))
+
     def stopped_then_run_again(self, folder, *argv):
         """The step to its end but without its manifest, then once more; returns the files that the manifest of the stopped run
         lists, those that the second run took as done and that were in no manifest, and those that no manifest lists then."""
@@ -393,7 +404,7 @@ class TestQcRunManifests(unittest.TestCase):
         with mock.patch.object(shutil, "copyfile", half), mock.patch.object(shutil, "copy2", half), self.assertRaises(KeyboardInterrupt):
             run("dup-apply", "--qc", str(qc))
         self.assertFalse(copy.exists())
-        self.assertEqual(self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))[:2], ([copy.name], []))
+        self.assertEqual(self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))[:2], ([table.name, copy.name], []))
         self.assertEqual(pd.read_csv(table, dtype=str).item_id.tolist(), ids)
         whole, first = table.read_bytes(), copy.read_bytes()
 

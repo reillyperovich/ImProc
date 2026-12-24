@@ -307,8 +307,9 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
             from .convert import move_aside
             move_aside(out)                          # never overwrite
         _prov.embed_pdf(tmp_out, "lmproc", "analyse.combine", name=out)     # incremental update, pages untouched
-        _prov.note_finished([out], {out: tmp_out})   # before it has its name: the next run takes it as done from then on
-        os.replace(tmp_out, out)
+        noted = _prov.note_finished([out], {out: tmp_out})   # before it has its name: the next run takes it as done from then on
+        _prov.again(lambda: os.replace(tmp_out, out))
+        _prov.note_named(noted)
     except Exception as e:
         row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:300])
         for p in (tmp_out,):

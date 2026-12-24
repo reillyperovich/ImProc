@@ -344,7 +344,8 @@ def main(argv=None):
                 flim_chi2_red_median_selected_tail=median_or_none(FS[FS.fit_type == "tail"].chi2_red))
     with open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8") as fh:
         json.dump(summ, fh, indent=1, default=str)
-    no_manifest = bool(_prov.write_run_manifests([wd], before, "lmproc", "qa_full_run").failed)      # said on stderr
+    mine = ("reports/flim_fit_summary.csv", "reports/qa_scale_bars.csv", "reports/qa_series_status.csv", "reports/qa_summary.json")
+    no_manifest = bool(_prov.write_run_manifests([wd], before, "lmproc", "qa_full_run", lambda rel, _: rel not in mine).failed)
     print(json.dumps({k: (v if not isinstance(v, list) else len(v)) for k, v in summ.items()}, default=str))
     # Exit code, as for the pipeline: 0 = every series in the scope converted and analysed with status ok,
     # 1 = at least one series is not (listed in qa_series_status.csv with the reason), or the scope holds no series

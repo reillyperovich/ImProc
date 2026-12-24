@@ -213,7 +213,7 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - What the user sees: for the next version, `improc verify` can give right files as CHANGED after such runs, mostly tables, and
   the console can have lines `WARNING: ... was changed by something else`. Up to 1.3.1 nothing says so. No wrong
   image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
-- What to do: use `--jobs` for more speed (entry 42), or give each run its own output folder. After two such runs, run the
+- What to do: use `--jobs` for more speed (known issue 42), or give each run its own output folder. After two such runs, run the
   same steps once more, alone, without `--match` and `--limit`; for a series that is CHANGED after that, with `--force` and
   `--match`.
 
@@ -540,16 +540,18 @@ entry given.
   code 1 and changes nothing when the copy lacks rows of table 04 or its last row is not complete. After a step of 1.3.1 or
   earlier that was stopped, also before the first run with the next version: delete the caches and documents named here and
   run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, count the rows of table 04
-  and of the copy first. If the copy has fewer, delete the copy. In every other case keep it: `dup-apply` makes table 04
-  from it, also when table 04 itself was cut short. If `dup-apply` ran once more after the stop, both can lack the same rows:
-  `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says what to do.
+  and of the copy first. If the copy has fewer, or its last row ends before that of table 04 does, delete the copy. In every
+  other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut short. If `dup-apply` ran once
+  more after the stop, both can lack the same rows: `python -m lmproc.qc validate --qc <folder>` names the items that are
+  gone, and UPGRADING, entry 54, says what to do.
 - **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
   SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
   one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
   column, took the part of the SHA-256 as the whole one. And a table in which something was changed was used as it was, and
-  the manifest of the next run that added a row listed it. Now a part of a row is passed over, and a table that is not as the
-  last run manifest lists it is moved to `_superseded/`, with a line `WARNING`, and the files are hashed again. For 1.3.1 and
-  earlier: delete such a table; the next run makes it again.
+  the manifest of the next run that added a row listed it. Now a part of a row is passed over, and a table in which something
+  was changed after the last run manifest listed it is moved to `_superseded/`, with a line `WARNING`, and the files are
+  hashed again. When rows were only added since, those that the manifest lists stay in use. For 1.3.1 and earlier: delete such
+  a table; the next run makes it again.
 - **79.** `python -m improc verify`, found by a review of the change for known issue 75, also in 1.3.1 and earlier: a file
   that was changed or damaged could be listed as right by a later manifest, and `improc verify` ended with `OK`.
   This holds for a file that something else changed after a run had made it and before that run ended, or while a run that
@@ -558,9 +560,16 @@ entry given.
   taken over into the new table; and for a cache of `lmproc.qc intensity-metrics` (a `.json` in `intensity/_cache/`), whose
   changed value went into the tables of the step. No case is known in which this happened to real data; the review
   changed the files on purpose. A table of this kind that was cut inside a cell with quotation marks also ended every later
-  run with a `ParserError`. Now a file is listed as the run had made it, so it is CHANGED; such a table is moved to
-  `_superseded/`, with a line `WARNING`, and such a cache is computed again. For 1.3.1 and earlier: run `improc verify` before
-  the next run, not only after it, and make again what is CHANGED (`--force`).
+  run with a `ParserError`. Now a file that a run of `lmproc` or `lmproc.qc` has noted is listed as the run had made it. The
+  OME-TIFFs, records, PNGs, figures, combined PDFs and tables of earlier runs that `lmproc` does not make again keep the entry
+  of the earlier manifest, and so do the files of a `lmproc.qc` folder that the present step never writes. So each of them is
+  CHANGED. A table that keeps rows is moved to `_superseded/`, with a line `WARNING`, and such a cache is computed again.
+  What stays: some files are listed as they are at the end of a run when something else changes them while it goes on. In a
+  run of the same step these are the tables that `report` makes, those of `qa_full_run` and most tables of the steps of
+  `lmproc.qc`; in every run of SEmProc and vEmProc, all outputs. For 1.3.1 and earlier: run `improc verify` before the next
+  run, not only after it, and make again what is CHANGED (`--force`). A changed `.json` in `intensity/_cache/` is given only
+  as `changed  run-record ... not counted`, with exit code 0: run `python -m lmproc.qc intensity-metrics` with `--force`
+  then.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

@@ -59,10 +59,12 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`; its exit
   code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
 - **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
-  damaged is not taken over into the next one** (known issue 79; UPGRADING, entry 54). The manifest lists each file as the run
-  had made it. The tables that keep the rows of images which a run does not make again, and the caches of
-  `lmproc.qc intensity-metrics`, are used only when they are as the last run manifest lists them. A table that was cut short no
-  longer ends every later run with a `ParserError`.
+  damaged is not taken over into the next one** (known issue 79, which names what is still open; UPGRADING, entry 54). The
+  manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files of
+  earlier runs that something else changed in that time. A file that was deleted after the run had made it is MISSING. The
+  tables that keep the rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics`, are
+  used only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with
+  a `ParserError`.
 - **LmProc: Ctrl+C ends a run within 5 seconds, whatever Java does** (known issue 74). Java leaves Ctrl+C to Python now (its
   option `-Xrs`). Its own way to end the process could crash while Java started, with exit code 134.
 - **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
@@ -70,12 +72,14 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
   stops now when the copy lacks rows or its last one is not complete.
 - LmProc: a combined PDF that is stopped at the moment when it gets its name has its embedded provenance record.
+- LmProc: a table, a record or a manifest that Windows refuses to replace for a moment, because another program reads it, is
+  written after up to three more attempts within a second.
 - **Every command, on Windows with the output in a file or another program: a path with a letter that the code page does not have
   no longer ends the run** (known issue 76; UPGRADING, entry 55). Such a letter is written as its number.
 - LmProc: a part of a row in `content_hashes.csv` or `source_hashes.csv`, which a full disk or a power cut can leave, no longer
   ends every later `catalog` or `convert`, and such a table that was changed after the run that wrote it is not used any
-  more (known issue 78). `flim-flags evidence` has its scratch files in the temporary folder of the system, not in its output
-  folder, where they stayed when the step was killed.
+  more; when rows were only added, the others stay in use (known issue 78). `flim-flags evidence` has its scratch files in
+  the temporary folder of the system, not in its output folder, where they stayed when the step was killed.
 - `lmproc.qc avg-build` closes the caches that it reads. Windows does not move a folder with an open file.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size

@@ -334,11 +334,12 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
   also when a run manifest could not be written, which only the console said, or when an exception stopped the run (known
   issue 74). A run that was stopped with Ctrl+C has the exit code 130 and neither of these lines; its last line begins with
   `run stopped (Ctrl+C`. It ends 5 seconds after Ctrl+C at the latest. When Java needs longer than that, for example to
-  open a large file, the line is missing. In an interactive session (`python -i`, Jupyter) there is no such limit. Only a run
-  that is stopped after its last step, while it writes the run manifests, has one of the other two; an
-  `improc_manifest.json` can then still be that of the run before. In this moment, and in the first second, while Python
-  starts, Ctrl+C ends the process as it ends any Python program, sometimes with a traceback: a shell of Linux or macOS
-  gives the exit code 130 then too, Windows gives 3221225786 (or -1073741510, the same number).
+  open a large file, the line is missing. In an interactive session (`python -i`, Jupyter) there is no such limit. A run that
+  is stopped after its last step, while it writes the run manifests, has one of the other two before that last line; an
+  `improc_manifest.json` can then still be that of the run before, or be missing, with the one before in `_superseded/`. The
+  same command again, to its end, writes it. In the first second, while Python starts, and in the last moment, when the run
+  is over, Ctrl+C ends the process as it ends any Python program, sometimes with a traceback: a shell of Linux or macOS gives
+  the exit code 130 then too, Windows gives 3221225786 (or -1073741510, the same number).
   `convert` without `--force` goes on in the next run with the series that are not done. A stopped run with `--force` has
   to be repeated with `--force`: the series that it did not reach keep their earlier output and count as done (`--match`
   selects them).
@@ -477,8 +478,8 @@ folder first writes the manifest of the stopped one from them.
 
 The notes also show when something else changed or damaged a file between the moment when the run had made it and the end of
 the run: then the file is CHANGED for `improc verify`. Up to 1.3.1 it was listed as it was at the end, so as right (known
-issue 79). For the same reason, a table that a run takes over from the run before is used only when it is as the last run
-manifest lists it.
+issue 79, which also names the files for which this is still so). For the same reason, a table that a run takes over from the
+run before is used only when it is as the last run manifest lists it.
 
 **What you see.** After a run that was stopped: a folder `_unfinished/` in the output folders until the next run. Do not
 delete it. The next run begins with a line `provenance manifest: ... (of a run that was stopped: the 12 file(s) that it had
@@ -495,7 +496,8 @@ listed by the run after the next one, and until then the folder and the line `NO
 
 A line `improc: WARNING: ... was changed by something else after this run had finished it` (or `while this run went on`) on the
 console names a file that is CHANGED for `improc verify` from then on. It was opened and saved in another program, damaged,
-or written by another run in the same folder at the same time (known issue 80).
+or written by another run in the same folder at the same time (known issue 80). `was deleted by something else` names one that
+is MISSING from then on.
 
 The first run after one of 1.3.1 or earlier that was stopped can say `(also lists 8 file(s) of a run that was stopped or wrote
 no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty otherwise.
@@ -533,8 +535,9 @@ again with `--force`.
 `dup-apply` stops with a message when its copy was cut short (known issue 77). But when 1.3.1 or earlier ran it once more after
 that stop, it has made table 04 from the cut copy, and both lack the same rows, which no message says. If `dup-apply` was ever
 stopped, run `python -m lmproc.qc validate --qc <folder>`: it names the items of the other tables that are not in
-`04_control_assignment.csv`. If there are such items, put your own table 04 back, delete
-`04_control_assignment_v1_before_duplicate_resolution.csv`, and run `dup-apply` again.
+`04_control_assignment.csv`. Compare the last row of table 04 with that of your own table too: it can lack its last cells. If
+something is gone, put your own table 04 back, delete `04_control_assignment_v1_before_duplicate_resolution.csv`, and run
+`dup-apply` again.
 
 What a run of 1.3.1 or earlier had finished is listed as it is at the first run of this version. `convert` compares each
 OME-TIFF with the SHA-256 in its record at every run, and converts the series again when they differ. The files in `meta/` and
@@ -548,8 +551,10 @@ the option of the step (`intensity-metrics --force`, `flim-flags --refit` and `-
 `catalog` and `convert` keep the SHA-256 of files that they have read in `content_hashes.csv` and `source_hashes.csv`. When such
 a table is not as the last run manifest lists it, a line `WARNING: content_hashes.csv is not as the last run manifest lists it`
 says so, the table is moved to `_superseded/`, and the files are hashed again (known issue 78). This takes as long as reading
-them, once. It happens to a table that was saved with Excel, and after a run of 1.3.1 or earlier that was stopped after
-`catalog` or `convert` had added a row. There is nothing to do.
+them, once. It happens to a table that was saved with Excel. After a run that was stopped, and most often one of 1.3.1 or
+earlier, the table can have rows behind those that the manifest lists: only these rows are not used, a line `content_hashes.csv:
+the rows behind those that the last run manifest lists are not used` says so, and only their files are hashed again. There is
+nothing to do in either case.
 
 The same holds for the tables that keep the rows of images which a run with `--match` or `--limit` does not make again:
 `source_checks.csv` (`convert`), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv` and `scale_bar_missing.csv`
@@ -557,9 +562,11 @@ The same holds for the tables that keep the rows of images which a run with `--m
 (`analyse`). A table of them that was changed, or that cannot be read, is moved to `_superseded/` with a line `WARNING` when
 the step begins (known issue 79). A run without `--match` and `--limit` makes the rows of every image of the catalogue again;
 after one with these options, run the step once without them. When `analysis_index.csv` was moved aside, each series with a
-record of 1.3.1 or earlier is analysed again, because only that table holds its rows (entry 52). This also happens to the
-tables of a run of 1.3.1 or earlier that was stopped after the step. `report` only reads such tables: it names one that it
-cannot read, makes its reports without it, and writes no number for it in `summary.json` (`null`).
+record of 1.3.1 or earlier is analysed again, because only that table holds its rows (entry 52). When it was
+`spectral_missing.csv`, the rows of such a series come from the file `<name>__spectral_windows.json` beside its figures;
+without that file, the series is analysed again. This also happens to the tables of a run of 1.3.1 or earlier that was
+stopped after the step. `report` only reads such tables: it names one that it cannot read, makes its reports without it, and
+writes no number for it in `summary.json` (`null`).
 
 ### 55. Names with letters that the output cannot show
 

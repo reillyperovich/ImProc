@@ -241,6 +241,13 @@ class TestNotes(Case):
             self.run_of(self.FILES, notes=True)
         self.assertIn("what is finished could not be noted", said.output[0])
         self.assertEqual(self.verify()[0], 0)
+        pv.start_run(None)                                                    # and they are not taken for those of something else
+        with self.assertLogs(pv.log, "WARNING"), contextlib.redirect_stderr(io.StringIO()) as err:
+            before = pv.snapshot_roots([self.out], "lmproc", "convert")
+            self.write(self.out, {IMAGE: b"image 2"})
+            pv.note_finished([self.out / IMAGE])
+            pv.write_run_manifests([self.out], before, "lmproc", "convert", lambda *_: True)
+        self.assertEqual((err.getvalue(), self.verify()[0]), ("", 0))
 
     def test_notes_that_cannot_be_written_at_first(self):
         """A disk that is full for a moment. The head of the notes was lost with the first of them, and so were all the later
@@ -292,14 +299,79 @@ class TestNotes(Case):
                 self.assertEqual(self.changed(), (0, []))
                 self.assertNotIn("NOT CHECKED", self.verify()[1])
 
+    def test_stopped_between_the_note_and_the_name(self):
+        """The file under the name was still the right one of the run before. It was called CHANGED, and a table was set aside."""
+        table = self.out / "t.csv"
+        self.run_of({"t.csv": b"old"}, notes=True)
+
+        def stopped(new, named, then=None):
+            self.run_of({}, stop=True, notes=True)
+            real = os.replace
+
+            def replace(a, b):
+                if named:
+                    real(a, b)
+                raise KeyboardInterrupt
+            with mock.patch.object(pv.os, "replace", replace), self.assertRaises(KeyboardInterrupt), pv.written_whole(table, []) as tmp:
+                Path(tmp).write_bytes(new)
+            if then:
+                table.write_bytes(then)
+            self.run_of(notes=True)
+            return self.changed()
+        manifest = (self.out / pv.MANIFEST_NAME).read_bytes()
+        self.assertEqual((stopped(b"new", False), pv.changed_since_listed([table], self.out)), ((0, []), []))
+        self.assertEqual((self.out / pv.MANIFEST_NAME).read_bytes(), manifest)                         # nothing to list
+        self.assertEqual(stopped(b"new", True), (0, []))
+        self.assertEqual((table.read_bytes(), self.doc(self.out)["stopped"]), (b"new", True))
+        for named, then in ((True, b"bad"), (True, b"damage"), (False, b"bad"), (False, b"damage")):
+            with self.subTest(named=named, then=then):
+                self.assertEqual(stopped(b"nxt", named, then), (1, ["t.csv"]))
+                self.run_of({"t.csv": b"new"}, notes=True)
+                self.assertEqual(self.changed(), (0, []))
+        for then, said in ((b"new", "changed"), (None, "deleted")):    # it had its name: an earlier copy, or none, is not its work
+            for stop in (True, False):
+                with self.subTest(then=then, stop=stop):
+                    pv.start_run(None)
+                    before = pv.snapshot_roots([self.out], "lmproc", "render")
+                    with pv.written_whole(table, []) as tmp:
+                        Path(tmp).write_bytes(b"next")
+                    table.write_bytes(then) if then else os.remove(table)
+                    if stop:
+                        self.run_of(notes=True)
+                    else:
+                        with contextlib.redirect_stderr(io.StringIO()) as err:
+                            pv.write_run_manifests([self.out], before, "lmproc", "render")
+                        self.assertIn(f"t.csv was {said} by something else after this run had finished it", err.getvalue())
+                    self.assertEqual(self.changed(), (1, ["t.csv"]))
+                    self.run_of({"t.csv": b"new"}, notes=True)
+                    self.assertEqual(self.changed(), (0, []))
+
+    def test_a_name_that_is_refused_for_a_moment(self):
+        """Windows: another program reads the file at that moment. One refusal ended a run of hours."""
+        real, left = os.replace, [PermissionError("no")] * 2
+
+        def replace(a, b):
+            if left:
+                raise left.pop()
+            return real(a, b)
+        with mock.patch.object(pv.os, "replace", replace), pv.written_whole(self.out / "t.csv") as tmp:
+            Path(tmp).write_bytes(b"t")
+        self.assertEqual(((self.out / "t.csv").read_bytes(), left), (b"t", []))
+        left += [PermissionError("no")] * 2
+        with mock.patch.object(pv.os, "replace", replace):
+            self.run_of({"u.csv": b"u"})
+        self.assertEqual((left, self.verify()[0]), ([], 0))
+
     def test_what_something_else_changes_while_a_run_goes_on(self):
         """The manifest was made from the files as they are at the end of the run: damage in between was listed as right."""
-        inside, outside = "s/tif/other.ome.tif", "s/other.csv"
-        self.run_of({inside: b"1", outside: b"2", "s/tif/again.ome.tif": b"3"}, notes=True)
+        inside, outside, was_gone = "s/tif/other.ome.tif", "s/other.csv", "s/tif/gone.ome.tif"
+        self.run_of({inside: b"1", outside: b"2", "s/tif/again.ome.tif": b"3", was_gone: b"5"}, notes=True)
+        os.remove(self.out / was_gone)
         pv.start_run(None)
         before = pv.snapshot_roots([self.out], "lmproc", "convert")
-        self.write(self.out, self.FILES)
-        pv.note_finished([self.out / f for f in self.FILES])
+        self.write(self.out, {**self.FILES, "s/tif/lost.ome.tif": b"lost", was_gone: b"made again without a note"})
+        pv.note_finished([self.out / f for f in (*self.FILES, "s/tif/lost.ome.tif")])
+        os.remove(self.out / "s/tif/lost.ome.tif")
         os.makedirs(self.out / "_superseded" / "s")
         os.replace(self.out / "s/tif/again.ome.tif", self.out / "_superseded" / "s" / "again")           # by this run itself
         pv.note_moved(self.out / "s/tif/again.ome.tif", self.out / "_superseded" / "s" / "again")
@@ -308,13 +380,15 @@ class TestNotes(Case):
             (self.out / f).write_bytes(b"something else")
         (self.out / RECORD).touch()                                           # another time, the same bytes
         with contextlib.redirect_stderr(io.StringIO()) as said:
-            pv.write_run_manifests([self.out], before, "lmproc", "convert", noted_dirs=("tif", "meta"))
+            pv.write_run_manifests([self.out], before, "lmproc", "convert",
+                                   lambda rel, steps: rel.split("/")[-2] in ("tif", "meta") and steps == {"convert"})
         self.assertEqual([x.split(self.out.as_posix())[1] for x in said.getvalue().replace(os.sep, "/").splitlines()], [
             f"/{IMAGE} was changed by something else after this run had finished it; `improc verify` gives it as CHANGED",
+            "/s/tif/lost.ome.tif was deleted by something else after this run had finished it; `improc verify` gives it as MISSING",
             f"/{inside} was changed by something else while this run went on; `improc verify` gives it as CHANGED"])
         self.assertEqual({e["path"]: e["sha256"] for e in self.doc(self.out)["files"]}[IMAGE], hashlib.sha256(b"image").hexdigest())
         for _ in range(2):
-            self.assertEqual(self.changed(), (1, [inside, IMAGE]))            # outside: a file of any program, as it was at the end
+            self.assertEqual(self.changed(), (1, ["s/tif/lost.ome.tif", inside, IMAGE]))      # outside: a file of any program
             self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
 
     def test_a_clock_that_was_set_back(self):
@@ -329,6 +403,13 @@ class TestNotes(Case):
             self.assertEqual(self.changed(), (0, []))
             at(hour, kept=[(RECORD, [IMAGE])])
         self.assertEqual(pv.changed_since_listed([self.out / f for f in self.FILES], self.out), [])
+        self.setUp()                                                          # a stopped run in 2031, then the clock is right again
+        with mock.patch.object(pv, "_utc_now", return_value="2031-01-01T10:00:00+00:00"):
+            self.run_of(self.FILES, stop=True, notes=True)
+        at("10:00", {IMAGE: b"image 2"})
+        at("11:00", {IMAGE: b"image 3"}, stop=True)
+        at("12:00", kept=[(RECORD, [IMAGE])])
+        self.assertEqual(self.changed(), (0, []))
 
     def test_a_table_that_lost_rows_after_it_was_noted(self):
         """It has the bytes that the stopped run had noted for it some rows earlier: that was called right."""

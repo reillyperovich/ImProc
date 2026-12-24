@@ -731,10 +731,9 @@ def recorded_rows(record: dict, folder: str):
 
 
 def indexed_rows(record: dict, index: list, folder: str):
-    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv. The
-    rows of spectral_missing.csv are in that table alone: []. None when a listed file has no row in the index, or one with
-    another scale bar than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the
-    table."""
+    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv; []
+    for spectral_missing.csv (missing_fields). None when a listed file has no row in the index, or one with another scale bar
+    than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the table."""
     rows = {(os.path.basename(str(r["file"]).replace("\\", "/")), r.get("kind"), r.get("channel")): r
             for r in index if r.get("file")}      # 1.3.1 could hold a row twice (a name of digits)
     listed = set(listed_outputs(record) or [])
@@ -746,6 +745,15 @@ def indexed_rows(record: dict, index: list, folder: str):
         if bar is not None and not _same_size(bar.get("scale_bar_um"), r.get("scale_bar_um")):
             return None
     return in_folder(mine, folder), record.get("skipped") or [], []
+
+
+def missing_fields(record: dict, folder: str):
+    """The rows of a series in spectral_missing.csv from the side file of its diagram of the detection windows, which holds them
+    in every version. None when there is no such file (no channel was described)."""
+    base = str(record.get("series"))
+    fields = side_file(folder, base + "__spectral_windows.png").get("missing")
+    source = (record.get("inputs") or {}).get("source")
+    return [dict(series=base, source=source, **m) for m in fields] if isinstance(fields, list) else None
 
 
 def in_folder(index: list, folder: str) -> list:

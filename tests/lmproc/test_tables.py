@@ -13,7 +13,10 @@ What is tested (no Java and no microscope file: the stand-ins of test_convert_jo
   - a table that cannot be moved (Windows: open in another program) is not used in that run, a table of hashes included;
   - `report` goes on without a table that cannot be read;
   - content_hashes.csv that was set aside, when no file needs a hash any more, is not MISSING for ever;
-  - run.log gets its line also when nobody reads the output any more; a file that is damaged while a run goes on is said.
+  - run.log gets its line also when nobody reads the output any more; a file that is damaged while a run goes on is said, also
+    one of another step (a PNG, a combined PDF, a table), and so is one when `render` ends with an error;
+  - the rows of spectral_missing.csv of an archive that 1.3.1 made come back from the side files;
+  - rows behind those that the last manifest lists in content_hashes.csv are dropped, and the others stay in use.
 
     python -m unittest discover -s tests/lmproc -p test_tables.py -v      (repository root, env lmproc)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -74,8 +77,26 @@ class TestDamagedTables(tp.Case):
         else:
             failed, logs = self.steps(self.root, self.rows(self.root), [step], **opts)
         self.assertEqual({k: n for k, n in failed.items() if n}, {}, logs)
-        self.assertEqual(pv.write_run_manifests(roots, before, "lmproc", step, ("tif", "meta", "analysis")).failed, [])
+        self.said = self.manifests_of(roots, before, step)
         return [x for x in logs if "WARNING" in x]
+
+    def manifests_of(self, roots, before, step):
+        """Write them as the command line does; returns what it said of files that something else changed. Every file that the
+        run made again was noted or moved aside, if is_noted_or_not_ours says so: else a right file would be called changed."""
+        real = pv._changed_meanwhile
+
+        def checked(root, files, was, noted, moved, *more):
+            aside = {os.path.relpath(m[0], root).replace(os.sep, "/") for m in moved}
+            made = {os.path.relpath(f, root).replace(os.sep, "/") for f in files}
+            self.assertEqual([r for r in sorted(made & set(was) - set(noted) - aside - self.disturbed)
+                              if pv.output_class(r) == pv.DATA and cli.is_noted_or_not_ours(r, [step])], [])
+            return real(root, files, was, noted, moved, *more)
+        with mock.patch.object(pv, "_changed_meanwhile", checked), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(pv.write_run_manifests(roots, before, "lmproc", step,
+                                                    lambda rel, _: cli.is_noted_or_not_ours(rel, [step])).failed, [])
+        return err.getvalue()
+
+    disturbed = CATALOGUE = frozenset(("catalog_files.csv", "catalog_series.csv"))         # what a test itself writes during a run
 
     def setUp(self):
         super().setUp()
@@ -116,6 +137,89 @@ class TestDamagedTables(tp.Case):
                         self.assertLess(len(pd.read_csv(os.path.join(self.wd, name), dtype=str)), keys[name])
                         self.assertEqual(self.run_of(step), [])
                         self.assertEqual(len(pd.read_csv(os.path.join(self.wd, name), dtype=str)), keys[name])
+
+    def test_files_that_another_step_made(self):
+        """Changed while `convert` goes on, which does not write them: the PNG, the figures, the tables and the reports were listed
+        as right from then on, and the next `render` took the changed value over."""
+        for step in ("convert", "render", "analyse", "report"):
+            self.assertEqual((self.run_of(step), self.said), ([], ""))
+        self.assertEqual((self.run_of("render"), self.run_of("report"), self.said), ([], [], ""))
+        listed = {}
+        for folder in (self.root, self.wd):
+            for f in pv._listed_as_files(folder):
+                rel = os.path.relpath(f, folder).replace(os.sep, "/")
+                if os.path.exists(f) and os.path.getsize(f) and pv.output_class(rel) == pv.DATA:
+                    listed[f] = rel
+        others = sorted(f for f, rel in listed.items() if rel.split("/")[-1] not in ("source_checks.csv", "content_hashes.csv"))
+        self.assertGreaterEqual({f.split(os.sep)[-2] for f in others}, {"tif", "meta", "png", "analysis", "analysis_ALL", "_pipeline",
+                                                                        "reports"})
+        others = [f for f in others if not os.path.basename(f).startswith("catalog_")]        # run_of writes these itself
+        real = cli.write_source_checks
+
+        def later(*a):
+            for f in others:
+                ts.flip(f)
+            return real(*a)
+        self.disturbed = self.CATALOGUE | {listed[f] for f in others}
+        with mock.patch.object(cli, "write_source_checks", later):
+            self.assertEqual(self.run_of("convert", match=r"b\.vsi"), [])
+        self.assertEqual(sorted(x.split("WARNING: ")[1].split(" was changed by something else while this run went on")[0]
+                                for x in self.said.splitlines()), others)
+        code, said = ts.verify(self.root)
+        self.assertEqual((code, said.count("  CHANGED ")), (1, len(others)), said)
+        self.disturbed = self.CATALOGUE
+        self.assertEqual([len(self.run_of(step)) for step in ("convert", "render", "analyse", "report")], [0, 4, 4, 0])
+        self.assertEqual(ts.verify(self.root), (0, mock.ANY))
+
+    def test_an_error_that_ends_render(self):
+        """The PNGs that it had made were in no note: they would be left out of the manifest as changed by something else."""
+        from lmproc.render import EarlierPngs
+        for step in ("convert", "render"):
+            self.run_of(step)
+        roots = [self.wd, self.root]
+        with contextlib.redirect_stdout(io.StringIO()):
+            pv.start_run(None)
+            before = pv.snapshot_roots(roots, "lmproc", "render")
+        with mock.patch.object(EarlierPngs, "set_aside", side_effect=RuntimeError("no")), self.assertRaisesRegex(RuntimeError, "no"):
+            self.steps(self.root, self.rows(self.root), ["render"])
+        self.assertEqual((self.manifests_of(roots, before, "render"), ts.verify(self.root)[0]), ("", 0))
+
+    def test_spectral_missing_of_an_archive_of_1_3_1(self):
+        """Its records do not hold these rows. When the table was set aside they were gone for good, with exit code 0."""
+        for step in ("convert", "analyse"):
+            self.run_of(step)
+        records = [os.path.join(d, f) for d, _, names in os.walk(self.root) for f in names
+                   if f.endswith("__analysis.json") and "_superseded" not in d]
+        for p in records:
+            with open(p, encoding="utf8") as fh:
+                rec = json.load(fh)
+            with open(p, "w", encoding="utf8") as fh:
+                json.dump({k: v for k, v in rec.items() if k not in ("index", "spectral_missing")}, fh)
+        shutil.rmtree(os.path.join(self.root, "_superseded"), True)           # as if they had been written so
+        for f in (self.root, self.wd):
+            os.remove(os.path.join(f, pv.MANIFEST_NAME))
+        pv.start_run(None)
+        pv.write_run_manifests([self.wd, self.root], {}, "lmproc", "analyse")
+        table = os.path.join(self.wd, "reports", "spectral_missing.csv")
+        columns = ["out_folder", "series", "source", "channel", "field", "reason"]
+
+        def rows():
+            t = pd.read_csv(table, dtype=str, keep_default_na=False)
+            return sorted(map(tuple, t[columns].to_numpy())) if len(t) else []
+        right = rows()
+        self.assertGreater(len(right), len(records))
+        self.assertEqual((self.run_of("analyse"), rows()), ([], right))
+        for opts in ({}, dict(match=r"b\.vsi")):
+            with self.subTest(opts):
+                with open(table, "ab") as fh:
+                    fh.write(b"\r\n")
+                self.assertEqual(len(self.run_of("analyse", **opts)), 1)
+                self.assertEqual(len(rows()) < len(right), bool(opts))
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual((self.run_of("analyse"), rows(), ts.verify(self.root)[0]), ([], right, 0))
+        for p in records:                                                     # and no series was analysed again
+            with open(p, encoding="utf8") as fh:
+                self.assertNotIn("index", json.load(fh))
 
     def test_a_table_that_no_manifest_lists_and_that_cannot_be_read(self):
         """An archive without manifests, or a table that a run of 1.3.1 left cut short in its first run."""
@@ -205,6 +309,22 @@ class TestTablesOfHashes(unittest.TestCase):
         usable, said = self.run_of("d")
         self.assertEqual((usable, len(said), ts.verify(self.wd)[0]), (True, 1, 0))
 
+    def test_rows_behind_the_listed_ones(self):
+        """A run was stopped after it had added a row and before it could note it, or 1.3.1 was stopped: every file was hashed again."""
+        self.run_of("a", "b")
+        listed = read(self.table)
+        for more in (b"c,1,1," + b"0" * 64 + b"\n", b"c,1"):
+            with open(self.table, "ab") as fh:
+                fh.write(more)
+            usable, said = self.run_of()
+            self.assertEqual((usable, len(said), read(self.table), ts.verify(self.wd)[0]), (True, 1, listed, 0))
+            self.assertRegex(said[0], "^content_hashes.csv: the rows behind those that the last run manifest lists are not used ")
+            self.assertEqual(read(said[0].split(" is now ")[1]), listed + more)
+        with open(self.table, "wb") as fh:                                    # a change in a listed row
+            fh.write(listed.replace(b"a,1", b"a,2") + more)
+        usable, said = self.run_of()
+        self.assertEqual((usable, os.path.exists(self.table), said[0].split(":")[0]), (True, False, "WARNING"))
+
     def test_catalog_goes_on_without_it(self):
         src = os.path.join(self.wd, "raw")
         os.makedirs(src)
@@ -221,8 +341,7 @@ class TestTablesOfHashes(unittest.TestCase):
     def test_it_was_set_aside_and_is_not_needed_any_more(self):
         """`improc verify` gave it as MISSING for good."""
         self.run_of("a", "b")
-        with open(self.table, "ab") as fh:
-            fh.write(b"c")
+        ts.flip(self.table)
         self.assertEqual(len(self.run_of()[1]), 1)
         self.assertEqual((os.path.exists(self.table), ts.verify(self.wd)[0]), (False, 0))
         self.run_of("d")
@@ -256,6 +375,12 @@ class TestARunThatIsDisturbed(ts.tj.JobsCase):
         self.assertEqual(main(Gone())[0], 130)
         with open(os.path.join(c["work_dir"], "run.log"), encoding="utf8") as fh:
             self.assertIn("run stopped (Ctrl+C", fh.read().splitlines()[-1])
+
+        with mock.patch.object(pv, "write_run_manifests", side_effect=KeyboardInterrupt):
+            self.assertEqual(main()[0], 130)
+        with open(os.path.join(c["work_dir"], "run.log"), encoding="utf8") as fh:
+            self.assertEqual([x.split("] ")[1].split(" (")[0] for x in fh.read().splitlines()[-2:]],
+                             ["run ended: every requested step ran", "run stopped"])
 
         image, real = os.path.join(root, ts.FOLDER, "tif", "a_01.ome.tif"), cli.write_source_checks
 

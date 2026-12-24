@@ -168,7 +168,7 @@ def main_apply(argv=None) -> int:
     changed = (before.fillna("") != ca.control_items.fillna(""))
     if changed.any():
         ca.loc[changed, "n_control"] = [len(s.split(";")) if isinstance(s, str) else 0 for s in ca.loc[changed, "control_items"]]
-    with _prov.written_whole(p) as tmp:
+    with _prov.written_whole(p, []) as tmp:
         ca.reset_index(drop=True).to_csv(tmp, index=False)
     print("duplicates made non-independent:", sorted(drop), "| control lists shortened:", int(changed.sum()), "| rows:", len(ca))
     return 0

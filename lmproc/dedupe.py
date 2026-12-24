@@ -220,11 +220,12 @@ def hash_rows(csv_path: str, key: tuple) -> dict:
 
 def check_hash_table(csv_path: str, log=print) -> bool:
     """Called once in a run, before it uses such a table. A row is taken for the hash of a file without reading the file, so
-    the rows have to be those that a run wrote. A table that is not as the last manifest lists it is moved to `_superseded/`,
-    and the files are hashed again (lmproc.tables). False: it could not be moved, and this run neither reads the table nor adds
-    a row to it, so that it does not become one that a run has listed."""
-    from .tables import set_aside_changed
+    the rows have to be those that a run wrote. Rows behind those that the last manifest lists are dropped. A table that is
+    changed in another way is moved to `_superseded/`, and the files are hashed again (lmproc.tables). False: it could not be
+    moved, and this run neither reads the table nor adds a row to it, so that it does not become one that a run has listed."""
+    from .tables import drop_unlisted_rows, set_aside_changed
     folder, name = os.path.split(csv_path)
+    drop_unlisted_rows(name, folder, log)
     return not set_aside_changed([name], folder, log, "Files are hashed again", readable=False) or not os.path.exists(csv_path)
 
 

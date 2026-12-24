@@ -153,10 +153,14 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
   file number are those it had when it was hashed; every other file is hashed when the manifest is written. When a file then
   has other bytes than the run noted for it (after 1.3.1; `_unfinished/`, above), something else changed or damaged it in
   between. It is listed as the run had made it, so it is CHANGED for `improc verify`, and a line `WARNING: ... was changed by
-  something else after this run had finished it` on the console says so. A file with data of an earlier run in `tif/`,
-  `meta/` or `analysis/` that something else changed while an LmProc run went on is not listed by that run, and stays CHANGED
-  too (`... while this run went on`). Any other file that the run did not note and that changed while it went on is listed as
-  it is at the end: a file that somebody saved into the folder in that time, for example. The
+  something else after this run had finished it` on the console says so; one that is gone is MISSING (`was deleted by something
+  else`). A file with data of an earlier run that something else changed while a run of `lmproc` or `lmproc.qc` went on is
+  not listed by that run, and stays CHANGED too (`... while this run went on`), when the run does not write it, or notes it
+  or moves it aside whenever it does. For `lmproc` these are the files in `tif/`, `meta/`, `png/`, `analysis/` and the folder of
+  the combined PDFs, the tables in `work_dir`, and those in `reports/`; for `lmproc.qc` the files that the step never listed.
+  Any other file that changed while a run went on is listed as it is at the end: the tables of `report` in a run with this
+  step, most tables of a step of `lmproc.qc` in a run of the same step, every output of SEmProc and vEmProc, and a file that
+  no manifest listed before, for example one that somebody saved into the folder in that time. The
   manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see
   "Checking a folder") or, in Python, `improc.provenance.verify_manifest(path)`, which returns the list of missing
   files and of changed files of class `data`. A manifest that a later run moved to `_superseded/`, checked in

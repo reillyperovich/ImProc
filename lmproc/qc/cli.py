@@ -127,19 +127,22 @@ def main(argv=None) -> int:
     roots, config = run_folders(step, step_argv)
     _prov.start_run(config)
     before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
+
+    def write_manifests():                                 # a file that only other steps have listed is not one of this step
+        return _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}", lambda _rel, steps: f"qc.{step}" not in steps)
     try:
         rc = func(step_argv)
     except ConfigError as e:
         print(f"configuration error: {e}", file=sys.stderr)
         rc = 2
     except (Exception, SystemExit):     # the step stopped: list what it wrote before stopping, then stop as before
-        _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
+        write_manifests()
         raise
     else:
         if rc is None:                  # never turn a missing exit code into success
             print(f"step '{step}' returned no exit code; treated as a failure (exit code 1)", file=sys.stderr)
             rc = 1
-    manifests = _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
+    manifests = write_manifests()
     for line in manifests.lines():
         print(line, flush=True)
     if manifests.failed and int(rc) == 0:    # a run without its manifest is not a complete run
