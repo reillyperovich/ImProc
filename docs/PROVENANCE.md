@@ -95,7 +95,7 @@ linked to its run through its SHA-256, which the manifest lists.
 
 Written once per command-line run, at the end of the run, in each output folder of the run. It lists every
 file the run **created or changed** in that folder (found by comparing the folder before and after the
-run), and the files of an earlier run that no manifest lists (`from_earlier_runs`, below), with:
+run), and finished files of an earlier run that no manifest lists (`from_earlier_runs`, below), with:
 
 ```json
 {
@@ -125,26 +125,24 @@ run), and the files of an earlier run that no manifest lists (`from_earlier_runs
   new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
-* `from_earlier_runs` (after 1.3.1) names those of the `files` that this run did not make. A run that is stopped (Ctrl+C, a
-  power cut, a process that is ended from outside) writes no manifest, and the next run takes the series that it had
-  finished as done. That next run lists the files of such a series that no manifest lists: of LmProc `convert` the OME-TIFF
-  and the files in `meta/`, of `analyse` the record with its figures and tables, and the combined PDF; also
-  `source_hashes.csv` and `content_hashes.csv`, and of `lmproc.qc` the caches and documents that a step takes as done. The
-  OME-TIFF has been compared with the SHA-256 in its record then. The others are listed as they are, so a change that was
-  made before is not seen. The record and the run block of the manifest are those of the run that lists the files; what an
-  image file itself holds names the run that made it.
-* A file that a manifest lists with another SHA-256 is either changed, or a stopped run replaced it. It is in
-  `from_earlier_runs` only when all of this holds for the record of its series, which a run writes last, and for the file:
-  1. the listed version lies in the `_superseded/` folder beside the file, with its size and SHA-256;
-  2. it was moved there after the run that listed it, by the time in its name, and by no run that has a manifest
-     (`moved_aside`);
-  3. the record is newer than the manifest that lists the file;
-  4. the file is not newer than the record.
-
-  For an OME-TIFF only the record is asked, because it holds the SHA-256 of the OME-TIFF. `source_hashes.csv` and `content_hashes.csv`, to which a run only adds rows, have to begin with the
-  listed version instead. In every other case the file stays CHANGED (see "Checking a folder"), also when it is right, for
-  example when the archive was copied and lost its file times, or when the clock was set back. For a file of a series, a run of
-  the step with `--force`, to its end, makes it again and lists it.
+* `stopped` (after 1.3.1) is `true` in the manifest of a run that was stopped (Ctrl+C, a power cut, a process that is ended
+  from outside), and is not there otherwise. Such a run does not come to the point where it writes its manifest. So `lmproc`
+  and `lmproc.qc` note each series, table or cache when it is finished: its files with their size and SHA-256, in the
+  folder `_unfinished/` of the output folder. The run deletes these notes when it has written its manifest. A run that
+  finds notes of another one, there or in a folder below, first writes the manifest of that run from them, and says so:
+  `(of a run that was stopped: the 12 file(s) that it had finished)`. It has the record and the run block of the stopped run,
+  and the files as that run had finished them. So a file that was changed after that is CHANGED for `improc verify`.
+* `from_earlier_runs` (after 1.3.1) names those of the `files` that this run did not make: it takes them as done, and no
+  manifest lists them, because the run that made them was one of 1.3.1 or earlier that was stopped. These are of
+  LmProc `convert` the OME-TIFF and the files in `meta/`, of `analyse` the record with its figures and tables, and the
+  combined PDF; also `source_hashes.csv` and `content_hashes.csv`, and of `lmproc.qc` the caches and documents that a step
+  takes as done. The OME-TIFF has been compared with the SHA-256 in its record then. The others are listed as they are, so a
+  change that was made before is not seen. The record and the run block of the manifest are those of the run that lists
+  the files; what an image file itself holds names the run that made it.
+* A file that any manifest lists, in this folder, below it or above it, never comes into `from_earlier_runs`, whatever its
+  SHA-256 is now, and nothing does when one of these manifests cannot be read. So a file that was changed after a manifest
+  listed it stays CHANGED (see "Checking a folder"). That is also so for a right file that a run of 1.3.1 or earlier had made
+  again and that was stopped: the step has to run with `--force`, to its end.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
@@ -163,7 +161,7 @@ run), and the files of an earlier run that no manifest lists (`from_earlier_runs
 * `embedded` says whether the record was also embedded in the file, or why not (`null`: not an embeddable
   format, or written by another process).
 * Files unchanged by the run (for example series skipped because already converted, unless no manifest lists them),
-  previous versions moved to `_superseded/`, and `_staging/` folders are not listed. `python -m improc verify <folder>` still checks
+  previous versions moved to `_superseded/`, and the folders `_staging/` and `_unfinished/` are not listed. `python -m improc verify <folder>` still checks
   the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
 * A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
 
@@ -249,10 +247,11 @@ against the newest manifest that lists it:
   SHA-256 of its manifest.
 * A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
   again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
-  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
+  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped lists none, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
-  move. What a stopped run had written again is CHANGED until that next run, which lists it as it is
-  (`from_earlier_runs`, on the conditions given there). The OME-TIFF and the record of a series are always looked for.
+  move. What a stopped run had made again is CHANGED until the next run in that folder begins, which writes the manifest of
+  the stopped one (`stopped`, above). A line `NOTE` says so when there are notes of a run below the folder: it was stopped,
+  or it goes on. The OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
@@ -299,7 +298,7 @@ verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record
 Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (after 1.3.1), before the
 last line, and names the first three. They were made by a run that was stopped or by a tool that writes no manifest
 (`crosscheck_lif --out`, for example), or somebody put them there, like the input tables in a folder of `lmproc.qc`. This
-does not change the exit code. Files in `_superseded/` and `_staging/`, temporary files (`.<random>.tmp`) and the files that
+does not change the exit code. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
 Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
 
 ```
@@ -483,7 +482,8 @@ well as under the name given above.
   `run` block, with `identical_bytes`. Each file entry of the manifest gains `class`, and the manifest gains
   `classes`. The readers (`read_png`, `read_tiff`, `read_pdf`, `verify`) read schemas 1 and 2, with or without
   the run keys.
-* After 1.3.1, the manifest has two more lists, `moved_aside` and `from_earlier_runs`. The name of the schema stays
-  `improc-manifest/2`: no field that was there has changed, and a manifest without the two lists is read as before.
+* After 1.3.1, the manifest has two more lists, `moved_aside` and `from_earlier_runs`, and `stopped` in that of a run that was
+  stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
+  them is read as before.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

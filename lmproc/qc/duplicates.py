@@ -124,6 +124,7 @@ def main_apply(argv=None) -> int:
     if not os.path.exists(bak):
         with _prov.written_whole(bak) as tmp:
             shutil.copyfile(p, tmp)
+        _prov.note_finished([bak])
     # table 04 is made from the copy: from one that lacks rows (up to 1.3.1 a step that was stopped could leave it cut short, or
     # table 04 was made again since) those rows of table 04 would be lost. A table 04 that is itself cut short has fewer rows.
     rows, whole = rows_of(bak); n = rows_of(p)[0]
@@ -133,7 +134,7 @@ def main_apply(argv=None) -> int:
               "earlier run was stopped, or table 04 was made again since. If table 04 is complete, delete the copy and run "
               "dup-apply again.", file=sys.stderr)
         return 1
-    _prov.note_kept(bak)                              # made once: the run that made it can have been stopped
+    _prov.note_kept(bak)
     ca = pd.read_csv(bak, low_memory=False, dtype=ID_DTYPES)
     ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
     dup = ds[ds.action.astype(str).str.startswith("duplicate")]; drop = set(dup.item_id); ca = ca.set_index("item_id", drop=False)

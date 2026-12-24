@@ -81,6 +81,7 @@ import numpy as np
 
 from . import __version__
 from . import verify as V
+from .bf import ends_after_ctrl_c
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -486,6 +487,7 @@ def write_outputs(rec: dict, out: str) -> list:
     return [jp, cp]
 
 
+@ends_after_ctrl_c()
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="lmproc verify", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

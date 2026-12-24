@@ -262,7 +262,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         ok = row["combined_pages"] == total + 1
         row.update(status="up-to-date" if ok else "page-mismatch",
                    detail=left_out if ok else f"combined has {row['combined_pages']} pages, expected {total + 1}")
-        if ok:                                   # the run that made it can have been stopped before its manifest
+        if ok:
             _prov.note_kept(out)
         return row
     # table of contents: page numbers in the combined file (cover = 1)
@@ -308,6 +308,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
             move_aside(out)                          # never overwrite
         os.replace(tmp_out, out)
         _prov.embed_pdf(out, "lmproc", "analyse.combine")   # incremental update, pages untouched
+        _prov.note_finished([out])
     except Exception as e:
         row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:300])
         for p in (tmp_out,):

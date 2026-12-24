@@ -84,6 +84,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
+from .bf import ends_after_ctrl_c
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
@@ -223,6 +224,7 @@ def archive_previous_tables(wd: str) -> None:
                 shutil.copy2(lp(p), lp(os.path.join(dst, sub, name)))        # copy: later steps still read it
 
 
+@ends_after_ctrl_c()
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] == "verify":              # the step `verify` takes files, not a run configuration
@@ -268,7 +270,7 @@ def main(argv=None):
     # provenance: one improc_manifest.json per output root, listing the files this run created or changed
     prov_roots = [wd, cfg.get("output_root"), (cfg.get("analysis") or {}).get("output_root")]
     _prov.start_run(a.config)
-    prov_before = _prov.snapshot_roots(prov_roots)
+    prov_before = _prov.snapshot_roots(prov_roots, "lmproc", ",".join(steps))
     try:                                          # both folders exist before any step starts: `catalog` writes
         os.makedirs(wd, exist_ok=True)            # sessions.csv into config_dir only after all files are probed
         os.makedirs(cfg["config_dir"], exist_ok=True)
@@ -322,7 +324,7 @@ def main(argv=None):
             failed = run_steps(a, cfg, wd, steps, versions, log) or {}
         finally:
             stop_if_jvm_gone()                    # an error for this reason is no error of the run
-    except KeyboardInterrupt:                     # Java often ends the process before this line is reached
+    except KeyboardInterrupt:                     # not reached when Java is busy for longer (ends_after_ctrl_c)
         return stopped()
     except OutputPathTooLong as e:                # a planned stop of the catalogue: the message says what to do
         log(f"catalog stopped: {e}")
@@ -675,12 +677,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts
+        from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
-        hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
-            columns=["path", "bytes", "mtime", "sha256"])
-        hcache = {(r.path, int(r.bytes), float(r.mtime)): r.sha256 for r in hashes.itertuples()}
+        check_hash_table(hpath, log)
+        hcache = read_hash_rows(hpath, ("mtime", float))
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
@@ -709,7 +711,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     return                        # two workers hashed the same file: one row, as with one job
                 hash_rows[k] = row["sha256"]
                 hcache[k] = row["sha256"]
-                pd.DataFrame([row]).to_csv(hpath, mode="a", header=not os.path.exists(hpath), index=False)
+                add_hash_row(hpath, row)
             elif kind in ("ok", "retried"):
                 counts[kind] += 1
             else:
@@ -744,7 +746,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
         if os.path.exists(hpath):                 # it gets a row only for a file that no earlier run hashed
-            _prov.note_kept(hpath, grows=True)
+            _prov.note_kept(hpath)
         left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
         if left:
             log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "

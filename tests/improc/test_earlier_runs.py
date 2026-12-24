@@ -1,33 +1,36 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-tests/improc/test_earlier_runs.py -- finished outputs of a run that was stopped (KNOWN_ISSUES 75; improc.provenance.note_kept).
+tests/improc/test_earlier_runs.py -- finished outputs of a run that was stopped (KNOWN_ISSUES 75; improc.provenance).
 
-A run writes its manifest at its end, so one that was stopped (Ctrl+C, a crash, a power cut) lists nothing. The next run takes
-its finished outputs as done: up to 1.3.1 no manifest ever listed them, and `improc verify` never checked them.
+A run writes its manifest at its end, so one that was stopped (Ctrl+C, a power cut) wrote none. The next run takes its finished
+outputs as done: up to 1.3.1 no manifest ever listed them, and `improc verify` never checked them.
 
 Covered (offline, synthetic files written by the tests; standard library + numpy)
-    * the next run lists such files as they are, and names them under "from_earlier_runs", also when it wrote nothing itself;
-      the run after it does not list them again; a list of files and a function that gives it;
-    * what a manifest lists already is left alone; a file that differs from its entry is listed only when it is shown that a
-      run WITHOUT a manifest replaced it: one that was changed in another way stays CHANGED, whatever complete runs left in
-      `_superseded/`, also in archives of 1.3.1, in copied ones, and after a clock was set back;
+    * a run notes each finished file with its SHA-256 (note_finished). When it was stopped, the next run in that folder writes
+      the manifest of the stopped one from the notes: what changed after it had finished a file is found, before the next run
+      and after it. Notes that were cut off, that cannot be written, of several processes, of several output folders, of a
+      run that goes on; a run that ends leaves none;
+    * a run of 1.3.1 or earlier left no notes: the next run lists what it takes as done as it is (note_kept) and names it under
+      "from_earlier_runs", but only files that no manifest lists: a file that a manifest lists with other bytes stays CHANGED,
+      also when a manifest cannot be read, lies in a folder above or below, or a run with --force was stopped;
     * output folders inside each other, a folder under another spelling or behind a link, a file outside every output folder,
       gone, or not readable;
     * a worker process hands over what it took as done, for its own run only;
-    * `improc verify` says how many files no manifest lists, with its exit code unchanged; not counted: `_superseded/`,
-      `_staging/`, manifests, temporary files and the files that Windows and macOS put into a folder;
+    * `improc verify` says how many files no manifest lists, and that a run was stopped, with its exit code unchanged; not
+      counted: `_superseded/`, `_staging/`, `_unfinished/`, manifests, temporary files and the files that Windows and macOS put
+      into a folder;
     * savez leaves no file that was cut short.
 How to run (repository root; either environment)
     python -m unittest discover -s tests/improc -t . -v
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
-import datetime as dt
 import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -66,12 +69,15 @@ class Case(unittest.TestCase):
             (folder / rel).parent.mkdir(parents=True, exist_ok=True)
             (folder / rel).write_bytes(data)
 
-    def run_of(self, files: dict | None = None, kept=(), stop=False, roots=None):
-        """A run that writes `files`, and takes `kept` ((last, files), relative) as done; `stop`: it ends without a manifest."""
+    def run_of(self, files: dict | None = None, kept=(), stop=False, roots=None, notes=False):
+        """A run that writes `files`, and takes `kept` ((last, files), relative) as done; `stop`: it ends without a manifest.
+        notes: it notes the files, which runs of 1.3.1 and earlier did not."""
         roots = roots or [self.out]
         pv.start_run(None)
-        before = pv.snapshot_roots(roots)
+        with contextlib.redirect_stdout(io.StringIO()) as self.said:
+            before = pv.snapshot_roots(roots, *(["lmproc", "convert"] if notes else []))
         self.write(self.out, files or {})
+        pv.note_finished([self.out / f for f in files or {}])
         for last, others in kept:
             pv.note_kept(self.out / last, [self.out / f for f in others])
         if stop:
@@ -88,6 +94,230 @@ class Case(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             return icli.main(["verify", str(target or self.out)]), out.getvalue()
+
+
+class TestNotes(Case):
+    """A run notes what it finished. The next one writes the manifest of the run that was stopped from these notes."""
+    FILES = {IMAGE: b"image", RECORD: b"record"}
+
+    def notes(self, folder=None):
+        return sorted(((folder or self.out) / pv.NOTES_DIR).glob("*"))
+
+    def damage(self, rel):
+        """One byte, with the time of the file as it was."""
+        p = self.out / rel
+        at, data = os.stat(p), p.read_bytes()
+        p.write_bytes(data[:-1] + b"?")
+        os.utime(p, ns=(at.st_atime_ns, at.st_mtime_ns))
+
+    def changed(self):
+        code, said = self.verify()
+        return code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith(("  CHANGED", "  MISSING")))
+
+    def test_the_next_run_writes_its_manifest(self):
+        self.run_of(self.FILES, stop=True, notes=True)
+        stopped = pv.current_run()
+        self.assertEqual(self.run_of(), [])                                   # it has nothing to list itself
+        doc = self.doc(self.out)
+        self.assertEqual((doc["stopped"], doc["run"]["run_id"], doc["run"]["created_utc"], doc["record"]["step"]),
+                         (True, stopped["run_id"], stopped["created_utc"], "convert"))
+        self.assertEqual({e["path"]: (e["size"], e["sha256"], e["class"]) for e in doc["files"]},
+                         {f: (len(d), hashlib.sha256(d).hexdigest(), pv.output_class(f)) for f, d in self.FILES.items()})
+        self.assertEqual((doc["n_files"], doc["from_earlier_runs"], doc["moved_aside"]), (2, [], []))
+        self.assertEqual(self.said.getvalue(), f"provenance manifest: {self.out / pv.MANIFEST_NAME} (of a run that was stopped: the 2 "
+                                               "file(s) that it had finished)\n")
+        self.assertFalse((self.out / pv.NOTES_DIR).exists())
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_what_changed_since_is_found(self):
+        """Before the next run, or after it, or both; also in files that an earlier manifest lists."""
+        for first in (False, True):
+            for when in ("before", "after", "both"):
+                with self.subTest(when, an_earlier_manifest=first):
+                    self.setUp()
+                    if first:
+                        self.run_of({IMAGE: b"image 1", RECORD: b"record"}, notes=True)
+                    self.run_of(self.FILES, stop=True, notes=True)
+                    if when != "after":
+                        self.damage(IMAGE)
+                    self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
+                    self.assertEqual(self.changed(), (0, []) if when == "after" else (1, [IMAGE]))
+                    if when != "before":
+                        self.damage(RECORD if when == "both" else IMAGE)
+                    for _ in range(2):
+                        self.assertEqual(self.changed(), (1, [IMAGE]))        # the record is a run-record: named, not counted
+                        self.assertEqual(self.run_of(kept=[(RECORD, [IMAGE])], notes=True), [])
+
+    def test_a_stopped_run_that_made_files_again(self):
+        """verify gave them as CHANGED until --force had run to its end (KNOWN_ISSUES 68)."""
+        self.run_of({**self.FILES, "t.csv": b"t"}, notes=True)
+        self.assertNotIn("NOTE", self.verify()[1])
+        self.run_of({IMAGE: b"image 2"}, stop=True, notes=True)
+        code, said = self.verify()
+        self.assertEqual((code, "NOTE: a run in " in said, said.splitlines()[-1][:7]), (1, True, "verify:"), said)
+        self.run_of({IMAGE: b"image 3"}, stop=True, notes=True)               # and once more
+        self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
+        code, said = self.verify()
+        self.assertEqual((code, "NOTE" in said, "3 files" in said.splitlines()[-1]), (0, False, True), said)
+
+    def test_the_run_that_ends_deletes_them(self):
+        for kept in ((), [(RECORD, [IMAGE])]):
+            self.run_of({} if kept else self.FILES, kept, notes=True)
+            self.assertFalse((self.out / pv.NOTES_DIR).exists())
+        self.assertNotIn("stopped", self.doc(self.out))
+
+    def test_no_manifest_could_be_written(self):
+        """The notes stay, and the next run writes it."""
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out], "lmproc", "convert")
+        self.write(self.out, self.FILES)
+        pv.note_finished([self.out / f for f in self.FILES])
+        with mock.patch.object(pv, "_atomic_write", side_effect=PermissionError("no")), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(len(pv.write_run_manifests([self.out], before, "lmproc", "convert").failed), 1)
+        self.assertEqual(len(self.notes()), 1)
+        self.run_of(notes=True)
+        self.assertEqual((self.doc(self.out)["n_files"], self.verify()[0]), (2, 0))
+
+    def test_a_run_that_was_ended_after_its_manifest(self):
+        """Its notes were not deleted yet. They are older than what it wrote at its end."""
+        with mock.patch.object(pv, "_delete_notes"):
+            self.run_of({"t.csv": b"1"}, notes=True)
+        first = (self.out / pv.MANIFEST_NAME).read_bytes()
+        self.assertEqual(self.run_of(notes=True), [])
+        self.assertEqual(((self.out / pv.MANIFEST_NAME).read_bytes(), self.notes()), (first, []))
+        with mock.patch.object(pv, "_delete_notes"):                          # another program held them, twice
+            self.run_of({"t.csv": b"2"}, notes=True)
+            self.run_of({"u.csv": b"3"}, notes=True)
+        self.assertEqual(len(self.notes()), 2)
+        self.assertEqual((self.run_of(notes=True), self.notes(), self.verify()[0]), ([], [], 0))
+
+    def test_a_run_of_an_earlier_version_after_the_stopped_one(self):
+        """It does not look for notes. What it made again, its own manifest lists."""
+        with mock.patch.object(pv, "_utc_now", side_effect=[f"2030-01-01T00:00:0{n}+00:00" for n in range(9)]):
+            self.run_of({IMAGE: b"image", RECORD: b"record", "t.csv": b"t"}, stop=True, notes=True)
+            with mock.patch.object(pv, "list_stopped_runs", return_value=[]):
+                self.run_of({IMAGE: b"image 2", RECORD: b"record 2"})
+            self.assertEqual(self.verify()[0], 0)
+            self.assertEqual(self.run_of(notes=True), [])
+        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.doc(self.out)["stopped"]), (["t.csv"], True))
+        self.assertEqual((self.verify()[0], "NOT CHECKED" in self.verify()[1]), (0, False))
+
+    def test_a_manifest_of_a_stopped_run_that_was_not_written(self):
+        self.run_of(self.FILES, stop=True, notes=True)
+        pv.start_run(None)
+        with mock.patch.object(pv, "_atomic_write", side_effect=PermissionError("no")), self.assertLogs(pv.log, "WARNING"), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            pv.snapshot_roots([self.out])
+        self.assertIn("the finished files of a run that was stopped are not listed in", err.getvalue())
+        self.assertEqual(len(self.notes()), 1)
+
+    def test_notes_that_were_cut_off_or_changed(self):
+        self.run_of({"a": b"a"}, stop=True, notes=True)
+        f, = self.notes()
+        whole, good = f.read_bytes(), '{"files": [{"path": "b", "size": 1, "sha256": "%s"}]}' % hashlib.sha256(b"b").hexdigest()
+        self.write(self.out, {"b": b"b"})
+        for more, names in ((b"\n" + good.encode(), ["a", "b"]), (b'\n{"files": [{"pa\n' + good.encode(), ["a", "b"]),
+                            (b"\n" + good.encode()[:-1], ["a"]), (b"\n\xff\n[]\n3\n{}", ["a"]),
+                            *((b"\n" + good.replace('"b"', json.dumps(p)).encode(), ["a"])
+                              for p in ("../b", "/b", "x/../../b", "C:b", "C:" + "/b", "..", None, 3))):
+            with self.subTest(more):
+                f.parent.mkdir(exist_ok=True)
+                f.write_bytes(whole + more)
+                (self.out / pv.MANIFEST_NAME).unlink(missing_ok=True)
+                self.run_of()
+                self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], names)
+        (self.out / pv.MANIFEST_NAME).unlink()
+        f.parent.mkdir()
+        f.write_bytes(good.encode())                                          # no head: nothing says which run it was
+        self.run_of()
+        self.assertFalse((self.out / pv.MANIFEST_NAME).exists())
+
+    def test_notes_that_cannot_be_written(self):
+        """The run goes on, and its own manifest is as ever."""
+        (self.out / pv.NOTES_DIR).write_bytes(b"a file with this name")
+        with self.assertLogs(pv.log, "WARNING") as said:
+            self.run_of(self.FILES, notes=True)
+        self.assertIn("what is finished could not be noted", said.output[0])
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_several_processes(self):
+        """Each has a file of its own; a worker gets the folders and the run from the environment."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom improc import provenance as pv\n"
+                "open(sys.argv[2], 'wb').write(b'w'); pv.note_finished([sys.argv[2]])")
+        self.run_of({"a": b"a"}, stop=True, notes=True)
+        for name in "bc":
+            subprocess.run([sys.executable, "-c", code, str(ROOT), str(self.out / name)], check=True)
+        self.assertEqual(len(self.notes()), 3)
+        self.run_of()
+        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.verify()[0]), (["a", "b", "c"], 0))
+        pv.start_run(None)
+        self.assertNotIn(pv.ENV_RUN_NOTES, os.environ)                        # only the command that has output folders sets it
+        pv.note_finished([self.out / "a"])
+        self.assertEqual(self.notes(), [])
+
+    def test_a_file_that_is_noted_twice(self):
+        """The later entry counts, or the one that fits the file when two processes noted it."""
+        self.run_of({"a": b"1"}, stop=True, notes=True)
+        self.write(self.out, {"a": b"2"})
+        pv.note_finished([self.out / "a"])
+        one, = self.notes()
+        head, *lines = one.read_text().split("\n")[1:]
+        self.assertEqual(len(lines), 2)
+        for k, order in enumerate((lines, lines[::-1])):
+            (self.out / pv.NOTES_DIR).mkdir(exist_ok=True)
+            for n, line in enumerate(order):
+                (self.out / pv.NOTES_DIR / f"{one.name[:8]}_{k}{n}.jsonl").write_text(head + "\n" + line)
+            self.run_of()
+            self.assertEqual(self.changed(), (0, []))
+            self.assertEqual(self.notes(), [])
+
+    def test_a_run_that_goes_on(self):
+        """Another run that begins in the same folder takes it for a stopped one. Nothing is lost."""
+        pv.start_run(None)
+        first = pv.current_run()
+        before = pv.snapshot_roots([self.out], "lmproc", "convert")
+        env = {k: os.environ[k] for k in (pv.ENV_RUN_ID, pv.ENV_RUN_CREATED, pv.ENV_RUN_CONFIG, pv.ENV_RUN_NOTES)}
+        self.write(self.out, {"a": b"a"})
+        pv.note_finished([self.out / "a"])
+        self.run_of({"t.csv": b"t"}, notes=True)
+        with mock.patch.object(pv, "_run", first), mock.patch.dict(os.environ, env):
+            self.write(self.out, {"b": b"b"})
+            pv.note_finished([self.out / "b"])
+            self.assertEqual(len(self.notes()), 1)
+            pv.write_run_manifests([self.out], before, "lmproc", "convert")
+        self.assertEqual((sorted(e["path"] for e in self.doc(self.out)["files"]), self.verify()[0]), (["a", "b", "t.csv"], 0))
+        self.assertEqual(self.notes(), [])
+
+    def test_an_output_folder_inside_another(self):
+        """A file is noted in the innermost one, as in the manifests. A run in the outer folder writes both; one in the inner
+        folder leaves the notes above it, and takes nothing for a file that is in no manifest because of them."""
+        inner = self.out / "s"
+        roots = [self.out, inner]
+        self.run_of({"t.csv": b"t", IMAGE: b"image", RECORD: b"record"}, stop=True, notes=True, roots=roots)
+        self.run_of()
+        self.assertEqual([[e["path"] for e in self.doc(f)["files"]] for f in roots], [["t.csv"], [RECORD[2:], IMAGE[2:]]])
+        self.assertEqual(self.verify()[0], 0)
+        self.run_of({IMAGE: b"image 2"}, stop=True, notes=True)
+        self.damage(IMAGE)
+        self.assertEqual(self.run_of(kept=[(IMAGE, [])], roots=[inner], notes=True), [])
+        self.assertEqual((self.notes() != [], self.changed()), (True, (1, [IMAGE[2:]])))
+        self.run_of()
+        self.assertEqual(self.changed(), (1, [IMAGE, IMAGE[2:]]))             # listed in both folders by now
+
+    def test_another_spelling_and_a_link_inside(self):
+        """No run lists what lies behind a link to a folder, so it is not noted either."""
+        (self.dir / "elsewhere").mkdir()
+        try:
+            (self.dir / "link").symlink_to(self.out, target_is_directory=True)
+            (self.out / "z").symlink_to(self.dir / "elsewhere", target_is_directory=True)
+        except OSError as err:
+            self.skipTest(f"no links here: {err}")
+        self.run_of({"s/a": b"a", "z/b": b"b"}, stop=True)
+        pv.start_run(None)
+        pv.snapshot_roots([self.out], "lmproc", "convert")
+        pv.note_finished([self.dir / "link" / "s" / "a", self.out / "z" / "b", self.dir / "elsewhere" / "b", self.out / "none"])
+        self.run_of()
+        self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["s/a"])
 
 
 class TestTheNextRunListsThem(Case):
@@ -158,7 +388,7 @@ class TestTheNextRunListsThem(Case):
             with self.assertLogs(pv.log, "WARNING") as said:
                 got = pv.write_run_manifests([self.out], before, "lmproc", "analyse")
             self.assertEqual((len(got), got.failed), (1, []))
-            self.assertIn("x.conversion.json and its files are not listed for an earlier run", said.output[0])
+            self.assertRegex(said.output[0], "the files of .*x.conversion.json are not listed for an earlier run")
             self.assertEqual([e["path"] for e in self.doc(self.out)["files"]], ["t.csv"])
         self.assertIn("NOT CHECKED: 2 file(s)", self.verify()[1])
 
@@ -168,197 +398,142 @@ class TestTheNextRunListsThem(Case):
 
 
 class TestAFileThatAManifestListsOtherwise(Case):
-    """Runs as LmProc makes them: each moves what it replaces to `_superseded/` first and writes the record last. They began
-    at the hour given; the table and the record have the same bytes in every run, as those of `analyse`."""
-    TABLE = "s/tif/x.csv"
-    ALL = [IMAGE, TABLE]
+    """Runs that leave no notes, as those of 1.3.1. What a manifest lists with other bytes stays CHANGED, whoever wrote it: a run
+    that was stopped cannot be told from damage."""
+    KEPT = [(RECORD, [IMAGE, "t.csv"])]
 
-    def lm(self, hour, image=None, stop=False, by_1_3_1=False, record=b"record", proven=()):
-        """A run at `hour`. image: it makes the series with that image; None: it takes the series as done."""
-        began = dt.datetime(2030, 1, 1, hour, tzinfo=dt.timezone.utc)
+    def damage(self, rel="t.csv", later=0):
+        p = self.out / rel
+        at = os.stat(p).st_mtime_ns + int(later * 1e9)
+        p.write_bytes(p.read_bytes()[:-1] + b"?")
+        os.utime(p, ns=(at, at))
 
-        def dated(path, seconds):
-            os.utime(path, (began.timestamp() + seconds,) * 2)
-        with mock.patch.object(pv, "_utc_now", return_value=began.isoformat(timespec="seconds")):
-            pv.start_run(None)
+    def stays_changed(self, *files, roots=None, times=3):
+        for _ in range(times):
+            code, said = self.verify()
+            self.assertEqual((code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith("  CHANGED"))),
+                             (1, sorted(files)), said)
+            self.run_of(kept=self.KEPT, roots=roots)
+
+    def lm(self, image, stop=False):
+        """A run that makes the series again, as LmProc does: what it replaces is moved to `_superseded/` first."""
+        pv.start_run(None)
         before = pv.snapshot_roots([self.out])
-        for k, (rel, data) in enumerate({IMAGE: image, self.TABLE: b"table", RECORD: record}.items() if image else ()):
+        for rel, data in ((IMAGE, image), ("t.csv", b"table"), (RECORD, b"record")):
             p = self.out / rel
             if p.exists():
-                to = p.parent / "_superseded" / f"{began + dt.timedelta(seconds=5):%Y%m%dT%H%M%SZ}__{p.name}"
+                to = p.parent / "_superseded" / f"20300101T0000{len(list(self.out.rglob('*'))):02d}Z__{p.name}"
                 to.parent.mkdir(exist_ok=True)
                 p.rename(to)
                 pv.note_moved(p, to)
             self.write(self.out, {rel: data})
-            dated(p, 10 + k)
-        if stop:
-            return None
-        if not image:
-            pv.note_kept(self.out / RECORD, [self.out / f for f in self.ALL], proven=[self.out / f for f in proven])
-        got = pv.write_run_manifests([self.out], before, "lmproc", "analyse")
-        self.assertEqual(got.failed, [])
-        for m in got:
-            if by_1_3_1:                                                      # it did not say what its run had moved
-                doc = json.loads(m.read_text(encoding="utf-8"))
-                m.write_text(json.dumps({k: v for k, v in doc.items() if k not in ("moved_aside", "from_earlier_runs")}))
-            dated(m, 60)
-        return got
-
-    def damage(self, *files, hour=20):
-        for rel in files:
-            p = self.out / rel
-            p.write_bytes(p.read_bytes()[:-1] + b"?")
-            at = dt.datetime(2030, 1, 1, hour, tzinfo=dt.timezone.utc).timestamp()
-            os.utime(p, (at, at))
-
-    def stays_changed(self, *files, hour=21):
-        """The next runs list nothing new, and `improc verify` names exactly these files before and after them."""
-        for k in range(3):
-            code, said = self.verify()
-            self.assertEqual((code, sorted(x.split()[-1] for x in said.splitlines() if x.startswith("  CHANGED"))),
-                             (1, sorted(files)), said)
-            self.assertEqual(self.lm(hour + k), [])
+        if not stop:
+            self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "convert").failed, [])
 
     def test_a_stopped_run_replaced_it(self):
-        """The bytes of the record are the same again, and those of the image are not."""
-        for by_1_3_1 in (False, True):
-            with self.subTest(by_1_3_1=by_1_3_1):
+        self.lm(b"image 1")
+        self.lm(b"image 2", stop=True)
+        self.stays_changed(IMAGE)
+        self.lm(b"image 3")
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_damage(self):
+        """After one or two complete runs, or after a stopped one; with the time of the file as it was, or a later one."""
+        for runs in ([b"1"], [b"1", b"2"], [b"1", b"1"], [b"1", None], [b"1", None, b"1"]):
+            for later in (0, 60, 4e8):
+                with self.subTest(runs=runs, later=later):
+                    self.setUp()
+                    for image in runs:
+                        self.lm(image or b"1", stop=image is None)
+                    self.assertEqual(self.verify()[0], 0)
+                    self.run_of(kept=self.KEPT)
+                    self.damage(later=later)
+                    self.stays_changed("t.csv")
+
+    def test_a_manifest_that_cannot_be_read(self):
+        """For the time of one run: a program holds it, or a server does not answer. Nothing shows then that a file is in none."""
+        for what in ("the manifest", "the folder of the earlier ones", "a key is lost"):
+            with self.subTest(what):
                 self.setUp()
-                self.lm(1, b"image 1", by_1_3_1=by_1_3_1)
-                self.lm(2, b"image 2", stop=True)
-                self.assertEqual(self.verify()[0], 1)
-                got = self.lm(3)
-                self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE])
-                self.assertEqual((got.earlier, self.verify()[0]), ({got[0]: 3}, 0))
-                self.assertEqual(self.lm(4), [])                              # said once
+                self.lm(b"1")
+                self.run_of({"u.csv": b"u"})
+                self.damage()
+                old, = (self.out / "_superseded").glob("*improc_manifest.json")
+                read, scan, whole = Path.read_text, os.scandir, old.read_bytes()
 
-    def test_after_two_stopped_runs(self):
-        """The newest copy is one that no manifest ever listed."""
-        self.lm(1, b"image 1")
-        self.lm(2, b"image 2", stop=True)
-        self.lm(3, b"image 3", stop=True, record=b"record 3")
-        self.lm(4)
-        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE])
-        self.assertEqual(self.verify()[0], 0)
+                def no_text(p, *a, **k):
+                    if os.path.basename(p) == old.name and what == "the manifest":
+                        raise PermissionError(13, "Permission denied")
+                    return read(p, *a, **k)
 
-    def test_damage_after_two_complete_runs_is_not_hidden(self):
-        """The second run moved a table with the same bytes aside. That does not show that another run replaced the table."""
-        later = {"the table": [self.TABLE], "the record too": [self.TABLE, RECORD], "all": [IMAGE, self.TABLE, RECORD]}
-        for by_1_3_1 in (False, True):
-            for what, files in later.items():
-                for copied in (False, True):
-                    with self.subTest(what, by_1_3_1=by_1_3_1, copied=copied):
-                        self.setUp()
-                        self.lm(1, b"image", by_1_3_1=by_1_3_1)
-                        self.lm(2, b"image", by_1_3_1=by_1_3_1)
-                        self.damage(*files, hour=2)                           # with a time before that of the record
-                        if copied:                                            # without its times: the record is the newest
-                            for k, rel in enumerate((pv.MANIFEST_NAME, *self.ALL, RECORD)):
-                                os.utime(self.out / rel, (4e9 + k, 4e9 + k))
-                        self.stays_changed(*(f for f in files if f != RECORD), hour=5)
+                def no_folder(p):
+                    if str(p).endswith("_superseded") and what.startswith("the folder"):
+                        raise OSError(5, "Input/output error")
+                    return scan(p)
+                if what == "a key is lost":
+                    old.write_bytes(whole.replace(b'"created_utc"', b'"created_utd"'))
+                with mock.patch.object(Path, "read_text", no_text), mock.patch.object(os, "scandir", no_folder), \
+                        self.assertLogs(pv.log, "WARNING") as said:
+                    self.write(self.out, {"new.csv": b"n"})
+                    pv.start_run(None)
+                    pv.note_kept(self.out / RECORD, [self.out / "t.csv"])
+                    got = pv.write_run_manifests([self.out], {os.path.normcase(str(self.out)): {}} if what == "x" else
+                                                 {os.path.normcase(str(self.out)): {k: v for k, v in pv.snapshot(self.out).items()
+                                                                                    if k != "new.csv"}}, "lmproc", "convert")
+                self.assertIn("that this one took as done are not listed", said.output[0])
+                self.assertEqual((len(got), got.failed, self.doc(self.out)["from_earlier_runs"]), (1, [], []))
+                old.write_bytes(whole)
+                self.stays_changed("t.csv")
 
-    def test_the_times_of_an_archive_of_1_3_1_are_wrong(self):
-        """Its manifest seems to be older than its run: no copy can be told from those of that run."""
-        for hour in (1, 2):
-            self.lm(hour, b"image", by_1_3_1=True)
-        os.utime(self.out / pv.MANIFEST_NAME, (1e9, 1e9))
-        self.damage(self.TABLE, hour=2)
-        self.stays_changed(self.TABLE)
+    def test_a_manifest_of_another_output_folder(self):
+        """The same step was called with another output folder: one inside the first, or the folder above it."""
+        kept = [(RECORD, [IMAGE])]
+        for first, then in ((["s"], ["."]), (["."], ["s"]), (["s", "."], ["s"]), (["s"], ["s", "."])):
+            with self.subTest(first, then=then):
+                self.setUp()
+                first, then = ([self.out / f for f in folders] for folders in (first, then))
+                self.run_of({IMAGE: b"image", RECORD: b"record"}, roots=first)
+                self.run_of({"s/u.csv": b"u"}, roots=first)
+                self.damage(IMAGE, later=60)
+                for _ in range(3):
+                    code, said = self.verify()
+                    self.assertEqual((code, "CHANGED" in said), (1, True), said)
+                    self.assertEqual(self.run_of(kept=kept, roots=then), [])
 
-    def test_the_clock_of_the_server_is_behind(self):
-        """The files have the times of the server, the copies are named with that of the computer: those that a complete run
-        of 1.3.1 moved seem to be later than its manifest. The record is not later. The damage left the times as they were."""
-        for hour in (1, 2):
-            self.lm(hour, b"image", by_1_3_1=True)
-        for rel in (*self.ALL, RECORD, pv.MANIFEST_NAME):
-            at = os.stat(self.out / rel).st_mtime
-            if rel == self.TABLE:
-                (self.out / rel).write_bytes(b"tab?e")
-            os.utime(self.out / rel, (at - 58, at - 58))
-        self.stays_changed(self.TABLE)
-
-    def test_damage_after_a_stopped_run_is_not_hidden(self):
-        """The table is newer than the record, which the stopped run wrote last. The rest is listed."""
-        self.lm(1, b"image 1")
-        self.lm(2, b"image 2", stop=True)
-        self.damage(self.TABLE)
-        self.lm(21)
-        self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, IMAGE])
-        self.stays_changed(self.TABLE, hour=20)
-
-    def test_a_clock_that_was_set_back(self):
-        """The second complete run seems to be the earlier one: nothing is new, and later damage is not hidden."""
-        self.lm(9, b"image 1")
-        self.lm(3, b"image 2")
-        self.assertEqual(self.lm(4), [])
-        self.assertEqual(self.verify()[0], 0)
-        self.damage(IMAGE, self.TABLE, hour=3)
-        self.stays_changed(IMAGE, self.TABLE, hour=4)
-
-    def test_the_record_was_changed(self):
-        """Nothing is listed when the file that the run wrote last is not known to be of a run."""
-        self.lm(1, b"image 1")
-        self.lm(2, b"image 2")
-        self.damage(IMAGE, RECORD)
-        self.assertEqual(self.lm(21, proven=[IMAGE]), [])
+    def test_a_file_that_changed_after_it_was_compared(self):
+        """A run compares an image with its record and lists the SHA-256 that it compared."""
+        self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out])
+        pv.file_sha256_remembered(self.out / IMAGE)
+        pv.note_kept(self.out / RECORD, [self.out / IMAGE])
+        self.damage(IMAGE)
+        pv.write_run_manifests([self.out], before, "lmproc", "convert")
         self.assertEqual(self.verify()[0], 1)
 
-    def test_the_listed_file_is_gone(self):
-        """Nothing shows that a run replaced the image, unless its SHA-256 is in the record of that run."""
-        for proven in (False, True):
-            for other in (False, True):
-                with self.subTest(proven=proven, another_file_in_superseded=other):
-                    self.setUp()
-                    self.lm(1, b"image 1")
-                    self.lm(2, b"image 2", stop=True)
-                    copy, = (self.out / "s/tif/_superseded").glob("*__x.ome.tif")
-                    if other:
-                        copy.write_bytes(b"image 0")
-                    else:
-                        copy.unlink()
-                    self.lm(3, proven=[IMAGE] if proven else ())
-                    self.assertEqual(self.doc(self.out)["from_earlier_runs"], [RECORD, self.TABLE, IMAGE] if proven else [])
-                    code, said = self.verify()
-                    self.assertEqual((code, "CHANGED" in said, IMAGE in said), ((0, False, False) if proven else (1, True, True)), said)
-
-    def test_the_record_is_listed_and_the_image_was_changed(self):
-        self.lm(1, b"image")
-        self.damage(IMAGE, hour=1)
-        self.stays_changed(IMAGE, hour=2)
-
     def test_an_archive_that_was_copied(self):
-        """Its files can be newer than its manifest: nothing is new for that reason, and no figure is read for it."""
-        self.lm(1, b"image")
-        for k, rel in enumerate((*self.ALL, RECORD)):
+        """Its files can be newer than its manifest: nothing is new for that reason, and no file is read for it."""
+        self.lm(b"image")
+        for k, rel in enumerate((IMAGE, "t.csv", RECORD)):
             os.utime(self.out / rel, (4e9 + k, 4e9 + k))
         with mock.patch.object(pv, "file_sha256", side_effect=pv.file_sha256) as read:
-            self.assertEqual(self.lm(2), [])
-        self.assertEqual([os.path.basename(c.args[0]) for c in read.call_args_list], ["x.conversion.json"])
+            self.assertEqual(self.run_of(kept=self.KEPT), [])
+        self.assertEqual(read.call_args_list, [])
         self.assertEqual(self.verify()[0], 0)
 
-    def test_a_folder_of_earlier_files_is_read_once(self):
-        """It can hold thousands of files, and each file of the folder is looked for there."""
-        self.lm(1, b"image 1")
-        self.lm(2, b"image 2", stop=True)
-        with mock.patch.object(os, "listdir", side_effect=os.listdir) as read:
-            self.lm(3)
-        folders = [os.path.normcase(str(c.args[0])) for c in read.call_args_list]
-        self.assertEqual((len(folders), len(set(folders))), (2, 2), folders)
-        self.assertEqual(self.verify()[0], 0)
-
-    def test_a_table_that_runs_only_add_rows_to(self):
-        """No run moves it aside. It is listed when it begins with the listed one, and not when a row of that was changed."""
-        for rows, grows, listed in ((b"a\nb\nc\n", True, True), (b"a\nb\nc\n", False, False), (b"a\nB\nc\n", True, False),
-                                    (b"a\n", True, False)):
-            with self.subTest(rows, grows=grows):
-                self.setUp()
-                self.run_of({"t.csv": b"a\nb\n"})
-                self.write(self.out, {"t.csv": rows})                         # a run that was stopped
-                pv.start_run(None)
-                before = pv.snapshot_roots([self.out])
-                pv.note_kept(self.out / "t.csv", grows=grows)
-                self.assertEqual(len(pv.write_run_manifests([self.out], before, "lmproc", "catalog")), int(listed))
-                self.assertEqual(self.verify()[0], int(not listed))
+    def test_a_file_that_a_run_moved_aside_and_a_later_one_made_again(self):
+        """No manifest lists the present file, and `improc verify` does not look for the one that was moved."""
+        self.run_of({IMAGE: b"image", RECORD: b"record", "s/p.png": b"1"})
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out])
+        to = self.out / "s/_superseded/20300101T000000Z__p.png"
+        to.parent.mkdir()
+        (self.out / "s/p.png").rename(to)
+        pv.note_moved(self.out / "s/p.png", to)
+        pv.write_run_manifests([self.out], before, "lmproc", "render")
+        self.run_of({"s/p.png": b"2"}, stop=True)
+        self.run_of(kept=[("s/p.png", [])])
+        self.assertEqual((self.doc(self.out)["from_earlier_runs"], self.verify()[0]), (["s/p.png"], 0))
 
 
 class TestFilesThatCannotBeListed(Case):
@@ -442,11 +617,11 @@ class TestWorkerProcess(Case):
         self.run_of({IMAGE: b"image", RECORD: b"record"}, stop=True)
         pv.start_run(None)
         before = pv.snapshot_roots([self.out])
-        pv.note_kept(self.out / RECORD, [self.out / IMAGE], proven=[self.out / IMAGE])
+        pv.note_kept(self.out / RECORD, [self.out / IMAGE])
         handed = json.loads(json.dumps(pv.hand_over_digests()))
         self.assertEqual(pv.hand_over_digests()["kept"], [])                  # handed over once
         self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "convert"), [])
-        self.assertEqual(handed["kept"], [[str(self.out / RECORD), [str(self.out / IMAGE)], [str(self.out / IMAGE)], False]])
+        self.assertEqual(handed["kept"], [[[str(self.out / RECORD), None, None], [[str(self.out / IMAGE), None, None]]]])
         for wrong in (dict(handed, run_id="another run"), dict(handed, kept=[["one"]]), dict(handed, kept=3)):
             pv.take_digests(wrong)
             self.assertEqual(pv.write_run_manifests([self.out], before, "lmproc", "convert"), [])
@@ -472,6 +647,7 @@ class TestVerifyCountsThem(Case):
     def test_what_no_manifest_lists_on_purpose(self):
         self.run_of({"t.csv": b"t", "_pipeline/a.csv": b"a"}, roots=[self.out, self.out / "_pipeline"])
         self.write(self.out, {"s/tif/_superseded/20300101T000000Z__x.ome.tif": b"1", "s/_staging/x.ome.tif": b"2",
+                              "s/_unfinished/a.jsonl": b"7",
                               "s/.0123.tmp": b"3", "s/Thumbs.db": b"4", "s/.DS_Store": b"5", "desktop.ini": b"6"})
         code, said = self.verify()
         self.assertEqual((code, "NOT CHECKED" in said), (0, False), said)

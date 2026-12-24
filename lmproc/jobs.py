@@ -47,8 +47,8 @@ HEAP_JOBS = "with --jobs N (convert.jobs), N times jvm_heap must fit the memory 
 HEAP_RETRY_PASSED = "  (after a retry for Java heap)"
 HEAP_RECORD_KEPT = (" The output of an earlier conversion and its conversion.json are left as they are; this "
                     "failure is in run.log only.")
-# Exit codes of a process that Ctrl+C has stopped: 130 from Java and from _worker, -2 (SIGINT) from Linux and macOS and
-# STATUS_CONTROL_C_EXIT from Windows when it comes before Python could take it
+# Exit codes of a process that Ctrl+C has stopped: 130 from _worker, -2 (SIGINT) from Linux and macOS and
+# STATUS_CONTROL_C_EXIT from Windows when it comes before _worker has begun
 STOPPED = (130, -2, 0xC000013A)
 WAIT_FOR_JAVA = 5                                 # seconds in which a worker leaves its end to Java (_worker)
 
@@ -424,8 +424,8 @@ class _Stop(Exception):
 
 def _worker(conn, *args) -> None:
     """A worker process. Ctrl+C reaches every process of the run: this one ends with the exit code of a stopped run and
-    records nothing about the file that it holds. When only this process was told to end (SIGTERM), Java ends it with
-    another exit code (143), and run_jobs() goes on without it."""
+    records nothing about the file that it holds, or run_jobs() ends it when Java is busy. When only this process was told to
+    end (SIGTERM), it ends with another exit code, and run_jobs() goes on without it."""
     try:
         _work(conn, *args)
     except KeyboardInterrupt:

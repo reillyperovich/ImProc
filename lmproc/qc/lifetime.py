@@ -362,16 +362,17 @@ def _fit_worker(in_json, out_json):
         res.append(one)
     json.dump(res, open(out_json, "w", encoding="utf-8"))
 
-def fit_all_decays(decays, out_dir):
+def fit_all_decays(decays):
     """Fit every stored decay.  Independent worker processes (plain subprocesses running this module; a process
     pool can be refused by sandboxed systems) with a serial fall-back.  Results do not depend on the route."""
     import subprocess, tempfile
     keys = sorted(decays)
     jobs = [dict(item_id=k[0], flim_channel=k[1], t=list(map(float, decays[k][0])), d=list(map(float, decays[k][1])),
                  lines=decays[k][2]) for k in keys]
+    scratch = None
     try:
-        tmp = tempfile.mkdtemp(prefix="flimfit_", dir=out_dir)
-        procs = []
+        scratch = tempfile.TemporaryDirectory(prefix="flimfit_", ignore_cleanup_errors=True)   # not in out_dir: a step
+        tmp, procs = scratch.name, []                                          # that is killed would leave it there
         pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # folder that holds lmproc/
         env = dict(os.environ, PYTHONPATH=os.pathsep.join([pkg_root] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])))
         for w in range(N_WORKERS):
@@ -386,8 +387,6 @@ def fit_all_decays(decays, out_dir):
             if pr.wait() != 0:
                 raise RuntimeError("fit worker failed")
             res += json.load(open(fout, encoding="utf-8"))
-        import shutil
-        shutil.rmtree(tmp, ignore_errors=True)       # scratch folder created by this function inside out_dir
         log(f"[evidence]   {len(res)} decays fitted in {len(procs)} worker processes")
         return res
     except Exception as e:
@@ -399,6 +398,9 @@ def fit_all_decays(decays, out_dir):
             if (i + 1) % 20 == 0:
                 log(f"[evidence]   {i + 1}/{len(jobs)} decays fitted")
         return res
+    finally:
+        if scratch:
+            scratch.cleanup()
 
 # ----------------------------------------------------------------------------------------------
 # STEP 1 - per-channel lifetime evidence
@@ -660,9 +662,10 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     if fit_cache is None:
         keys = sorted(decays)
         log(f"[evidence] fitting {len(keys)} stored decays with the pulse-resolved model ...")
-        res = fit_all_decays(decays, out_dir)
+        res = fit_all_decays(decays)
         fit_cache = pd.DataFrame(res)
         write_csv(fit_cache, cache_fit, "cache of the pulse-resolved fits of the LAS X-stored whole-image decays (pulse A leads, pulse B lags)")
+        _prov.note_finished([cache_fit])
     else:
         log(f"[evidence] using cached pulse-resolved fits: {cache_fit}")
         _prov.note_kept(cache_fit)
@@ -682,6 +685,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
                 v.update(item_id=item_id, flim_channel=ch); res.append(v)
         px_cache = pd.DataFrame(res)
         write_csv(px_cache, cache_px, "cache of the per-pixel calibrated phasor centroid and spread (photon-weighted)")
+        _prov.note_finished([cache_px])
     else:
         log(f"[evidence] using cached per-pixel phasor spread: {cache_px}")
         _prov.note_kept(cache_px)

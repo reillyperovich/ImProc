@@ -332,9 +332,10 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
   open, it stays and `run.log` has a `WARNING` with its path. Close it and run `--steps analyse`.
 - `run.log` ends with `run ended: every requested step ran`, or, as before, with a line that begins with `exit code 1:`,
   also when a run manifest could not be written, which only the console said, or when an exception stopped the run (known
-  issue 74). A run that was stopped with Ctrl+C has the exit code 130 and neither of these lines. Its last line can begin
-  with `run stopped (Ctrl+C`, but often Java ends the process before that. Only a run that is stopped after its last step,
-  while it writes the run manifests, has one of them; an `improc_manifest.json` can then still be that of the run before.
+  issue 74). A run that was stopped with Ctrl+C has the exit code 130 and neither of these lines; its last line begins with
+  `run stopped (Ctrl+C`. It ends 5 seconds after Ctrl+C at the latest. When Java needs longer than that, for example to
+  open a large file, the line is missing. Only a run that is stopped after its last step, while it writes the run manifests,
+  has one of the other two; an `improc_manifest.json` can then still be that of the run before.
   `convert` without `--force` goes on in the next run with the series that are not done. A stopped run with `--force` has
   to be repeated with `--force`: the series that it did not reach keep their earlier output and count as done (`--match`
   selects them).
@@ -463,17 +464,23 @@ convert,render,analyse,report` once: PNGs that `render` made of an image without
 **What changed.** A run writes `improc_manifest.json` at its end and lists what it made itself. When a run was stopped
 (Ctrl+C, a power cut, a process that was ended from outside), the next one took the series that were finished as done, so
 their files were in no manifest for good, and `python -m improc verify` never checked them and did not say so (known issue
-75). Now the next run lists them.
+75). And when the stopped run had made a series again (`--force`, a changed setting), `improc verify` gave its new files as
+CHANGED for good, with exit code 1, although they are right.
 
-A run that made a series again (`--force`, a changed setting) and was stopped had another effect: `improc verify` gave the
-new files of that series as CHANGED for good, with exit code 1, although they are right. The next run lists these too, when
-the file that the manifest names lies in `_superseded/`.
+Now a run notes the size and the SHA-256 of each file as soon as a series, a table or a cache is finished, in the folder
+`_unfinished/` of the output folder, and deletes these notes when it has written its manifest. When it was stopped, the next run in
+that folder first writes the manifest of the stopped one from them.
 
-**What you see.** The line of the manifest at the end of a run can say `(also lists 8 file(s) of a run that was stopped or
-wrote no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty after a
-usual run. A run that made nothing itself and found such files writes a manifest too. `improc verify` of a folder has a line
-`NOT CHECKED: 8 file(s) that no manifest below this folder lists: ...` when there are such files. It also counts what a tool
-without a manifest wrote there and what somebody put there. The last line and the exit code are as before.
+**What you see.** After a run that was stopped: a folder `_unfinished/` in the output folders until the next run. Do not
+delete it. The next run begins with a line `provenance manifest: ... (of a run that was stopped: the 12 file(s) that it had
+finished)`. That manifest has `"stopped": true`. After a usual run there is no such folder and no such line.
+
+`improc verify` of a folder has a line `NOT CHECKED: 8 file(s) that no manifest below this folder lists: ...` when there are
+such files. It also counts what a tool without a manifest wrote there and what somebody put there. Before the next run it also
+has a line `NOTE: a run in ... was stopped, or goes on`. The last line and the exit code are as before.
+
+The first run after one of 1.3.1 or earlier that was stopped can say `(also lists 8 file(s) of a run that was stopped or wrote
+no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty otherwise.
 
 `python -m lmproc.tools.qa_full_run` writes a manifest in `work_dir` too, which lists its tables. When it cannot be written,
 the exit code is 1.
@@ -481,13 +488,14 @@ the exit code is 1.
 `python -m lmproc.qc dup-apply` stops with exit code 1, and changes nothing, when the copy of table 04 from which it makes
 table 04 lacks rows of it.
 
-**What to do.** If a run of 1.3.1 or earlier was stopped, run the same steps once with this version, to the end. Use
-`--force` when the stopped run had it: the series that it did not reach still have their earlier files, and `improc verify`
-cannot tell you that. Without `--force`, a series that is done is not converted or analysed again, with these exceptions: a
-series that a stopped `analyse` had finished is analysed again when `analysis_index.csv` lacks its rows (entry 52, which
-also says when `--force` is safer), a series whose OME-TIFF the stopped run had made again is analysed again, and an
-OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. Then run `qa_full_run` once more if you
-used it. From then on `improc verify` checks every file that these commands made.
+**What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
+run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series
+that it did not reach still have their earlier files, and `improc verify` cannot tell you that. Those that a run of 1.3.1
+or earlier had made again stay CHANGED until then. Without `--force`, a series that is done is not converted or analysed
+again, with these exceptions: a series that a stopped `analyse` had finished is analysed again when `analysis_index.csv`
+lacks its rows (entry 52, which also says when `--force` is safer), a series whose OME-TIFF the stopped run had made again
+is analysed again, and an OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. Then run
+`qa_full_run` once more if you used it. From then on `improc verify` checks every file that these commands made.
 
 If a step of `lmproc.qc` of 1.3.1 or earlier was stopped, it can have left a file that is cut short, and the next run, also
 one of this version, takes it as complete. Before you run the step again, delete these files, which it makes again:
@@ -499,15 +507,19 @@ one of this version, takes it as complete. Before you run the step again, delete
 
 `dup-apply` needs nothing: it stops with a message when its copy was cut short (known issue 77).
 
-All this holds for the state in which the files are now. `convert` compares each OME-TIFF with the SHA-256 in its record at
-every run, and converts the series again when they differ. The files in `meta/` and the figures have no such record: what
-was changed in them before the next run is not seen when no manifest lists them.
+What a run of 1.3.1 or earlier had finished is listed as it is at the first run of this version. `convert` compares each
+OME-TIFF with the SHA-256 in its record at every run, and converts the series again when they differ. The files in `meta/` and
+the figures have no such record: what was changed in them before that run is not seen when no manifest lists them.
 
-A file that a manifest lists and that was changed or damaged later stays CHANGED. So does a right file that a stopped run
-made again when this cannot be told from a change: `analyse --force` of 1.3.1 or earlier was stopped in the middle of a
-series, the earlier file is not in `_superseded/` any more, the archive was copied and lost its file times, or the clock was
-set back ([PROVENANCE.md](PROVENANCE.md) gives the conditions). The remedy is the same in all these cases: run the step
-again with `--force`, to its end. `content_hashes.csv` is not made again by `--force`: delete it and run `catalog`.
+A file that a manifest lists and that was changed or damaged later stays CHANGED. To make it again, run the step with
+`--force`, to its end (`--match` selects one image). The caches of `lmproc.qc` are made again when they are deleted, or with
+the option of the step (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`).
+
+`catalog` and `convert` keep the SHA-256 of files that they have read in `content_hashes.csv` and `source_hashes.csv`. When such
+a table is not as the last run manifest lists it, a line `WARNING: content_hashes.csv is not as the last run manifest lists it`
+says so, the table is moved to `_superseded/`, and the files are hashed again (known issue 78). This takes as long as reading
+them, once. It happens to a table that was saved with Excel, and after a `catalog` of 1.3.1 or earlier that was stopped while
+it hashed files. There is nothing to do.
 
 ### 55. Names with letters that the output cannot show
 

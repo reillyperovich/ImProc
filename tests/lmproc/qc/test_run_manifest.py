@@ -297,33 +297,36 @@ class TestQcRunManifests(unittest.TestCase):
             self.assertTrue(caches[step], folder)
             rc, out, err = run(step, "--qc", str(qc))
             self.assertEqual(rc, 0, out + err)
-            self.assertIn(f"(also lists {len(caches[step])} file(s) of a run that was stopped", out)
-            doc = json.loads((qc / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
-            self.assertEqual(doc["from_earlier_runs"], sorted(caches[step]))
+            self.assertIn(f"(of a run that was stopped: the {len(caches[step])} file(s) that it had finished)", out)
+            of_the_stopped, = [d for _, d in all_manifests(qc) if d.get("stopped") and d["record"]["step"] == f"qc.{step}"]
+            self.assertEqual([e["path"] for e in of_the_stopped["files"]], sorted(caches[step]))
+            self.assertEqual([d for _, d in all_manifests(qc) if d["from_earlier_runs"]], [])
             self.assertEqual({f: (qc / f).stat().st_mtime_ns for f in caches[step]}, caches[step])       # not made again
         out = subprocess.run([sys.executable, "-m", "improc", "verify", str(qc)], capture_output=True, text=True,
                              env=dict(os.environ, PYTHONPATH=str(ROOT)))
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
     def stopped_then_run_again(self, folder, *argv):
-        """The step to its end but without its manifest, then once more; returns what that one lists of the first, and the
-        files of `folder` that no manifest lists then."""
+        """The step to its end but without its manifest, then once more; returns the files that the manifest of the stopped run
+        lists, those that the second run took as done and that were in no manifest, and those that no manifest lists then."""
         from improc.cli import find_manifests
         with mock.patch.object(cli._prov, "write_run_manifests", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             run(*argv)
         rc, out, err = run(*argv)
         self.assertEqual(rc, 0, out + err)
         doc = json.loads((Path(folder) / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        noted = [e["path"] for _, d in all_manifests(folder) if d.get("stopped") for e in d["files"]]
         alone = pv.files_in_no_manifest(folder, find_manifests(Path(folder), True)[0])
-        return doc["from_earlier_runs"], {f.relative_to(folder).as_posix() for f in alone}
+        return noted, doc["from_earlier_runs"], {f.relative_to(folder).as_posix() for f in alone}
 
     def test_the_caches_of_flim_flags(self):
         import test_failure_review_flim as tf
         d = self.base / "flim"
         qc, out = tf.flim_archive(str(d), tf.EXCITATION_920, lif_summary=True)
         with mock.patch.dict(sys.modules, {"liffile": tf.fake_liffile([])}):
-            found, alone = self.stopped_then_run_again(out, "flim-flags", "evidence", "--qc", qc, "--out-dir", out, "--config", self.cfg)
-        self.assertEqual(found, ["_cache_perpixel_phasor_spread.csv", "_cache_two_pulse_fits.csv"])
+            noted, found, alone = self.stopped_then_run_again(out, "flim-flags", "evidence", "--qc", qc, "--out-dir", out,
+                                                              "--config", self.cfg)
+        self.assertEqual((noted, found), (["_cache_perpixel_phasor_spread.csv"], ["_cache_two_pulse_fits.csv"]))    # part of tf's archive
         self.assertEqual({f for f in alone if f.startswith("_cache")}, set())
 
     def test_the_scripts_beside_the_intensity_report(self):
@@ -332,7 +335,7 @@ class TestQcRunManifests(unittest.TestCase):
         shutil.copytree(self.base / "_pristine" / "qc", qc)
         for argv in (("intensity-metrics",), ("intensity-flags", "--config", self.cfg)):
             self.assertEqual(run(*argv, "--qc", str(qc))[0], 0)
-        _, alone = self.stopped_then_run_again(qc, "intensity-report", "--qc", str(qc), "--config", self.cfg)
+        *_, alone = self.stopped_then_run_again(qc, "intensity-report", "--qc", str(qc), "--config", self.cfg)
         self.assertEqual({f for f in alone if f.startswith("intensity/")}, set())
 
     def test_the_first_table_04_of_dup_apply(self):
@@ -354,8 +357,7 @@ class TestQcRunManifests(unittest.TestCase):
         with mock.patch.object(shutil, "copyfile", half), mock.patch.object(shutil, "copy2", half), self.assertRaises(KeyboardInterrupt):
             run("dup-apply", "--qc", str(qc))
         self.assertFalse(copy.exists())
-        found, _ = self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))
-        self.assertEqual(found, [copy.name])
+        self.assertEqual(self.stopped_then_run_again(qc, "dup-apply", "--qc", str(qc))[:2], ([copy.name], []))
         self.assertEqual(pd.read_csv(table, dtype=str).item_id.tolist(), ids)
         whole, first = table.read_bytes(), copy.read_bytes()
 
@@ -412,7 +414,7 @@ class TestQcRunManifests(unittest.TestCase):
         with mock.patch.object(rf, "write_csv", side_effect=[None, KeyboardInterrupt]), self.assertRaises((KeyboardInterrupt, SystemExit)):
             with contextlib.redirect_stdout(io.StringIO()):
                 rf.main(["--out", str(cache.parent), "--allow-unverified"])
-        self.assertEqual({os.path.basename(k[0]) for k in pv._kept}, {f.name for f in cache.iterdir() if not f.name.endswith(".tmp")})
+        self.assertEqual({os.path.basename(last[0]) for last, _ in pv._kept}, {f.name for f in cache.iterdir() if not f.name.endswith(".tmp")})
         self.assertEqual(len(fetched), n)
 
     def test_a_table_that_was_cut_short_is_not_there(self):

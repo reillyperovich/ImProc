@@ -59,11 +59,15 @@ Passes (lmproc.catalog.classify_files / build_catalog):
 """
 from __future__ import annotations
 
+import contextlib
+import csv
 import hashlib
 import os
 import re
 
 import pandas as pd
+
+from improc.provenance import changed_since_listed, note_finished
 
 
 # --------------------------------------------------------------------------
@@ -198,6 +202,45 @@ def file_sha256(path: str, chunk: int = 16 << 20) -> str:
     return h.hexdigest()
 
 
+def hash_rows(csv_path: str, key: tuple) -> dict:
+    """{(path, bytes, time): SHA-256} of a table to which rows are only added (content_hashes.csv, source_hashes.csv); key:
+    the column of the time and its type. A row that is not complete is passed over: a full disk or a power cut can leave a
+    part of one."""
+    out, (column, kind) = {}, key
+    if not os.path.exists(csv_path):
+        return out
+    with open(csv_path, encoding="utf-8", errors="replace", newline="") as fh, contextlib.suppress(csv.Error):
+        for r in csv.DictReader(fh):
+            with contextlib.suppress(TypeError, ValueError):
+                k = (r.get("path"), int(r.get("bytes")), kind(r.get(column)))
+                if re.fullmatch("[0-9a-f]{64}", r.get("sha256") or ""):
+                    out[k] = r["sha256"]
+    return out
+
+
+def check_hash_table(csv_path: str, log=print) -> None:
+    """Called once in a run, before it uses such a table. A row is taken for the hash of a file without reading the file, so
+    the rows have to be those that a run wrote. A table that is not as the last manifest lists it is moved to `_superseded/`,
+    and the files are hashed again. (That is also so for the rows that a run of 1.3.1 or earlier added before it was
+    stopped: nothing shows who wrote them.)"""
+    if changed_since_listed(csv_path):
+        from .convert import move_aside
+        log(f"WARNING: {os.path.basename(csv_path)} is not as the last run manifest lists it: it is not used, it is now "
+            f"{move_aside(csv_path)}, and files are hashed again")
+
+
+def add_hash_row(csv_path: str, row: dict) -> None:
+    """Add a row to such a table, on a line of its own also behind a part of a row, and note the table for the manifest."""
+    size = os.path.getsize(csv_path) if os.path.exists(csv_path) else 0
+    if size:
+        with open(csv_path, "r+b") as fh:
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                fh.write(b"\n")
+    pd.DataFrame([row]).to_csv(csv_path, mode="a", header=not size, index=False)
+    note_finished([csv_path])
+
+
 class HashCache:
     """(path, bytes, mtime_ns) -> sha256, persisted as CSV (append-only).
 
@@ -212,13 +255,8 @@ class HashCache:
 
     def __init__(self, csv_path: str | None, seed_csv: str | None = None):
         self.csv = csv_path
-        self.d = {}
+        self.d = hash_rows(csv_path, ("mtime_ns", int)) if csv_path else {}
         self.n_seeded = 0
-        if csv_path and os.path.exists(csv_path) and os.path.getsize(csv_path) > 0:
-            t = pd.read_csv(csv_path, dtype=str)
-            if "mtime_ns" in t:
-                for r in t.itertuples():
-                    self.d[(r.path, int(r.bytes), int(r.mtime_ns))] = r.sha256
         if seed_csv:
             self.seed(seed_csv)
 
@@ -237,8 +275,7 @@ class HashCache:
         if k not in self.d:
             self.d[k] = file_sha256(path)
             if self.csv:
-                pd.DataFrame([dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k])]).to_csv(
-                    self.csv, mode="a", header=not os.path.exists(self.csv), index=False)
+                add_hash_row(self.csv, dict(path=k[0], bytes=k[1], mtime_ns=str(k[2]), sha256=self.d[k]))
         return self.d[k]
 
 

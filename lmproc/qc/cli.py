@@ -126,7 +126,7 @@ def main(argv=None) -> int:
     func = getattr(importlib.import_module(mod), fn)
     roots, config = run_folders(step, step_argv)
     _prov.start_run(config)
-    before = _prov.snapshot_roots(roots)
+    before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
     try:
         rc = func(step_argv)
     except ConfigError as e:

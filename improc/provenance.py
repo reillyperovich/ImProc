@@ -46,6 +46,8 @@ Guarantees (tested in tests/improc/)
       a user name) is written.
     * A manifest that cannot be written is reported to the caller (write_run_manifests(...).failed);
       the command lines end such a run with exit code 1 (since 1.2.0).
+    * A run that is stopped (Ctrl+C, a power cut) has noted each file that it had finished, with its SHA-256
+      (note_finished); the next run writes the manifest of the stopped one from these notes (list_stopped_runs).
 
 Checking a delivered folder
     `python -m improc verify <manifest or folder>` (improc.cli) re-hashes every listed file:
@@ -61,9 +63,10 @@ Switches (environment variables)
     IMPROC_CONFIG_DIR   folder holding the install_id file (overrides the per-user default; tests).
     IMPROC_EMBED        "0", "false", "no" or "off" disables embedding (default on). The manifest
                         is not affected by this switch. Also: set_embedding(False) or `with embedding_disabled():`.
-    IMPROC_RUN_ID, IMPROC_RUN_CREATED_UTC, IMPROC_RUN_CONFIG_SHA256
-                        set by start_run() so that worker processes started during a run carry the
-                        same run_id; a new command-line run always issues a new run_id.
+    IMPROC_RUN_ID, IMPROC_RUN_CREATED_UTC, IMPROC_RUN_CONFIG_SHA256, IMPROC_RUN_NOTES
+                        set by start_run() and snapshot_roots() so that worker processes started during a run
+                        carry the same run_id and note what they finish in the same folders; a new command-line
+                        run always issues a new run_id.
     SOURCE_DATE_EPOCH   honoured by the PDF writers (pdf_metadata()); unset, no creation date is written.
 
 Documentation: docs/PROVENANCE.md
@@ -152,7 +155,9 @@ IDENTICAL_BYTES_HELP = ("leave the run id, install id, start time and configurat
 IDENTICAL_BYTES_NO_EFFECT_HELP = ("accepted as on every ImProc command line (same as IMPROC_IDENTICAL_BYTES=1); this "
                                   "command embeds no record in any file, so the switch changes nothing here")
 ENV_RUN_ID, ENV_RUN_CREATED, ENV_RUN_CONFIG = "IMPROC_RUN_ID", "IMPROC_RUN_CREATED_UTC", "IMPROC_RUN_CONFIG_SHA256"
-SKIP_DIRS = ("_superseded", "_staging")    # previous versions moved aside, staging areas: not outputs
+ENV_RUN_NOTES = "IMPROC_RUN_NOTES"           # where the processes of a run note what is finished (snapshot_roots)
+NOTES_DIR = "_unfinished"                  # in an output folder: what a run that has not ended has finished (note_finished)
+SKIP_DIRS = ("_superseded", "_staging", NOTES_DIR)   # previous versions moved aside, staging areas, notes: not outputs
 SYSTEM_FILES = (".ds_store", "desktop.ini", "thumbs.db")      # what macOS and Windows put into a folder to show it
 
 _lock = threading.RLock()
@@ -164,6 +169,8 @@ _hashed: dict[str, tuple] = {}             # file -> (state of the file, SHA-256
 _moved: list[tuple] = []                   # (path, new path) of the files that this run moved aside, see note_moved
 _absent: list[tuple] = []                  # the same of files that a run which was stopped can have moved, see note_absent
 _kept: list[tuple] = []                    # outputs of an earlier run that this run takes as done, see note_kept
+_notes: dict[tuple, str] = {}              # (run id, output folder) -> the file with the notes of this process
+_synced = [0.0]                            # when these notes were last forced to the disk
 
 
 # ---------------------------------------------------------------------------------------------
@@ -377,6 +384,7 @@ def start_run(config=None) -> dict:
         os.environ[ENV_RUN_ID] = _run["run_id"]
         os.environ[ENV_RUN_CREATED] = _run["created_utc"]
         os.environ[ENV_RUN_CONFIG] = _run["config_sha256"] or ""
+        os.environ.pop(ENV_RUN_NOTES, None)
         return dict(_run)
 
 
@@ -878,7 +886,7 @@ def file_sha256(path, chunk: int = 16 << 20) -> str:
 
 
 def _file_state(path) -> tuple:
-    st = os.stat(path)
+    st = os.stat(long_path(path))
     return st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino
 
 
@@ -919,20 +927,168 @@ def note_absent(path, to) -> None:
         _absent.append(_plain(path, to))
 
 
-def note_kept(last, files=(), proven=(), grows: bool = False) -> None:
-    """Remember that this run found outputs of an earlier run complete and does not make them again. `last`: the file that
-    the earlier run wrote last, the record of an image, for example; files: the others, a list, or a function that gives
-    it (called only when it is needed, in this process only); proven: those whose SHA-256 is in `last`, and was compared;
-    grows: `last` is a table that runs only add rows to.
+def note_kept(last, files=()) -> None:
+    """Remember that this run takes outputs of an earlier run as done. `last`: the file that the earlier run wrote last, the
+    record of an image, for example; files: the others, a list, or a function that gives it (called only when it is needed,
+    at the end of the run and in this process only).
 
-    A run that was stopped wrote no manifest, and every later run takes its finished outputs as done, so no manifest would
-    ever list them. write_run_manifests lists them as they are now, and names them under "from_earlier_runs", when no
-    manifest lists them. A file that a manifest lists with other bytes stays CHANGED for `improc verify`, unless it is
-    shown that a run without a manifest replaced it (_unlisted): a file that was changed in another way is never taken
-    for a new one."""
+    A run that is stopped writes no manifest. Since 1.4.0 it leaves notes (note_finished); one of 1.3.1 or earlier leaves
+    nothing. When no manifest lists `last`, write_run_manifests lists it and those of the files that no manifest lists, as
+    they are now, and names them under "from_earlier_runs". A file that a manifest lists is not listed again: when it has
+    other bytes, `improc verify` goes on saying so, whoever wrote them."""
     with _lock:
-        _kept.append((_plain(last)[0], files if callable(files) else [str(f) for f in files], [str(f) for f in proven],
-                      bool(grows)))
+        _kept.append((_known(last), files if callable(files) else [_known(f) for f in files]))
+
+
+def _known(path) -> list:
+    """[path, size, SHA-256] of a file, the last two as file_sha256_remembered found them in this run, or None: what was
+    compared with a record is listed, also when the file changes before the manifest is written."""
+    path = _plain(path)[0]
+    with _lock:
+        state, sha = _hashed.get(os.path.normcase(path), ((None,), None))
+    return [path, state[0], sha]
+
+
+def note_finished(files) -> None:
+    """Note, now, that this run has finished these files. Called by the process that made them as soon as a series, a
+    table or a cache is complete, so that the next run would take it as done. The path, the size and the SHA-256 of each go
+    into a file in the folder `_unfinished/` of the output folder; write_run_manifests deletes the notes of a run that ends.
+    When the run is stopped they stay, and the next run in that folder writes the manifest of the stopped one from them
+    (list_stopped_runs). So that manifest holds the SHA-256 of a file as the run had made it, and `improc verify` finds
+    whatever changed afterwards.
+
+    Nothing is noted outside a command-line run (snapshot_roots). Notes that cannot be written do not stop the run."""
+    setting = os.environ.get(ENV_RUN_NOTES)
+    if not setting:
+        return
+    try:
+        setting = json.loads(setting)
+        left = list(_plain(*files))
+        for root in sorted(setting["roots"], key=len, reverse=True):          # the innermost folder that holds the file
+            spelled = _spelled_below(root)
+            mine = {f: p for f in left for p in [spelled(f)] if p}
+            left = [f for f in left if f not in mine]
+            behind_a_link = {d for d in {os.path.dirname(p) for p in mine.values()}              # no manifest lists those
+                             if os.path.realpath(d) != os.path.realpath(root) and os.path.normcase(os.path.realpath(d)) !=
+                             os.path.normcase(os.path.join(os.path.realpath(root), os.path.relpath(d, root)))}
+            entries = [_entry(root, p) for p in mine.values()
+                       if os.path.dirname(p) not in behind_a_link and os.path.isfile(long_path(p))]
+            if entries:
+                _add_notes(root, entries, setting)
+    except Exception as err:
+        log.warning("what is finished could not be noted: %s: %s (only a run that is stopped needs it)",
+                    type(err).__name__, err)
+
+
+def _entry(root, path) -> dict:
+    """The path (relative to `root`), size and SHA-256 of a file, as in a manifest."""
+    size, sha = _sha256_for_manifest(path)
+    return {"path": Path(os.path.relpath(path, root)).as_posix(), "size": size, "sha256": sha}
+
+
+def _add_notes(root, entries: list, setting: dict) -> None:
+    """One line of JSON per call; the first line of the file is the head: the record and the run block of the manifest. One
+    file per process, so that no two write into the same. A line starts with a line end: one that was cut off spoils no
+    other."""
+    folder, run_id = os.path.join(root, NOTES_DIR), current_run()["run_id"]
+    with _lock:
+        path = _notes.setdefault((run_id, root), os.path.join(folder, f"{run_id[:8]}_{uuid.uuid4().hex[:8]}.jsonl"))
+        os.makedirs(long_path(folder), exist_ok=True)
+        lines = [] if os.path.exists(long_path(path)) else [
+            {"record": record(setting["arm"], setting["step"]), "run": {**run_record(), "identical_bytes": identical_bytes()}}]
+        with open(long_path(path), "a", encoding="utf-8", newline="\n") as fh:
+            fh.writelines("\n" + json.dumps(line, ensure_ascii=False) for line in [*lines, {"files": entries}])
+            if time.monotonic() - _synced[0] > 1:            # after a power cut the notes show which output did not
+                fh.flush()                                   # reach the disk; not for each of thousands of rows of a table
+                os.fsync(fh.fileno())
+                _synced[0] = time.monotonic()
+
+
+def _read_notes(root) -> dict:
+    """{run id: (head, {path: [entries]})} of the runs that left notes in `root`. A line that was cut off, or that is no list
+    of files, is passed over, and so is a file without a head."""
+    folder, runs = os.path.join(root, NOTES_DIR), {}
+    if not os.path.isdir(long_path(folder)):
+        return runs
+    for name in sorted(f for f in os.listdir(long_path(folder)) if f.endswith(".jsonl")):
+        head, entries = None, []
+        with open(long_path(os.path.join(folder, name)), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+                    doc = json.loads(line)
+                    if "run" in doc:
+                        head = {"record": dict(doc["record"]), "run": dict(doc["run"])}
+                        str(head["run"]["run_id"] + head["run"]["created_utc"])           # both are text
+                    else:
+                        entries += [e for e in doc["files"] if re.fullmatch("[0-9a-f]{64}", e["sha256"])
+                                    and int(e["size"]) >= 0 and not re.match(r"(.*/)?\.\.(/|$)|/|[A-Za-z]:", e["path"])]
+        for e in entries if head else ():
+            runs.setdefault(head["run"]["run_id"], (head, {}))[1].setdefault(e["path"], []).append(e)
+    return runs
+
+
+def _delete_notes(root, run_id) -> None:
+    """Delete the notes of a run (all its processes), and the folder when it is empty. On Windows another program can hold a
+    file for a moment."""
+    folder = os.path.join(root, NOTES_DIR)
+    if not os.path.isdir(long_path(folder)):
+        return
+    for name in [f for f in os.listdir(long_path(folder)) if f.startswith(run_id[:8] + "_") and f.endswith(".jsonl")]:
+        for wait in (0.05, 0.2, 0.5, None):
+            try:
+                os.remove(long_path(os.path.join(folder, name)))
+                break
+            except FileNotFoundError:
+                break
+            except OSError as err:
+                if wait is None:
+                    log.warning("%s could not be deleted: %s", os.path.join(folder, name), err)
+                else:
+                    time.sleep(wait)
+    with contextlib.suppress(OSError):
+        os.rmdir(long_path(folder))
+
+
+def list_stopped_runs(root) -> list:
+    """Write the manifest of every run that left notes in the output folder `root` (note_finished): it was stopped, and what
+    it had finished is in no manifest, or a manifest lists the file that it replaced. Returns [(manifest, number of
+    files)], the runs in the order in which they began. The manifest has the record and the run block of the stopped run,
+    the files with the SHA-256 that they had when it finished them, and "stopped": true. The notes are deleted then. (A run
+    that has not ended and goes on in another process loses nothing: it lists all its files itself at its end.)"""
+    out = []
+    try:
+        runs, ended, later = _read_notes(root), set(), {}
+        for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded")] if runs else ():
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):     # none, or no manifest
+                doc = manifest_entries(m)[0]
+                run = doc.get("run") or doc["record"]                         # in "record" up to 1.1.0
+                if not doc.get("stopped"):                                    # this run has written its manifest, and only
+                    ended.add(run["run_id"])                                  # its notes were not deleted
+                for e in doc["files"]:
+                    later[e["path"]] = max(later.get(e["path"], ""), run["created_utc"])
+        for run_id, (head, files) in sorted(runs.items(), key=lambda r: r[1][0]["run"]["created_utc"]):
+            # a run of 1.3.1 or earlier does not look for notes: what it made again after the stopped one, it lists itself
+            files = {rel: noted for rel, noted in files.items() if later.get(rel, "") <= head["run"]["created_utc"]}
+            if files and run_id not in ended:
+                entries = [{"path": rel, "size": e["size"], "sha256": e["sha256"], "class": output_class(rel), "embedded": None}
+                           for rel, noted in sorted(files.items()) for e in [_last_note(root, noted)]]
+                out.append((_put_manifest(root, entries, head["record"], head["run"], stopped=True), len(entries)))
+            _delete_notes(root, run_id)
+    except Exception as err:                      # what no manifest lists is counted by `improc verify`
+        log.warning("the finished files of a run that was stopped are not listed in %s: %s: %s", root, type(err).__name__, err)
+        print(f"improc: the finished files of a run that was stopped are not listed in {root}: {type(err).__name__}: {err}",
+              file=sys.stderr)
+    return out
+
+
+def _last_note(root, noted: list) -> dict:
+    """Of the entries of one path the one that fits the file, or the last: two processes can have noted the same file, and the
+    order of their notes is not known."""
+    if len({e["sha256"] for e in noted}) > 1:
+        with contextlib.suppress(OSError):
+            sha = _sha256_for_manifest(os.path.join(root, noted[0]["path"]))[1]
+            return next((e for e in noted if e["sha256"] == sha), noted[-1])
+    return noted[-1]
 
 
 def _plain(*paths) -> tuple:
@@ -967,8 +1123,7 @@ def take_digests(handed) -> int:
         if handed["run_id"] != current_run()["run_id"]:
             return 0
         files, moved = list(handed["files"]), [(str(path), str(to)) for path, to in handed.get("moved", ())]
-        kept = [(str(last), [str(f) for f in others], [str(f) for f in proven], bool(grows))
-                for last, others, proven, grows in handed.get("kept", ())]
+        kept = [(list(last), [list(f) for f in others]) for last, others in handed.get("kept", ())]
     except (KeyError, TypeError, ValueError):
         return 0
     with _lock:
@@ -1001,7 +1156,7 @@ def _sha256_for_manifest(path) -> tuple:
         state = None
     if kept is not None and state is not None and kept[0] == state:
         return state[0], kept[1]
-    return os.path.getsize(path), file_sha256(path)
+    return os.path.getsize(long_path(path)), file_sha256_remembered(path)
 
 
 def _atomic_write(path, data: bytes) -> None:
@@ -1023,14 +1178,16 @@ def _skipped(rel_parts) -> bool:
             or (name.startswith(".") and name.endswith(".tmp")))
 
 
-def snapshot(folder) -> dict:
-    """relative posix path -> (size, mtime_ns) of every file below folder (empty if absent);
-    _superseded/ and _staging/ folders and the manifest itself are not included."""
+def snapshot(folder, notes=None) -> dict:
+    """relative posix path -> (size, mtime_ns) of every file below folder (empty if absent); the folders SKIP_DIRS and the
+    manifest itself are not included. notes: a list that gets the folders in which a run left notes (note_finished)."""
     folder = Path(folder)
     out = {}
     if not folder.is_dir():
         return out
     for dirpath, dirnames, filenames in os.walk(folder):
+        if notes is not None and NOTES_DIR in dirnames:
+            notes.append(dirpath)
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         for f in filenames:
             p = Path(dirpath) / f
@@ -1073,7 +1230,7 @@ CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of thi
                           "differ between runs, and may be rewritten by a later command in the same folder"}
 
 
-def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=()) -> Path:
+def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=(), earlier=None) -> Path:
     """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
     whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
     output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
@@ -1081,7 +1238,8 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     with file_sha256_remembered, and that still has the size, times and file number it had then, is not read a
     second time: its entry holds that digest. "moved_aside" lists the files that the run moved to `_superseded/`
     (`moved`: (path, new path)), in the order of the moves: such a file is no longer where an earlier manifest lists it.
-    "from_earlier_runs" names those of the files that this run did not write (`earlier`; note_kept).
+    "from_earlier_runs" names those of the files that this run did not write (`earlier`: {path: (size, SHA-256)};
+    note_kept).
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -1091,7 +1249,7 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     base = os.path.normcase(os.path.abspath(out))
     status = _embed_status_by_path()
     entries, seen, not_mine = [], set(), []
-    earlier = set(earlier)
+    earlier = earlier or {}
     for f in [*files, *sorted(earlier)]:
         p = os.path.abspath(str(f))
         if os.path.commonpath([os.path.normcase(p), base]) != base:
@@ -1102,7 +1260,7 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
         seen.add(rel)
         if f in earlier:
             not_mine.append(rel)
-        size, sha = _sha256_for_manifest(p)
+        size, sha = earlier.get(f) or _sha256_for_manifest(p)
         entries.append({"path": rel, "size": size, "sha256": sha,
                         "class": output_class(rel), "embedded": status.get(os.path.normcase(p))})
     entries.sort(key=lambda e: e["path"])
@@ -1111,7 +1269,11 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
         if any(os.path.commonpath([os.path.normcase(os.path.abspath(p)), base]) != base for p in pair):
             raise ValueError(f"{pair[0]} or the place it was moved to is not inside {output_dir}")
         aside.append(dict(zip(("path", "to"), (Path(os.path.relpath(p, out)).as_posix() for p in pair))))
-    run = dict(run) if run is not None else run_record()
+    return _put_manifest(out, entries, rec, run if run is not None else run_record(), aside, not_mine)
+
+
+def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(), **more) -> Path:
+    """The manifest of these entries in the folder `out`; see write_manifest."""
     same = run["identical_bytes"] if "identical_bytes" in run else identical_bytes()
     statement = ("Provenance is written to metadata and to this manifest only. Pixel data and table values are "
                  "never modified. Nothing is sent over a network. " +
@@ -1120,12 +1282,13 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
                   "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
                   "run by its SHA-256."))
     doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
-           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)},
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)}, **more,
            "hash_algorithm": "sha256", "n_files": len(entries),
-           "classes": dict(CLASS_TEXT), "files": entries, "moved_aside": aside,
+           "classes": dict(CLASS_TEXT), "files": entries, "moved_aside": list(aside),
            "from_earlier_runs": sorted(not_mine),
            "embedding_enabled": embedding_enabled(),
            "statement": statement}
+    out = Path(out)
     target = out / MANIFEST_NAME
     if target.exists():
         sup = out / "_superseded"
@@ -1136,13 +1299,13 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
     return target
 
 
-def manifests_below(folder) -> list[Path]:
+def manifests_below(folder, strict: bool = False) -> list[Path]:
     """Every manifest in a folder and in the folders below it, sorted by path, whatever the length of a path (long_path).
-    A folder that cannot be read is passed over, and so is a link to a folder."""
+    A folder that cannot be read is passed over (strict: OSError), and so is a link to a folder."""
     found, todo = [], [os.fspath(folder)]
     while todo:
         here = todo.pop()
-        with contextlib.suppress(OSError), os.scandir(long_path(here)) as entries:
+        with contextlib.suppress(FileNotFoundError if strict else OSError), os.scandir(long_path(here)) as entries:
             for e in entries:
                 if e.is_dir(follow_symlinks=False):
                     todo.append(os.path.join(here, e.name))
@@ -1151,10 +1314,11 @@ def manifests_below(folder) -> list[Path]:
     return sorted(found)
 
 
-def files_in_no_manifest(folder, manifests) -> list[Path]:
+def files_in_no_manifest(folder, manifests, notes=None) -> list[Path]:
     """The files below `folder` that none of these manifests lists: what a run made that was stopped, or what somebody put
-    there. Not looked at: manifests, `_superseded/`, `_staging/` and temporary files, which no manifest lists, and the files
-    that Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`."""
+    there. Not looked at: manifests, the folders SKIP_DIRS and temporary files, which no manifest lists, and the files that
+    Windows and macOS put into a folder to show it. None for a folder inside `_superseded/`. notes: a list that gets the
+    folders in which a run left notes (note_finished)."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     listed = {key(os.path.join(manifest_base(m), e["path"])) for m in manifests for e in manifest_entries(m)[1]}
@@ -1170,6 +1334,8 @@ def files_in_no_manifest(folder, manifests) -> list[Path]:
                 if e.is_dir(follow_symlinks=False):
                     if e.name not in SKIP_DIRS:
                         todo.append(p)
+                    elif e.name == NOTES_DIR and notes is not None:
+                        notes.append(Path(here))
                 elif not (_skipped((e.name,)) or e.name.lower() in SYSTEM_FILES or key(p) in listed) and e.is_file():
                     out.append(Path(p))
     return sorted(out)
@@ -1255,9 +1421,19 @@ def verify_manifest(path, base=None) -> list[str]:
             if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
 
 
-def snapshot_roots(roots) -> dict:
-    """{normalised absolute root: snapshot(root)} for write_run_manifests()."""
-    return {os.path.normcase(os.path.abspath(str(r))): snapshot(r) for r in roots if r}
+def snapshot_roots(roots, arm: str | None = None, step: str | None = None) -> dict:
+    """{normalised absolute root: snapshot(root)} for write_run_manifests(). Called once by a command, before it writes
+    anything there. A run that was stopped in one of these folders, or in one below, gets its manifest first
+    (list_stopped_runs). arm and step given, as for write_run_manifests(): this run notes what it finishes (note_finished)."""
+    roots, notes, out = [os.path.abspath(str(r)) for r in roots if r], [], {}
+    for r in roots:
+        out[os.path.normcase(r)] = snapshot(r, notes)
+    for folder in dict.fromkeys(notes):
+        for manifest, n in list_stopped_runs(folder):
+            print(f"provenance manifest: {manifest} (of a run that was stopped: the {n} file(s) that it had finished)", flush=True)
+    if arm:
+        os.environ[ENV_RUN_NOTES] = json.dumps({"roots": list(dict.fromkeys(roots)), "arm": arm, "step": step})
+    return out
 
 
 class ManifestRun(list):
@@ -1276,9 +1452,10 @@ class ManifestRun(list):
                                                "manifest)" if m in self.earlier else "") for m in self]
 
 
-def _below(root, moves) -> list:
-    """The (path, new path) of `moves` that lie below `root`, also under another spelling of the folder (a link, or a drive
-    letter for a network path): the paths of a run come from its catalogue, `root` from its configuration."""
+def _spelled_below(root):
+    """A function that gives a path as `root` spells it, or None when it does not lie below `root`. The paths of a run come
+    from its catalogue, `root` from its configuration: one can have another spelling (a link, or a drive letter for a network
+    path)."""
     base = os.path.join(os.path.abspath(str(root)), "")
     real, folders = os.path.join(os.path.realpath(base), ""), {}
 
@@ -1291,27 +1468,27 @@ def _below(root, moves) -> list:
         d = folders[d]
         return os.path.join(base, d[len(real):], os.path.basename(p)) \
             if os.path.normcase(d).startswith(os.path.normcase(real)) else None
+    return spelled
+
+
+def _below(root, moves) -> list:
+    """The (path, new path) of `moves` that lie below `root`, also under another spelling of the folder."""
+    spelled = _spelled_below(root)
     found = [tuple(spelled(p) for p in m) for m in moves]
     return [m for m in found if None not in m]
 
 
-def _copies(folder, read: dict) -> dict:
-    """{name of an output: the files <UTC time>__<name> of it}, the newest first, in the `_superseded/` folder `folder`.
-    read: what was read before (a folder can hold thousands of files, and each is asked for)."""
+def _copy_in(folder, name: str, entry: dict, read: dict):
+    """The file <UTC time>__<name> in the `_superseded/` folder `folder` that has the size and the SHA-256 of the manifest
+    entry, or None. Several runs that were stopped can have left several: the newest need not be the listed one. read: what
+    was read before (a folder can hold thousands of files, and each is asked for)."""
     if folder not in read:
         read[folder] = {}
         with contextlib.suppress(OSError):
             for f in sorted(os.listdir(long_path(folder)), reverse=True):
                 if re.match(r"\d{8}T\d{6}Z(_\d+)?__", f):
                     read[folder].setdefault(f.partition("__")[2], []).append(os.path.join(folder, f))
-    return read[folder]
-
-
-def _copy_in(folder, name: str, entry: dict, read: dict, counts=lambda copy: True):
-    """The copy of `name` in the `_superseded/` folder `folder` that has the size and the SHA-256 of the manifest entry, or
-    None. Several runs that were stopped can have left several: the newest need not be the listed one. counts(copy): False
-    for one to pass over."""
-    for copy in filter(counts, _copies(folder, read).get(name, ())):
+    for copy in read[folder].get(name, ()):
         with contextlib.suppress(OSError):
             p = long_path(copy)
             if os.path.getsize(p) == entry.get("size") and file_sha256(p) == entry.get("sha256"):
@@ -1319,109 +1496,77 @@ def _copy_in(folder, name: str, entry: dict, read: dict, counts=lambda copy: Tru
     return None
 
 
-def _listed_as_files(root) -> dict:
-    """{path (normalised, absolute): (its entry, since)} of what the manifests in `root` list as files, without those that a
-    later one says were moved aside. since(copy, made): whether a run WITHOUT a manifest moved this copy to `_superseded/`
-    after the run of that entry; made: st_mtime_ns of the record that such a run would have written, which has to be later
-    than the manifest of the entry. A run that writes a file again moves the earlier one aside first, and both can have the
-    same bytes, so a copy that a run with a manifest moved shows nothing. Manifests say what their run moved ("moved_aside");
-    one of 1.3.1 or earlier does not, so there only a copy counts that is later than the manifest itself, which the run wrote
-    at its end. (The time in the name of a copy is that of the computer, the time of a file can be that of a server: `made`
-    is compared with a time of the same clock.) In doubt no copy counts: the times of an archive can be lost, or a clock was
-    set back."""
-    def key(rel):
-        return os.path.normcase(os.path.abspath(os.path.join(str(root), rel)))
-
-    def stamp(seconds):
-        return time.strftime("%Y%m%dT%H%M%S", time.gmtime(seconds))
-    docs, moved_by_runs = [], set()
-    for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded")]:
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):       # one that is no manifest
+def _listed_as_files(root, strict: bool = False) -> dict:
+    """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
+    one says were moved aside. A manifest that cannot be read is passed over; strict: ValueError or OSError."""
+    docs = []
+    for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded", strict)]:
+        try:
             doc = manifest_entries(m)[0]
-            at, written = (st := os.stat(long_path(m))).st_mtime, st.st_mtime_ns
-            created = str((doc.get("run") or doc["record"])["created_utc"])            # in "record" up to 1.1.0
-            began = re.sub(r"[-:]", "", created)[:15]
-            after = began if "moved_aside" in doc else stamp(at) if stamp(at) >= began else "9"
-            moves = doc.get("moved_aside") or []
-            names = {key(e["path"]) for e in moves}, {key(e["path"]): (e, after, written) for e in doc["files"]}
-            moved_by_runs.update(key(e["to"]) for e in moves)
-            docs.append(((m.parent == Path(root), created, at), *names))               # the present manifest is the last one
+            names = [{os.path.normcase(os.path.abspath(os.path.join(str(root), e["path"]))): e for e in doc.get(k) or []}
+                     for k in ("moved_aside", "files")]
+            created = (doc.get("run") or doc["record"])["created_utc"]                 # in "record" up to 1.1.0
+            docs.append(((m.parent == Path(root), str(created), os.stat(long_path(m)).st_mtime_ns), *names))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            if strict and os.path.lexists(long_path(m)):
+                raise ValueError(f"{m} cannot be read: {type(err).__name__}: {err}") from err
     there: dict = {}
-    for _, moved, files in sorted(docs, key=lambda d: d[0]):
+    for _, moved, files in sorted(docs, key=lambda d: d[0]):                           # the present manifest is the last one
         there = {**{k: e for k, e in there.items() if k not in moved}, **files}
-    return {k: (e, lambda copy, made, after=after, written=written:
-                made > written and os.path.basename(copy)[:15] > after and key(copy) not in moved_by_runs)
-            for k, (e, after, written) in there.items()}
+    return there
 
 
-def _unlisted(kept, listed, below, mine, read: dict) -> list:
-    """The files of `kept` (note_kept) to list, because the manifests do not list them as they are now. listed(key): what
-    _listed_as_files has for a file; below(paths): the paths as the manifest spells them, of those that it can list; mine:
-    the keys of the files that this run wrote; read: see _copies.
+def changed_since_listed(path) -> bool:
+    """Whether a file has other bytes than the last manifest in its folder gives that lists it. False when there is no such
+    file, or no such manifest."""
+    path = _plain(path)[0]
+    entry = _listed_as_files(os.path.dirname(path)).get(os.path.normcase(path)) if os.path.isfile(long_path(path)) else None
+    return bool(entry) and check_entry(path, entry)["status"] == "changed"
 
-    A file that no manifest lists is listed as it is. One that a manifest lists with other bytes is listed only when a run
-    without a manifest replaced it: the listed file lies in `_superseded/`, moved there by such a run, and this one is not
-    newer than the file that the run wrote last (or its SHA-256 is in that file: `proven`). The same holds for the file
-    written last, and nothing is listed without it; a table that `grows` is listed when it begins with the listed one. A
-    group whose last file is listed as it is, and was not moved aside by such a run, is not looked at further. (The bytes
-    alone do not show it: the record of an analysis that was made again can be the same, and its figures are not.)"""
+
+def _listed_anywhere(root) -> set:
+    """The files (normalised, absolute) that a manifest lists which lies in `root`, below it or above it: `improc verify` of a
+    folder reads them all, and output folders can lie inside each other. Those that a run noted (note_finished) too. Raises
+    OSError or ValueError when one of them cannot be read: then nothing shows that a file is in none."""
+    base = Path(os.path.abspath(str(root)))
+    folders = {base, *(f for f in base.parents
+                       if any(os.path.lexists(long_path(f / n)) for n in (MANIFEST_NAME, "_superseded", NOTES_DIR)))}
+    folders |= {manifest_base(m) for m in manifests_below(base, strict=True)}
+    snapshot(base, notes := [])
+    out = set()
+    for f in folders | {Path(n) for n in notes}:
+        out.update(_listed_as_files(f, strict=True))
+        out.update(os.path.normcase(os.path.abspath(f / rel)) for _, files in _read_notes(f).values() for rel in files)
+    return out
+
+
+def _in_no_manifest(root, kept: list, usable, listed) -> dict:
+    """{path: (size, SHA-256)} of the files of `kept` (note_kept) in `root` that no manifest lists, for the groups of which no
+    manifest lists the file that was written last. usable(path): the path as `root` spells it, or None for a file that the
+    manifest of `root` cannot list; listed(): what the manifests in `root` list, a first, quick answer."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
-
-    def same(f, entry):
-        return os.path.getsize(long_path(f)) == entry.get("size") and digest(f) == entry.get("sha256")
-
-    def digest(f):                                # kept for the manifest: no file is read twice
-        with _lock:
-            known = _hashed.get(key(f))
-        return known[1] if known and known[0] == _file_state(key(f)) else file_sha256_remembered(f)
-
-    def aside(f):
-        return os.path.join(os.path.dirname(f), "_superseded"), os.path.basename(f)
-
-    def replaced(f, entry, since):                # `now`: the record of the group, see below
-        return _copy_in(*aside(f), entry, read, lambda copy: since(copy, made(now))) is not None
-
-    def begins_with(f, entry):
-        with open(long_path(f), "rb") as fh:
-            return hashlib.sha256(fh.read(int(entry["size"]))).hexdigest() == entry["sha256"]
-
-    def moved(f, since):
-        folder, name = aside(f)
-        return any(since(copy, made(f)) for copy in _copies(folder, read).get(name, ()))
-
-    def made(f):
-        return os.stat(long_path(f)).st_mtime_ns
-    out: dict = {}
-    for last, files, proven, grows in kept:
+    groups = [(p, last, files) for last, files in kept for p in [usable(last[0])] if p]
+    groups = [g for g in groups if key(g[0]) not in listed()] if groups else []
+    if not groups:
+        return {}
+    known, out = _listed_anywhere(root), {}
+    for p, last, files in groups:
+        if key(p) in known:
+            continue
         try:
-            for now in below([last]):
-                entries = listed(key(now))
-                if key(now) in mine or not os.path.isfile(long_path(now)):
-                    continue
-                listing = [since for e, since in entries if same(now, e)]
-                if listing and not all(moved(now, since) for since in listing):
-                    continue
-                if not listing and not all(grows and begins_with(now, e) or replaced(now, e, since) for e, since in entries):
-                    continue
-                group, news, sure = {}, False, {key(f) for f in [now, *below(_plain(*proven))]}
-                for f in below([last, *_plain(*(files() if callable(files) else files))]):
-                    try:
-                        if not os.path.isfile(long_path(f)):
-                            continue
-                        entries = listed(key(f))
-                        known = any(same(f, e) for e, _ in entries)
-                        if known or key(f) in sure or all(made(f) <= made(now) and replaced(f, *x) for x in entries):
-                            digest(f)             # read here: one that cannot be read is left out, not the manifest
-                            group[key(f)] = f
-                            news = news or not known
-                    except OSError as err:
-                        log.warning("%s is not listed for an earlier run: %s: %s", f, type(err).__name__, err)
-                if news:
-                    out.update(group)
-        except Exception as err:                  # the manifest is written without them; `improc verify` counts them
-            log.warning("%s and its files are not listed for an earlier run: %s: %s", last, type(err).__name__, err)
-    return [f for k, f in out.items() if k not in mine]
+            group = [last, *([_known(f) for f in files()] if callable(files) else files)]
+        except Exception as err:                  # such a file is left out, not the manifest: `improc verify` counts it
+            log.warning("the files of %s are not listed for an earlier run: %s: %s", last[0], type(err).__name__, err)
+            continue
+        for f, size, sha in group:
+            p = usable(f)
+            if p and key(p) not in known:
+                try:
+                    out[p] = (size, sha) if sha else _sha256_for_manifest(p)
+                except OSError as err:
+                    log.warning("%s is not listed for an earlier run: %s: %s", p, type(err).__name__, err)
+    return out
 
 
 def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun:
@@ -1432,14 +1577,16 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun
     there that a stopped run had moved, note_absent; or took a file as done that no manifest lists, note_kept), gets no
     manifest. Nested roots: a file is listed only in the innermost root that contains it. A manifest that cannot be
     written is reported on stderr, logged and returned in `.failed`; the caller decides the exit code (the command
-    lines of ImProc end such a run with exit code 1 since 1.2.0)."""
+    lines of ImProc end such a run with exit code 1 since 1.2.0). The notes of the run (note_finished) are deleted in every
+    root whose manifest was written, or needed none."""
     rec = record(arm, step)
     run = run_record()
     norm = {os.path.normcase(os.path.abspath(str(r))): Path(r) for r in roots if r}
     keys = sorted(norm, key=len, reverse=True)
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
-    written, failed, earlier, entries, read = [], [], {}, {}, {}
+    os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
+    written, failed, earlier, read = [], [], {}, {}
     for k in keys:
         root = norm[k]
         try:
@@ -1450,29 +1597,37 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun
             now, was = snapshot(root), before.get(k, {})
             files = [f for f in (Path(root) / x for x in sorted(now) if was.get(x) != now[x]) if here(f)]
             moved, absent = ([m for m in _below(root, t) if here(m[0])] for t in (all_moved, all_absent))
+            entries: list = []                    # what the manifests in this folder list: read once, when it is needed
 
-            def listed_in(o):                     # read once, and only when it is needed
-                return entries[o] if o in entries else entries.setdefault(o, _listed_as_files(norm[o]))
-            if absent:                            # what this run did not move itself, once
-                listed, own = listed_in(k), {os.path.normcase(m[0]) for m in moved}
-                for path, to in dict.fromkeys(absent):
-                    entry = None if os.path.normcase(path) in own else listed.get(os.path.normcase(path), (None,))[0]
-                    copy = entry and not os.path.lexists(path) and _copy_in(os.path.dirname(to), os.path.basename(path), entry,
-                                                                            read)
-                    if copy:
-                        moved.append((path, copy))
-            left = []
+            def listed():
+                if not entries:
+                    entries.append(_listed_as_files(root))
+                return entries[0]
+            own = {os.path.normcase(m[0]) for m in moved}
+            for path, to in dict.fromkeys(absent):                              # what this run did not move itself, once
+                entry = None if os.path.normcase(path) in own else listed().get(os.path.normcase(path))
+                copy = entry and not os.path.lexists(path) and _copy_in(os.path.dirname(to), os.path.basename(path), entry, read)
+                if copy:
+                    moved.append((path, copy))
+            left: dict = {}
             if all_kept:                          # of what `snapshot` finds: not what lies behind a link to a folder
                 mine = {os.path.normcase(os.path.abspath(f)) for f in files}
-                seen = {os.path.normcase(os.path.abspath(Path(root) / x)) for x in now}
-                around = [o for o in keys if o == k or k.startswith(o.rstrip(os.sep) + os.sep)]
-                left = _unlisted(all_kept, lambda f: [listed_in(o)[f] for o in around if f in listed_in(o)],
-                                 lambda paths: [m[0] for m in _below(root, [(p,) for p in paths])
-                                                if here(m[0]) and os.path.normcase(m[0]) in seen], mine, read)
+                seen = {os.path.normcase(os.path.abspath(Path(root) / x)) for x in now} - mine
+                spelled = _spelled_below(root)
+
+                def usable(f):
+                    p = spelled(f)
+                    return p if p and here(p) and os.path.normcase(p) in seen else None
+                try:
+                    left = _in_no_manifest(root, all_kept, usable, listed)
+                except Exception as err:          # the manifest is written without them; `improc verify` counts them
+                    log.warning("the files of an earlier run that this one took as done are not listed in %s, although a "
+                                "manifest may lack them: %s: %s", root, type(err).__name__, err)
             if files or moved or left:
                 written.append(write_manifest(root, files, rec, run, moved, left))
                 if left:
                     earlier[written[-1]] = len(left)
+            _delete_notes(root, run["run_id"])
         except Exception as err:
             why = f"{type(err).__name__}: {err}"
             failed.append((root, why))
@@ -1514,8 +1669,9 @@ Where it is written:
   {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),
   size, SHA-256 and class ("data" or "run-record") of every file the run created or changed there
   (all formats, CSV and JSON included), and the files it moved to _superseded/ (moved_aside). A file is
-  tied to its run by its SHA-256. Finished files of an earlier run that was stopped, so that no manifest
-  lists them, are listed too when the run takes them as done, and named (from_earlier_runs).
+  tied to its run by its SHA-256. A run that was stopped leaves notes of the files that it had finished
+  (folder {NOTES_DIR}/); the next run writes its manifest from them ("stopped": true). Finished files of an
+  earlier run that no manifest lists are listed too when the run takes them as done (from_earlier_runs).
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
   Check a delivered folder: python -m improc verify <manifest or folder>

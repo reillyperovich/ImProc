@@ -186,8 +186,9 @@ class JobsCase(unittest.TestCase):
                 out.append(row)
         return out
 
-    def run_convert(self, name, n_jobs, rows=None, force=False):
-        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root)."""
+    def run_convert(self, name, n_jobs, rows=None, force=False, notes=False):
+        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root). notes: it notes what it has
+        finished, as a run of the command line does."""
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, self.rows(root) if rows is None else rows(root))
@@ -198,6 +199,8 @@ class JobsCase(unittest.TestCase):
 
         cfg = dict(core.CONVERT_CFG, output_root=root)
         pv.start_run(None)
+        if notes:
+            pv.snapshot_roots([root], "lmproc", "convert")
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
         return failed, logs, root

@@ -804,8 +804,8 @@ def note_absent_products(row: dict, acfg: dict, made=(), combined: bool = False,
 
 def note_kept_products(row: dict, acfg: dict, there: dict) -> None:
     """For a series that is already analysed: its record, and its figures and tables, are noted for the manifest of this run,
-    for the case that no manifest lists them (the run that made them was stopped; improc.provenance.note_kept). there: the
-    names in these folders, each folder read once, at the end of the run (folder -> names)."""
+    for the case that no manifest lists them (improc.provenance.note_kept). there: the names in these folders, each folder
+    read once, at the end of the run (folder -> names)."""
     from .naming import lp
     folder = analysis_dir(row, acfg)
 
@@ -1053,6 +1053,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
                 index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
     write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"))
+    _prov.note_finished([os.path.join(out_dir, f) for f in (f"{base}__analysis.json", *product_files(row, acfg))])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 

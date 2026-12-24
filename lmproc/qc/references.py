@@ -617,12 +617,14 @@ def snapshot(workspace: str, cache: str) -> None:
             if os.path.exists(src):
                 with _prov.written_whole(dst) as tmp:
                     shutil.copyfile(src, tmp)
+                _prov.note_finished([dst])
 
 
 def write_whole(path: str, text: str) -> None:
     """A document that is there is not fetched again, so it takes its name only when it is complete."""
     with _prov.written_whole(path) as tmp, open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
+    _prov.note_finished([path])
 
 
 def refresh_open_sources(cache: str, session) -> None:
@@ -921,7 +923,7 @@ def main(argv=None) -> int:
     for doi, s in SOURCES.items():
         p = os.path.join(cache, s["cache"])
         if os.path.exists(p):
-            _prov.note_kept(p)                         # not fetched again: the run that fetched it can have been stopped
+            _prov.note_kept(p)                         # not fetched again
         rl.append(dict(doi=doi, first_author=s["author"], cache_file=s["cache"], route=s["route"], version=s["version"],
                        in_register="yes" if s["register"] else "no (consulted, no usable value)",
                        cache_chars=len(open(p, encoding="utf-8", errors="replace").read()) if os.path.exists(p) else 0,

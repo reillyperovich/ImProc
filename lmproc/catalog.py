@@ -1220,9 +1220,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
     hashes = os.path.join(wd, "content_hashes.csv")
+    dd.check_hash_table(hashes, log)
     files = classify_files(walked, cfg, cache_csv=hashes, log=log)
     if os.path.exists(hashes):                     # it gets a row only for a file that no earlier run hashed
-        note_kept(hashes, grows=True)
+        note_kept(hashes)
     todo = files[files.file_class.isin(PIXEL_CLASSES)]
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)

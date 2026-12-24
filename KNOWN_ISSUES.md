@@ -440,8 +440,8 @@ entry given.
   of the changes above. A run lists what it moved to `_superseded/` in its manifest (entry 37), and a run that was
   stopped writes none, so these files stayed MISSING. Now the next complete run of the step for the same series lists them,
   if the very file that the last manifest names lies in `_superseded/`; a file that was lost stays MISSING. Figures that a
-  stopped `analyse` had already made again were CHANGED, because no manifest named them as they were; the next `analyse`
-  lists them too now, when the earlier ones lie in `_superseded/` (known issue 75).
+  stopped `analyse` had already made again were CHANGED, because no manifest named them as they were; now the next run
+  writes the manifest of the stopped one (known issue 75).
 - **69.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when an OME-TIFF gives its pixel size in a
   unit that is no length (`pixel`, `reference frame`), the figures had a scale bar as if the number were in micrometres.
   `render` draws none, and now `analyse` does not either (entry 47).
@@ -488,25 +488,23 @@ entry given.
   as `NOT IN scale_bars.csv`, although they have a scale bar. And nothing in `run.log` told a run that was stopped with Ctrl+C
   (exit code 130) from one that ended: when Java had ended before Python, the files that were left even gave a line `ERROR`
   each. Now nothing is counted as failed then, and the last line of a run that was not stopped says that it ended, or
-  `exit code 1`. One thing stays: Java can fail at the moment of Ctrl+C, so that the exit code is another one than 130 (134 on
-  Linux and macOS, with a file `hs_err_pid*.log` in the current folder), or in rare cases the process does not end and has to
-  be ended by hand. No record is wrong then, and the next run goes on.
+  `exit code 1`. Java itself could fail at the moment of Ctrl+C, so that the exit code was another one than 130 (134 on Linux
+  and macOS, with a file `hs_err_pid*.log` in the current folder). Now Java leaves Ctrl+C to Python, and a run ends 5 seconds
+  after it at the latest, also while Java opens a large file. For 1.3.1 and earlier: no record is wrong after such an end,
+  and the next run goes on.
 - **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a power cut, a process that was ended
   from outside), found by a test on a Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its
   end, and it lists only what it made itself. The next run takes the series that the stopped one had finished as done, so
   their OME-TIFFs, records and figures were in no manifest, then or later: `improc verify` never checked them, and did not
   say so. What a stopped run with `--force` had made again was CHANGED for good, with exit code 1. The files are right,
-  and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done
-  lists them (`from_earlier_runs` in `improc_manifest.json`), also `source_hashes.csv`, `content_hashes.csv` and the
-  caches of `lmproc.qc`, and `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`
-  (UPGRADING, entry 54). `qa_full_run`, whose tables were in no manifest, writes one. Three things stay. What was changed
-  in a figure, a table or a record between the stop and the next run (or what a power cut kept from the disk) is not seen
-  when no manifest lists the file. A right file that a stopped run made again stays CHANGED in some cases, for example
-  when the archive was copied and lost its file times, until the step has run with `--force` to its end. And a cache of
-  `lmproc.qc` that a stopped step had written over is CHANGED until it is made again: delete the file and run the step, or
-  run it with its option for this (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`). For
-  an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with the next version, to the end,
-  with `--force` when the stopped run had it.
+  and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now a run of `lmproc` or `lmproc.qc` notes the
+  SHA-256 of each file as soon as a series, a table or a cache is finished, and the next run in that folder writes the
+  manifest of the stopped one from these notes (UPGRADING, entry 54). `improc verify` gives the number of files that no
+  manifest lists in a line `NOT CHECKED`. `qa_full_run`, whose tables were in no manifest, writes one.
+  A run of 1.3.1 or earlier left no such notes. What it had finished before it was stopped is listed by the next run as it is
+  then, when no manifest lists it, so a change in a figure, a table or a record before that run is not seen. What it had made
+  again stays CHANGED. For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with the
+  next version, to the end, with `--force` when the stopped run had it.
 - **76.** Every command on Windows whose output goes to a file or to another program (`> log.txt`, a scheduler), found by a review
   and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the code page of the
   system does not have (a Greek letter, with the code page 1252) ended the command with `UnicodeEncodeError` and exit code 1.
@@ -525,6 +523,13 @@ entry given.
   the first run with the next version: delete the caches and documents named here and run the step again. For `dup-apply`
   with 1.3.1 or earlier, count the rows of table 04 and of the copy first. If the copy has fewer, delete the copy. In
   every other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut short.
+- **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
+  SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
+  one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
+  column, took the part of the SHA-256 as the whole one. And a table in which something was changed was used as it was, and
+  the manifest of the next run that added a row listed it. Now a part of a row is passed over, and a table that is not as the
+  last run manifest lists it is moved to `_superseded/`, with a line `WARNING`, and the files are hashed again. For 1.3.1 and
+  earlier: delete such a table; the next run makes it again.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

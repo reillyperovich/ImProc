@@ -56,10 +56,13 @@ WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
+import signal
+import socket
 import sys
-import time
+import threading
 
 import numpy as np
 
@@ -260,9 +263,46 @@ def outside_jvm_notice(jvm: str, found_by: str) -> str:
             f"{FOUND_BY_JPYPE}.")
 
 
+@contextlib.contextmanager
+def ends_after_ctrl_c(limit: float = 5.0):
+    """For the main function of a command line: Ctrl+C ends this process `limit` seconds later at the latest, with exit code
+    130. Python takes Ctrl+C (start_jvm), and its main thread can do that only when the call that it waits for is over: Java
+    can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits for the main
+    thread, and then ends the process as it is. No output is spoilt by that: each file takes its name only when it is
+    complete, and what is finished is noted at once (improc.provenance.note_finished)."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    over = threading.Event()
+    woken, wake = socket.socketpair()             # Python writes the number of a signal into `wake` when it arrives
+    wake.setblocking(False)
+
+    def watch():
+        with woken:
+            got = woken.recv(64)
+            while got and signal.SIGINT not in got:
+                got = woken.recv(64)
+        if got:                                   # empty: the main function has returned
+            with contextlib.suppress(OSError):
+                os.write(2, b"\nlmproc: stopping (Ctrl+C)\n")
+            if not over.wait(limit):
+                os._exit(130)
+    before = signal.set_wakeup_fd(wake.fileno(), warn_on_full_buffer=False)
+    threading.Thread(target=watch, name="lmproc-ctrl-c", daemon=True).start()
+    try:
+        yield
+    finally:
+        over.set()
+        signal.set_wakeup_fd(before)
+        wake.close()
+
+
 def start_jvm(max_heap: str = "1g") -> None:
-    """Start the JVM once per process with Bio-Formats on the classpath. Raises KeyboardInterrupt when Ctrl+C ended Java
-    while it started (stop_if_jvm_gone)."""
+    """Start the JVM once per process with Bio-Formats on the classpath.
+
+    -Xrs: Java leaves Ctrl+C and the signals to end a process to Python and to the system. Its own handler ended the process
+    at any moment through exit() of the C library: then HDF5 cleans up and calls h5py, which waits for the lock that the main
+    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -274,11 +314,7 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    try:
-        jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
-    except Exception:
-        time.sleep(2)                     # after Ctrl+C at this moment Java ends the process before this is over
-        raise
+    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
     _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
     try:
@@ -290,9 +326,9 @@ def start_jvm(max_heap: str = "1g") -> None:
 
 
 def jvm_gone() -> bool:
-    """True when the JVM of this process was started and runs no more. Ctrl+C, or a signal to end the process, reaches Java
-    first: it ends its virtual machine and then, some tenths of a second later, the process (exit code 130 or 143). What
-    fails in between fails for that reason and says nothing about a file, so it is not recorded (KNOWN_ISSUES 73)."""
+    """True when the JVM of this process was started and runs no more. Then every call of Java fails, which says nothing about
+    a file, so it is not recorded (KNOWN_ISSUES 73). Up to 1.3.1 every Ctrl+C had this effect; now Java leaves that to Python
+    (start_jvm), and this is for a JVM that ends for another reason."""
     if not _JVM_STARTED:
         return False
     import jpype
@@ -300,7 +336,7 @@ def jvm_gone() -> bool:
 
 
 def stop_if_jvm_gone() -> None:
-    """Raise KeyboardInterrupt when the JVM of this process was ended (jvm_gone): the run is being stopped."""
+    """Raise KeyboardInterrupt when the JVM of this process has ended (jvm_gone): the run stops."""
     if jvm_gone():
         raise KeyboardInterrupt("the Java virtual machine was ended") from None
 

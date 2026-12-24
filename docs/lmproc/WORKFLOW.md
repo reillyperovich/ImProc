@@ -459,9 +459,8 @@ full disk, or a record that another program holds open): the earlier file and it
 and the next run converts the series. When the record of the error cannot be written either, `run.log` says so and the
 series is `NOT_RUN`, or has the error of an earlier run. No later step uses an OME-TIFF without a record.
 A run that is stopped with Ctrl+C ends with exit code 130, and what it had not finished is not recorded as failed (after
-1.3.1); only an output that was not accepted as done stays `FAILED_NOT_CONVERTED` until its new conversion passes. Java can
-fail at the moment of Ctrl+C: the exit code is then another one (134 on Linux and macOS, with a file `hs_err_pid*.log` in
-the current folder), or in rare cases the process has to be ended by hand. The next run goes on in every case.
+1.3.1); only an output that was not accepted as done stays `FAILED_NOT_CONVERTED` until its new conversion passes. The run
+ends 5 seconds after Ctrl+C at the latest, whatever Java does at that moment. The next run goes on.
 `--force` converts every selected series again and reads its source files again for their SHA-256. After 1.3.1 it makes
 the same check of the present output first ("Whose files these are", below). With `convert.on_suspect_source: refuse`, an
 accepted output of a file that ends in zeros or was not closed stays, also with `--force`.
@@ -489,8 +488,8 @@ name of the series that has a name of `analyse` to `analysis/_superseded/` befor
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
 whose listed files are all there, is left as it is. Nothing is deleted, and the manifest of the run lists what was moved
-(`moved_aside`). A run that is stopped writes no manifest: the next run that takes its finished images and figures as done
-lists them (`from_earlier_runs`; [PROVENANCE.md](../PROVENANCE.md) gives the conditions for a file that was listed before).
+(`moved_aside`). A run that is stopped writes no manifest: the next run writes it, from the notes that the
+stopped one left in `_unfinished/` ([PROVENANCE.md](../PROVENANCE.md)).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in

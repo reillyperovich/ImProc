@@ -84,7 +84,7 @@ import pandas as pd
 import tifffile
 from scipy import ndimage as ndi
 
-from improc.provenance import note_kept
+from improc.provenance import note_finished, note_kept
 
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
@@ -293,7 +293,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         with open(cj, encoding="utf8") as fh:
             cached = json.load(fh)
         if cached.get("source_identity") == ident:       # same OME-TIFF and same lmproc statistics: reuse
-            note_kept(cj, [cz])                          # the run that made them can have been stopped: no manifest then
+            note_kept(cj, [cz])
             return cached
     t0 = time.time()
     lm = pd.read_csv(stats_csv)
@@ -530,6 +530,7 @@ def _write_cache(res: dict, npz: dict, cj: str, cz: str):
     with open(tmp, "w", encoding="utf8") as fh:
         json.dump(res, fh)
     os.replace(tmp, cj)
+    note_finished([cj, cz])
 
 
 # ------------------------------------------------------------------------------------------------
