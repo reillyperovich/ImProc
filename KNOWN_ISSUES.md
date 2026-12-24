@@ -620,15 +620,19 @@ entry given.
   when 1.3.1 or earlier ran after it was filled in, the row has lost the name of its folder: fill in the row of `NA` once
   more and delete the one without a name. For 1.3.1 and earlier: rename the file, so that its name has a letter from A to
   Z or a digit and is not one of these words, and run again.
-- **84.** `lmproc.qc dup-apply`, found by a review of the changes for the next version, also in 1.3.1 and earlier: the
-  step makes table 04 from the copy that it kept at its first run. What was changed in table 04 after that, a corrected
-  treatment for example, or a whole new table 04, was lost, and no message said so. Now the step stops with exit code 1
-  and changes nothing when table 04 is not as the last run manifest lists it and has something that would be lost. The
-  message says what to do: when table 04 is right, move the copy to another folder; when it was damaged, move table 04 to
-  another folder; then run `dup-apply` again. For 1.3.1 and earlier: when you changed table 04 or made it again after the
-  first `dup-apply`, look whether the change is still there. Move the copy
-  (`04_control_assignment_v1_before_duplicate_resolution.csv`) to another folder before you run `dup-apply` on a changed
-  table 04.
+- **84.** `lmproc.qc dup-apply`, found by a review of the changes for the next version, also in 1.3.1 and earlier: the step
+  makes table 04 from the copy that it kept at its first run (`04_control_assignment_v1_before_duplicate_resolution.csv`).
+  What was changed in table 04 after that, a corrected treatment for example, or a whole new table 04, was lost, and no
+  message said so; also when the first run had ended with an error, because it had left the copy. Now a run that ends with
+  an error leaves no copy, and the step compares the cells of table 04 with those that it can make. When one would be lost,
+  it names it, changes nothing and stops with exit code 1. The message says what to do: make the change in the copy too and
+  move the copy to `04_control_assignment.csv`; or, when table 04 is a new one, without decisions of `dup-apply`, move the
+  copy to another folder; or, when table 04 was damaged, move table 04 to another folder. Then run `dup-apply` again. A
+  table 04 that a spreadsheet program has only saved again counts as unchanged. Another point of the same step: for a
+  decision on an item that is not in table 04 it added a row without an `item_id`. Now a line `WARNING` names the item, and
+  the next run takes such a row out. For 1.3.1 and earlier: when you changed table 04 or made it again after the first
+  `dup-apply`, look whether the change is still there. Before you run `dup-apply` again after a change, do with the copy
+  what is described here.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

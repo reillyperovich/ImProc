@@ -1619,8 +1619,8 @@ def _copy_in(folder, name: str, entry: dict, read: dict):
 
 def _listed_as_files(root, strict: bool = False) -> dict:
     """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
-    one says were moved aside. "steps" and "arms" in an entry: those of every manifest that lists the file. A manifest that
-    cannot be read is passed over; strict: ValueError or OSError."""
+    one says were moved aside. "steps" and "arms" in an entry: those of every manifest that lists the file; "created": when
+    the run of the last one began. A manifest that cannot be read is passed over; strict: ValueError or OSError."""
     docs, made_by = [], {}
     for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded", strict)]:
         try:
@@ -1639,10 +1639,10 @@ def _listed_as_files(root, strict: bool = False) -> dict:
             if strict and os.path.lexists(long_path(m)):
                 raise ValueError(f"{m} cannot be read: {type(err).__name__}: {err}") from err
     there: dict = {}
-    for _, moved, files in sorted(docs, key=lambda d: d[0]):                           # the present manifest is the last one
+    for (_, created, _), moved, files in sorted(docs, key=lambda d: d[0]):             # the present manifest is the last one
         for k in moved:
             there.pop(k, None)
-        there.update(files)
+        there.update({k: {**e, "created": created} for k, e in files.items()})
     return {k: {**e, "steps": made_by[k][0], "arms": made_by[k][1]} for k, e in there.items()}
 
 
@@ -1665,12 +1665,13 @@ def _listed_by_another(root, path, above: list, read: dict) -> dict:
 
 def changed_since_listed(paths, *folders) -> list:
     """Those of the files that have other bytes than the last manifest in `folders` (output folders of the run) gives that lists
-    them; with more than one folder, other bytes than each of them gives that lists the file: a step can have run with the one
-    and with the other as its output folder. A file that is not there, or that no such manifest lists, is not among them."""
+    them. More than one folder: a step can have run with the one and with the other as its output folder, and the manifest of
+    the last run counts. A file that is not there, or that no such manifest lists, is not among them."""
     there = [p for p in paths if os.path.isfile(long_path(p))]
     listed = [_listed_as_files(f) for f in dict.fromkeys(_plain(*folders))] if there else []
     entries = [(p, [d[k] for d in listed if k in d]) for p in there for k in [os.path.normcase(_plain(p)[0])]]
-    return [p for p, found in entries if found and all(check_entry(p, e)["status"] == "changed" for e in found)]
+    last = [(p, [e for e in found if e["created"] == max(x["created"] for x in found)]) for p, found in entries if found]
+    return [p for p, found in last if all(check_entry(p, e)["status"] == "changed" for e in found)]
 
 
 def listed_beginning(path, folder) -> int | None:

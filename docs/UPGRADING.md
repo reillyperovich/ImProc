@@ -510,8 +510,9 @@ the exit code is 1.
 
 `python -m lmproc.qc dup-apply` stops with exit code 1, and changes nothing, when the copy of table 04 from which it makes
 table 04 lacks rows of it, when its last row is not complete, or when the copy is not as the last run manifest lists it. It
-stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end, and when table 04 was
-changed or made again after the last run and this would be lost (known issue 84). The message says what to do.
+stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end, when table 04 was
+changed or made again after the last run and this would be lost (known issue 84), and when a decision takes its labels from an
+item that is not in table 04 (before: a `KeyError`). The message says what to do.
 
 **What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
 run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series

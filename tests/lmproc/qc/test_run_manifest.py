@@ -501,7 +501,11 @@ class TestQcRunManifests(unittest.TestCase):
         self.assertEqual(pd.read_csv(table, dtype=str).item_id.tolist(), ids)
         whole, first = table.read_bytes(), copy.read_bytes()
 
-        def stopped(df, path, **k):
+        to_csv = pd.DataFrame.to_csv
+
+        def stopped(df, path=None, **k):
+            if path is None:                                             # no file: the text, for the comparison
+                return to_csv(df, **k)
             Path(path).write_bytes(whole[:len(whole) // 2])
             raise KeyboardInterrupt
         with mock.patch.object(pd.DataFrame, "to_csv", stopped), self.assertRaises(KeyboardInterrupt):
@@ -536,45 +540,151 @@ class TestQcRunManifests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual((run("dup-apply", "--qc", str(qc))[0], table.read_bytes(), copy.read_bytes()), (0, whole, whole))
 
-    def test_a_table_04_that_was_changed_or_is_gone(self):
-        """dup-apply makes table 04 from the copy that it keeps. What the user had changed in table 04 since was lost without a
-        message (also up to 1.3.1); one that was deleted ended the step with a traceback (never in a release)."""
+    def dup_apply_folder(self, name, *decisions):
+        """A QC folder for dup-apply -> (its path, table 04, the copy of it, a function that writes other decisions, one that runs
+        the step). decisions: (item, kept item, action), the items as their places in table 04 or as ids."""
         import pandas as pd
-        qc = self.base / "qc_edited"
+        qc = self.base / name
         shutil.copytree(self.base / "_pristine" / "qc", qc)
         table, copy = qc / "04_control_assignment.csv", qc / "04_control_assignment_v1_before_duplicate_resolution.csv"
         ids = pd.read_csv(table, dtype=str).item_id.tolist()
         (qc / "duplicates").mkdir(exist_ok=True)
-        sets = pd.DataFrame([dict(item_id=ids[1], keep_item=ids[0], action="duplicate", basis="x")])
-        sets.to_csv(qc / "duplicates" / "duplicate_sets.csv", index=False)
-        self.assertEqual(run("dup-apply", "--qc", str(qc))[0], 0)
-        whole, first = table.read_bytes(), copy.read_bytes()
+
+        def decide(*rows):
+            pd.DataFrame([[ids[x] if isinstance(x, int) else x for x in row] + ["same pixels"] for row in rows],
+                         columns=["item_id", "keep_item", "action", "basis"]).to_csv(qc / "duplicates" / "duplicate_sets.csv", index=False)
+
+        def apply(rc=0, says=""):
+            files = [f.read_bytes() if f.exists() else None for f in (table, copy)]
+            got, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual(got, rc, out + err)
+            if rc:
+                self.assertEqual([f.read_bytes() if f.exists() else None for f in (table, copy)], files)
+                self.assertIn("dup-apply: STOPPED, no file was changed: ", err)
+            else:
+                self.assertEqual(pv.verify_manifest(qc / pv.MANIFEST_NAME), [])
+            self.assertEqual((bool(err), says in err, [p.name for p in qc.glob(".*.tmp")]), (bool(says), True, []), err)
+            return table.read_bytes()
+        decide(*decisions)
+        return qc, table, copy, decide, apply
+
+    @staticmethod
+    def with_cell(path, row, column, value):
+        """Change one cell of a table, as in a spreadsheet program."""
+        import pandas as pd
+        t = pd.read_csv(path, dtype=str, keep_default_na=False)
+        t.loc[t.index[row], column] = value
+        t.to_csv(path, index=False)
+
+    def test_a_table_04_that_was_changed_or_is_gone(self):
+        """dup-apply makes table 04 from the copy that it keeps. What the user had changed in table 04 since was lost without a
+        message (also up to 1.3.1); one that was deleted ended the step with a traceback (never in a release)."""
+        import pandas as pd
+        qc, table, copy, decide, apply = self.dup_apply_folder("qc_edited", (1, 0, "duplicate"))
+        ids = pd.read_csv(table, dtype=str).item_id.tolist()
+        whole, first = apply(), copy.read_bytes()
         self.assertNotEqual(whole, first)
-        for step in (table.unlink, lambda: table.write_bytes(first), lambda: table.write_bytes(whole[:-40])):
+        for step in (table.unlink, lambda: table.write_bytes(first), lambda: table.write_bytes(whole[:whole.rindex(b",", 0, -40)])):
             step()                                                       # gone; the user's own again; cut short: nothing is lost
-            rc, out, err = run("dup-apply", "--qc", str(qc))
-            self.assertEqual((rc, err, table.read_bytes(), copy.read_bytes()), (0, "", whole, first), out)
-            self.assertEqual(pv.verify_manifest(qc / pv.MANIFEST_NAME), [])
-        edited = pd.read_csv(table, dtype=str, keep_default_na=False)
-        edited.loc[edited.index[-1], "treatment"] = "another label"
-        edited.to_csv(table, index=False)
+            self.assertEqual((apply(), copy.read_bytes()), (whole, first))
+        self.with_cell(table, -1, "treatment", "another label")
         changed = table.read_bytes()
         for _ in range(2):
-            rc, out, err = run("dup-apply", "--qc", str(qc))
-            self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, changed, first), out + err)
-            self.assertIn("STOPPED, no file was changed: 04_control_assignment.csv is not as the last run manifest lists it", err)
-            self.assertEqual([p.name for p in qc.glob(".*.tmp")], [])
-        for moved, label in ((table, None), (copy, "another label")):    # both ways that the message names
-            table.write_bytes(changed)
-            moved.replace(qc / "duplicates" / moved.name)
-            for _ in range(2):
-                self.assertEqual(run("dup-apply", "--qc", str(qc))[::2], (0, ""))
-                self.assertEqual(pv.verify_manifest(qc / pv.MANIFEST_NAME), [])
-            last = pd.read_csv(table, dtype=str).iloc[-1]
-            self.assertEqual((last.treatment == "another label", table.read_bytes() == whole), (bool(label), not label))
-        sets.assign(keep_item=ids[2]).to_csv(qc / "duplicates" / "duplicate_sets.csv", index=False)       # another decision
-        self.assertEqual(run("dup-apply", "--qc", str(qc))[::2], (0, ""))
-        self.assertEqual(pd.read_csv(table, dtype=str).parent_item[1], ids[2])
+            apply(1, f"was changed after dup-apply had made it (treatment of {ids[-1]}), and this would be lost")
+        table.replace(qc / "duplicates" / "damaged.csv")                 # both ways that the message names
+        self.assertEqual(apply(), whole)
+        table.write_bytes(changed)
+        self.with_cell(copy, -1, "treatment", "another label")
+        copy.replace(table)
+        for _ in range(2):
+            self.assertEqual(pd.read_csv(io.BytesIO(apply()), dtype=str).treatment.iloc[-1], "another label")
+        decide()                                                         # a decision that is withdrawn has no effect any more
+        now = pd.read_csv(io.BytesIO(apply()), dtype=str)
+        self.assertEqual((now.parent_item.isna()[1], now.treatment.iloc[-1]), (True, "another label"))
+
+    def test_rows_of_table_04_that_were_removed_or_added(self):
+        import pandas as pd
+        _, table, copy, decide, apply = self.dup_apply_folder("qc_rows", (1, 0, "duplicate"))
+        whole = apply()
+        rows = whole.splitlines(keepends=True)
+        for left in (rows[:-1], [*rows[:-2], rows[-2].rstrip()], rows[:1], [*rows, rows[-1].replace(b"IT-", b"IT-9")]):
+            table.write_bytes(b"".join(left))
+            apply(1, "was changed after dup-apply had made it (its rows)" if len(left) > 1 else "was kept (its rows)")
+        table.write_text("not a table", encoding="utf8")
+        apply(1, "cannot be read (AttributeError")
+        table.unlink()
+        self.assertEqual(apply(), whole)
+        # a table of the user's own that was made again: it has no decisions, and the copy is the one to put away
+        copy.replace(table)
+        self.assertEqual(apply(), whole)
+        shutil.copyfile(copy, table)
+        self.with_cell(table, 2, "treatment", "made again")
+        apply(1, "If table 04 is right, move the copy to another folder")
+        copy.unlink()
+        self.assertEqual(pd.read_csv(io.BytesIO(apply()), dtype=str).treatment[2], "made again")
+        copy.unlink()                                                    # and one that has some says that they stay
+        decide((3, 0, "duplicate"))
+        apply(0, "WARNING: marked by an earlier dup-apply already")
+
+    def test_a_table_04_that_another_program_saved(self):
+        """Line ends, quotation marks, 0 for 0.0 and TRUE for True are not a change: the step stopped for them (never in a
+        release)."""
+        import pandas as pd
+        _, table, _, decide, apply = self.dup_apply_folder("qc_saved", (1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
+        whole = apply()
+
+        def spreadsheet(t):
+            for c in t.columns.difference(["item_id", "parent_item"]):
+                t[c] = t[c].str.replace(r"^(\d+)\.0$", r"\1", regex=True).replace({"True": "TRUE", "False": "FALSE"})
+            return b"\xef\xbb\xbf" + t.to_csv(index=False, lineterminator="\r\n").encode()
+        for saved in (lambda t: t.to_csv(index=False, lineterminator="\r\n").encode(), lambda t: t.to_csv(index=False, quoting=1).encode(),
+                      spreadsheet):
+            for decisions in ([(1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled")], [(2, 0, "duplicate")], []):
+                decide((1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
+                self.assertEqual(apply(), whole)
+                table.write_bytes(saved(pd.read_csv(table, dtype=str, keep_default_na=False)))
+                self.assertNotEqual(table.read_bytes(), whole)
+                decide(*decisions)
+                self.assertEqual(apply() == whole, len(decisions) == 2)
+
+    def test_a_first_dup_apply_that_did_not_end(self):
+        """It left a copy and no manifest, and the next run lost what was changed in table 04 meanwhile."""
+        import pandas as pd
+        qc, table, copy, _, apply = self.dup_apply_folder("qc_not_ended", (1, 0, "duplicate"))
+        first, sets = table.read_bytes(), qc / "duplicates" / "duplicate_sets.csv"
+        sets.rename(qc / "later.csv")
+        with self.assertRaises(FileNotFoundError):
+            run("dup-apply", "--qc", str(qc))
+        self.assertEqual((copy.exists(), table.read_bytes()), (False, first))              # no copy either
+        (qc / "later.csv").rename(sets)
+        shutil.copyfile(table, copy)                                     # as 1.3.1 left it
+        self.with_cell(table, 2, "treatment", "corrected")
+        apply(1, "was changed or made again after 04_control_assignment_v1_before_duplicate_resolution.csv was kept (treatment of")
+        copy.unlink()
+        self.assertEqual(pd.read_csv(io.BytesIO(apply()), dtype=str).treatment[2], "corrected")
+        for m, _ in all_manifests(qc):                                   # and when somebody has deleted the manifests
+            m.unlink()
+        self.with_cell(table, 3, "treatment", "corrected too")
+        apply(1, "was changed after dup-apply had made it (treatment of")
+
+    def test_a_decision_on_an_item_that_is_not_in_table_04(self):
+        """Up to 1.3.1 it added a row without an item_id. The next runs took that for a table 04 that had been changed (never in a
+        release)."""
+        import pandas as pd
+        _, table, _, decide, apply = self.dup_apply_folder("qc_unknown", (1, 0, "duplicate"))
+        whole = apply()
+        decide((1, 0, "duplicate"), ("IT-77", 0, "duplicate"))
+        for _ in range(2):
+            self.assertEqual(apply(0, "WARNING: not in table 04, so not marked: IT-77\n"), whole)
+        t = pd.read_csv(table, dtype=str, keep_default_na=False)
+        row = {**dict.fromkeys(t.columns, ""), "parent_item": t.item_id[0], "unit_role": t.unit_role[1]}
+        pd.concat([t, pd.DataFrame([row])]).to_csv(table, index=False)                      # as 1.3.1 made it
+        self.assertNotEqual(table.read_bytes(), whole)
+        self.assertEqual(apply(0, "IT-77"), whole)
+        decide((1, "IT-77", "duplicate"))
+        apply(0, "WARNING: marked as a duplicate of an item that is not in table 04: " + t.item_id[1] + " (of IT-77)")
+        decide((1, "IT-77", "duplicate; relabelled"))
+        apply(1, "takes labels from an item that is not in table 04: " + t.item_id[1] + " from IT-77")
 
     def test_a_table_04_without_the_empty_cells_at_its_end(self):
         """A spreadsheet program can leave out the empty cells at the end of a row. The table is whole when a line end follows its

@@ -571,6 +571,25 @@ class TestNotes(Case):
         self.assertEqual(self.changed(), (1, ["t.csv"]))
         self.assertEqual(pv.changed_since_listed([self.out / "t.csv", self.out / "none"], self.out), [self.out / "t.csv"])
 
+    def test_a_file_that_two_output_folders_list(self):
+        """A step can run with the one and with the other as its output folder: the manifest of the last run counts, and not that
+        of any run (never in a release)."""
+        def run_in(folder, hour, data):
+            with mock.patch.object(pv, "_utc_now", return_value=f"2030-01-01T{hour}:00:00+00:00"):
+                self.run_of({"inner/cache.json": data}, roots=[folder], notes=True)
+        for turn in (1, -1):
+            self.setUp()
+            cache = self.out / "inner" / "cache.json"
+            folders = first, second = (self.out, cache.parent)[::turn]
+            run_in(first, 10, b"older")
+            run_in(second, 11, b"newer")
+            for data, changed in ((b"newer", []), (b"older", [cache]), (b"other", [cache])):
+                cache.write_bytes(data)
+                self.assertEqual(pv.changed_since_listed([cache], *folders), changed)
+                self.assertEqual(pv.changed_since_listed([cache], *folders[::-1]), changed)
+            cache.write_bytes(b"older")
+            self.assertEqual(pv.changed_since_listed([cache], first), [])
+
     def test_other_files_in_the_folder(self):
         """macOS and Windows put a file of their own there; notes without a head name no run. The line NOTE came for ever."""
         self.run_of(self.FILES, notes=True)
