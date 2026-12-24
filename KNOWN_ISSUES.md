@@ -205,7 +205,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 #### 80. LmProc: two runs at the same time in one output folder are not supported
 
-Found by a review after 1.3.1; also in 1.3.1 and earlier.
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 
 - What happens: nothing stops a second `python -m lmproc` or `python -m lmproc.qc` that is started in the same `output_root`,
   `work_dir` or `--qc` folder while the first one goes on. Each run compares the folder at its end with what was there at its

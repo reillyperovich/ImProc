@@ -112,6 +112,17 @@ def _no_java() -> str:
         return f"no Java, Bio-Formats or h5py: {type(e).__name__}: {e}"
 
 
+def watchers() -> list:
+    """The threads of bf.ends_after_ctrl_c in this process."""
+    return [t for t in threading.enumerate() if t.name == "lmproc-ctrl-c"]
+
+
+def wait_for_their_end() -> None:
+    """Such a thread ends when the main function has returned: a moment later, at a time that nothing here decides."""
+    for t in watchers():
+        t.join(60)
+
+
 class TestCtrlC(unittest.TestCase):
     def stop(self, seconds, limit, seen="ready", wait=0.3, script=CHILD, presses=1, stderr=None):
         """(exit code, seconds from Ctrl+C to the end, whether Python took it, output)"""
@@ -204,35 +215,32 @@ class TestCtrlC(unittest.TestCase):
         """In a session where a user calls the main function, the end of the process would be the end of the session."""
         @bf.ends_after_ctrl_c()
         def main():
-            return [t.name for t in threading.enumerate()].count("lmproc-ctrl-c")
+            return len(watchers())
+        wait_for_their_end()
         self.assertEqual(main(), 1)
-        for t in threading.enumerate():
-            if t.name == "lmproc-ctrl-c":
-                t.join(10)
+        wait_for_their_end()
         with mock.patch.object(sys, "ps1", ">>> ", create=True):
             self.assertEqual(main(), 0)
         with mock.patch.object(bf.socket, "socketpair", side_effect=OSError("not allowed")):
             self.assertEqual(main(), 0)
 
     def test_after_the_main_function(self):
-        def ours():
-            return [t for t in threading.enumerate() if t.name == "lmproc-ctrl-c"]
-
         @bf.ends_after_ctrl_c()
         def main(n):
-            self.assertEqual(len(ours()), 1)
+            self.assertEqual(len(watchers()), 1)
             if n < 0:
                 raise ValueError(n)
             return n
         before = signal.set_wakeup_fd(-1)
+        wait_for_their_end()
         self.assertEqual(main(3), 3)
+        wait_for_their_end()
         with self.assertRaises(ValueError):
             main(-1)
         self.assertEqual(signal.set_wakeup_fd(before), -1)
-        for t in ours():
-            t.join(10)
-        self.assertEqual(ours(), [])
-        other = threading.Thread(target=lambda: self.assertEqual(bf.ends_after_ctrl_c()(lambda: len(ours()))(), 0))
+        wait_for_their_end()
+        self.assertEqual(watchers(), [])
+        other = threading.Thread(target=lambda: self.assertEqual(bf.ends_after_ctrl_c()(lambda: len(watchers()))(), 0))
         other.start()                                         # only the main thread can ask Python for this
         other.join()
 

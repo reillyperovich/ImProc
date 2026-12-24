@@ -940,9 +940,10 @@ def note_kept(last, files=()) -> None:
     record of an image, for example; files: the others, a list, or a function that gives it (called only when it is needed,
     at the end of the run and in this process only).
 
-    A run that is stopped writes no manifest. It leaves notes (note_finished); one of 1.3.1 or earlier leaves nothing. When no manifest lists `last`, write_run_manifests lists it and those of the files that no manifest lists, as
-    they are now, and names them under "from_earlier_runs". A file that a manifest lists is not listed again: when it has
-    other bytes, `improc verify` goes on saying so, whoever wrote them."""
+    A run that is stopped writes no manifest. It leaves notes (note_finished); one of 1.3.1 or earlier leaves nothing. When no
+    manifest lists `last`, write_run_manifests lists it and those of the files that no manifest lists, as they are now, and
+    names them under "from_earlier_runs". A file that a manifest lists is not listed again: when it has other bytes,
+    `improc verify` goes on saying so, whoever wrote them."""
     with _lock:
         _kept.append((_known(last), files if callable(files) else [_known(f) for f in files]))
 
