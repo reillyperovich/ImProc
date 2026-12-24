@@ -115,7 +115,9 @@ images. An item whose OME-TIFF is named in table 01 but is missing or unreadable
 duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv); dup-apply marks every other
 member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
 untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
-changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1.
+changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
+was changed or made again after dup-apply, because the change is not in the copy. When you change table 04, move the
+copy to another folder and run dup-apply again.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 

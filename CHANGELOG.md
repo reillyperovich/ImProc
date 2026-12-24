@@ -60,19 +60,20 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
 - **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
   damaged is not taken over into the next one** (known issue 79, which names what is still open; UPGRADING, entry 54). The
-  manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files of
-  earlier runs that something else changed in that time, also those that another step made in its own output folder
-  inside this one (`analysis_AVG/`). A file that was deleted after the run had made it is MISSING. The
-  tables that keep the rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics` and
-  `flim-flags`, are
-  used only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with
-  a `ParserError`.
+  manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files
+  of earlier runs that something else changed in that time, also those that another step made in its own output folder
+  inside this one (`analysis_AVG/`). A file that was deleted after the run had made it is MISSING. The tables that keep the
+  rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics` and `flim-flags`, are used
+  only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with a
+  `ParserError`.
 - **LmProc: Ctrl+C ends a run within 5 seconds, whatever Java does** (known issue 74). Java leaves Ctrl+C to Python now (its
   option `-Xrs`). Its own way to end the process could crash while Java started, with exit code 134.
 - **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
   77; UPGRADING, entry 54). The caches, table 04 and its copy (`dup-apply`), the tables of `flim-flags` and the documents of
   `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
   stops now when the copy lacks rows, was changed, or ends inside its last row, and when table 04 itself does at the first run.
+- **`lmproc.qc dup-apply` does not overwrite a table 04 that was changed or made again after its first run** (known issue 84).
+  It makes table 04 from the copy of that first run. The change was lost without a message; now the step stops and says what to do.
 - **LmProc: an image whose file name has no Latin letter and no digit, or is `NA`, `None` or a similar word, no longer ends every
   run** (known issue 82). `convert` stopped there with a `TypeError`, and the images after it were not converted. The outputs
   of such an image are named `image_` and 8 characters, or `image_NA`, and `run.log` says so. All other names are as before. An

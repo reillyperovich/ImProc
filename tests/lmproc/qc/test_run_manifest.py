@@ -423,6 +423,52 @@ class TestQcRunManifests(unittest.TestCase):
         table.write_bytes(table.read_bytes()[:-50])
         self.assertEqual(len(pv.verify_manifest(inner / pv.MANIFEST_NAME)), 1)
 
+    def test_a_changed_cache_when_the_step_ran_with_and_without_out(self):
+        """Each of the two folders has a manifest of its own that lists the caches. A run asked its own only, and used a cache
+        that was changed after a run with the other option."""
+        qc = self.base / "qc_out_cache"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        inner = qc / "intensity"
+        cache, table = inner / "_cache" / "IT-02.json", inner / "per_image_channel_metrics.csv"
+        plain = ("intensity-metrics", "--qc", str(qc))
+        with_out = (*plain, "--out", str(inner))
+        self.assertEqual(run(*with_out)[0], 0)
+        right, whole = cache.read_bytes(), table.read_bytes()
+        res = json.loads(right)
+        row = next(r for r in res["metrics"] if r.get("raw_mean"))
+        row["raw_mean"] = float(row["raw_mean"]) + 1000
+        for step in (plain, with_out, with_out, plain, plain):
+            cache.write_text(json.dumps(res), encoding="utf8")
+            rc, out, err = run(*step)
+            self.assertEqual((rc, table.read_bytes()), (0, whole), out + err)
+            self.assertIn("WARNING: IT-02: IT-02.json is not as the last run manifest lists it", out)
+            for other in (plain, with_out):                  # the one that was made again is right for both
+                self.assertNotIn("WARNING", run(*other)[1])
+        # made again by the one with other bytes, it is not as the other one lists it, and right
+        cache.write_text(json.dumps(json.loads(right), indent=1), encoding="utf8")
+        pv.write_manifest(qc, [cache], pv.record("lmproc", "qc.intensity-metrics"), pv.run_record())
+        self.assertNotIn("WARNING", run(*with_out)[1])
+
+    def test_avg_build_for_one_group_lists_its_session_only(self):
+        """A run with --group writes into one session folder. It listed what something else changed in the others meanwhile."""
+        root = self.base / "archive_group"
+        shutil.copytree(self.base / "archive_first", root)
+        shutil.copytree(self.base / "qc_first", self.base / "qc_group")
+        argv = ("avg-build", "--qc", str(self.base / "qc_group"), "--root", str(root), "--config", self.cfg)
+        sessions = [next(root.glob("*/analysis_AVG/" + pv.MANIFEST_NAME)).parent, root / "another session" / "analysis_AVG"]
+        shutil.copytree(*sessions)
+        other = next(sessions[1].glob("*.pdf"))
+
+        def one_group(step_argv):
+            for f in (other, *sessions[0].glob("*.csv")):
+                f.write_bytes(f.read_bytes() + b"x")
+            return 0
+        with mock.patch("lmproc.qc.averages_build.main", one_group):
+            rc, out, err = run(*argv, "--group", sessions[0].parent.name, "family", "label")
+        self.assertEqual(rc, 0, out + err)
+        mine, others = ([str(p) for p in pv.verify_manifest(s / pv.MANIFEST_NAME)] for s in sessions)
+        self.assertEqual((mine, len(others), other.name in "".join(others)), ([], 1, True), others)
+
     def test_the_scripts_beside_the_intensity_report(self):
         """They are copied by every run, and were in no manifest after a stop because they kept their time."""
         qc = self.base / "qc_scripts"
@@ -490,6 +536,46 @@ class TestQcRunManifests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual((run("dup-apply", "--qc", str(qc))[0], table.read_bytes(), copy.read_bytes()), (0, whole, whole))
 
+    def test_a_table_04_that_was_changed_or_is_gone(self):
+        """dup-apply makes table 04 from the copy that it keeps. What the user had changed in table 04 since was lost without a
+        message (also up to 1.3.1); one that was deleted ended the step with a traceback (never in a release)."""
+        import pandas as pd
+        qc = self.base / "qc_edited"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        table, copy = qc / "04_control_assignment.csv", qc / "04_control_assignment_v1_before_duplicate_resolution.csv"
+        ids = pd.read_csv(table, dtype=str).item_id.tolist()
+        (qc / "duplicates").mkdir(exist_ok=True)
+        sets = pd.DataFrame([dict(item_id=ids[1], keep_item=ids[0], action="duplicate", basis="x")])
+        sets.to_csv(qc / "duplicates" / "duplicate_sets.csv", index=False)
+        self.assertEqual(run("dup-apply", "--qc", str(qc))[0], 0)
+        whole, first = table.read_bytes(), copy.read_bytes()
+        self.assertNotEqual(whole, first)
+        for step in (table.unlink, lambda: table.write_bytes(first), lambda: table.write_bytes(whole[:-40])):
+            step()                                                       # gone; the user's own again; cut short: nothing is lost
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual((rc, err, table.read_bytes(), copy.read_bytes()), (0, "", whole, first), out)
+            self.assertEqual(pv.verify_manifest(qc / pv.MANIFEST_NAME), [])
+        edited = pd.read_csv(table, dtype=str, keep_default_na=False)
+        edited.loc[edited.index[-1], "treatment"] = "another label"
+        edited.to_csv(table, index=False)
+        changed = table.read_bytes()
+        for _ in range(2):
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, changed, first), out + err)
+            self.assertIn("STOPPED, no file was changed: 04_control_assignment.csv is not as the last run manifest lists it", err)
+            self.assertEqual([p.name for p in qc.glob(".*.tmp")], [])
+        for moved, label in ((table, None), (copy, "another label")):    # both ways that the message names
+            table.write_bytes(changed)
+            moved.replace(qc / "duplicates" / moved.name)
+            for _ in range(2):
+                self.assertEqual(run("dup-apply", "--qc", str(qc))[::2], (0, ""))
+                self.assertEqual(pv.verify_manifest(qc / pv.MANIFEST_NAME), [])
+            last = pd.read_csv(table, dtype=str).iloc[-1]
+            self.assertEqual((last.treatment == "another label", table.read_bytes() == whole), (bool(label), not label))
+        sets.assign(keep_item=ids[2]).to_csv(qc / "duplicates" / "duplicate_sets.csv", index=False)       # another decision
+        self.assertEqual(run("dup-apply", "--qc", str(qc))[::2], (0, ""))
+        self.assertEqual(pd.read_csv(table, dtype=str).parent_item[1], ids[2])
+
     def test_a_table_04_without_the_empty_cells_at_its_end(self):
         """A spreadsheet program can leave out the empty cells at the end of a row. The table is whole when a line end follows its
         last row; without one, and in a copy that is no longer table 04, the row can have been cut."""
@@ -513,6 +599,10 @@ class TestQcRunManifests(unittest.TestCase):
         self.assertEqual((first[0], [r[0] for r in first[2]], "WARNING" in first[1]), (0, t.item_id.tolist(), False), first[1])
         self.assertEqual(apply(), first)                                 # made from the copy now
         whole = table.read_bytes()
+        copy.unlink()                                                    # one quotation mark, as a text editor writes it
+        table.write_bytes(short.replace(b"\n" + t.item_id[0].encode() + b",", b"\n" + t.item_id[0].encode() + b'5",', 1) + b"\n")
+        self.assertIn(b'5"', table.read_bytes())
+        self.assertEqual(apply()[0], 0)
         copy.unlink()
         for left in (short, short[:short.rindex(b",")]):                 # no line end: nothing shows that it is whole
             table.write_bytes(left)

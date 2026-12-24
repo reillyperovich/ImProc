@@ -230,15 +230,18 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - What to do: leave the session folders where LmProc made them. When a drive is full, move the whole output root, and set
   `output_root` and `work_dir` to the new place or leave a link at the old one. Both ways work, also for `improc verify`.
 
-#### 83. `lmproc.qc`: a step that ran once with `--out` and then without it leaves right files CHANGED
+#### 83. `lmproc.qc`: a step that ran once with `--out` and once without it leaves right files CHANGED
 
 Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 
 - What happens: `intensity-metrics`, `intensity-flags` and `intensity-report` write into `<qc>/intensity/`. Their run manifest is
-  in the QC folder, but with `--out <qc>/intensity` it is in that folder. Later runs without `--out` do not replace it there.
-- What the user sees: when such a later run makes a file with other content, `improc verify <qc>` gives this file as CHANGED,
-  although it is right, because the manifest in `<qc>/intensity/` lists the earlier one.
-- What to do: give `--out` always or never. When it has happened, run the step once more with the same `--out`.
+  in the QC folder, but with `--out <qc>/intensity` it is in that folder. A run of the one kind does not replace the manifest of
+  the other.
+- What the user sees: when the later run makes a file with other content, `improc verify <qc>` gives this file as CHANGED,
+  although it is right, because the other manifest lists the earlier one. This is so in both orders.
+- What to do: do not give `--out` when it names this folder. When it has happened, move `improc_manifest.json` and
+  `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
+  (`intensity-metrics` with `--force`).
 
 ### vEmProc (volume EM)
 
@@ -562,15 +565,16 @@ entry given.
   writing the one file. Now all of them, and table 04, get their name only when they are complete, and `dup-apply` stops
   with exit code 1 and changes nothing when the copy lacks rows of table 04, when its last row is not complete, or when it
   was changed after the last run manifest listed it. It stops too when there is no copy yet and table 04 itself ends
-  inside its last row. After a step of 1.3.1 or earlier that was stopped, also before the first run with the next version:
-  delete the caches and documents named here and run the step again (`intensity-metrics` with `--force`). For `dup-apply`
-  with 1.3.1 or earlier, look at the copy first. It was cut short when it has fewer rows than table 04, when its last row
-  has fewer cells than its first line has names and no line end follows it, or when it is the same as table 04 up to a
-  place inside the last row, where it ends. Only then move it to another folder. In every other case keep it: `dup-apply`
-  makes table 04 from it, also when table 04 itself was cut short, and it holds the values that `dup-apply` replaced in
-  table 04. That a row of table 04 is longer is no sign: `dup-apply` can add the column `treatment_source`. If `dup-apply`
-  ran once more after the stop, both can lack the same rows: `python -m lmproc.qc validate --qc <folder>` names the items
-  that are gone, and UPGRADING, entry 54, says what to do.
+  inside its last row, and when table 04 was changed since (84). After a step of 1.3.1 or earlier that was stopped, also
+  before the first run with the next version: delete the caches and documents named here and run the step again
+  (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, look at the copy first. It was cut short
+  when it has fewer rows than table 04, when its last row has fewer cells than its first line has names and no line end
+  follows it, or when it is the same as table 04 up to a place inside the last row, where it ends. Only then move it to
+  another folder. In every other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut
+  short, and it holds the values that `dup-apply` replaced in table 04. That a row of table 04 is longer is no sign:
+  `dup-apply` can add the column `treatment_source`. If `dup-apply` ran once more after the stop, both can lack the same
+  rows: `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says what to
+  do.
 - **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
   SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
   one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
@@ -595,7 +599,7 @@ entry given.
   session folder). So each of them is CHANGED. A table that keeps rows is moved to `_superseded/`, with a line `WARNING`,
   such a cache is computed again, and `dup-apply` stops (77). What stays: some files are listed as they are at the end of
   a run when something else changes them while it goes on. In a run of the same step these are the tables that `report`
-  makes, those of `qa_full_run` and most tables of the steps of `lmproc.qc`; in every run of `lmproc`, the files of the
+  makes, those of `qa_full_run` and most files of the steps of `lmproc.qc`; in every run of `lmproc`, the files of the
   class `run-record`, such as `<base>.conversion.json` and `source_hashes.csv`; in every run of SEmProc and vEmProc, all
   outputs. For 1.3.1 and earlier: run `improc verify` before the next run, not only after it, and make again what is
   CHANGED (`--force`). A changed `.json` in `intensity/_cache/` is given only as `changed run-record ... not counted`,
@@ -612,9 +616,19 @@ entry given.
   folder, the first one is converted again under its new name, and its files under the earlier name stay. An image called
   `NA` inside a `.lif` had no spectral and no FLIM analysis: `analysis_skipped.csv` says `LIF image 'nan' occurrence 1 not
   found`, and the exit code was 0. It has them now; when 1.3.1 or earlier has analysed it, run `--steps analyse --force
-  --match <file>` once. For a session folder called `NA`, what was filled into `sessions.csv` was not used, and now it is.
-  For 1.3.1 and earlier: rename the file, so that its name has a letter from A to Z or a digit and is not one of these
-  words, and run again.
+  --match <file>` once. For a session folder called `NA`, what was filled into `sessions.csv` was not used, and now it is;
+  when 1.3.1 or earlier ran after it was filled in, the row has lost the name of its folder: fill in the row of `NA` once
+  more and delete the one without a name. For 1.3.1 and earlier: rename the file, so that its name has a letter from A to
+  Z or a digit and is not one of these words, and run again.
+- **84.** `lmproc.qc dup-apply`, found by a review of the changes for the next version, also in 1.3.1 and earlier: the
+  step makes table 04 from the copy that it kept at its first run. What was changed in table 04 after that, a corrected
+  treatment for example, or a whole new table 04, was lost, and no message said so. Now the step stops with exit code 1
+  and changes nothing when table 04 is not as the last run manifest lists it and has something that would be lost. The
+  message says what to do: when table 04 is right, move the copy to another folder; when it was damaged, move table 04 to
+  another folder; then run `dup-apply` again. For 1.3.1 and earlier: when you changed table 04 or made it again after the
+  first `dup-apply`, look whether the change is still there. Move the copy
+  (`04_control_assignment_v1_before_duplicate_resolution.csv`) to another folder before you run `dup-apply` on a changed
+  table 04.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

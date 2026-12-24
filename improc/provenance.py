@@ -1663,13 +1663,14 @@ def _listed_by_another(root, path, above: list, read: dict) -> dict:
     return {}
 
 
-def changed_since_listed(paths, folder) -> list:
-    """Those of the files that have other bytes than the last manifest in `folder` (an output folder of the run) gives that
-    lists them. A file that is not there, or that no such manifest lists, is not among them."""
+def changed_since_listed(paths, *folders) -> list:
+    """Those of the files that have other bytes than the last manifest in `folders` (output folders of the run) gives that lists
+    them; with more than one folder, other bytes than each of them gives that lists the file: a step can have run with the one
+    and with the other as its output folder. A file that is not there, or that no such manifest lists, is not among them."""
     there = [p for p in paths if os.path.isfile(long_path(p))]
-    listed = _listed_as_files(_plain(folder)[0]) if there else {}
-    entries = [(p, listed.get(os.path.normcase(_plain(p)[0]))) for p in there]
-    return [p for p, e in entries if e and check_entry(p, e)["status"] == "changed"]
+    listed = [_listed_as_files(f) for f in dict.fromkeys(_plain(*folders))] if there else []
+    entries = [(p, [d[k] for d in listed if k in d]) for p in there for k in [os.path.normcase(_plain(p)[0])]]
+    return [p for p, found in entries if found and all(check_entry(p, e)["status"] == "changed" for e in found)]
 
 
 def listed_beginning(path, folder) -> int | None:

@@ -41,7 +41,7 @@ setting was removed or renamed. The one new setting, `convert.on_suspect_source`
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
-| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
+| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 
 ### 35. Files under an output name are used only for the series they were made from
@@ -510,8 +510,8 @@ the exit code is 1.
 
 `python -m lmproc.qc dup-apply` stops with exit code 1, and changes nothing, when the copy of table 04 from which it makes
 table 04 lacks rows of it, when its last row is not complete, or when the copy is not as the last run manifest lists it. It
-stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end. The message says what
-to do.
+stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end, and when table 04 was
+changed or made again after the last run and this would be lost (known issue 84). The message says what to do.
 
 **What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
 run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series

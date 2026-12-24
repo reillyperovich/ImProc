@@ -161,7 +161,7 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
   same holds for the files of another step that has its own output folder, with its own manifest, inside one of this run:
   `analysis_AVG/` in a session folder of LmProc, or the folder of `lmproc.qc` or SEmProc in the output root.
   Any other file that changed while a run went on is listed as it is at the end: the tables of `report` in a run with this
-  step, most tables of a step of `lmproc.qc` in a run of the same step, every file of the class `run-record`
+  step, most files of a step of `lmproc.qc` in a run of the same step, every file of the class `run-record`
   (`<base>.conversion.json`, for example), every output of SEmProc and vEmProc, and a file that
   no manifest listed before, for example one that somebody saved into the folder in that time. The
   manifest can be used to check that outputs have not changed since: `python -m improc verify <folder>` (see

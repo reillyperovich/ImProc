@@ -613,7 +613,7 @@ def main(argv=None):
     acq_by = {k: v for k, v in acq.groupby("item_id")}
     empty = acq.iloc[0:0]
     changed = set() if a.force else set(changed_since_listed(
-        [os.path.join(cache, i + e) for i in todo["item_id"] for e in (".json", ".npz")], a.out or a.qc))
+        [os.path.join(cache, i + e) for i in todo["item_id"] for e in (".json", ".npz")], a.qc, out))          # run with --out or without
     results, errors = {}, {}
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=a.workers) as ex:

@@ -83,12 +83,14 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
     """(folders the step may write into, --config value) read from the step's options; unknown options are
     ignored here (the step's own parser reports them). The folders are the roots of the run manifests: the
     folders of OUTPUT_OPTIONS and, for a step of ROOT_OUTPUTS, <root>/<session>/<folder> for every session folder
-    below --root (a folder that does not exist yet is a root too: everything the step writes there is new)."""
+    below --root (a folder that does not exist yet is a root too: everything the step writes there is new); with --group, for
+    the session folder that it names."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     for opt in OUTPUT_OPTIONS:
         ap.add_argument(opt, dest=opt.lstrip("-").replace("-", "_"), default=None)
     ap.add_argument("--config", default=None)
     ap.add_argument("--root", default=None)
+    ap.add_argument("--group", nargs="*", default=[])
     known, _rest = ap.parse_known_args(step_argv)
     roots = []
     for opt in OUTPUT_OPTIONS:
@@ -96,7 +98,7 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
         if v and v not in roots:
             roots.append(v)
     if step in ROOT_OUTPUTS and known.root and os.path.isdir(known.root):
-        for session in sorted(os.listdir(known.root)):
+        for session in known.group[:1] or sorted(os.listdir(known.root)):
             if os.path.isdir(os.path.join(known.root, session)) and not session.startswith(("_", ".")):
                 roots.append(os.path.join(known.root, session, ROOT_OUTPUTS[step]))
     return roots, known.config

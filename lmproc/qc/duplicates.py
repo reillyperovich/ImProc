@@ -32,8 +32,9 @@ Exit code
     dup-hash   1 when an item of table 01 names an OME-TIFF (ome_tiff_relpath not empty) that is missing or cannot be
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
-    dup-apply  1, and no file is changed, when the kept copy of table 04 has fewer rows than table 04 or its last row is not
-               complete (known issue 77).
+    dup-apply  1, and no file is changed, when the kept copy of table 04 has fewer rows than table 04, its last row is not
+               complete or it was changed after a run manifest listed it, and when table 04 was changed since and this would be
+               lost (known issues 77 and 84).
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -46,11 +47,13 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import argparse
 import concurrent.futures as cf
 import csv
+import filecmp
 import hashlib
 import io
 import os
 import shutil
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -109,21 +112,30 @@ def main_hash(argv=None) -> int:
 def rows_of(path) -> tuple:
     """(number of rows below the header, whether the last one is complete) of a CSV file that can be cut anywhere. A last row with
     fewer cells than the header is complete when a line end follows it, outside quotation marks: a spreadsheet program can leave
-    out the empty cells at the end of a row."""
+    out the empty cells at the end of a row. No such file is there: (0, True)."""
+    if not os.path.exists(path):
+        return 0, True
     csv.field_size_limit(2**31 - 1)                   # a list of reference items can be long
     with open(path, encoding="utf-8", errors="replace", newline="") as fh:
         text = fh.read()
-    rows = [len(r) for r in csv.reader(io.StringIO(text, newline="")) if r]
-    ended = text.endswith(("\n", "\r")) and text.count('"') % 2 == 0
+    rows = [r for r in csv.reader(io.StringIO(text + "#", newline="")) if r]
+    ended = rows[-1] == ["#"]                         # the mark is a row of its own only behind a line end outside quotation marks
+    rows = [len(r) for r in (rows[:-1] if ended else rows)]
     return max(len(rows) - 1, 0), bool(rows) and (rows[-1] >= rows[0] or ended)
 
 
 def cut_in_last_cell(copy, table) -> bool:
     """Whether the copy is the beginning of the table and lacks more than the last line end. A copy that was cut inside its last
     cell has as many rows and columns as the whole one."""
+    if not os.path.exists(table):
+        return False
     with open(copy, "rb") as a, open(table, "rb") as b:
         first, whole = a.read(), b.read()
     return whole.startswith(first) and bool(whole[len(first):].strip(b"\r\n"))
+
+
+class _WouldBeLost(Exception):
+    """Table 04 holds something that the table which is made now does not have."""
 
 
 def main_apply(argv=None) -> int:
@@ -183,7 +195,16 @@ def main_apply(argv=None) -> int:
     changed = (before.fillna("") != ca.control_items.fillna(""))
     if changed.any():
         ca.loc[changed, "n_control"] = [len(s.split(";")) if isinstance(s, str) else 0 for s in ca.loc[changed, "control_items"]]
-    with _prov.written_whole(p, []) as tmp:
-        ca.reset_index(drop=True).to_csv(tmp, index=False)
+    edited = bool(_prov.changed_since_listed([p], a.qc)) and not filecmp.cmp(bak, p, shallow=False)
+    try:
+        with _prov.written_whole(p, []) as tmp:
+            ca.reset_index(drop=True).to_csv(tmp, index=False)
+            if edited and not Path(tmp).read_bytes().startswith(Path(p).read_bytes()):         # one that was only cut short is
+                raise _WouldBeLost                                                             # made again
+    except _WouldBeLost:
+        return stopped(f"{os.path.basename(p)} is not as the last run manifest lists it. It is made from "
+                       f"{os.path.basename(bak)}, and what was changed in it would be lost. If table 04 is right (you made it again "
+                       "or changed it), move the copy to another folder. If it was damaged, move table 04 to another folder. Then "
+                       "run dup-apply again.")
     print("duplicates made non-independent:", sorted(drop), "| control lists shortened:", int(changed.sum()), "| rows:", len(ca))
     return 0
