@@ -64,8 +64,9 @@ there.
 
 **What you see.** `OUTPUT_MISSING` in `conversion_log.csv` with the reason in `status_reason`, and in
 `qa_series_status.csv`; the series in `worked_up_images_not_ok.csv`; and exit code 1 from both. This is also what you see
-when you moved the OME-TIFFs away on purpose. When `analyse` runs while an OME-TIFF is away, the rows of the series in
-`analysis_index.csv` stay, because its figures do; up to 1.3.1 they were dropped, and did not come back with the file.
+when you moved the OME-TIFFs away on purpose. When `analyse` runs while an OME-TIFF, or the whole folder of a session, is
+away, the rows of the series in `analysis_index.csv` stay, because its figures do; up to 1.3.1 they were dropped, and did
+not come back with the file.
 
 **What to do.** Put the file back, or run `convert`. If an earlier version dropped such rows, run `--steps analyse --force` for
 these series. A script that reads the column `status` has to count every value but `ok`
@@ -85,7 +86,9 @@ of the series fail with its name in the message. A PNG counts as one of the seri
 (`OME-TIFF`), so a picture that you put there yourself stays. An analysis file counts as one of the series when
 `<base>__analysis.json` lists it, or when its name is one that `analyse` gives (`<base>__ch01_intensity.pdf`, for
 example); any other file stays. `python -m improc verify` does not report the moved files as missing, also with
-`analysis.output_root`.
+`analysis.output_root`. When the run that moved them wrote nothing else into that output folder, each has a line `moved`,
+with the place where it is now, and is counted apart. To tell the runs apart, `improc_manifest.json` gives the end of the
+run as well, under the new key `run.finished_utc`.
 
 **What to do.** Figures that 1.3.1 or earlier left of an earlier image lie in `analysis/` until the series is analysed again.
 They do not go into a combined PDF any more (entry 51), and `--steps analyse --force` moves them. A script that takes every
@@ -133,17 +136,29 @@ that are done stay done.
 Bio-Formats, and both must be equal, as for `.lif` and `.nd2`. An `.ims` that is shorter than its head says is refused like
 the files of entry 27. The environment files, the lock files and the pip extra `bioformats` have h5py 3.16.0.
 
-**What you see.** `second_decoder` = `identical` for an `.ims`, where it was `not compared`. A plane that differs fails the
-series (`tif/_failed/`, exit code 1). So does an image of another size than the file states in all of its places: Bio-Formats
-8.0.0 can take the size of a second data set in the file for the first one, and then the output is a part of the image, or
-has pixels that the file does not hold (known issue 27). When Bio-Formats only gives more time points or channels than the
-file holds, the series is `not compared` and a `WARNING` says that the planes of the others are zeros that were never
-recorded. A part of an image that Imaris never stored is returned as zeros by both readers; a
-`WARNING` and the column `second_decoder_reason` then give the number of missing chunks. **In an environment without h5py**
-everything works as before, and `.ims` files are `not compared` with the reason `h5py is not installed`.
+**What you see.**
+- `second_decoder` = `identical` for an `.ims`, where it was `not compared`. A plane that differs fails the series
+  (`tif/_failed/`, exit code 1).
+- An image of another size than the file states in all of its places fails too. Bio-Formats 8.0.0 can take the size of a
+  second data set in the file for the first one, and then the output is a part of the image, or has pixels that the file
+  does not hold (known issue 27). When the places that state the size do not agree with one another, nothing is compared,
+  and a `WARNING` says that a part of the image can be missing.
+- An acquisition that was stopped, also inside a time point, has planes that the file does not hold. The recorded planes
+  are compared. A `WARNING`, the column `second_decoder_reason` and `planes_not_recorded` in the record say how many planes,
+  of which time points and channels, were never recorded and are zeros in the output. When Bio-Formats gives anything but
+  zeros for one of them, the series fails.
+- A part of an image that Imaris never stored is returned as zeros by both readers. A `WARNING` and the column
+  `second_decoder_reason` then give the number of missing chunks.
+- A smaller resolution level of the image, which Bio-Formats lists as series 1 or higher when it has fewer Z planes than the
+  image, is `not compared`, with this reason. Its pixel size is compared with the extent that the file states. A wrong
+  one, which was `ok` in 1.3.1 with a wrong scale bar (known issue 64), fails the series (`convert.on_pixel_size_mismatch`,
+  entry 6).
+- **In an environment without h5py** everything works as before, and `.ims` files are `not compared` with the reason
+  `h5py is not installed`.
 
 **What to do.** Install the environment again, or add the one package to it: `python -m pip install h5py==3.16.0`. Series
-that are done are not compared again; `--force` does it.
+that are done are not compared again; `--force` does it. For the pixel size of the smaller levels, run
+`--steps catalog,convert --match "[.]ims$" --force`, because `catalog` reads the extent.
 
 ### 42. The methods paragraph names the versions of the conversions
 
@@ -184,8 +199,10 @@ shorter `output_root`: to every series), so those that are converted already are
 earlier folder stay. To keep them: change the description, run `--steps catalog` alone, rename the earlier folder to the
 name that `out_folder` in `catalog_series.csv` has now, and then run the other steps. These series are then `already
 done`, and `python -m improc verify` reports their files as MISSING under the earlier folder name, because the manifest of
-the earlier run lists them there. If you let them be converted again, delete the earlier folder when the new one is
-complete.
+the earlier run lists them there. With `analysis.output_root`, rename the folder of the session there too. If you let them
+be converted again, delete the earlier folder when the new one is complete. In both cases the tables of figures keep the
+rows of the earlier folder: move `analysis_index.csv`, `analysis_skipped.csv` and `spectral_missing.csv` out of
+`<work_dir>/reports/` and run `--steps analyse --force` without `--match`, which makes them again.
 
 ### 45. Damaged pixel data and renamed files
 
@@ -196,9 +213,12 @@ stands beside the earlier name is its own (known issue 35); it was refused with 
 
 **What you see.** A row `pixel data can be decoded` with `FAIL` and the message of the reader; `renamed_from` in the
 layout of the record. A renamed file is refused only when a file with its earlier name lies beside it, because Bio-Formats
-would read that one in its place.
+would read that one in its place. When the Java heap or the memory of the computer runs out while the file is read,
+nothing is said about the file: the command refuses with exit code 2 and names the memory, where it ended with a
+traceback.
 
-**What to do.** Nothing. In the refused case, check a copy in a folder of its own.
+**What to do.** In the case of a file with the earlier name beside it, check a copy in a folder of its own. When the heap
+ran out, run the command again with a larger `--jvm-heap`.
 
 ### 46. Series of one name in two output folders
 
@@ -240,8 +260,8 @@ list every series and the combined PDFs are built again, then `qa_full_run`.
   (known issue 63).
 - A cellSens projection whose parent was converted before the archive was moved gets the channel names of the parent
   (known issue 63). Its conversion failed, because the parent was looked for in its earlier place.
-- `flim_fit_summary.csv` gives the reason for each channel without a fit, also when `fit.source: ptu` found no export (entry
-  43). The text named another reason.
+- `flim_fit_summary.csv` gives the recorded reason for each acquisition without any fit, also when `fit.source: ptu` found
+  no export (entry 43). The text named another reason. The reason of a single channel is in `analysis_skipped.csv`.
 - A worker process that was ended from outside while it waited is given no file. Its next file was counted as failed (known
   issue 42).
 
@@ -281,19 +301,25 @@ these series were converted again.
 
 ### 51. Combined PDFs hold only the figures of the present image
 
-**What changed.** `<base>__analysis.json` holds the SHA-256 of the planes that were analysed. `--steps analyse --combine` and
-`qa_full_run` now compare it with the conversion (known issue 62). Up to 1.3.1, when a series was converted again from a
-replaced source file and `analyse` had not run since, `--combine` made a combined PDF of the figures of the earlier image and
-named the present source on its cover, with status `ok`. A figure that the last analysis did not make, such as that of a
-channel that is gone, went into the combined PDF as well.
+**What changed.** `<base>__analysis.json` holds the SHA-256 of the planes that were analysed. `--steps analyse --combine`
+and `qa_full_run` now compare it with the conversion (known issue 62). Up to 1.3.1, when a series was converted again from
+a replaced source file and `analyse` had not run since, `--combine` made a combined PDF of the figures of the earlier
+image and named the present source on its cover, with status `ok`. A figure that the last analysis did not make, such as
+that of a channel that is gone, went into the combined PDF as well, and so did the figures of an analysis that was stopped
+before its end. The record holds the pixel size and the channel names of the image too, because a conversion can change
+them and leave the planes as they are.
 
-**What you see.** For such a series: no new combined PDF, the status `not-verified` in `qa_combined_pdfs.csv` with
-`ANALYSIS_OF_ANOTHER_CONVERSION, run the step analyse`, the same word in `qa_series_status.csv`, and exit code 1. For a
-figure that was left out: its name in the column `detail` and in `run.log`, status `ok` and exit code 0. `--steps analyse`
-without `--combine` analyses such a series again, as before.
+**What you see.** For such a series, also when only the pixel size or a channel name is another one: no new combined PDF,
+the status `not-verified` in `qa_combined_pdfs.csv` with `ANALYSIS_OF_ANOTHER_CONVERSION, run the step analyse`, the same
+word in `qa_series_status.csv`, and exit code 1. For figures without `<base>__analysis.json`, which `analyse` writes last:
+`not-verified` with `NOT_ANALYSED`, and exit code 1. For a figure that was left out: its name in the column `detail` and
+in `run.log`, status `ok` and exit code 0. `--steps analyse` without `--combine` analyses such a series again, as before,
+and now also after a change of the pixel size or of a channel name.
 
-**What to do.** Run `--steps analyse`. **If you ever used `--combine` after a `convert` that converted series again,** build the
-combined PDFs once more with this version: `--steps analyse --combine --force`.
+**What to do.** Run `--steps analyse`. **If you ever used `--combine` after a `convert` that converted series again,**
+build the combined PDFs once more with this version: `--steps analyse --combine --force`. Records of `analyse` that 1.3.1
+or earlier wrote do not hold the pixel size and the channel names, so for them such a change is not seen: if you converted
+series again with another pixel size (`convert.on_pixel_size_mismatch`), run `--steps analyse --force`.
 
 # From 1.3.0 to 1.3.1
 
