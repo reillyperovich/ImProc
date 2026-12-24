@@ -111,7 +111,7 @@ from .bf import Source, bf_version, start_jvm
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
-from improc.provenance import file_sha256_remembered, note_moved      # one hash for record and run manifest
+from improc.provenance import file_sha256_remembered, note_moved, note_absent      # one hash for record and run manifest
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -142,6 +142,16 @@ def move_aside(path: str):
     os.replace(lp(path), lp(dst))                 # 30 characters longer than the path: it can pass the limit of Windows
     note_moved(path, dst)                         # listed in the manifest of the run ("moved_aside")
     return dst
+
+
+def superseded_names(folder: str) -> dict:
+    """{name: the newest file that move_aside made of it} in <folder>/_superseded/."""
+    aside, found = os.path.join(folder, "_superseded"), {}
+    names = [f.partition("__") for f in os.listdir(lp(aside))] if os.path.isdir(lp(aside)) else []
+    for stamp, sep, name in sorted(names, key=lambda f: (f[0][:16], len(f[0]), f[0])):          # <UTC>, <UTC>_2, ...
+        if re.fullmatch(r"\d{8}T\d{6}Z(_\d+)?", stamp) and name:
+            found[name] = os.path.join(aside, stamp + sep + name)
+    return found
 
 
 def failed_path(out_tif: str) -> str:
@@ -913,6 +923,9 @@ def failure_reason(ver: dict) -> str:
         same, n = (rec.get("checks") or {}).get("planes_identical") or (0, 0)
         if same != n:
             why.append(f"{n - same} of {n} planes differ when {reader} reads the OME-TIFF back")
+        units = ((rec.get("checks") or {}).get("pixel_facts") or {}).get("units") or {}
+        why += [f"unit of the pixel size {ax.upper()}: {u['expected']} expected, {reader} reads {u['read_back']}"
+                for ax, u in units.items() if isinstance(u, dict) and u.get("same") is False]
     if ver.get("ome_xml_schema_valid") is False:
         why.append("the OME-XML is not valid against the OME schema")
     return "; ".join(why) or "a check of the written file failed: see verification in conversion.json"
@@ -1170,6 +1183,19 @@ def second_decode_counts(statuses) -> str:
             f"not compared {statuses.count('not compared')}")
     n = statuses.count(SECOND_DECODE_NOT_RECORDED)
     return text + (f", not recorded {n}" if n else "")
+
+
+def ims_not_compared(row: dict) -> bool:
+    """True for a series of an .ims whose conversion is "ok" without one of the two checks that need h5py: the second
+    decode, and the pixel size against the length that the file states (KNOWN_ISSUES 64, 65). h5py was not installed when
+    `catalog` or `convert` ran, or the record is of 1.3.1 or before, which had neither check."""
+    status, rec = recorded_conversion(row)
+    v = (rec.get("verification") or {}) if status == "ok" else None
+    if v is None:
+        return False
+    size = v.get("pixel_size_check") or {}
+    why = [(v.get("second_decoder") or {}).get("reason"), *(a.get("reason") for a in (size.get("axes") or {}).values())]
+    return not size.get("vendor_source") or any("h5py is not installed" in str(w) for w in why)
 
 
 def already_done(row: dict) -> bool:

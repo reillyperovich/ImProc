@@ -43,7 +43,11 @@ Writes
   reports/qa_series_status.csv   every catalogue series to convert (in the scope given): conversion status
                                  (NOT_CONVERTED = no conversion record, the series was not run;
                                  RECORD_OF_ANOTHER_SOURCE = the record under the name is that of another source
-                                 file or series; UNREADABLE), analysis status, reason for anything not 'ok'.
+                                 file or series; UNREADABLE), analysis status (NOT_ANALYSED; UNREADABLE;
+                                 ANALYSIS_OF_ANOTHER_CONVERSION = the figures show an earlier image;
+                                 ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
+                                 ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
+                                 reason for anything not 'ok', with the names of those files.
   reports/qa_summary.json        the counts above, the scope (match, match_base, limit) and, beside
                                  series_to_convert (in the scope), series_in_catalogue_to_convert and
                                  conversion_not_run.
@@ -72,6 +76,9 @@ PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms
                      r"plot, not a micrograph|wavelength diagram|not directly comparable", re.I)
 
 
+NOT_IN_TABLE = "ANALYSIS_NOT_IN_INDEX"
+
+
 def steps_to_run(absent) -> str:
     """The --steps that write the tables of the steps `absent`: from the first of them to 'analyse', because every
     step needs the outputs of the steps before it. 'render' and 'analyse' read the converted files, and no table
@@ -96,24 +103,26 @@ def median_or_none(values: pd.Series):
     return float(values.median()) if values.notna().any() else None
 
 
-def folder_of_rows(table, series: pd.DataFrame, analysis_dir_of) -> list:
-    """The output folder of every row of analysis_index.csv or analysis_skipped.csv: its column out_folder. A row
-    without it (written by 1.3.1 or before) is that of the only folder with its base name, else of the folder in
-    whose analysis folder its file lies; None when neither tells (a skipped item of 1.3.1 with a name that several
-    folders hold)."""
-    folders: dict = {}
-    for r in series.to_dict("records"):
-        folders.setdefault(str(r["out_base"]), {})[os.path.normcase(os.path.abspath(analysis_dir_of(r)))] = \
-            str(r["out_folder"])
-    out = []
-    for r in table.to_dict("records"):
-        named, own, f = r.get("out_folder"), folders.get(str(r["series"]), {}), r.get("file")
-        if isinstance(named, str) and named:
-            out.append(named)
-        elif len(set(own.values())) == 1:
-            out.append(next(iter(own.values())))
-        else:
-            out.append(own.get(os.path.normcase(os.path.dirname(os.path.abspath(f)))) if isinstance(f, str) else None)
+def rows_by_series(table, series: pd.DataFrame, analysis_dir_of) -> pd.DataFrame:
+    """analysis_index.csv or analysis_skipped.csv with the output folder and the name of the series that each row is of
+    (lmproc.naming.SeriesOfRows: 1.3.1 or before did not always write the folder, and could write the name 001 as 1), and
+    with each file in the present analysis folder of the series: the archive can have been moved since. out_folder is None
+    where nothing tells which one of several folders is meant (a skipped item of 1.3.1)."""
+    from lmproc.naming import SeriesOfRows
+    dirs = {(str(r["out_folder"]), str(r["out_base"])): analysis_dir_of(r) for r in series.to_dict("records")}
+    series_of, out = SeriesOfRows(dirs), table.copy()
+    blank = [""] * len(out)
+    found = [series_of(*cells) for cells in zip(out["series"], out["out_folder"] if "out_folder" in out else blank,
+                                                out["file"] if "file" in out else blank)]
+    one = [next(iter(o)) if len(o) == 1 and next(iter(o))[0] else None for o in found]
+    out["out_folder"] = pd.Series([o and o[0] for o in one], index=out.index, dtype=object)
+    names = [{base for _, base in o} for o in found]         # one name, also where several folders hold it
+    out["series"] = pd.Series([n.pop() if len(n) == 1 else x for n, x in zip(names, out["series"])], index=out.index,
+                              dtype=object)
+    if "file" in out:
+        out["file"] = pd.Series([os.path.join(dirs[o], os.path.basename(f.replace("\\", "/")))
+                                 if o in dirs and isinstance(f, str) else f for o, f in zip(one, out["file"])],
+                                index=out.index, dtype=object)
     return out
 
 
@@ -198,9 +207,7 @@ def main(argv=None):
     if not len(ASk):
         ASk = pd.DataFrame(columns=["series", "kind", "channel", "reason"])
     # T_all, not S: a series that is held or skipped has no output paths, and no row in these tables
-    AI["out_folder"] = pd.Series(folder_of_rows(AI, T_all, lambda r: an.analysis_dir(r, acfg)), index=AI.index, dtype=object)
-    ASk["out_folder"] = pd.Series(folder_of_rows(ASk, T_all, lambda r: an.analysis_dir(r, acfg)), index=ASk.index,
-                                  dtype=object)
+    AI, ASk = (rows_by_series(t, T_all, lambda r: an.analysis_dir(r, acfg)) for t in (AI, ASk))
     if scoped:                                           # the analysis outputs of the series in the scope only
         in_scope = set(zip(T.out_folder.astype(str), T.out_base.astype(str)))
         bases = {b for _, b in in_scope}                 # a mask is a Series: an empty list would select no column
@@ -280,23 +287,24 @@ def main(argv=None):
 
     # ---- series status ----------------------------------------------------------
     from lmproc.report import conversion_status          # the same words as conversion_log.csv
-    st = []
+    st, in_table = [], {}
+    for x in AI[AI.file.notna()].itertuples():
+        in_table.setdefault((x.out_folder, x.series), set()).add(os.path.basename(x.file))
     for r in T.itertuples():
         cs = conversion_status(r._asdict())[0] or "NOT_CONVERTED"
-        # the folder lmproc.analysis writes to (analysis.output_root, else <session>/analysis)
-        aj = os.path.join(an.analysis_dir(r._asdict(), acfg), r.out_base + "__analysis.json")
-        ast = "NOT_ANALYSED"
-        if os.path.exists(aj):
-            with open(aj, encoding="utf8") as fh:
-                rec = json.load(fh)
-            ast = rec.get("status")
-            if ast == "ok" and an.of_another_conversion(r._asdict(), rec):
-                ast = an.STATUS_OF_ANOTHER_CONVERSION    # the figures show another image than the OME-TIFF does now
+        # in the folder lmproc.analysis writes to (analysis.output_root, else <session>/analysis); "ok" only when the
+        # figures show the image of the OME-TIFF as it is now, and are there and in the table
+        ast, rec, gone = an.analysis_status(r._asdict(), acfg)
+        ast = ast if rec or ast else "NOT_ANALYSED"
+        if ast == "ok":
+            gone = ", ".join(sorted(set(an.listed_outputs(rec) or []) - in_table.get((str(r.out_folder), r.out_base), set())))
+            ast = NOT_IN_TABLE if gone else ast
         sk = ASk[(ASk.series == r.out_base) & ((ASk.out_folder == str(r.out_folder)) | ASk.out_folder.isna())]
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
                        n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
-                       reason="" if cs == "ok" and ast == "ok" else f"conversion={cs}; analysis={ast}"))
+                       reason="" if cs == "ok" and ast == "ok" else
+                       f"conversion={cs}; analysis={ast}" + (f" ({gone})"[:600] if gone else "")))
     ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",
                                    "n_analysis_outputs", "skipped_items", "reason"])
     ST.to_csv(os.path.join(rd, "qa_series_status.csv"), index=False)

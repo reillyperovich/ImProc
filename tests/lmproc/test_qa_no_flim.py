@@ -133,10 +133,11 @@ class TwoFolders(unittest.TestCase):
             yaml.safe_dump({"work_dir": wd, "output_root": out}, fh)
         return cfg, os.path.join(wd, "reports")
 
-    def qa(self, cfg, rep, *extra):
+    def qa(self, cfg, rep, *extra, code=0):
         r = subprocess.run([sys.executable, "-m", "lmproc.tools.qa_full_run", "--config", cfg, *extra], cwd=REPO,
                            capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
-        self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+        self.assertEqual(r.returncode, code, r.stderr[-1500:])
+        self.assertNotIn("Traceback", r.stderr)
         with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:
             text = fh.read()
         self.assertNotIn("NaN", text)
@@ -173,7 +174,7 @@ class TestSameNameInTwoFolders(TwoFolders):
 
         from lmproc import analysis as an
         from lmproc import cli
-        for columns, kept in ((("out_folder",), ["s1", "s1", "s1", "s2"]), ((), ["s2"])):
+        for columns in (("out_folder",), ()):               # without the column the path of the file tells the folder
             with self.subTest(columns=columns), tempfile.TemporaryDirectory() as tmp:
                 cfg, rep = self.make(tmp, columns)
                 series = pd.read_csv(os.path.join(os.path.dirname(rep), "catalog_series.csv"))
@@ -186,7 +187,7 @@ class TestSameNameInTwoFolders(TwoFolders):
                                              series[series.out_folder == "s2"], {}, lambda line: None)
                 self.assertEqual(failed, 0)
                 idx = pd.read_csv(os.path.join(rep, "analysis_index.csv"))
-                self.assertEqual(sorted(idx.out_folder), kept)          # rows without the column: by name, as before
+                self.assertEqual(sorted(idx.out_folder), ["s1", "s1", "s1", "s2"])
                 self.assertEqual(idx[idx.out_folder == "s2"].file.tolist(), ["new.png"])
 
     def test_new_pngs_of_one_keep_the_rows_of_the_other(self):
@@ -216,6 +217,67 @@ class TestSameNameInTwoFolders(TwoFolders):
                 self.assertEqual(got.out_folder.tolist(), ["s1", "s2"])
                 self.assertEqual(got.png[1], "new.png")
                 self.assertEqual(pd.read_csv(os.path.join(wd, "png_skipped.csv")).out_folder.tolist(), ["s2"])
+
+
+class TestWhatIsNotThere(TwoFolders):
+    """A file that is gone, a record that was cut short, a table without the row of a figure: the series was "ok" and its
+    fits were left out of flim_fit_summary.csv, or the command ended in a traceback."""
+
+    def listed(self, tmp, names=("__ch00_intensity.png", "__flim_summary.json", "__flim_fits.csv")):
+        """s1 with a record that lists its files, as `analyse` writes it, and the PDF of its figure."""
+        d = os.path.join(tmp, "out", "s1", "analysis")
+        open(os.path.join(d, self.base + "__ch00_intensity.pdf"), "wb").close()
+        with open(os.path.join(d, self.base + "__analysis.json"), "w", encoding="utf8") as fh:
+            json.dump({"status": "ok", "outputs": [os.path.join(d, self.base + n) for n in names]}, fh)
+        return d
+
+    def test_a_file_that_is_gone(self):
+        for name in ("__flim_fits.csv", "__ch00_intensity.pdf"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                cfg, rep = self.make(tmp)
+                d = self.listed(tmp)
+                self.assertEqual(self.qa(cfg, rep)[0]["analysis_ok"], 2)
+                os.remove(os.path.join(d, self.base + name))
+                s, st = self.qa(cfg, rep, code=1)
+                self.assertEqual((s["analysis_ok"], st.analysis["s1"], st.analysis["s2"]), (1, "ANALYSIS_FILES_MISSING", "ok"))
+                self.assertIn(self.base + name, st.reason["s1"])
+
+    def test_a_figure_without_a_row_in_the_table(self):
+        """`analyse` was stopped before it wrote the table."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            self.listed(tmp)
+            f = os.path.join(rep, "analysis_index.csv")
+            t = pd.read_csv(f)
+            t[~((t.kind == "fits") & (t.out_folder == "s1"))].to_csv(f, index=False)
+            s, st = self.qa(cfg, rep, code=1)
+            self.assertEqual((s["analysis_ok"], st.analysis["s1"]), (1, "ANALYSIS_NOT_IN_INDEX"))
+            self.assertIn(self.base + "__flim_fits.csv", st.reason["s1"])
+
+    def test_a_record_that_was_cut_short(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            f = os.path.join(self.listed(tmp), self.base + "__analysis.json")
+            with open(f, encoding="utf8") as fh:
+                text = fh.read()
+            with open(f, "w", encoding="utf8") as fh:
+                fh.write(text[:40])
+            s, st = self.qa(cfg, rep, code=1)
+            self.assertEqual((s["analysis_ok"], st.analysis["s1"], st.analysis["s2"]), (1, "UNREADABLE", "ok"))
+
+    def test_an_archive_that_was_moved(self):
+        """catalog_series.csv has the present folders, analysis_index.csv still those before the move."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp, ())
+            self.listed(tmp)
+            f = os.path.join(rep, "analysis_index.csv")
+            t = pd.read_csv(f)
+            t["file"] = [x.replace(tmp, os.path.join(tmp, "earlier")) for x in t.file]
+            t.to_csv(f, index=False)
+            s, st = self.qa(cfg, rep)
+            self.assertEqual((s["flim_acquisitions_analysed"], s["flim_fit_rows"]), (2, 1))
+            fs = pd.read_csv(os.path.join(rep, "flim_fit_summary.csv"))
+            self.assertTrue(os.path.isfile(fs[fs.fit_type != "none"].fits_csv.iloc[0]))
 
 
 class TestNoOwnFit(TwoFolders):

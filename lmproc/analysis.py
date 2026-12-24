@@ -220,9 +220,9 @@ def write_csv(df, path: str):
 
 
 def write_json(obj, path: str):
+    from .convert import write_json_atomic
     _aside(path)
-    with open(path, "w", encoding="utf8") as fh:
-        json.dump(obj, fh, indent=1, default=_json_default)
+    write_json_atomic(path, obj, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
     return path
 
 
@@ -255,8 +255,17 @@ def _f(v):
     return v if math.isfinite(v) else None
 
 
-_LEN_UM = {"um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6, "pm": 1e-6}
-_TIME_S = {"s": 1.0, "ms": 1e-3, "\u00b5s": 1e-6, "us": 1e-6, "ns": 1e-9, "min": 60.0, "h": 3600.0}
+_LEN_UM = {"um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6, "pm": 1e-6, "\u00c5": 1e-4,
+           "dm": 1e5}
+_TIME_S = {"s": 1.0, "ms": 1e-3, "\u00b5s": 1e-6, "\u03bcs": 1e-6, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "min": 60.0,
+           "h": 3600.0, "d": 86400.0}
+
+
+def _in_unit(value, unit: str, table: dict):
+    """A length in micrometres (_LEN_UM) or a time in seconds (_TIME_S). None without a value, and for a unit that is not in
+    the table ("pixel", "reference frame"): such a number is no length, and there is no scale bar (as in `render`)."""
+    v = _f(value)
+    return None if v is None or unit not in table else v * table[unit]
 
 
 class OmeStack:
@@ -298,12 +307,10 @@ class OmeStack:
             self.sx, self.sy = int(a["SizeX"]), int(a["SizeY"])
             self.sz, self.sc, self.st = int(a.get("SizeZ", 1)), int(a.get("SizeC", 1)), int(a.get("SizeT", 1))
             self.order = a.get("DimensionOrder", "XYZCT")
-            self.px_x = self._len(a.get("PhysicalSizeX"), a.get("PhysicalSizeXUnit", "\u00b5m"))
-            self.px_y = self._len(a.get("PhysicalSizeY"), a.get("PhysicalSizeYUnit", "\u00b5m"))
-            self.px_z = self._len(a.get("PhysicalSizeZ"), a.get("PhysicalSizeZUnit", "\u00b5m"))
+            self.px_x, self.px_y, self.px_z = (_in_unit(a.get(f"PhysicalSize{ax}"), a.get(f"PhysicalSize{ax}Unit") or "\u00b5m",
+                                                        _LEN_UM) for ax in "XYZ")
             self.sig_bits = int(a["SignificantBits"]) if a.get("SignificantBits") else None
-            ti = _f(a.get("TimeIncrement"))
-            self.time_increment_s = None if ti is None else ti * _TIME_S.get(a.get("TimeIncrementUnit", "s"), 1.0)
+            self.time_increment_s = _in_unit(a.get("TimeIncrement"), a.get("TimeIncrementUnit", "s"), _TIME_S)
             self.channels, self.planes, self.tiffdata = [], {}, []
             for e in pix:
                 t = _strip(e.tag)
@@ -319,11 +326,9 @@ class OmeStack:
                         "acquisition_mode": e.get("AcquisitionMode"), "contrast": e.get("ContrastMethod")})
                 elif t == "Plane":
                     k = (int(e.get("TheZ", 0)), int(e.get("TheC", 0)), int(e.get("TheT", 0)))
-                    dtv = _f(e.get("DeltaT"))
-                    ex_t = _f(e.get("ExposureTime"))
-                    self.planes[k] = {"delta_t_s": None if dtv is None else dtv * _TIME_S.get(e.get("DeltaTUnit", "s"), 1.0),
+                    self.planes[k] = {"delta_t_s": _in_unit(e.get("DeltaT"), e.get("DeltaTUnit", "s"), _TIME_S),
                                       "position_z": _f(e.get("PositionZ")),
-                                      "exposure_s": None if ex_t is None else ex_t * _TIME_S.get(e.get("ExposureTimeUnit", "s"), 1.0)}
+                                      "exposure_s": _in_unit(e.get("ExposureTime"), e.get("ExposureTimeUnit", "s"), _TIME_S)}
                 elif t == "TiffData":
                     self.tiffdata.append(e.attrib)
         self.spp = p0.samplesperpixel
@@ -331,11 +336,6 @@ class OmeStack:
         self.is_rgb = self.spp > 1
         self.nc = self.sc // self.spp if self.is_rgb and self.sc >= self.spp else (1 if self.is_rgb else self.sc)
         self.map = self._plane_map()
-
-    @staticmethod
-    def _len(v, unit):
-        v = _f(v)
-        return None if v is None else v * _LEN_UM.get(unit or "\u00b5m", 1.0)
 
     def _plane_map(self) -> dict:
         """(z, c, t) -> IFD index. Per-plane TiffData (lmproc writes one per
@@ -588,18 +588,28 @@ def input_identity(row: dict) -> dict:
     }
 
 
-# what lmproc.combine and lmproc.tools.qa_full_run say of figures that were made from an earlier conversion
+# what analysis_status, and so lmproc.combine and lmproc.tools.qa_full_run, say of figures that were made from an earlier
+# conversion; of a record with "ok" of which a figure or table is gone; and of a record that is no JSON
 STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
+STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
+STATUS_UNREADABLE = "UNREADABLE"
+
+
+def _same_size(a, b) -> bool:
+    a, b = _f(a), _f(b)
+    return a == b if a is None or b is None else math.isclose(a, b, rel_tol=1e-6)
 
 
 def of_another_conversion(row: dict, record: dict) -> bool:
     """True when <base>__analysis.json says that its figures were made from other planes than those of the conversion
     record of this series now, or with another pixel size (their scale bars) or other channel names: the source was
     replaced, the name was given to another image, or a setting of `convert` was changed, and `analyse` has not run
-    since. What one of the two does not hold (up to 1.3.1 the pixel size and the names) shows nothing."""
+    since. What one of the two does not hold (up to 1.3.1 the names; the pixel size is then taken from the side files of
+    the figures, analysis_record) shows nothing."""
     was, now = (record.get("inputs") if isinstance(record, dict) else None) or {}, input_identity(row)
-    return any(was.get(k) and now[k] and was[k] != now[k]
-               for k in ("plane_sha256_digest", "pixel_size_um", "channel_names"))
+    px, px_now = was.get("pixel_size_um") or {}, now["pixel_size_um"] or {}
+    return any(was.get(k) and now[k] and was[k] != now[k] for k in ("plane_sha256_digest", "channel_names")) or \
+        any(not _same_size(px[ax], px_now[ax]) for ax in px if ax in px_now)
 
 
 def listed_outputs(record: dict):
@@ -618,25 +628,78 @@ def bases_beside(row: dict) -> list:
     return [*found, str(row["out_base"])]
 
 
-def already_analysed(row: dict, acfg: dict) -> bool:
-    """True when <base>__analysis.json says "ok" for the image that is there now, and every file that it lists is there."""
-    folder = analysis_dir(row, acfg)
-    if not os.path.exists(os.path.join(folder, row["out_base"] + "__analysis.json")):
-        return False
+def side_file(folder: str, figure: str) -> dict:
+    """The content of the side file <figure>.json; {} when there is none that can be read."""
     try:
-        j, ident = analysis_record(row, acfg), input_identity(row)
-        return (j.get("status") == "ok" and j.get("inputs", {}).get("plane_sha256_digest") == ident["plane_sha256_digest"]
-                and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"]
-                and not of_another_conversion(row, j)
-                and all(os.path.exists(os.path.join(folder, f)) for f in listed_outputs(j) or [] if f))
-    except Exception:
-        return False
+        with open(os.path.join(folder, os.path.splitext(figure)[0] + ".json"), encoding="utf8") as fh:
+            side = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return side if isinstance(side, dict) else {}
+
+
+def scale_bar_of(folder: str, figure: str):
+    """What the side file of an image panel says of its scale bar: a dict with physical_size_x_um, physical_size_y_um and
+    scale_bar_um, {} for a panel without a bar. None for a figure without a panel or side file."""
+    try:
+        return side_file(folder, figure)["display"]["scale_bar"] or {}
+    except (KeyError, TypeError):
+        return None
 
 
 def analysis_record(row: dict, acfg: dict) -> dict:
-    """The content of <base>__analysis.json."""
-    with open(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json"), encoding="utf8") as fh:
-        return json.load(fh)
+    """The content of <base>__analysis.json. A record of 1.3.1 or before does not hold the pixel size (inputs:
+    pixel_size_um): it is taken from the side file of the first figure that gives it, X, Y and Z."""
+    folder = analysis_dir(row, acfg)
+    with open(os.path.join(folder, row["out_base"] + "__analysis.json"), encoding="utf8") as fh:
+        rec = json.load(fh)
+    if isinstance(rec.get("inputs"), dict) and "pixel_size_um" not in rec["inputs"]:
+        for f in listed_outputs(rec) or []:
+            px = side_file(folder, f).get("pixel_size_um") if f.lower().endswith(".png") else None
+            if isinstance(px, dict):
+                rec["inputs"]["pixel_size_um"] = px
+                break
+    return rec
+
+
+def missing_files(row: dict, acfg: dict, record: dict) -> list:
+    """The files that <base>__analysis.json lists and that are not in the analysis folder. A figure is listed as its PNG
+    and is there only with its PDF, which the combined PDF is made of."""
+    folder = analysis_dir(row, acfg)
+    listed = [f for f in listed_outputs(record) or [] if f]
+    pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
+    return [f for f in dict.fromkeys(listed + pdfs) if not os.path.exists(os.path.join(folder, f))]
+
+
+def analysis_status(row: dict, acfg: dict) -> tuple:
+    """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
+    <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
+    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion) or STATUS_FILES_MISSING (missing_files; `detail` names
+    them)."""
+    if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
+        return None, {}, ""
+    try:
+        rec = analysis_record(row, acfg)
+        status = rec.get("status")
+    except (ValueError, AttributeError):
+        return STATUS_UNREADABLE, {}, ""
+    if status == "ok" and of_another_conversion(row, rec):
+        return STATUS_OF_ANOTHER_CONVERSION, rec, ""
+    gone = missing_files(row, acfg, rec) if status == "ok" else []
+    return (STATUS_FILES_MISSING if gone else status), rec, ", ".join(gone)
+
+
+def already_analysed(row: dict, acfg: dict) -> bool:
+    """True when <base>__analysis.json says "ok" for the image that is there now, and every file that it lists is there
+    (analysis_status)."""
+    try:
+        status, j, _ = analysis_status(row, acfg)
+        if status != "ok":
+            return False
+        was, now = j.get("inputs", {}), input_identity(row)
+        return all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
+    except Exception:
+        return False
 
 
 def recorded_rows(record: dict, folder: str):
@@ -645,26 +708,79 @@ def recorded_rows(record: dict, folder: str):
     the present analysis folder. None for a record of 1.3.1 or before, which has no such rows."""
     if "index" not in record or "spectral_missing" not in record:
         return None
-    index = [dict(r, file=os.path.join(folder, os.path.basename(str(r["file"]).replace("\\", "/")))) if r.get("file") else r
-             for r in record["index"]]
-    return index, record.get("skipped") or [], record["spectral_missing"]
+    return in_folder(record["index"], folder), record.get("skipped") or [], record["spectral_missing"]
+
+
+def indexed_rows(record: dict, index: list, folder: str):
+    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv. The
+    rows of spectral_missing.csv are in that table alone: []. None when a listed file has no row in the index, or one with
+    another scale bar than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the
+    table."""
+    rows = {(os.path.basename(str(r["file"]).replace("\\", "/")), r.get("kind"), r.get("channel")): r
+            for r in index if r.get("file")}      # 1.3.1 could hold a row twice (a name of digits)
+    listed = set(listed_outputs(record) or [])
+    mine = [r for (name, *_), r in rows.items() if name in listed]
+    if listed - {name for name, *_ in rows}:
+        return None
+    for r in in_folder(mine, folder):
+        bar = scale_bar_of(folder, os.path.basename(r["file"])) if r["file"].lower().endswith(".png") else None
+        if bar is not None and not _same_size(bar.get("scale_bar_um"), r.get("scale_bar_um")):
+            return None
+    return in_folder(mine, folder), record.get("skipped") or [], []
+
+
+def in_folder(index: list, folder: str) -> list:
+    """Rows of analysis_index.csv with every file given in `folder`: the archive can have been moved since."""
+    return [dict(r, file=os.path.join(folder, os.path.basename(str(r["file"]).replace("\\", "/")))) if r.get("file") else r
+            for r in index]
 
 
 PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or table of the analysis is written as
 
 
-def product_files(row: dict, acfg: dict) -> list:
-    """The names of the figures and tables of this series that lie in its analysis folder and are of a kind that `analyse`
-    makes. A file <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
+def products_among(names, row: dict) -> list:
+    """Those of the file names that are figures and tables of this series, of a kind that `analyse` makes. A file
+    <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
     from .combine import is_product
-    from .naming import lp, owner_of
-    folder, base = analysis_dir(row, acfg), str(row["out_base"])
-    if not os.path.isdir(lp(folder)):
-        return []
-    mine = [f for f in sorted(os.listdir(lp(folder))) if f.startswith(base + "__") and f.lower().endswith(PRODUCT_EXTS)
+    from .naming import owner_of
+    base = str(row["out_base"])
+    mine = [f for f in sorted(names) if f.startswith(base + "__") and f.lower().endswith(PRODUCT_EXTS)
             and is_product(os.path.splitext(f)[0][len(base) + 2:])]
     bases = bases_beside(row) if mine else []
     return [f for f in mine if owner_of(f, bases) == base]
+
+
+def product_files(row: dict, acfg: dict) -> list:
+    """The names of the figures and tables of this series that lie in its analysis folder (products_among)."""
+    from .naming import lp
+    folder = analysis_dir(row, acfg)
+    return products_among(os.listdir(lp(folder)), row) if os.path.isdir(lp(folder)) else []
+
+
+def note_absent_products(row: dict, acfg: dict, made=(), combined: bool = False, aside: dict | None = None) -> None:
+    """For a series whose analysis is complete (or, with `combined`, one that is not verified and has none): the figures
+    and tables of it that lie in `_superseded/` alone are noted for the manifest of this run. A run that was stopped can
+    have moved them, and wrote no manifest that says so (improc.provenance.note_absent). made: the outputs of the present
+    analysis; a file of one of these figures that is not there was lost and not moved, so it is not noted. `combined`: its
+    record and its combined PDF too. aside: what was read of these folders before in this run (folder ->
+    lmproc.convert.superseded_names); a folder can hold thousands of files."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    from .convert import note_absent, superseded_names
+    from .naming import lp
+    folder, base = analysis_dir(row, acfg), str(row["out_base"])
+    aside = {} if aside is None else aside
+
+    def names(d):
+        return aside[d] if d in aside else aside.setdefault(d, superseded_names(d))
+    stems = {os.path.splitext(os.path.basename(str(f)))[0] for f in made}
+    mine = [(folder, f, names(folder)[f]) for f in products_among(names(folder), row) if os.path.splitext(f)[0] not in stems]
+    if combined:
+        d = combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR)
+        mine += [(at, f, names(at)[f]) for at, f in ((folder, base + "__analysis.json"), (d, base + ALL_SUFFIX))
+                 if f in names(at)]
+    for at, f, to in mine:
+        if not os.path.lexists(lp(os.path.join(at, f))):
+            note_absent(os.path.join(at, f), to)
 
 
 def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
@@ -899,6 +1015,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     finally:
         st.close()
 
+    note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
                 n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,

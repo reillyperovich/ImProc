@@ -161,6 +161,7 @@ _embed_override: bool | None = None
 EMBED_LOG: list[dict] = []                 # path, format, status, detail of every embed call in this process
 _hashed: dict[str, tuple] = {}             # file -> (state of the file, SHA-256), see file_sha256_remembered
 _moved: list[tuple] = []                   # (path, new path) of the files that this run moved aside, see note_moved
+_absent: list[tuple] = []                  # the same of files that a run which was stopped can have moved, see note_absent
 
 
 # ---------------------------------------------------------------------------------------------
@@ -328,6 +329,7 @@ def start_run(config=None) -> dict:
         _run = {"run_id": str(uuid.uuid4()), "created_utc": _utc_now(), "config_sha256": config_sha256(config)}
         _hashed.clear()                    # a digest is used only in the run that computed it
         _moved.clear()
+        _absent.clear()
         os.environ[ENV_RUN_ID] = _run["run_id"]
         os.environ[ENV_RUN_CREATED] = _run["created_utc"]
         os.environ[ENV_RUN_CONFIG] = _run["config_sha256"] or ""
@@ -848,9 +850,23 @@ def note_moved(path, to) -> None:
     """Remember that this run moved the file `path` to `to` (LmProc moves what it replaces, or does not make again, to
     `_superseded/`), for "moved_aside" in the manifest of the run. The prefix of a long path on Windows (\\\\?\\) is left
     out."""
-    plain = [re.sub(r"^\\\\\?\\(UNC\\)?", lambda m: "\\\\" if m.group(1) else "", str(p)) for p in (path, to)]
     with _lock:
-        _moved.append(tuple(os.path.abspath(p) for p in plain))
+        _moved.append(_plain(path, to))
+
+
+def note_absent(path, to) -> None:
+    """Remember that this run is complete for the series of `path` and makes no such file, and that `to` in `_superseded/`
+    is an earlier one. A run that was stopped can have moved it there: it wrote no manifest that says so, and nothing is
+    left to move. write_run_manifests then lists it under "moved_aside", if the last manifest that names it lists it as a
+    file, and that very file lies in the folder of `to`. A file that was lost in another way is not taken for moved."""
+    with _lock:
+        _absent.append(_plain(path, to))
+
+
+def _plain(*paths) -> tuple:
+    """Absolute paths without the prefix of a long path on Windows."""
+    return tuple(os.path.abspath(re.sub(r"^\\\\\?\\(UNC\\)?", lambda m: "\\\\" if m.group(1) else "", str(p)))
+                 for p in paths)
 
 
 def hand_over_digests() -> dict:
@@ -1133,11 +1149,61 @@ class ManifestRun(list):
         self.failed = list(failed)
 
 
+def _below(root, moves) -> list:
+    """The (path, new path) of `moves` that lie below `root`, also under another spelling of the folder (a link, or a drive
+    letter for a network path): the paths of a run come from its catalogue, `root` from its configuration."""
+    base = os.path.join(os.path.abspath(str(root)), "")
+    real, folders = os.path.join(os.path.realpath(base), ""), {}
+
+    def spelled(p):
+        if os.path.normcase(p).startswith(os.path.normcase(base)):
+            return p
+        d = os.path.dirname(p)
+        if d not in folders:
+            folders[d] = os.path.join(os.path.realpath(d), "")
+        d = folders[d]
+        return os.path.join(base, d[len(real):], os.path.basename(p)) \
+            if os.path.normcase(d).startswith(os.path.normcase(real)) else None
+    found = [tuple(spelled(p) for p in m) for m in moves]
+    return [m for m in found if None not in m]
+
+
+def _copy_in(folder, name: str, entry: dict):
+    """The file <UTC time>__<name> in the `_superseded/` folder `folder` that has the size and the SHA-256 of the manifest
+    entry, or None. Several runs that were stopped can have left several: the newest need not be the listed one."""
+    pre = "\\\\?\\" if os.name == "nt" and not folder.startswith("\\\\") else ""        # long paths on Windows
+    with contextlib.suppress(OSError):
+        for f in sorted(os.listdir(pre + folder), reverse=True):
+            if re.fullmatch(r"\d{8}T\d{6}Z(_\d+)?__", f[:len(f) - len(name)]) and f.endswith(name):
+                p = os.path.join(folder, f)
+                if os.path.getsize(pre + p) == entry.get("size") and file_sha256(pre + p) == entry.get("sha256"):
+                    return p
+    return None
+
+
+def _listed_as_files(root) -> dict:
+    """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
+    one says were moved aside."""
+    docs = []
+    for m in [Path(root) / MANIFEST_NAME, *(Path(root) / "_superseded").rglob("*" + MANIFEST_NAME)]:
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):       # one that is no manifest
+            doc = manifest_entries(m)[0]
+            names = [{os.path.normcase(os.path.abspath(os.path.join(str(root), e["path"]))): e for e in doc.get(k) or []}
+                     for k in ("moved_aside", "files")]
+            created = (doc.get("run") or doc["record"])["created_utc"]                 # in "record" up to 1.1.0
+            docs.append(((str(created), m.stat().st_mtime_ns, m.parent == Path(root)), *names))
+    there: dict = {}
+    for _, moved, files in sorted(docs, key=lambda d: d[0]):
+        there = {**{k: e for k, e in there.items() if k not in moved}, **files}
+    return there
+
+
 def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun:
     """Write one manifest per output root, listing the files the run created or changed there.
 
     roots: folders; before: snapshot_roots(roots) taken when the run started. A root that does not
-    exist, or in which the run neither made or changed a file nor moved one to `_superseded/` (note_moved), gets no
+    exist, or in which the run neither made or changed a file nor moved one to `_superseded/` (note_moved; or found one
+    there that a stopped run had moved, note_absent), gets no
     manifest. Nested roots: a file is listed only in the innermost root that contains it. A manifest that cannot be
     written is reported on stderr, logged and returned in `.failed`; the caller decides the exit code (the command
     lines of ImProc end such a run with exit code 1 since 1.2.0)."""
@@ -1146,7 +1212,7 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun
     norm = {os.path.normcase(os.path.abspath(str(r))): Path(r) for r in roots if r}
     keys = sorted(norm, key=len, reverse=True)
     with _lock:
-        all_moved = list(_moved)
+        all_moved, all_absent = list(_moved), list(_absent)
     written, failed = [], []
     for k in keys:
         root = norm[k]
@@ -1156,7 +1222,14 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun
             def here(f):
                 return not any(os.path.normcase(os.path.abspath(f)).startswith(o + os.sep) for o in inner)
             files = [f for f in changed_files(root, before.get(k, {})) if here(f)]
-            moved = [m for m in all_moved if os.path.normcase(m[0]).startswith(k.rstrip(os.sep) + os.sep) and here(m[0])]
+            moved, absent = ([m for m in _below(root, t) if here(m[0])] for t in (all_moved, all_absent))
+            if absent:                            # what this run did not move itself, once
+                listed, own = _listed_as_files(root), {os.path.normcase(m[0]) for m in moved}
+                for path, to in dict.fromkeys(absent):
+                    entry = None if os.path.normcase(path) in own else listed.get(os.path.normcase(path))
+                    copy = entry and not os.path.lexists(path) and _copy_in(os.path.dirname(to), os.path.basename(path), entry)
+                    if copy:
+                        moved.append((path, copy))
             if files or moved:
                 written.append(write_manifest(root, files, rec, run, moved))
         except Exception as err:

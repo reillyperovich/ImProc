@@ -80,7 +80,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, how_to_shorten, lp
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, how_to_shorten, lp
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -647,8 +647,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, path_key, second_decode_counts
+        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts
         from .jobs import convert_file, run_jobs
+        from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
         hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
             columns=["path", "bytes", "mtime", "sha256"])
@@ -725,6 +726,13 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
+        ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
+        if ims:
+            log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
+                "because h5py was not installed or an earlier version converted them: their scale bars can be wrong (known "
+                "issue 65). " + ("" if h5py_installed() else "Install it (pip install h5py). ")
+                + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
+                  "then the other steps")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
@@ -789,7 +797,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
             fp = os.path.join(wd, name)
-            new, old = pd.DataFrame(rows_), rows_to_keep(fp, "base", done)          # rows of images not re-rendered
+            new = pd.DataFrame(rows_)
+            old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
             (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
         log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
@@ -818,7 +827,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .naming import vocabulary
         rows_ = run_combine(todo, wd, an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
-                            organism_names=vocabulary(cfg)["names"])
+                            organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -856,33 +865,43 @@ def staging_files(tif_folders) -> dict:
     return found
 
 
-def rows_to_keep(fp: str, column: str, done: set) -> pd.DataFrame:
-    """The rows of the table `fp` of earlier runs that this run did not make again. done: the series of this run, each
-    (output folder, base name), because two folders can hold the same base name; `column` holds the base name. A row
-    without an out_folder (some tables of 1.3.1 or before) is taken for that of a series of this run when the name
-    fits, as those versions did. An empty table when there is none."""
+def catalogue_keys(series) -> set:
+    """{(output folder, base name)} of the series to convert, for naming.SeriesOfRows."""
+    t = series[series.action == "convert"] if "action" in series else series
+    return set(zip(t.out_folder.astype(str), t.out_base.astype(str)))
+
+
+def earlier_rows(fp: str, column: str, known) -> tuple:
+    """(rows, series): the rows of the table `fp` of earlier runs, every cell as the text that it is, and for each row the
+    set of the series that it can be of (naming.SeriesOfRows; `column` holds the base name, `known`: the series of the
+    catalogue). Where that is one, the row gets its name and its out_folder, which 1.3.1 or before did not always write.
+    An empty table when there is none."""
     if not (os.path.exists(fp) and os.path.getsize(fp) > 2):
-        return pd.DataFrame()
+        return pd.DataFrame(), []
     try:
-        old = pd.read_csv(fp, dtype={column: str, "out_folder": str})                    # all-digit names stay text
+        old = pd.read_csv(fp, dtype=str, keep_default_na=False)
     except pd.errors.EmptyDataError:
-        return pd.DataFrame()
+        return pd.DataFrame(), []
     if column not in old:
-        return old
-    names = {b for _, b in done}
-    folders = old["out_folder"] if "out_folder" in old else [None] * len(old)
-    return old[pd.Series([(f, b) not in done if isinstance(f, str) else b not in names
-                          for f, b in zip(folders, old[column])], index=old.index, dtype=bool)]
+        return old, [set()] * len(old)
+    path = next((c for c in ("file", "png", "combined_pdf") if c in old), None)
+    blank = [""] * len(old)
+    series_of = SeriesOfRows(known)
+    owners = [series_of(*cells) for cells in zip(old[column], old["out_folder"] if "out_folder" in old else blank,
+                                                 old[path] if path else blank)]
+    one = [next(iter(o)) if len(o) == 1 else None for o in owners]
+    old[column] = [o[1] if o else name for o, name in zip(one, old[column])]
+    if "out_folder" in old or any(o and o[0] for o in one):
+        old["out_folder"] = [o[0] if o else f for o, f in zip(one, old["out_folder"] if "out_folder" in old else blank)]
+    return old, owners
 
 
-def series_in(fp: str, column: str) -> set:
-    """{(output folder, base name)} of the rows of the table `fp` of earlier runs; (None, base name) for a row without an
-    out_folder. Empty when there is no such table."""
-    old = rows_to_keep(fp, column, set())
-    if column not in old:
-        return set()
-    return {(f if isinstance(f, str) else None, b)
-            for f, b in zip(old["out_folder"] if "out_folder" in old else [None] * len(old), old[column])}
+def rows_to_keep(fp: str, column: str, done: set, known=None) -> pd.DataFrame:
+    """The rows of the table `fp` of earlier runs that this run did not make again. done: the series of this run, each
+    (output folder, base name); known: those of the catalogue (default: done). A row that can be of several series goes
+    when all of them are done, so that none is lost. An empty table when there is none."""
+    old, owners = earlier_rows(fp, column, done if known is None else known)
+    return old[pd.Series([not o or not o <= done for o in owners], index=old.index, dtype=bool)]
 
 
 def run_analyse(a, cfg, wd, series, todo, versions, log):
@@ -892,9 +911,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     analysis_skipped.csv and spectral_missing.csv (rows of series not
     re-analysed in this run are kept; a series is its output folder and base name, columns out_folder and
     series: two folders can hold the same base name). The rows of a series that is already analysed come from its
-    <base>__analysis.json, so that a run that was stopped before the tables were written leaves none out. Returns the
-    number of series that failed: an exception, or a status other than 'ok' from analyse_series (a spectral or FLIM
-    track that raised)."""
+    <base>__analysis.json, so that a run that was stopped before the tables were written leaves none out; a record of
+    1.3.1 or before does not hold them, and they come from the table. Returns the number of series that failed: an
+    exception, or a status other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
     from .convert import STATUS_RECORD_UNREADABLE, recorded_conversion
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -904,9 +923,16 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     idx, skipped, missing = [], [], []
     done = set()                                  # the series whose rows of the three tables are made again
     noted = set()                                 # the series whose figures stay: only a row "all" is made again
+    kept = set()                                  # with a record of 1.3.1: spectral_missing.csv alone has those rows
+    known = catalogue_keys(series)
+    table, owners = earlier_rows(os.path.join(rep, "analysis_index.csv"), "series", known)
+    indexed = {}                                  # series -> its rows in analysis_index.csv
+    for x, o in zip(table.to_dict("records"), owners):
+        if len(o) == 1:
+            indexed.setdefault(next(iter(o)), []).append(x)
     n_ok = n_skip = n_fail = n_aside = 0
+    aside = {}                                    # folder -> what lies in its _superseded/, read once
     t0 = time.time()
-    indexed = series_in(os.path.join(rep, "analysis_index.csv"), "series")
     for r in todo.to_dict("records"):
         base = r["out_base"]
         key = (str(r["out_folder"]), str(base))
@@ -930,18 +956,25 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 for f in held:
                     log(f"WARNING analyse {r['out_folder']}/{base}: {f} is not a current output and could not be moved to "
                         "_superseded/ (is it open in another program?); do not use it")
+                an.note_absent_products(r, acfg, combined=True, aside=aside)
             continue
         if not a.force and an.already_analysed(r, acfg):
-            rec = an.analysis_record(r, acfg)
-            rows_ = an.recorded_rows(rec, an.analysis_dir(r, acfg))
-            if rows_ is not None or indexed & {key, (None, key[1])} or not an.listed_outputs(rec):
+            rec, folder = an.analysis_record(r, acfg), an.analysis_dir(r, acfg)
+            rows_ = an.recorded_rows(rec, folder)
+            of_131 = rows_ is None                # a record of 1.3.1 or before
+            if of_131:
+                rows_ = an.indexed_rows(rec, indexed.get(key, []), folder)
+            if rows_ is not None:
+                if of_131:
+                    kept.add(key)
+                an.note_absent_products(r, acfg, made=an.listed_outputs(rec) or [], aside=aside)
                 n_skip += 1
-                for t, new in zip((idx, skipped, missing), rows_ or ()):
+                for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
-                (noted if rows_ is None else done).add(key)     # a record of 1.3.1 or before: the present rows stay
+                done.add(key)
                 continue
-            log(f"analyse {r['out_folder']}/{base}: its figures are not in analysis_index.csv (an earlier run was "
-                "stopped before it wrote the table): analysed again")
+            log(f"analyse {r['out_folder']}/{base}: analysis_index.csv does not hold the rows of its figures (a run was "
+                "stopped, or two folders hold the name): analysed again")
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
             if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
@@ -983,9 +1016,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                                                                  "out_folder"])):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
-        old = rows_to_keep(fp, "series", done)
+        old = rows_to_keep(fp, "series", done - kept if name == "spectral_missing.csv" else done, known)
         if name == "analysis_skipped.csv" and "kind" in old:
-            old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted).index)]
+            old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted, known).index)]
         (pd.concat([old, new], ignore_index=True) if len(old.columns) else new).to_csv(fp, index=False)
     if n_aside:
         log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")

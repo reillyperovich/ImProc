@@ -248,14 +248,14 @@ PIXEL_FACTS = ("dimension_order", "significant_bits", "time_increment_s", "units
 
 def expected_pixel_facts(source_facts: dict | None, written: dict | None = None) -> dict | None:
     """The facts that the written OME-XML must hold: those of the source (`lmproc.bf.Source.pixel_facts`), with
-    the unit of an axis whose pixel size was filled from the vendor metadata set to the unit it was written in
+    the unit of an axis whose pixel size was filled or replaced from the vendor metadata set to the unit it was written in
     (micrometres; `written` = pixel_sizes_written()). None when the source gives no facts."""
     if source_facts is None:
         return None
     want = {k: source_facts.get(k) for k in PIXEL_FACTS}
     units = dict(source_facts.get("units") or {})
     for ax, v in (written or {}).items():
-        if v.get("source") == "vendor":
+        if v.get("source") in ("vendor", "vendor_on_mismatch"):       # Bio-Formats gives a very small length in nm
             units[ax] = "µm"
     want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
     return want
@@ -1076,6 +1076,14 @@ IMS_FILTER_NAMES = {1: "Deflate", 2: "shuffle", 3: "Fletcher32", 32004: "LZ4", 3
 IMS_SLAB_BYTES = 256 * 2 ** 20      # read at most this many bytes of one channel and time point at a time
 
 
+def h5py_installed() -> bool:
+    try:
+        import h5py  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _open_ims(path: str):
     """h5py.File(path, "r"), with the filters of hdf5plugin registered when it is installed (a function so that tests
     can put a stand-in in its place). Raises ImportError when h5py is not installed."""
@@ -1113,28 +1121,31 @@ def _ims_int(attrs, key):
 
 
 # Imaris DataSetInfo/Image "Unit" -> micrometres. An empty or absent unit is um, as Imaris takes it.
-IMS_UM_PER_UNIT = {**dict.fromkeys(("", "um", "\u00b5m", "\u03bcm", "micron", "microns", "micrometer", "micrometers",
-                                    "micrometre", "micrometres"), 1.0),
-                   "nm": 1e-3, "nanometer": 1e-3, "nanometre": 1e-3, "mm": 1e3, "millimeter": 1e3, "millimetre": 1e3,
-                   "cm": 1e4, "m": 1e6, "meter": 1e6, "metre": 1e6}
+IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron": 1.0, "microns": 1.0,
+                   "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6,
+                   **{prefix + word: um for prefix, um in (("micro", 1.0), ("nano", 1e-3), ("milli", 1e3), ("centi", 1e4),
+                                                           ("", 1e6)) for word in ("meter", "meters", "metre", "metres")}}
 
 
 def ims_extent(path: str) -> dict:
     """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
     to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
     "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
-    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), so that its image has
-    no pixel size in micrometres."""
+    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
+    here, so that no pixel size in micrometres can be taken from it."""
     try:
         with _open_ims(path) as f:
             a = f["DataSetInfo/Image"].attrs
             unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
             corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
-    except Exception as err:                       # no h5py, another layout
+    except ImportError:
+        return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
+    except Exception as err:                       # another layout
         return {"reason": f"the length of the image could not be read from the file: {type(err).__name__}: {err}"[:300]}
     if unit.lower() not in IMS_UM_PER_UNIT:
         return {"no_length_unit": True, "reason": f"the file gives the size of its image in the unit {unit[:40]!r}, which is "
-                                                  "no length: it has no pixel size in micrometres"}
+                                                  "no unit of length that ImProc knows: no pixel size in micrometres is taken "
+                                                  "from it"}
     out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()]}
     for ax, (lo, hi) in zip("xyz", corners):
         try:
