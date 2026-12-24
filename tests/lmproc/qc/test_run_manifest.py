@@ -644,7 +644,8 @@ class TestQcRunManifests(unittest.TestCase):
             for c in t.columns.difference(["item_id", "parent_item", "text"]):
                 t[c] = t[c].str.replace(r"^(\d+)\.0$", r"\1", regex=True)
             return b"\xef\xbb\xbf" + t.to_csv(index=False, lineterminator="\r\n").encode()
-        for saved in (lambda t: t.to_csv(index=False, lineterminator="\r\n").encode(), lambda t: t.to_csv(index=False, quoting=1).encode(),
+        ends = "\n" if os.linesep == "\r\n" else "\r\n"                    # other ones than those of dup-apply on this system
+        for saved in (lambda t: t.to_csv(index=False, lineterminator=ends).encode(), lambda t: t.to_csv(index=False, quoting=1).encode(),
                       lambda t: t.assign(text=t.text.str.replace("\n", "\r\n")).to_csv(index=False).encode(), spreadsheet):
             for source in (table, copy):                                 # the user's own table, saved again, is no change either
                 table.write_bytes(saved(pd.read_csv(source, dtype=str, keep_default_na=False)))
@@ -677,8 +678,7 @@ class TestQcRunManifests(unittest.TestCase):
             self.with_cell(table, row, column, value)
             apply(1, f"would be lost: {column} of {ids[row]}.")
             table.write_bytes(whole)
-        self.with_cell(table, 1, "treatment", t.treatment[1])            # saved again, and the decision is withdrawn
-        table.write_bytes(table.read_bytes().replace(b"\n", b"\r\n"))
+        t.to_csv(table, index=False, quoting=1)                          # saved again, and the decision is withdrawn
         decide()
         apply(1, "If you changed nothing in it, or it is damaged: move 04_control_assignment.csv to another folder.")
         table.unlink()
