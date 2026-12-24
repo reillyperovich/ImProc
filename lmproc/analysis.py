@@ -565,12 +565,14 @@ def meta_dir_of(row: dict) -> str:
 
 def input_identity(row: dict) -> dict:
     """What an analysis is derived from: OME-TIFF bytes + the plane SHA-256
-    list recorded (and verified) at conversion, source file SHA-256 and an
+    list recorded (and verified) at conversion, the pixel size and the channel
+    names written there, source file SHA-256 and an
     id = sha256('<source path>::<series>')."""
     from .convert import recorded_conversion
     rp = os.path.join(meta_dir_of(row), row["out_base"] + ".conversion.json")
     status, conv = recorded_conversion(row)
     ph = conv.get("plane_sha256") or []
+    px, chans = conv.get("physical_size_written") or {}, conv.get("channels") or []
     return {
         "ome_tiff": row["out_tif"],
         "ome_tiff_bytes": os.path.getsize(row["out_tif"]) if os.path.exists(row["out_tif"]) else None,
@@ -578,6 +580,8 @@ def input_identity(row: dict) -> dict:
         "conversion_status": status,
         "plane_sha256_digest": sha256_text("".join(ph)) if ph else None,
         "n_planes_hashed": len(ph),
+        "pixel_size_um": {ax: v.get("um") if isinstance(v, dict) else v for ax, v in px.items()} if px else None,
+        "channel_names": [c.get("name") for c in chans] if chans else None,
         "source": row.get("path"), "source_series": int(row.get("series", 0)),
         "source_series_id_sha256": sha256_text(f"{row.get('path')}::{int(row.get('series', 0))}"),
         "source_sha256": conv.get("source_used_files_sha256") or {},
@@ -590,11 +594,12 @@ STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
 
 def of_another_conversion(row: dict, record: dict) -> bool:
     """True when <base>__analysis.json says that its figures were made from other planes than those of the conversion
-    record of this series now: the source was replaced, or the name was given to another image, and `analyse` has not run
-    since. False when one of the two holds no digest of the planes (then nothing shows it)."""
-    was = (record.get("inputs") or {}).get("plane_sha256_digest") if isinstance(record, dict) else None
-    now = input_identity(row)["plane_sha256_digest"]
-    return bool(was and now and was != now)
+    record of this series now, or with another pixel size (their scale bars) or other channel names: the source was
+    replaced, the name was given to another image, or a setting of `convert` was changed, and `analyse` has not run
+    since. What one of the two does not hold (up to 1.3.1 the pixel size and the names) shows nothing."""
+    was, now = (record.get("inputs") if isinstance(record, dict) else None) or {}, input_identity(row)
+    return any(was.get(k) and now[k] and was[k] != now[k]
+               for k in ("plane_sha256_digest", "pixel_size_um", "channel_names"))
 
 
 def listed_outputs(record: dict):
@@ -622,7 +627,8 @@ def already_analysed(row: dict, acfg: dict) -> bool:
             j = json.load(fh)
         ident = input_identity(row)
         return (j.get("status") == "ok" and j.get("inputs", {}).get("plane_sha256_digest") == ident["plane_sha256_digest"]
-                and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"])
+                and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"]
+                and not of_another_conversion(row, j))
     except Exception:
         return False
 
@@ -630,29 +636,27 @@ def already_analysed(row: dict, acfg: dict) -> bool:
 PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or table of the analysis is written as
 
 
-def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
-    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the outputs that
-    <base>__analysis.json lists, each with the files of the same stem beside it (a figure is listed once and written as
-    .png, .pdf, .csv and .json); every other file under the name of the series whose kind is one that `analyse` makes
-    (1.3.1 or before left the figures of a channel that was gone, and no record lists them); then the record; with
-    `combined` the combined PDF too. The new run writes its own files under the same names, but a figure of a channel
-    that the image no longer has would stay beside them as a current one, and after an error the earlier "ok" would stay
-    too (KNOWN_ISSUES 60). Returns (number moved, [names that could not be moved])."""
-    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of, is_product
-    from .convert import move_aside
+def product_files(row: dict, acfg: dict) -> list:
+    """The names of the figures and tables of this series that lie in its analysis folder and are of a kind that `analyse`
+    makes. A file <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
+    from .combine import is_product
     from .naming import files_by_base
+    folder, base = analysis_dir(row, acfg), str(row["out_base"])
+    return [f for ext in PRODUCT_EXTS for f in files_by_base(folder, bases_beside(row), ext).get(base, ())
+            if is_product(os.path.splitext(f)[0][len(base) + 2:])]
+
+
+def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
+    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): its figures and tables
+    (product_files), whether <base>__analysis.json lists them or not (1.3.1 or before left the figures of a channel that
+    was gone, and no record lists them); then the record; with `combined` the combined PDF too. The new run writes its
+    own files under the same names, but a figure of a channel that the image no longer has would stay beside them as a
+    current one, and after an error the earlier "ok" would stay too (KNOWN_ISSUES 60). Returns (number moved, [names
+    that could not be moved])."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    from .convert import move_aside
     folder, base = analysis_dir(row, acfg), row["out_base"]
-    record = os.path.join(folder, base + "__analysis.json")
-    try:
-        with open(record, encoding="utf8") as fh:
-            names = listed_outputs(json.load(fh)) or []
-    except (OSError, ValueError):
-        names = []
-    names = [f for f in names if f.startswith(base + "__")] + [
-        f for ext in PRODUCT_EXTS for f in files_by_base(folder, bases_beside(row), ext).get(str(base), ())
-        if is_product(os.path.splitext(f)[0][len(str(base)) + 2:])]
-    stems = dict.fromkeys(os.path.splitext(f)[0] for f in names)
-    paths = [os.path.join(folder, stem + ext) for stem in stems for ext in PRODUCT_EXTS] + [record]
+    paths = [os.path.join(folder, f) for f in [*product_files(row, acfg), base + "__analysis.json"]]
     if combined:
         paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
                                   base + ALL_SUFFIX))
@@ -667,13 +671,11 @@ def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
 
 def write_failure(row: dict, acfg: dict, error: str, versions: dict) -> None:
     """<base>__analysis.json of a series whose analysis ended with an error: status "FAILED", so that no combined PDF is
-    made of the files that were written before the error, and the next run analyses the series again. It lists what lies
-    under the name of the series now, so that the next run moves those files aside first."""
-    from .naming import files_by_base
+    made of the files that were written before the error, and the next run analyses the series again. It lists the
+    figures and tables of the series that lie there now (product_files)."""
     out_dir, base = analysis_dir(row, acfg), row["out_base"]
     os.makedirs(out_dir, exist_ok=True)
-    there = [f for ext in PRODUCT_EXTS for f in files_by_base(out_dir, bases_beside(row), ext).get(base, ())
-             if f != base + "__analysis.json"]
+    there = product_files(row, acfg)
     write_json(dict(status="FAILED", series=base, out_folder=row.get("out_folder"), errors=[error], n_outputs=len(there),
                     outputs=[os.path.join(out_dir, f) for f in there], software=versions),
                os.path.join(out_dir, base + "__analysis.json"))

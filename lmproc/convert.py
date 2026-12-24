@@ -1069,7 +1069,7 @@ def recorded_sources(row: dict) -> dict:
         rp = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"] + ".conversion.json")
         with open(rp, encoding="utf8") as fh:
             r = json.load(fh)
-        rules = ntpath if re.match(r"[A-Za-z]:[\\/]|\\\\", str(r["source"])) else os.path     # C:\... or \\server\...
+        rules = ntpath if re.match(r"[A-Za-z]:[\\/]|\\\\|//[^/\\]+/.*\\", str(r["source"])) else os.path
         home = rules.dirname(str(r["source"]))
         now = os.path.dirname(str(row["path"]))
         return {os.path.normpath(os.path.join(now, *re.split(r"[\\/]" if rules is ntpath else re.escape(os.sep),

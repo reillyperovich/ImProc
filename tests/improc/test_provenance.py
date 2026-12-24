@@ -519,7 +519,9 @@ class TestManifest(IsolatedConfig):
             self.assertEqual(e["size"], p.stat().st_size)
         self.assertEqual(pv.verify_manifest(m[0]), [])
         self.assertEqual(tuple(doc["record"]), pv.RECORD_KEYS + pv.RUN_KEYS)     # as embedded: run keys by default
-        self.assertEqual(tuple(doc["run"]), pv.RUN_KEYS + ("identical_bytes",))
+        self.assertEqual(tuple(doc["run"]), pv.RUN_KEYS + ("identical_bytes", "finished_utc"))
+        self.assertRegex(doc["run"]["finished_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
+        self.assertGreaterEqual(doc["run"]["finished_utc"], doc["run"]["created_utc"])
         self.assertIs(doc["run"]["identical_bytes"], False)
         self.assertEqual({k: doc["record"][k] for k in pv.RUN_KEYS}, {k: doc["run"][k] for k in pv.RUN_KEYS})
         self.assertEqual(doc["run"]["config_sha256"], hashlib.sha256(b"config: x\n").hexdigest())

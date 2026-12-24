@@ -292,7 +292,7 @@ def check_out_folder(out: str, source: str, repo: str) -> None:
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
-    from .bf import Source
+    from .bf import Source, out_of_java_heap
     t0 = time.time()
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
@@ -337,6 +337,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     try:
         ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                      plane_zct=zct, source_gaps_not_compared=True)
+    except MemoryError as err:                             # says nothing about the file: nothing was verified
+        raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"[:400]) \
+            from None
     except Exception as err:                               # the header was read above: damaged pixel data
         ver = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
         broken.append(("tifffile", ver["error"]))
@@ -344,6 +347,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         ver_bf = V.verify_with_bioformats(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                           plane_zct=zct, source_gaps_not_compared=True)
     except Exception as err:
+        if ver["passed"] and out_of_java_heap(err):        # says nothing about the file: nothing was verified
+            raise Refused(f"--ome-tiff {ome_tiff}: the Java heap ran out while Bio-Formats read it; run again with a "
+                          f"larger --jvm-heap ({type(err).__name__}: {err})"[:400]) from None
         if not broken:                                     # a file that it cannot open: nothing was compared with it
             try:                                           # a file that it opens has damaged pixel data
                 with Source(ome_tiff):
