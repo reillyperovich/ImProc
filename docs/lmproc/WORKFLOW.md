@@ -339,7 +339,9 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
    takes a length in nanometres for micrometres (known issues 64 and 65). A length that was measured between the centres
    of the first and the last pixel is taken with one pixel less when that agrees. Where the file states no length, or h5py
-   is not installed, a smaller level is compared with the size of the image itself (series 0). An `.ims` whose unit is no
+   is not installed, a smaller level is compared with the size of the image itself (series 0), and the image itself is not
+   checked. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
+   second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
    length, such as `Pixel`, was never calibrated: the number is taken out of the metadata, the OME-TIFF has no pixel size,
    and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). For a `.vsi` the
    check therefore covers Bio-Formats' step from that entry to the OME pixel size (unit, axis, series), not its reading of
@@ -688,7 +690,8 @@ t-profiles, RGB histograms, detection windows and the coarse emission profile, a
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
-`ANALYSIS_OF_ANOTHER_CONVERSION`) or of an analysis that was stopped (`NOT_ANALYSED`; after 1.3.1). Every figure: vector
+`ANALYSIS_OF_ANOTHER_CONVERSION`), of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+(`ANALYSIS_FILES_MISSING`; all after 1.3.1). Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
 `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`. Resume rule and every
 definition: [ANALYSIS_METHODS.md](ANALYSIS_METHODS.md), [FLIM_METHODS.md](FLIM_METHODS.md).
@@ -729,8 +732,10 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   `series_to_convert` (in the scope) and `conversion_not_run`. A series is its output folder and its base name, also in
   these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
-  record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`, and
-  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`; all after 1.3.1), or when
+  record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
+  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
+  have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
+  that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
   names the table and the steps that have to run; no table is written); 2 when `work_dir` is inside the repository, or for an invalid
@@ -799,7 +804,11 @@ SHA-256 before and after the run is recorded and must be equal.
 1. **Source.** Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. The vendor
-   values that `convert` fills in where Bio-Formats has none are not used by this step.
+   values that `convert` fills in where Bio-Formats has none are not used by this step. After 1.3.1 the pixel size of an
+   `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
+   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). For a `.lif` or a
+   `.vsi` the size of Bio-Formats is expected, so an output that `convert` wrote with `on_pixel_size_mismatch: vendor` is
+   `not verified` here.
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
    writes; each is either handled or refused with exit code 2 and a message that names the layout:
 

@@ -44,7 +44,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
-| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed) and, after 1.3.1, the rows of the series in the tables below (`index`, `skipped`, `spectral_missing`) |
+| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed, and only while every file that it lists is there) and, after 1.3.1, the rows of the series in the tables below (`index`, `skipped`, `spectral_missing`) |
 | `../analysis_ALL/<base>__analysis_ALL.pdf` | cover page and every analysis PDF of the series, copied page by page, with bookmarks (section 6) |
 
 In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`,
@@ -52,7 +52,8 @@ In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`
 `channel`, `reason`, `out_folder`) and `spectral_missing.csv` (`series`, `source`, `channel`, `field`, `reason`,
 `out_folder`). A series is its output folder and its base name (`out_folder` after 1.3.1). Rows of series that the current
 run was not asked for are kept. Those of a series that is analysed already are taken from its `<base>__analysis.json`, so
-a run that was stopped leaves none out (after 1.3.1).
+a run that was stopped leaves none out (after 1.3.1). A record of 1.3.1 or earlier has no such rows: they are taken from the
+table, and the series is analysed again when a figure has no row there or one with another scale bar.
 
 Every figure is written as a vector PDF and a 300-dpi PNG, with the Okabe and Ito colour-blind-safe palette (the
 saturation line uses the orange-red alarm hue `#D55E00`, never a data colour in that panel), units on every axis,

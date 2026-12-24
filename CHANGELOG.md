@@ -49,7 +49,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
   PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. Each run lists these moves in its
   manifest, and `python -m improc verify` does not look for these files in their earlier place. What a run moved that was
-  stopped before its end is still missing.
+  stopped before its end is listed by the next complete run of the step, if the very file lies in `_superseded/` (known
+  issue 68, which stays open in part).
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
   and the channel names are compared as well as the planes. A combined PDF holds only the figures that the last analysis
@@ -59,7 +60,13 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   Bio-Formats 8.0.0 can give a smaller resolution level the pixel size of the full image, or an image that of another
   image in the file, and it takes a length in nanometres for micrometres; the scale bar was then wrong with status `ok`.
   X, Y and Z of every series are compared with the length of the image that the file states, in its unit. An image whose
-  unit is no length (`Pixel`) gets no pixel size and no scale bar, where it had one in micrometres.
+  unit is no length (`Pixel`) gets no pixel size and no scale bar, where it had one in micrometres. Without h5py the
+  image itself is not checked. A `WARNING` says for how many files a check is missing, also of those that an earlier
+  version converted.
+- **LmProc `analyse`: no scale bar from a pixel size whose unit is no length** (known issue 69; UPGRADING, entry 47). The
+  number was taken for micrometres.
+- **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An
+  OME-TIFF with the wrong size of Bio-Formats was verified, and one with the right size was not.
 - LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when
   `convert.on_pixel_size_mismatch: vendor` replaced that of Bio-Formats (known issue 65; UPGRADING, entry 47).
   `conversion_log.csv` has the check of Z in three columns, and `status_reason`, the record and `run.log` say why a
@@ -67,7 +74,12 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **LmProc `analyse`: a run that was stopped leaves no gap in the tables** (known issue 66; UPGRADING, entry 52). The rows
   of the series that were analysed before the stop never got into `analysis_index.csv`, `analysis_skipped.csv` and
   `spectral_missing.csv`. They are in `<base>__analysis.json` now, and the next run takes them from there. A series of
-  which a listed figure is gone is analysed again.
+  which a listed figure is gone, as PNG or as PDF, is analysed again. For an archive that 1.3.1 or earlier analysed, the
+  rows are taken from the table, and a series whose rows are not there, or have another scale bar than the figure, is
+  analysed again.
+- LmProc `qa_full_run` and `analyse --combine`: figures that are gone (`ANALYSIS_FILES_MISSING`), figures without a row in
+  `analysis_index.csv` (`ANALYSIS_NOT_IN_INDEX`, only `qa_full_run`) and a record that cannot be read (`UNREADABLE`) are not
+  `ok`, and the files are named (UPGRADING, entry 52).
 - **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
   UPGRADING, entry 39).
 - **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders

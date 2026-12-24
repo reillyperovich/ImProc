@@ -121,8 +121,9 @@ run), with:
 
 * `path` is relative to the folder holding the manifest, with `/` separators. No absolute path is written.
 * `moved_aside` (after 1.3.1) lists the files that the run moved to a `_superseded/` folder, with their earlier and their
-  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again. A run that only moved files
-  writes a manifest without files.
+  new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
+  moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
+  lies in that folder. A run that only moved files writes a manifest without files.
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
@@ -227,7 +228,9 @@ against the newest manifest that lists it:
 * A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
   again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
   only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
-  it moved and did not write again is MISSING. The OME-TIFF and the record of a series are always looked for.
+  it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
+  move. What a stopped `analyse` had written again is CHANGED until `--steps analyse --force` has run to its end. The
+  OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
