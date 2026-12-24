@@ -61,7 +61,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 import re
-import argparse, json, os, sys, itertools, math, warnings
+import argparse, contextlib, json, os, sys, itertools, math, warnings
 import numpy as np
 import pandas as pd
 from scipy.special import erfcx, erfc
@@ -164,13 +164,20 @@ def phasor_of_tau(tau_ns):
     return 1.0 / (1.0 + x * x), x / (1.0 + x * x)
 
 def write_csv(df, path, header_note):
-    """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#')."""
-    with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write(f"# {os.path.basename(path)} - {header_note}\n")
-        # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
-        fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
-        fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
-        df.to_csv(fh, index=False)
+    """CSV with a provenance comment block (lines start with '#'; read with pandas comment='#'). Written under a temporary
+    name first: a cache that a run left cut short would be taken as complete."""
+    tmp = _prov.temporary_name(path)
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as fh:
+            fh.write(f"# {os.path.basename(path)} - {header_note}\n")
+            # no date on this line (since 1.2.0): the table has the same bytes in every run; the run manifest holds the time
+            fh.write(f"# credit: {CREDIT}; produced by flim_flags.py {SCRIPT_VERSION}\n")
+            fh.write("# read with pandas.read_csv(path, comment='#'); unpublished data, do not share\n")
+            df.to_csv(fh, index=False)
+        os.replace(tmp, _prov.long_path(path))
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
 
 def read_csv(path, **kw):
     """Read a table written by write_csv (comment lines '#'); item-id columns are text (lmproc.qc.schema.ID_DTYPES)."""
@@ -664,6 +671,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         write_csv(fit_cache, cache_fit, "cache of the pulse-resolved fits of the LAS X-stored whole-image decays (pulse A leads, pulse B lags)")
     else:
         log(f"[evidence] using cached pulse-resolved fits: {cache_fit}")
+        _prov.note_kept(cache_fit)
     ev = ev.merge(fit_cache, on=["item_id", "flim_channel"], how="left")
 
     # ---- per-pixel phasor spread from the LAS X maps (cached)
@@ -682,6 +690,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         write_csv(px_cache, cache_px, "cache of the per-pixel calibrated phasor centroid and spread (photon-weighted)")
     else:
         log(f"[evidence] using cached per-pixel phasor spread: {cache_px}")
+        _prov.note_kept(cache_px)
     # read errors of the per-pixel maps (rows flim_channel 0 with px_error) stay visible: column ph_px_error of every
     # channel row of the acquisition, a clause of value_caveat, and exit code 1 of the step (see main)
     px_err = (px_cache.loc[px_cache["px_error"].notna(), ["item_id", "px_error"]].drop_duplicates("item_id")

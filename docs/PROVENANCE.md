@@ -114,6 +114,7 @@ run), with:
  "moved_aside": [
   {"path": "png/a__ch02_grey.png", "to": "png/_superseded/20300102T101500Z__a__ch02_grey.png"}
  ],
+ "from_earlier_runs": [],
  "embedding_enabled": true,
  "statement": "Provenance is written to metadata and to this manifest only. ..."
 }
@@ -124,6 +125,15 @@ run), with:
   new place: what it wrote again, and what LmProc `render` and `analyse` did not make again; also what an earlier run
   moved that was stopped before it wrote its manifest, when the very file that the last manifest lists (size and SHA-256)
   lies in that folder. A run that only moved files writes a manifest without files.
+* `from_earlier_runs` (after 1.3.1) names those of the `files` that this run did not make. A run that is stopped (Ctrl+C, a
+  crash) writes no manifest, and the next run takes the series that it had finished as done. When the manifests lack one
+  of the files of such a series as it is now, the run lists them: of LmProc `convert` the OME-TIFF and the files in
+  `meta/`, of `analyse` the record with its figures and tables, and the combined PDF, and of `lmproc.qc` the caches that a
+  step takes as done. The OME-TIFF has been compared with the SHA-256 in its record then; the others are listed as they
+  are. The record and the run block of the manifest are those of the run that lists the files; what an image file itself
+  holds names the run that made it. A file that an earlier manifest lists with another SHA-256 is listed only when the file
+  with that SHA-256 lies in the `_superseded/` folder beside it, which shows that a run replaced it; a file that was changed
+  in another way stays CHANGED (see "Checking a folder").
 * `class` is `data` or `run-record`; see "Two classes of output". `classes` explains both in the file itself.
 * `sha256` is the hash of the file as it is on disk when the run ends (after any embedding; an OME-TIFF that
   LmProc `convert` hashed for its `conversion.json` in the same run is not read again while its size, times and
@@ -141,8 +151,8 @@ run), with:
   `verify_manifest(path, base=<folder>)` names the folder explicitly, for a manifest that was copied elsewhere.
 * `embedded` says whether the record was also embedded in the file, or why not (`null`: not an embeddable
   format, or written by another process).
-* Files unchanged by the run (for example series skipped because already converted), previous versions
-  moved to `_superseded/`, and `_staging/` folders are not listed. `python -m improc verify <folder>` still checks
+* Files unchanged by the run (for example series skipped because already converted, unless no manifest lists them),
+  previous versions moved to `_superseded/`, and `_staging/` folders are not listed. `python -m improc verify <folder>` still checks
   the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
 * A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
 
@@ -229,8 +239,8 @@ against the newest manifest that lists it:
   again, because the image has no such channel any more, for example, is not looked for either (after 1.3.1). This holds
   only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped writes no manifest, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
-  move. What a stopped `analyse` had written again is CHANGED until `--steps analyse --force` has run to its end. The
-  OME-TIFF and the record of a series are always looked for.
+  move. What a stopped run had written again is CHANGED up to the same run, which lists it as it is
+  (`from_earlier_runs`). The OME-TIFF and the record of a series are always looked for.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an
@@ -272,6 +282,15 @@ manifest improc_manifest.json: 3 files (1 data, 2 run-record)
 manifest _superseded/20300101T101500Z_1a2b3c__improc_manifest.json: 12 of 14 files checked (listed in no newer manifest) (12 data, 0 run-record)
   CHANGED  data       2030_01_01_Ab_test/tif/a.ome.tif
 verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record file(s) changed (not counted); 12 file(s) checked against an earlier run's manifest; 1 superseded manifest(s) not checked (--include-superseded): DIFFERENCES FOUND
+```
+
+Files that no manifest lists cannot be checked. Given a folder, the command counts those in the output folders of the
+manifests (after 1.3.1), before the last line, and names the first three. They were made by a run that was stopped, or put
+there by somebody. This does not change the exit code. Files in `_superseded/` and `_staging/`, temporary files and the files
+that Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
+
+```
+NOT CHECKED: 8 file(s) that no manifest lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
 ```
 
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or

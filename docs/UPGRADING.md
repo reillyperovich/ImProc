@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 53). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 54). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -15,9 +15,9 @@ The numbers of the entries never change.
 
 # From 1.3.1 to the next version
 
-Changes in LmProc only. No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default
-`convert`, which is what 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one
-more package, h5py** (entry 41).
+Changes in LmProc, and one new line of `python -m improc verify` (entry 54). No setting was removed or renamed. The one new
+setting, `convert.on_suspect_source`, has the default `convert`, which is what 1.3.1 does, so a configuration file of 1.3.1
+is accepted as it is. **The LmProc environment has one more package, h5py** (entry 41).
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
@@ -40,6 +40,7 @@ more package, h5py** (entry 41).
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
+| 54 | LmProc, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for figures that a stopped `analyse` had made again | | a line `NOT CHECKED` where files are in no manifest |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -94,8 +95,7 @@ verify` does not look for a PNG or an analysis file in the place from which a la
 A run that is stopped before its end writes no manifest. What it moved is MISSING for `improc verify` until the next complete
 run of that step for the same series, which makes the file again or lists it as moved. It is listed only when the very file
 that the last manifest names, with its size and SHA-256, lies in `_superseded/`; a file that was lost in another way stays
-MISSING. A figure that a stopped `analyse` had already made again is CHANGED, also after the next run, because that run
-takes the series as done; it stays so until `--steps analyse --force` has run to its end.
+MISSING. What a stopped run had already made again is CHANGED up to the same run (entry 54).
 
 **What to do.** Figures that 1.3.1 or earlier left of an earlier image lie in `analysis/` until the series is analysed again.
 They do not go into a combined PDF any more (entry 51), and `--steps analyse --force` moves them. A script that takes
@@ -454,6 +454,23 @@ exit code 1 for a failed series, where it ended with 0 for `NOT_RUN`. The next `
 **What to do.** A script that looks for `NOT_RUN` to find conversions that failed has to look for `FAILED_NOT_CONVERTED` too. If a
 run of 1.3.1 or earlier had a line `ERROR` of `convert` and no later run converted the series, run `--steps
 convert,render,analyse,report` once: PNGs that `render` made of an image without a record are moved or made again.
+
+### 54. Finished files of a run that was stopped are checked by `improc verify`
+
+**What changed.** A run writes `improc_manifest.json` at its end and lists what it made itself. When a run was stopped
+(Ctrl+C, a crash, a power cut), the next one took the series that were finished as done, so their files were in no manifest
+for good, and `python -m improc verify` never checked them and did not say so (known issue 75). Now the next run lists them.
+
+**What you see.** The line of the manifest at the end of a run can say `(also lists 8 file(s) of a run that was stopped or wrote
+no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` names these files. It is empty after a usual
+run. A run that made nothing itself and found such files writes a manifest too. `improc verify` of a folder has a line
+`NOT CHECKED: 8 file(s) that no manifest lists: ...` when there are such files, or files that somebody put into the output
+folder. Its last line and its exit code are as before.
+
+**What to do.** For an archive in which a run of 1.3.1 or earlier was stopped, run the same steps once with this version,
+without `--force`: nothing is converted or analysed twice, and `improc verify` checks every file from then on. This holds for the
+state in which the files are now. `convert` compares each OME-TIFF with the SHA-256 in its record at every run, and converts
+the series again when they differ; the files in `meta/` and the figures have no such record.
 
 # From 1.3.0 to 1.3.1
 

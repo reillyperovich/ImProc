@@ -110,7 +110,7 @@ from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
-from improc.provenance import file_sha256_remembered, note_moved, note_absent      # one hash for record and run manifest
+from improc.provenance import file_sha256_remembered, note_moved, note_absent, note_kept    # one hash for record and manifest
 from improc.provenance import temporary_name
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
@@ -1132,12 +1132,20 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             move_aside(rp)                                   # the record as it was written is kept
             write_json_atomic(rp, new, indent=1, default=str)
             return True, f"{RESUME_ADOPTED} {ev['manifest']} (run {ev['run_id']})"
-        got = file_sha256(row["out_tif"])
+        got = file_sha256_remembered(row["out_tif"])          # for the manifest, when no earlier one lists the file
         if got != want.lower():
             return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
+
+
+def note_kept_outputs(row: dict) -> None:
+    """For a series that resume_state found done: its OME-TIFF, which has the SHA-256 of its record, and the three files in
+    meta/ are noted for the manifest of this run, for the case that no manifest lists them (the run that converted the
+    series was stopped; improc.provenance.note_kept)."""
+    stem = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta", row["out_base"])
+    note_kept(stem + ".conversion.json", [row["out_tif"], stem + ".original_metadata.json", stem + ".proj.npz"])
 
 
 def recorded_sources(row: dict) -> dict:

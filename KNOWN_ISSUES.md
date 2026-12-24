@@ -437,11 +437,11 @@ entry given.
   installation were reported as different, and the exit code was 1. Now such line ends of the clone are taken as LF, as in
   the release, and the line says so. For 1.3.1 and earlier, make the clone with `git clone -c core.autocrlf=false`.
 - **68.** `python -m improc verify` after a run of LmProc `render` or `analyse` that was stopped, found by a further review
-  of the changes above; in part. A run lists what it moved to `_superseded/` in its manifest (entry 37), and a run that was
+  of the changes above. A run lists what it moved to `_superseded/` in its manifest (entry 37), and a run that was
   stopped writes none, so these files stayed MISSING. Now the next complete run of the step for the same series lists them,
-  if the very file that the last manifest names lies in `_superseded/`; a file that was lost stays MISSING. Still open:
-  figures that a stopped `analyse` had already made again are CHANGED until `--steps analyse --force` has run to its end,
-  because no manifest names them as they are now. The files themselves are right.
+  if the very file that the last manifest names lies in `_superseded/`; a file that was lost stays MISSING. Figures that a
+  stopped `analyse` had already made again were CHANGED, because no manifest named them as they were; the next `analyse`
+  lists them too now (known issue 75).
 - **69.** LmProc `analyse`, found by the same review, also in 1.3.1 and earlier: when an OME-TIFF gives its pixel size in a
   unit that is no length (`pixel`, `reference frame`), the figures had a scale bar as if the number were in micrometres.
   `render` draws none, and now `analyse` does not either (entry 47).
@@ -491,6 +491,16 @@ entry given.
   `exit code 1`. One thing stays: Java can fail at the moment of Ctrl+C, so that the exit code is another one than 130 (134 on
   Linux and macOS, with a file `hs_err_pid*.log` in the current folder), or in rare cases the process does not end and has to
   be ended by hand. No record is wrong then, and the next run goes on.
+- **75.** `python -m improc verify` after a run of LmProc that was stopped (Ctrl+C, a crash, a power cut), found by a test on a
+  Windows workstation, also in 1.3.1 and earlier: a run writes its manifest at its end, and it lists only what it made
+  itself. The next run takes the series that the stopped one had finished as done, so their OME-TIFFs, records and
+  figures were in no manifest, then or later: `improc verify` never checked them, and did not say so. The files are right,
+  and `convert` itself compares every OME-TIFF with the SHA-256 in its record. Now the run that takes such files as done
+  lists them (`from_earlier_runs` in `improc_manifest.json`), also the caches of `lmproc.qc`, and `improc verify` gives the
+  number of files that no manifest lists in a line `NOT CHECKED` (UPGRADING, entry 54). One thing stays: a cache of
+  `lmproc.qc` that a stopped step had written over is CHANGED until it is made again (delete the file, or use the option of
+  the step for this, and run the step). For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps
+  once with the next version; nothing is converted or analysed twice.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

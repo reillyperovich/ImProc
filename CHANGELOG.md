@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 53. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 54. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -50,7 +50,12 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. Each run lists these moves in its
   manifest, and `python -m improc verify` does not look for these files in their earlier place. What a run moved that was
   stopped before its end is listed by the next complete run of the step, if the very file lies in `_superseded/` (known
-  issue 68, which stays open in part).
+  issue 68).
+- **Finished files of a run that was stopped are listed by the next run, and `python -m improc verify` checks them** (known
+  issue 75; UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done. The manifest
+  names them (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`;
+  its exit code is as before. The caches and tables of `lmproc.qc` are written under a temporary name first, so that a
+  stopped step leaves none that is cut short.
 - **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
   one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
   and the channel names are compared as well as the planes, and `run.log` says why `analyse` makes the figures of a series

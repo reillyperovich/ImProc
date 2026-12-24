@@ -27,7 +27,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os, sys, json, time, argparse, numpy as np, pandas as pd
-from improc.provenance import savez   # numpy.savez_compressed with the same bytes on every platform
+from improc.provenance import note_kept, savez   # savez: numpy.savez_compressed with the same bytes on every platform
 P = 256      # target size of the shorter image side, in pixels
 
 def cyx_mip(path):
@@ -63,7 +63,7 @@ def run(QC):
     log = []
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
-        if os.path.exists(dst): rec["status"] = "cached"; log.append(rec); continue      # delete a file to rebuild it
+        if os.path.exists(dst): rec["status"] = "cached"; log.append(rec); note_kept(dst); continue      # delete a file to rebuild it
         try:
             a = cyx_mip(ca.loc[it, "tif_path"]); ks = [int(float(c)) for c, _ in chs[it]]; cl = [k for _, k in chs[it]]
             small = []; f = 1

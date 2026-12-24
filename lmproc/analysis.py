@@ -802,6 +802,19 @@ def note_absent_products(row: dict, acfg: dict, made=(), combined: bool = False,
             note_absent(os.path.join(at, f), to)
 
 
+def note_kept_products(row: dict, acfg: dict, there: dict) -> None:
+    """For a series that is already analysed: its record, and its figures and tables, are noted for the manifest of this run,
+    for the case that no manifest lists them (the run that made them was stopped; improc.provenance.note_kept). there: the
+    names in these folders, each folder read once, at the end of the run (folder -> names)."""
+    from .naming import lp
+    folder = analysis_dir(row, acfg)
+
+    def files():
+        names = there[folder] if folder in there else there.setdefault(folder, os.listdir(lp(folder)))
+        return [os.path.join(folder, f) for f in products_among(names, row)]
+    _prov.note_kept(os.path.join(folder, row["out_base"] + "__analysis.json"), files)
+
+
 def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
     """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the record
     <base>__analysis.json; then its figures and tables (product_files), whether the record lists them or not (1.3.1 or

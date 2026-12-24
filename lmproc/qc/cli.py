@@ -139,8 +139,8 @@ def main(argv=None) -> int:
             print(f"step '{step}' returned no exit code; treated as a failure (exit code 1)", file=sys.stderr)
             rc = 1
     manifests = _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
-    for m in manifests:
-        print(f"provenance manifest: {m}", flush=True)
+    for line in manifests.lines():
+        print(line, flush=True)
     if manifests.failed and int(rc) == 0:    # a run without its manifest is not a complete run
         print(f"exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)", file=sys.stderr)
         return 1

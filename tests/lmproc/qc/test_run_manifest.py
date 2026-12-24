@@ -17,7 +17,9 @@ What is tested (offline, the synthetic archive of qc_synth.py; docs/PROVENANCE.m
     * the lmproc manifest of the output root is never replaced by a QC manifest (avg-build writes its manifest
       into each analysis_AVG folder);
     * a manifest that cannot be written turns a successful step into exit code 1;
-    * a step that stops with an error still lists what it wrote before stopping.
+    * a step that stops with an error still lists what it wrote before stopping;
+    * the caches of a step that was killed, which the same step takes as done, are listed by it (KNOWN_ISSUES 75); a table
+      that could not be written to its end is not there.
 Chain: intensity-metrics, intensity-flags, intensity-report, consolidate, review-select (round 1), review-sheets,
 avg-thumbnails, avg-build, avg-summary. Not covered here: the steps flim-flags, dup-hash, dup-apply and references
 (TODO: synthetic inputs for a two-run comparison of those steps).
@@ -267,6 +269,40 @@ class TestQcRunManifests(unittest.TestCase):
         doc = json.loads((qc / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertEqual([e["path"] for e in doc["files"]], ["partial_table.csv"])
         self.assertEqual(doc["record"]["step"], "qc.validate")
+
+    def test_caches_of_a_step_that_was_killed(self):
+        qc = self.base / "qc_killed"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        caches = {}
+        for step, folder in (("intensity-metrics", "intensity/_cache"), ("avg-thumbnails", "averages/_thumbs")):
+            if step == "avg-thumbnails":
+                for argv in (("intensity-flags", "--config", self.cfg), ("intensity-report", "--config", self.cfg), ("consolidate",)):
+                    self.assertEqual(run(*argv, "--qc", str(qc))[0], 0)
+            with mock.patch.object(cli._prov, "write_run_manifests", side_effect=KeyboardInterrupt), \
+                    self.assertRaises(KeyboardInterrupt):
+                run(step, "--qc", str(qc))
+            caches[step] = {p.relative_to(qc).as_posix(): p.stat().st_mtime_ns for p in (qc / folder).iterdir()
+                            if not p.name.endswith(".csv")}                   # a log, which each run writes
+            self.assertTrue(caches[step], folder)
+            rc, out, err = run(step, "--qc", str(qc))
+            self.assertEqual(rc, 0, out + err)
+            doc = json.loads((qc / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+            self.assertEqual(doc["from_earlier_runs"], sorted(caches[step]))
+            self.assertEqual({f: (qc / f).stat().st_mtime_ns for f in caches[step]}, caches[step])       # not made again
+        out = subprocess.run([sys.executable, "-m", "improc", "verify", str(qc)], capture_output=True, text=True,
+                             env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def test_a_table_that_was_cut_short_is_not_there(self):
+        import pandas as pd
+        from lmproc.qc import lifetime
+        path = self.base / "_cache_two_pulse_fits.csv"
+        with mock.patch.object(pd.DataFrame, "to_csv", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            lifetime.write_csv(pd.DataFrame({"a": [1]}), str(path), "x")
+        self.assertEqual([p.name for p in self.base.iterdir() if p.is_file() and p.suffix in (".csv", ".tmp")], [])
+        lifetime.write_csv(pd.DataFrame({"a": [1]}), str(path), "x")
+        self.assertEqual(lifetime.read_csv(str(path)).a.tolist(), [1])
+        path.unlink()
 
 
 if __name__ == "__main__":

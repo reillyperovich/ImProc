@@ -232,6 +232,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 "the SHA-256 is now in conversion.json")
         if done:
             emit("second", recorded_second_decode(r))
+            cv.note_kept_outputs(r)
         elif refuse_suspect:
             refused.append((r, why))
         else:

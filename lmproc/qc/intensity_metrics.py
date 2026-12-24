@@ -84,6 +84,8 @@ import pandas as pd
 import tifffile
 from scipy import ndimage as ndi
 
+from improc.provenance import note_kept
+
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
 MASK_SIGMA_PX = 1.0          # Gaussian smoothing of the composite before thresholding
@@ -291,6 +293,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
         with open(cj, encoding="utf8") as fh:
             cached = json.load(fh)
         if cached.get("source_identity") == ident:       # same OME-TIFF and same lmproc statistics: reuse
+            note_kept(cj, [cz])                          # the run that made them can have been stopped: no manifest then
             return cached
     t0 = time.time()
     lm = pd.read_csv(stats_csv)

@@ -345,8 +345,8 @@ def main(argv=None):
         log("run ended: every requested step ran")
     logf.close()                                  # before the manifest, which holds the SHA-256 of run.log
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
-    for m in manifests:
-        print(f"provenance manifest: {m}", flush=True)
+    for line in manifests.lines():
+        print(line, flush=True)
     if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
         line = (f"exit code 1: {len(manifests.failed)} run manifest(s) not written: "
                 + "; ".join(f"{root}: {why}" for root, why in manifests.failed))
@@ -742,6 +742,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
+        if os.path.exists(hpath):                 # it gets a row only for a file that no earlier run hashed
+            _prov.note_kept(hpath)
         left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
         if left:
             log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "
@@ -958,7 +960,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if len(o) == 1:
             indexed.setdefault(next(iter(o)), []).append(x)
     n_ok = n_skip = n_fail = n_aside = n_away = n_fields = 0
-    aside = {}                                    # folder -> what lies in its _superseded/, read once
+    aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
@@ -996,6 +998,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 if of_131:
                     kept.add(key)
                 an.note_absent_products(r, acfg, made=an.listed_outputs(rec) or [], aside=aside)
+                an.note_kept_products(r, acfg, there)
                 n_skip += 1
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]

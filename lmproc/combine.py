@@ -262,6 +262,8 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         ok = row["combined_pages"] == total + 1
         row.update(status="up-to-date" if ok else "page-mismatch",
                    detail=left_out if ok else f"combined has {row['combined_pages']} pages, expected {total + 1}")
+        if ok:                                   # the run that made it can have been stopped before its manifest
+            _prov.note_kept(out)
         return row
     # table of contents: page numbers in the combined file (cover = 1)
     toc, page = [], 2

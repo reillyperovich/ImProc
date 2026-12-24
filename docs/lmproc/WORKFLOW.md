@@ -489,7 +489,8 @@ name of the series that has a name of `analyse` to `analysis/_superseded/` befor
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
 whose listed files are all there, is left as it is. Nothing is deleted, and the manifest of the run lists what was moved
-(`moved_aside`).
+(`moved_aside`). A run that is stopped writes no manifest: the next run that takes its finished images and figures as done
+lists them (`from_earlier_runs`).
 
 Records written by 1.2.0 or earlier hold no `output_sha256`. The size alone is not accepted for them. Such a series
 is taken as done only when a run manifest of `output_root` (`improc_manifest.json`, or one kept in
