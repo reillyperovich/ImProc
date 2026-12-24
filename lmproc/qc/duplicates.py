@@ -33,9 +33,9 @@ Exit code
     dup-hash   1 when an item of table 01 names an OME-TIFF (ome_tiff_relpath not empty) that is missing or cannot be
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
-    dup-apply  1, and no file is changed, when table 04 or its kept copy was cut short, or the copy was changed (known issues 77
-               and 79), when table 04 has something that would be lost or is changed during the run (84), and when a decision takes
-               its labels from an item that is not in table 04.
+    dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79), when
+               there is no copy yet and the last row of table 04 has too few cells, when table 04 has something that would be lost
+               or is changed during the run (84), and when a decision takes its labels from an item that is not in table 04.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -188,6 +188,8 @@ def same_cell(a: str, b: str, number: bool) -> bool:
         return True
     try:
         x, y = (Decimal(c) if number else Decimal("NaN") for c in (a, b))
+        if x != y and any(set(c.lower()) & set(".e") for c in (a, b)) and float(x) == float(y):
+            return True                                                   # a long whole number that was written as a float
         return x == y or ((x % 1 != 0 or y % 1 != 0) and number and f"{float(x):.15g}" == f"{float(y):.15g}")
     except (InvalidOperation, OverflowError):                             # not a number
         return False

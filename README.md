@@ -46,8 +46,8 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
 - Every run of `python -m lmproc`, `python -m lmproc.qc`, `python -m emproc.vem` and `python -m emproc.sem` writes
   `improc_manifest.json`, listing each output file with its SHA-256 alongside the tool version and a hash of the
-  settings used, so a figure or table can be traced back to the run that produced it (the lmproc tools do not write
-  one yet); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
+  settings used, so a figure or table can be traced back to the run that produced it (of the lmproc tools, only
+  `qa_full_run` writes one); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
   OME-TIFF and PDF names the run that wrote it (run identifier and start time). With `--identical-bytes` (or
   `IMPROC_IDENTICAL_BYTES=1`), two runs of one version on the same input with the same settings write the same
   bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/PROVENANCE.md) for every field recorded, and for

@@ -1744,18 +1744,23 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
         does not write without a note or a move: not_ours(path, steps), see write_run_manifests; also those that only a
         manifest in another output folder lists (by_another: _listed_by_another), and those that another arm made there;
       - of all these files, those that have the very bytes that are listed: only the time is another, the run did not make
-        them. A file that this very step made in another output folder can be of this run, with the same bytes as before."""
+        them. A file that this very step made in another output folder can be of this run, with the same bytes as before;
+      - {file: (size, SHA-256)} of the files that have the bytes that this run noted. The manifest lists these values: a file
+        that is changed between this comparison and the writing of the manifest was listed as right."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     mine, as_noted, strange, aside = {os.path.normcase(rel): entries for rel, entries in noted.items()}, {}, [], {}
-    elsewhere = []
+    elsewhere, right = [], {}
     for path, to in moved:
         aside.setdefault(key(path), []).append(to)
     for f in files:
         rel, k = Path(os.path.relpath(f, root)).as_posix(), key(f)
         entries = mine.get(os.path.normcase(rel), ())
-        if entries and _sha256_for_manifest(f)[1] in {e["sha256"] for e in entries}:
-            continue
+        if entries:
+            now = _sha256_for_manifest(f)
+            if now[1] in {e["sha256"] for e in entries}:
+                right[f] = now
+                continue
         named = [e for e in entries if "mtime_ns" not in e]
         if named:
             as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
@@ -1778,7 +1783,7 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
             at_first = {os.path.normcase(x): state for x, state in was.items()}.get(os.path.normcase(rel)) if key(f) in aside else None
             if not any(_is(to, named[-1]) and _state(to) != at_first for to in aside.get(key(f), ())):
                 as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
-    return as_noted, strange, elsewhere
+    return as_noted, strange, elsewhere, right
 
 
 def _state(path) -> tuple:
@@ -1868,7 +1873,7 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                            for line in n["waiting"] for e in line["files"]]
             for e in waiting:
                 noted.setdefault(e["path"], []).append(e)
-            as_noted, strange, elsewhere = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed, by_another, arm)
+            as_noted, strange, elsewhere, right = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed, by_another, arm)
             there, left_out = set(files), {*strange, *elsewhere}
             gone = {f for f in as_noted if f not in there}
             files = [f for f in files if f not in left_out] + sorted(gone)
@@ -1877,7 +1882,7 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                       + ("after this run had finished it" if f in as_noted else "while this run went on")
                       + f"; `improc verify` gives it as {'MISSING' if f in gone else 'CHANGED'}", file=sys.stderr)
             if files or moved or left:
-                written.append(write_manifest(root, files, rec, run, moved, left, as_noted))
+                written.append(write_manifest(root, files, rec, run, moved, left, {**right, **as_noted}))
                 if left:
                     earlier[written[-1]] = len(left)
             _delete_notes(root, run["run_id"])

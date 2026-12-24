@@ -555,26 +555,26 @@ entry given.
   letter; after `catalog`, in `analyse` before the tables of `report`, or at the end when the folder of the settings or of
   the outputs has one. No image that was written is wrong, but the run did not go to its end. Now such a letter is written
   as its number (`\u0394`; UPGRADING, entry 55). For 1.3.1 and earlier: set `PYTHONUTF8=1` before the command, and run it again.
-- **77.** `lmproc.qc`, found by the same review, also in 1.3.1 and earlier: a step that was stopped could leave a file
-  that is cut short under its final name. The next run took it as complete, without a message, and ended with exit code 0.
-  This holds for the copy of table 04 that `dup-apply` keeps (`04_control_assignment_v1_before_duplicate_resolution.csv`),
-  from which it makes table 04, so rows of table 04 were lost; for the caches of `flim-flags`
-  (`_cache_two_pulse_fits.csv`, `_cache_perpixel_phasor_spread.csv`) and `avg-thumbnails` (`averages/_thumbs/`); and for
-  the documents of `references` (`_source_cache/`). After `intensity-metrics --force` it could be an `.npz` in
-  `intensity/_cache/`; there the next step ended with an error. The time in which this could happen is short: that of
-  writing the one file. Now all of them, and table 04, get their name only when they are complete, and `dup-apply` stops
-  with exit code 1 and changes nothing when the copy lacks rows of table 04, when its last row is not complete, or when it
-  was changed after the last run manifest listed it. It stops too when there is no copy yet and table 04 itself ends
-  inside its last row, and when table 04 was changed since (84). After a step of 1.3.1 or earlier that was stopped, also
-  before the first run with the next version: delete the caches and documents named here and run the step again
-  (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, look at the copy first. It was cut short
-  when it has fewer rows than table 04, when its last row has fewer cells than its first line has names and no line end
-  follows it, or when it is the same as table 04 up to a place inside the last row, where it ends. Only then move it to
-  another folder. In every other case keep it: `dup-apply` makes table 04 from it, also when table 04 itself was cut
-  short, and it holds the values that `dup-apply` replaced in table 04. That a row of table 04 is longer is no sign:
-  `dup-apply` can add the column `treatment_source`. If `dup-apply` ran once more after the stop, both can lack the same
-  rows: `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says what to
-  do.
+- **77.** `lmproc.qc`, found by the same review, also in 1.3.1 and earlier: a step that was stopped could leave a file that
+  is cut short under its final name. The next run took it as complete, without a message, and ended with exit code 0. This
+  holds for the copy of table 04 that `dup-apply` keeps (`04_control_assignment_v1_before_duplicate_resolution.csv`), from
+  which it makes table 04, so rows of table 04 were lost; for the caches of `flim-flags` (`_cache_two_pulse_fits.csv`,
+  `_cache_perpixel_phasor_spread.csv`) and `avg-thumbnails` (`averages/_thumbs/`); and for the documents of `references`
+  (`_source_cache/`). After `intensity-metrics --force` it could be an `.npz` in `intensity/_cache/`; there the next step
+  ended with an error. The time in which this could happen is short: that of writing the one file. Now all of them, and
+  table 04, get their name only when they are complete, and `dup-apply` stops with exit code 1 and changes nothing when the
+  copy lacks rows of table 04, when its last row is not complete, or when it was changed after the last run manifest listed
+  it. It stops too when there is no copy yet and the last row of table 04 itself has too few cells (a cut inside its last
+  cell cannot be told from a table without a line end), and when table 04 was changed since (84). After a step of 1.3.1 or
+  earlier that was stopped, also before the first run with the next version: delete the caches and documents named here and
+  run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier, look at the copy first.
+  It was cut short when it has fewer rows than table 04, when its last row has fewer cells than its first line has names
+  and no line end follows it, or when it is the same as table 04 up to a place inside the last row, where it ends. Only
+  then move it to another folder. In every other case keep it: `dup-apply` makes table 04 from it, also when table 04
+  itself was cut short, and it holds the values that `dup-apply` replaced in table 04. That a row of table 04 is longer is
+  no sign: `dup-apply` can add the column `treatment_source`. If `dup-apply` ran once more after the stop, both can lack
+  the same rows: `python -m lmproc.qc validate --qc <folder>` names the items that are gone, and UPGRADING, entry 54, says
+  what to do.
 - **78.** `lmproc`, found by the same review, also in 1.3.1 and earlier: `content_hashes.csv` and `source_hashes.csv` hold the
   SHA-256 of files that later runs do not read again. When a full disk or a power cut had left a part of a row at the end of
   one, every later `catalog` or `convert` ended with a `ValueError` or a `ParserError`, or, when the row was cut in its last
@@ -624,19 +624,24 @@ entry given.
   makes table 04 from the copy that it kept at its first run (`04_control_assignment_v1_before_duplicate_resolution.csv`).
   What was changed in table 04 after that, a corrected treatment for example, or a whole new table 04, was lost, and no
   message said so; also when the first run had ended with an error, because it had left the copy. Now everything is read
-  and computed before a file is written. And when table 04 is not as the last run of `dup-apply` made it, or no manifest
-  lists the copy, the step compares its cells with those of the copy and of the new table. When something in it would be
-  lost, it names it, changes nothing and stops with exit code 1; also when table 04 is saved while the step runs. The
-  message says what to do: make the change in the copy too and move the copy to `04_control_assignment.csv`; what a
-  decision sets, a label that was taken from another item for example, change in `duplicates/duplicate_sets.csv`; when
-  table 04 is a new one, without decisions of `dup-apply`, move the copy to another folder; and when you changed nothing or
-  table 04 is damaged, move table 04 to another folder. Then run `dup-apply` again. A table 04 that a spreadsheet program
-  has only saved again counts as unchanged, unless the program has written a cell in another form, a date for example, or
-  the decisions were changed too. `NA`, `None` and similar words count as an empty cell there, as in every step. Another
-  point of the same step: for a decision on an item that is not in table 04 it added a row without an `item_id`. Now a line
-  `WARNING` names the item, and the next run takes such a row out. For 1.3.1 and earlier: when you changed table 04 or made
-  it again after the first `dup-apply`, look whether the change is still there. Before you run `dup-apply` again after a
-  change, do with the copy what is described here.
+  and computed before a file is written. And the step compares the cells of table 04 with those of the copy and of the new
+  table; only the cells that no decision sets, when table 04 is as the last run of `dup-apply` made it and a manifest lists
+  the copy. When something in it would be lost, it names it, changes nothing and stops with exit code 1; also when table 04
+  is saved while the step runs. The message says what to do: make the change in the copy too and move the copy to
+  `04_control_assignment.csv`; what a decision sets, a label that was taken from another item for example, change in
+  `duplicates/duplicate_sets.csv`; when table 04 is a new one, without decisions of `dup-apply`, move the copy to another
+  folder; and when you changed nothing or table 04 is damaged, move table 04 to another folder. Then run `dup-apply` again.
+  A table 04 that a spreadsheet program has only saved again counts as unchanged, unless the program has written a cell in
+  another form, a date for example, or the decisions were changed too. `NA`, `None` and similar words count as an empty
+  cell there, as in every step. Another point of the same step: for a decision on an item that is not in table 04 it added
+  a row without an `item_id`. Now a line `WARNING` names the item, and the next run takes such a row out. For 1.3.1 and
+  earlier: when you changed table 04 or made it again after the first `dup-apply`, look whether the change is still there.
+  Before you run `dup-apply` again after a change, do with the copy what is described here.
+- **85.** `lmproc.qc`, found by a review of the changes for the next version, also in 1.3.1 and earlier: a step whose
+  option for a folder was shortened (`--q` for `--qc`) did its work, but wrote no run manifest and did not say so, and
+  `python -m improc verify` gave the files that it had made again as CHANGED. Now `--qc`, `--qc-dir`, `--out`, `--out-dir`,
+  `--work`, `--root`, `--group` and `--config` have to be written in full: a shortened one ends the command with exit code
+  2 before anything starts. For 1.3.1 and earlier: write them in full, and run a step that ran with a shortened one again.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

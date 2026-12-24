@@ -902,6 +902,25 @@ class TestAFileThatAManifestListsOtherwise(Case):
         pv.write_run_manifests([self.out], before, "lmproc", "convert")
         self.assertEqual(self.verify()[0], 1)
 
+    def test_a_noted_file_that_changed_after_it_was_compared(self):
+        """At its end a run compares each file with its note, all of them before it lists the first one: what changed in between
+        was listed as right."""
+        real = pv._changed_meanwhile
+
+        def then_damaged(*args):
+            compared = real(*args)
+            self.damage(IMAGE)
+            return compared
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out], "lmproc", "convert")
+        self.write(self.out, {IMAGE: b"image", RECORD: b"record"})
+        pv.note_finished([self.out / IMAGE, self.out / RECORD])
+        with mock.patch.object(pv, "_changed_meanwhile", then_damaged):
+            pv.write_run_manifests([self.out], before, "lmproc", "convert")
+        self.assertEqual({e["path"]: (e["size"], e["sha256"]) for e in self.doc(self.out)["files"]}[IMAGE],
+                         (5, hashlib.sha256(b"image").hexdigest()))
+        self.assertEqual(self.verify()[0], 1)
+
     def test_an_archive_that_was_copied(self):
         """Its files can be newer than its manifest: nothing is new for that reason, and no file is read for it."""
         self.lm(b"image")

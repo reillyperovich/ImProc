@@ -17,8 +17,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 934 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 822 for the core package and 112 for `lmproc.qc`.
+5. Tests: 935 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 822 for the core package and 113 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -64,12 +64,12 @@ Read this first. Last updated 2026-12-23.
    | `qc/test_pipeline` | 9 | the QC steps in order on a synthetic QC folder |
    | `qc/test_qc_failure_reporting` | 24 | QC failures that must not pass silently: rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
    | `qc/test_failure_review_flim` | 12 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5) |
-   | `qc/test_run_manifest` | 32 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
+   | `qc/test_run_manifest` | 33 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
 
    `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 934, `tests/emproc` 302
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 203 (1 skipped), `tests/tools` 52; and the wheel
+6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 935, `tests/emproc` 302
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 204 (1 skipped), `tests/tools` 52; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

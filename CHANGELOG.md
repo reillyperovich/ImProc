@@ -76,6 +76,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   It makes table 04 from the copy of that first run. The change was lost without a message; now the step names it, stops and
   says what to do. A decision on an item that is not in table 04 no longer adds a row without an `item_id`: a line `WARNING`
   names the item.
+- **`lmproc.qc` refuses a shortened option for a folder** (`--q` for `--qc`; known issue 85) with exit code 2. The step ran, but
+  without a run manifest and without saying so.
 - **LmProc: an image whose file name has no Latin letter and no digit, or is `NA`, `None` or a similar word, no longer ends every
   run** (known issue 82). `convert` stopped there with a `TypeError`, and the images after it were not converted. The outputs
   of such an image are named `image_` and 8 characters, or `image_NA`, and `run.log` says so. All other names are as before. An

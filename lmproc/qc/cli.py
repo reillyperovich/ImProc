@@ -29,8 +29,8 @@ Run manifest (since 1.2.0)
     Check a folder later with `python -m improc verify <folder>`.
 Exit code
     0 success; 1 the step reported a failure, or a run manifest could not be written; 2 wrong command line or
-    configuration (including an output folder inside the code repository, or a value of IMPROC_IDENTICAL_BYTES
-    other than 0 or 1). Every step function returns an
+    configuration (including an output folder inside the code repository, a value of IMPROC_IDENTICAL_BYTES
+    other than 0 or 1, or an option that names a folder and is not written in full). Every step function returns an
     explicit exit code; a step that returns None is treated as a failure (1), so a forgotten return value can
     never be reported as success.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -91,7 +91,12 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
     ap.add_argument("--config", default=None)
     ap.add_argument("--root", default=None)
     ap.add_argument("--group", nargs="*", default=[])
-    known, _rest = ap.parse_known_args(step_argv)
+    known, rest = ap.parse_known_args(step_argv)
+    names = [n for a in ap._actions for n in a.option_strings]
+    for given in (x.split("=")[0] for x in rest if len(x) > 2 and x.startswith("--")):
+        full = [n for n in names if n.startswith(given)]                 # the parser of the step would take it for this option
+        if full:
+            raise ValueError(f"{given}: write {' or '.join(full)} in full, the folders of the run manifest are read from it")
     roots = []
     for opt in OUTPUT_OPTIONS:
         v = getattr(known, opt.lstrip("-").replace("-", "_"))
@@ -126,7 +131,11 @@ def main(argv=None) -> int:
         return 2
     mod, fn, _ = STEPS[step]
     func = getattr(importlib.import_module(mod), fn)
-    roots, config = run_folders(step, step_argv)
+    try:
+        roots, config = run_folders(step, step_argv)
+    except ValueError as e:
+        print(f"lmproc.qc: {e}", file=sys.stderr)
+        return 2
     _prov.start_run(config)
     before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
 

@@ -629,29 +629,31 @@ class TestQcRunManifests(unittest.TestCase):
         apply(0, "WARNING: marked by an earlier dup-apply already")
 
     def test_a_table_04_that_another_program_saved(self):
-        """Line ends, quotation marks, 0 for 0.0, 15 digits and TRUE for True are not a change: the step stopped for them (never in
-        a release). Another whole number is one, however long it is."""
+        """Line ends, quotation marks, 0 for 0.0, 15 digits, TRUE for True and a long whole number as a float (1.3.1 wrote it so
+        when a decision was on an item that is not in table 04) are not a change: the step stopped for them (never in a release).
+        Another whole number is one, however long it is."""
         import pandas as pd
         _, table, copy, _, apply = self.dup_apply_folder("qc_saved", (1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
         t = pd.read_csv(table, dtype=str, keep_default_na=False)
         n = len(t)
-        t.assign(number=[f"2026040112000{i}" for i in range(n)], share=["0.10357142857142858", *["700.0"] * (n - 1)],
+        t.assign(number=[f"2026040112000{i}" for i in range(n)], long=[f"176722560012345678{i}" for i in range(n)], share=["0.10357142857142858", *["700.0"] * (n - 1)],
                  text=["007", *["two\nlines"] * (n - 1)], done=["true", *["false"] * (n - 1)]).to_csv(table, index=False)
         whole = apply()
 
         def spreadsheet(t):
             t = t.assign(share=[f"{float(x):.15g}" for x in t.share], done=t.done.str.upper())
-            for c in t.columns.difference(["item_id", "parent_item", "text"]):
+            for c in t.columns.difference(["item_id", "parent_item", "text", "long"]):
                 t[c] = t[c].str.replace(r"^(\d+)\.0$", r"\1", regex=True)
             return b"\xef\xbb\xbf" + t.to_csv(index=False, lineterminator="\r\n").encode()
         ends = "\n" if os.linesep == "\r\n" else "\r\n"                    # other ones than those of dup-apply on this system
         for saved in (lambda t: t.to_csv(index=False, lineterminator=ends).encode(), lambda t: t.to_csv(index=False, quoting=1).encode(),
-                      lambda t: t.assign(text=t.text.str.replace("\n", "\r\n")).to_csv(index=False).encode(), spreadsheet):
+                      lambda t: t.assign(text=t.text.str.replace("\n", "\r\n")).to_csv(index=False).encode(), spreadsheet,
+                      lambda t: t.assign(long=[repr(float(x)) for x in t.long]).to_csv(index=False).encode()):
             for source in (table, copy):                                 # the user's own table, saved again, is no change either
                 table.write_bytes(saved(pd.read_csv(source, dtype=str, keep_default_na=False)))
                 self.assertNotEqual(table.read_bytes(), whole)
                 self.assertEqual(apply(), whole)
-        for column, value in (("number", "20260401120009"), ("share", "0.1035714285714"), ("text", "7"), ("number", "")):
+        for column, value in (("number", "20260401120009"), ("long", "1767225600123456789"), ("long", "1.76722561e18"), ("share", "0.1035714285714"), ("text", "7"), ("number", "")):
             self.with_cell(table, 0, column, value)
             apply(1, f"would be lost: {column} of {t.item_id[0]}.")
             table.write_bytes(whole)
@@ -823,6 +825,19 @@ class TestQcRunManifests(unittest.TestCase):
             copy.write_bytes(cut)
             rc, said, _ = apply()
             self.assertEqual((rc, "STOPPED, no file was changed" in said, table.read_bytes()), (1, True, whole), said)
+
+    def test_a_shortened_option_for_a_folder(self):
+        """The parser of a step takes --q for --qc, the one that reads the folders of the run manifests does not: the step ran without
+        a manifest and without a message (known issue 85, also up to 1.3.1)."""
+        qc, _, copy, _, _ = self.dup_apply_folder("qc_shortened", (1, 0, "duplicate"))
+        for given, full in ((["--q", str(qc)], "--q: write --qc or --qc-dir in full"), ([f"--qc-d={qc}"], "--qc-d: write --qc-dir in full"),
+                            (["--qc", str(qc), "--ou", str(qc / "o")], "--ou: write --out or --out-dir in full")):
+            code, out, err = run("dup-apply", *given)
+            self.assertEqual((code, out, full in err), (2, "", True), err)
+            self.assertNotIn(str(qc), err)
+        self.assertEqual([f.name for f in (copy, qc / pv.MANIFEST_NAME, qc / "o") if f.exists()], [])
+        for step, *more in (("dup-apply",), ("intensity-metrics", "--worker", "1", "--forc")):      # any other option as before
+            self.assertEqual(run(step, "--qc", str(qc), *more)[0], 0)
 
     def test_the_documents_of_the_references(self):
         """A document that is there is not fetched again (no network here: the answers of a stand-in)."""
