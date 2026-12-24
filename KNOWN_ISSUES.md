@@ -631,11 +631,11 @@ entry given.
   `duplicates/duplicate_sets.csv`; when table 04 is a new one, without decisions of `dup-apply`, move the copy to another
   folder; and when you changed nothing or table 04 is damaged, move table 04 to another folder. Then run `dup-apply` again.
   A table 04 that a spreadsheet program has only saved again counts as unchanged, unless the program has written a cell in
-  another form, a date for example, or the decisions were changed too. Another point of the same step: for a decision on an
-  item that is not in table 04 it added a row without an `item_id`. Now a line `WARNING` names the item, and the next run
-  takes such a row out. For 1.3.1 and earlier: when you changed table 04 or made it again after the first `dup-apply`, look
-  whether the change is still there. Before you run `dup-apply` again after a change, do with the copy what is described
-  here.
+  another form, a date for example, or the decisions were changed too. `NA`, `None` and similar words count as an empty
+  cell there, as in every step. Another point of the same step: for a decision on an item that is not in table 04 it added
+  a row without an `item_id`. Now a line `WARNING` names the item, and the next run takes such a row out. For 1.3.1 and
+  earlier: when you changed table 04 or made it again after the first `dup-apply`, look whether the change is still there.
+  Before you run `dup-apply` again after a change, do with the copy what is described here.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

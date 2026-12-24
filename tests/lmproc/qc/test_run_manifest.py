@@ -684,6 +684,25 @@ class TestQcRunManifests(unittest.TestCase):
         table.unlink()
         self.assertEqual(apply(), none)
 
+    def test_what_the_manifests_say_about_table_04_and_its_copy(self):
+        """Another step lists table 04 too when it was changed while that step ran: dup-apply then stopped at every change of the
+        decisions. And without a manifest that lists the copy, rows that the copy has lost were lost in table 04 (never in a release)."""
+        import pandas as pd
+        qc, table, copy, decide, apply = self.dup_apply_folder("qc_listed", (1, 0, "duplicate; relabelled"))
+        pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-hash"), pv.run_record())
+        made = []
+        for keep in (0, 2, 3):
+            decide((1, keep, "duplicate; relabelled"))
+            made.append(apply())
+        self.assertEqual(len(set(made)), 3)
+        self.with_cell(table, 2, "treatment", "changed while a step ran")
+        pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-hash"), pv.run_record())
+        apply(1, "would be lost: treatment of IT-03.")
+        table.write_bytes(made[-1])
+        shutil.rmtree(qc / "_superseded")
+        copy.write_bytes(b"".join(copy.read_bytes().splitlines(keepends=True)[:-1]))
+        apply(1, f"would be lost: row {pd.read_csv(table, dtype=str).item_id.iloc[-1]}.")
+
     def test_a_first_dup_apply_that_did_not_end(self):
         """It left a copy and no manifest, and the next run lost what was changed in table 04 meanwhile."""
         import pandas as pd
@@ -718,6 +737,9 @@ class TestQcRunManifests(unittest.TestCase):
         pd.concat([t, pd.DataFrame([row])]).to_csv(table, index=False)                      # as 1.3.1 made it
         self.assertNotEqual(table.read_bytes(), whole)
         self.assertEqual(apply(0, "IT-77"), whole)
+        pd.concat([t, pd.DataFrame([{**row, "image_name": "a new item, its id forgotten"}])]).to_csv(table, index=False)
+        apply(1, "would be lost: row without an item_id.")
+        table.write_bytes(whole)
         decide((1, "IT-77", "duplicate"))
         apply(0, "WARNING: marked as a duplicate of an item that is not in table 04: " + t.item_id[1] + " (of IT-77)")
         decide((1, "IT-77", "duplicate; relabelled"))

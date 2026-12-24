@@ -118,9 +118,9 @@ untouched table 04, so it can be repeated. When that copy has fewer rows than ta
 changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
 was changed or made again after dup-apply, because the change is not in the copy; the message names the cells. To change
 table 04 after dup-apply, make the change in the copy, move the copy to 04_control_assignment.csv and run dup-apply
-again; what a decision sets (parent_item, unit_role and the labels of a relabelled item) is changed in
-duplicates/duplicate_sets.csv. For a whole new table 04, move the copy to another folder first. A decision on an item
-that is not in table 04 is left out, and a warning names the item.
+again; what a decision sets (parent_item, unit_role, the labels of a relabelled item, and n_control where a duplicate was
+taken out of control_items) is changed in duplicates/duplicate_sets.csv. For a whole new table 04, move the copy to
+another folder first. A decision on an item that is not in table 04 is left out, and a warning names the item.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 

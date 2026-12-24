@@ -172,10 +172,13 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
 
 
 def without_empty_rows(t: pd.DataFrame) -> pd.DataFrame:
-    """Table 04 without the rows that dup-apply added up to 1.3.1 for a decision on an item that is not in it: no item_id."""
+    """Table 04 without the rows that dup-apply added up to 1.3.1 for a decision on an item that is not in it: no item_id, and
+    nothing in the columns that dup-apply does not fill."""
     if "unit_role" not in t or "item_id" not in t:
         return t
-    return t[t.item_id.fillna("").ne("") | ~t.unit_role.astype(str).str.fullmatch(_ROLE)].reset_index(drop=True)
+    others = [c for c in t if c not in ("parent_item", "unit_role", "treatment_source", *RELABEL_COLS)]
+    filled = (t[others].notna() & t[others].astype(str).ne("")).any(axis=1)
+    return t[filled | ~t.unit_role.astype(str).str.fullmatch(_ROLE)].reset_index(drop=True)
 
 
 def same_cell(a: str, b: str, number: bool) -> bool:
@@ -201,7 +204,8 @@ def differences(a: pd.DataFrame, b: pd.DataFrame, numbers=()) -> tuple:
         if x != y and not only:
             n, words = n + size, [*words, f"the order or number of the {what}s"]
     if list(a.item_id) != list(b.item_id):                                # the items of both, when each has one row
-        both = [i for i in a.item_id if i in set(b.item_id)] if a.item_id.is_unique and b.item_id.is_unique else []
+        there = set(b.item_id)
+        both = [i for i in a.item_id if i in there] if a.item_id.is_unique and b.item_id.is_unique else []
         a, b = (t.set_index("item_id").loc[both].reset_index() for t in (a, b))
     for c in [c for c in a if c in b]:
         items = [i for i, u, v in zip(a.item_id, a[c], b[c]) if u != v and not same_cell(u, v, c in numbers)]
@@ -210,12 +214,27 @@ def differences(a: pd.DataFrame, b: pd.DataFrame, numbers=()) -> tuple:
     return n, ", ".join(words)
 
 
+def as_the_last_run_made_it(table, copy, qc) -> bool:
+    """Whether the last run of dup-apply listed table 04 with the bytes that it has now, and a run listed the copy (main_apply has
+    asked whether that is unchanged). Another step can have listed table 04 too, when it was changed while that step ran."""
+    made, copy_listed = [], False
+    for m in [Path(qc) / _prov.MANIFEST_NAME, *_prov.manifests_below(Path(qc) / "_superseded")]:
+        try:
+            doc, files = _prov.manifest_entries(m)
+            files = {e["path"]: e for e in files}
+            if doc["record"]["step"] == "qc.dup-apply" and os.path.basename(table) in files:
+                made.append((doc["run"]["created_utc"], files[os.path.basename(table)]))
+            copy_listed |= os.path.basename(copy) in files
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):                   # no manifest there, or none of ours
+            continue
+    return bool(made) and copy_listed and _prov.check_entry(table, max(made, key=lambda x: x[0])[1])["status"] == "same"
+
+
 def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
     """What table 04 has that would be lost, in words, or None. `new` is the table that dup-apply makes from the copy now. What the
     last run of dup-apply made, and nobody has changed since, holds nothing of the user's."""
     from lmproc.qc.schema import ID_DTYPES
-    listed = _prov._listed_as_files(qc).get(os.path.normcase(os.path.abspath(table)))
-    if listed and listed["steps"] == {"qc.dup-apply"} and _prov.check_entry(table, listed)["status"] == "same":
+    if as_the_last_run_made_it(table, copy, qc):
         return None
     text = io.StringIO(new.to_csv(index=False))
     if not rows_of(table)[1]:                                             # only cut short, within a row: it is made again
@@ -273,8 +292,8 @@ def main_apply(argv=None) -> int:
         return stopped(
             f"{name} is made from {kept}, the copy of the first run, and something in it is not in this copy and would be lost: "
             f"{lost}.\n  If you changed {name}: make the change in the copy too, and move the copy to {name}. But what a decision "
-            "sets (parent_item, unit_role, treatment_source, the labels of a relabelled item, a duplicate in control_items) is "
-            f"changed in duplicates/duplicate_sets.csv.\n  If {name} is a new one, without decisions: move the copy to another "
+            "sets (parent_item, unit_role, treatment_source, the labels of a relabelled item, a duplicate in control_items and with it "
+            f"n_control) is changed in duplicates/duplicate_sets.csv.\n  If {name} is a new one, without decisions: move the copy to another "
             f"folder.\n  If you changed nothing in it, or it is damaged: move {name} to another folder.\n  Then run dup-apply again.")
     for what, found in (("not in table 04, so not marked", [str(i) for i in dup.item_id if i not in ids]),
                         ("marked as a duplicate of an item that is not in table 04",
