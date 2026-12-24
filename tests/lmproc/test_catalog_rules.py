@@ -11,7 +11,7 @@ Covered:
   1  undated series never crash: LIF child -> parent date, container date,
      otherwise NODATE (held, listed in folder_date_issues.csv); folder_name(None);
      undated.action 'convert' with dated and undated series in one folder; session and image names that are
-     all digits; image names in other letters than A to Z, or called NA (KNOWN_ISSUES 82)
+     all digits; image names in other letters than A to Z, image and session names such as NA (KNOWN_ISSUES 82)
   2  LIF channel descriptions: only the image's OWN ChannelDescription entries
      (synthetic LIF-like XML with nested FLIM-analysis children)
   3  lasx_derived rule (child of an image; '* separated' names)
@@ -249,6 +249,33 @@ class TestUndated(unittest.TestCase):
         self.assertTrue(first.startswith("a__") and second.startswith("a__") and first != second, (first, second))
         for text in pd._libs.parsers.STR_NA_VALUES:                           # what pandas reads as missing
             self.assertTrue(nm.safe(text) in nm.READ_AS_MISSING or nm.safe(text) not in pd._libs.parsers.STR_NA_VALUES, text)
+
+    def test_a_session_called_na_can_be_confirmed(self):
+        """Up to 1.3.1 its row in sessions.csv was read back without its name: what the user had confirmed was not used, and
+        each run added a row."""
+        from lmproc.report import read_catalog_csv
+        cfg, path = dict(self.cfg, undated={"action": "convert"}), os.path.join(self.cfg["config_dir"], "sessions.csv")
+        rows = pd.DataFrame([series_row(path=os.path.join("R", f), rel=f, session=os.path.dirname(f), series=0, ext=".vsi",
+                                        stem=os.path.basename(f)[:-4], name="x")
+                             for f in (os.path.join("NA", "a.vsi"), os.path.join("s", "b.vsi"), "None.vsi")])
+
+        def catalogue():
+            s = cat.assign_dates_and_names(rows, cfg, all_sessions=["NA", "s"])
+            t = pd.read_csv(path, dtype=str, keep_default_na=False)
+            return s, t.set_index("session")
+        self.assertEqual(sorted(catalogue()[1].index), ["NA", "None", "s"])
+        t = catalogue()[1]
+        t["organism_confirmed"], t["description_confirmed"] = "At", ["d_" + x for x in t.index]
+        t.loc["s", "organism_confirmed"] = "NA"                                # not a name: empty, as before
+        t.reset_index().to_csv(path, index=False)
+        for _ in range(2):
+            s, t = catalogue()
+            self.assertEqual(s.out_folder.tolist(), ["NODATE_At_d_NA", "NODATE_Xx_d_s", "NODATE_At_d_None"])
+            self.assertEqual((sorted(t.index), t.organism_confirmed[["NA", "None", "s"]].tolist()), (["NA", "None", "s"], ["At", "At", ""]))
+        table = os.path.join(self.tmp, "catalog_series.csv")
+        s.to_csv(table, index=False)
+        back = read_catalog_csv(table)
+        self.assertEqual((back.name_session.tolist(), back.session.fillna("").tolist()), (["NA", "s", "None"], ["NA", "s", ""]))
 
 
 # --------------------------------------------------------------------------

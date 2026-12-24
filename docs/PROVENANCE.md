@@ -158,7 +158,7 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
   not listed by that run, and stays CHANGED too (`... while this run went on`), when the run does not write it, or notes it
   or moves it aside whenever it does. For `lmproc` these are the files with data in `tif/`, `meta/`, `png/` and `analysis/`, the
   combined PDFs, the tables in `work_dir`, and those in `reports/`; for `lmproc.qc` the files that the step never listed. The
-  same holds for the files of another command that has its own output folder, with its own manifest, inside one of this run:
+  same holds for the files of another step that has its own output folder, with its own manifest, inside one of this run:
   `analysis_AVG/` in a session folder of LmProc, or the folder of `lmproc.qc` or SEmProc in the output root.
   Any other file that changed while a run went on is listed as it is at the end: the tables of `report` in a run with this
   step, most tables of a step of `lmproc.qc` in a run of the same step, every file of the class `run-record`

@@ -41,7 +41,7 @@ setting was removed or renamed. The one new setting, `convert.on_suspect_source`
 | 51 | LmProc `analyse`, `qa_full_run` | [Combined PDFs hold only the figures of the present image](#51-combined-pdfs-hold-only-the-figures-of-the-present-image) | 0 → 1 with `--combine` or `qa_full_run` for a series that was converted again and not analysed again | | no combined PDF where it had the figures of an earlier image |
 | 52 | LmProc `analyse`, `qa_full_run` | [The tables of `analyse` after a run that was stopped](#52-the-tables-of-analyse-after-a-run-that-was-stopped) | 0 → 1 with `--combine` alone or `qa_full_run` for a series with a figure that is gone, and with `qa_full_run` for one with a figure that is not in the table | | complete tables; a series with a missing figure is analysed again |
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
-| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
+| 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 
 ### 35. Files under an output name are used only for the series they were made from
@@ -325,6 +325,9 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
   needs `if __name__ == "__main__":`, as on Windows, because each worker loads the script.
 - `analyse` ends with a `WARNING` when it left series out because no converted image is where the catalogue says, for example
   after an archive was moved. The exit code is 0 as before; `analysis_skipped.csv` lists them.
+- An image inside a `.lif` that is called `NA`, `None`, `null` or a similar word gets its spectral and FLIM analysis (known issue
+  82). `analysis_skipped.csv` said `LIF image 'nan' occurrence 1 not found`. When it was analysed before, run
+  `--steps analyse --force --match <file>` once.
 - A worker process that was ended from outside while it waited is given no file. Its next file was counted as failed (known
   issue 42).
 - When `analyse` fails for a series, the combined PDF of an earlier run is moved to `analysis_ALL/_superseded/`, as the other
@@ -506,7 +509,9 @@ no manifest)`, and the new list `from_earlier_runs` in `improc_manifest.json` na
 the exit code is 1.
 
 `python -m lmproc.qc dup-apply` stops with exit code 1, and changes nothing, when the copy of table 04 from which it makes
-table 04 lacks rows of it, or its last row is not complete.
+table 04 lacks rows of it, when its last row is not complete, or when the copy is not as the last run manifest lists it. It
+stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end. The message says what
+to do.
 
 **What to do.** If a run of this version was stopped: run the same command again. If a run of 1.3.1 or earlier was stopped,
 run the same steps once with this version, to the end. In both cases use `--force` when the stopped run had it: the series
@@ -546,7 +551,8 @@ the figures have no such record: what was changed in them before that run is not
 A file that a manifest lists and that was changed or damaged later stays CHANGED. To make it again, run the step with
 `--force`, to its end (`--match` selects one image). The caches of `lmproc.qc` are made again when they are deleted, or with
 the option of the step (`intensity-metrics --force`, `flim-flags --refit` and `--recompute-pixel-spread`). A cache of
-`intensity-metrics` that was changed or cannot be read is made again without this, and a line `WARNING` names the item.
+`intensity-metrics` that was changed or cannot be read, and one of `flim-flags` that was changed, is made again without this,
+and a line `WARNING` names it.
 
 `catalog` and `convert` keep the SHA-256 of files that they have read in `content_hashes.csv` and `source_hashes.csv`. When such
 a table is not as the last run manifest lists it, a line `WARNING: content_hashes.csv is not as the last run manifest lists it`

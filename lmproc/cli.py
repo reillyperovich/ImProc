@@ -87,7 +87,7 @@ from . import __version__
 from .bf import ends_after_ctrl_c
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
-from .tables import earlier_table, save_table, set_aside_changed
+from .tables import earlier_table, read_sessions, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -660,7 +660,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
         n_unc = 0                                 # a catalogue without series may not have written the table
         if n_series or os.path.isfile(sessions_csv):
-            unconfirmed = pd.read_csv(sessions_csv, dtype=str).fillna("")
+            unconfirmed = read_sessions(sessions_csv)
             n_unc = int((unconfirmed.organism_confirmed == "").sum())
         if n_unc:
             log(f"TODO: {n_unc} session rows lack organism_confirmed in {cfg['config_dir']}/sessions.csv "

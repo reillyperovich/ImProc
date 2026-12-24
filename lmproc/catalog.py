@@ -154,7 +154,7 @@ from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
-from .tables import save_table
+from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -1527,7 +1527,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
         if (r.dates_in_name and r.acq_local_date is not None) else None, axis=1)
     # 4. sessions: (session folder, date) -> organism, description
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
-    old = pd.read_csv(sess_path, dtype=str).fillna("") if os.path.exists(sess_path) else pd.DataFrame()
+    old = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
     # Which session folder's words describe an image?
     #   a) its own folder, if that folder's name carries the acquisition date;
     #   b) if its own folder is dated but with a DIFFERENT date (misfiled or

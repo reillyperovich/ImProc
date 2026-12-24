@@ -21,7 +21,9 @@ What is tested (offline, the synthetic archive of qc_synth.py; docs/PROVENANCE.m
     * the caches of a step that was killed, which the same step takes as done, are listed by it (KNOWN_ISSUES 75), also those
       of flim-flags, the copy of table 04 that dup-apply makes once, and the documents of references; a table, a copy or a
       document that could not be written to its end is not there;
-    * dup-apply goes on with a table 04 whose last row lacks its empty cells, or that is the same as its copy (KNOWN_ISSUES 77).
+    * dup-apply takes a table 04 whose last row lacks its empty cells, and stops when the row was cut, or when the copy of table 04
+      was changed (KNOWN_ISSUES 77); a changed cache of flim-flags is computed again (79);
+    * a step with --out <qc>/intensity after the same step without --out has its manifest there.
 Chain: intensity-metrics, intensity-flags, intensity-report, consolidate, review-select (round 1), review-sheets,
 avg-thumbnails, avg-build, avg-summary. Not covered here: the steps flim-flags, dup-hash, dup-apply and references
 (TODO: synthetic inputs for a two-run comparison of those steps).
@@ -377,6 +379,50 @@ class TestQcRunManifests(unittest.TestCase):
                                           ["_cache_two_pulse_fits.csv"]))                               # part of tf's archive
         self.assertEqual({f for f in alone if f.startswith("_cache")}, set())
 
+    def test_a_changed_cache_of_flim_flags_is_computed_again(self):
+        """What was changed in it went into the tables, and the next manifest listed them as right."""
+        import pandas as pd
+        import test_failure_review_flim as tf
+        from lmproc.qc.lifetime import read_csv
+        qc, out = tf.flim_archive(str(self.base / "flim_changed"), tf.EXCITATION_920, lif_summary=True)
+        fits, spread = (Path(out) / f"_cache_{n}.csv" for n in ("two_pulse_fits", "perpixel_phasor_spread"))
+        fits.unlink()                                    # that of tf's archive is made up
+
+        def evidence():
+            with mock.patch.dict(sys.modules, {"liffile": tf.fake_liffile([])}):
+                rc, said, err = run("flim-flags", "evidence", "--qc", qc, "--out-dir", out, "--config", self.cfg)
+            self.assertEqual(rc, 0, said + err)
+            return [x.split("WARNING: ")[1] for x in said.splitlines() if "WARNING" in x]
+        self.assertEqual(evidence(), [])
+        right, table = {p: p.read_bytes() for p in (fits, spread)}, Path(out) / "flim_evidence_per_channel.csv"
+        whole = read_csv(table)
+        self.assertEqual(evidence(), [])
+        for p in right:
+            with self.subTest(p.name):
+                p.write_bytes(right[p][:-6])
+                self.assertEqual(evidence(), [f"{p} is not as the last run manifest lists it: it is not used, and computed again"])
+                self.assertEqual(p.read_bytes(), right[p])
+                pd.testing.assert_frame_equal(read_csv(table), whole)
+                self.assertEqual(evidence(), [])
+
+    def test_the_same_step_with_and_without_out(self):
+        """With --out <qc>/intensity, a step has its manifest there. The files that it made there with the bytes that a run
+        without --out had listed in <qc> were in none, and `improc verify` of that folder found no damage."""
+        qc = self.base / "qc_out"
+        shutil.copytree(self.base / "_pristine" / "qc", qc)
+        inner = qc / "intensity"
+        self.assertEqual(run("intensity-metrics", "--qc", str(qc))[0], 0)
+        flags = ("intensity-flags", "--qc", str(qc), "--config", self.cfg)
+        self.assertEqual(run(*flags)[0], 0)
+        self.assertFalse((inner / pv.MANIFEST_NAME).exists())
+        rc, out, err = run(*flags, "--out", str(inner))
+        self.assertEqual((rc, err), (0, ""), out)
+        table = inner / "intensity_flags.csv"
+        self.assertIn(table.name, [e["path"] for e in json.loads((inner / pv.MANIFEST_NAME).read_text(encoding="utf8"))["files"]])
+        self.assertEqual(pv.verify_manifest(inner / pv.MANIFEST_NAME), [])
+        table.write_bytes(table.read_bytes()[:-50])
+        self.assertEqual(len(pv.verify_manifest(inner / pv.MANIFEST_NAME)), 1)
+
     def test_the_scripts_beside_the_intensity_report(self):
         """They are copied by every run, and were in no manifest after a stop because they kept their time."""
         qc = self.base / "qc_scripts"
@@ -425,10 +471,24 @@ class TestQcRunManifests(unittest.TestCase):
             self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, whole, cut), out + err)
             self.assertIn("dup-apply: STOPPED, no file was changed", err)
         for cut, code in ((first.rstrip(b"\r\n")[:-3], 1), (first.rstrip(b"\r\n"), 0)):       # cut inside the last cell: as many
-            table.write_bytes(first)                                     # rows and columns; without its last line end: whole
+            for m, _ in all_manifests(qc):                               # rows and columns; without its last line end: whole
+                m.unlink()                                               # (after a stop of 1.3.1 the copy is in no manifest)
+            table.write_bytes(first)
             copy.write_bytes(cut)
             rc, out, err = run("dup-apply", "--qc", str(qc))
             self.assertEqual((rc, table.read_bytes()), (code, first if code else whole), out + err)
+        # one that was changed after a manifest listed it: its value went into table 04, and the next manifest listed that as right
+        self.assertEqual(run("dup-apply", "--qc", str(qc))[0], 0)
+        right = copy.read_bytes()
+        for changed in (right.replace(ids[-1].encode(), ids[-1].encode()[:-1] + b"Z"), right.rstrip(b"\r\n")[:-3]):
+            self.assertNotEqual(changed, right)
+            copy.write_bytes(changed)
+            rc, out, err = run("dup-apply", "--qc", str(qc))
+            self.assertEqual((rc, table.read_bytes(), copy.read_bytes()), (1, whole, changed), out + err)
+            self.assertIn("is not as the last run manifest lists it", err)
+        copy.replace(self.base / "damaged copy.csv")                     # the advice of the message
+        for _ in range(2):
+            self.assertEqual((run("dup-apply", "--qc", str(qc))[0], table.read_bytes(), copy.read_bytes()), (0, whole, whole))
 
     def test_a_table_04_without_the_empty_cells_at_its_end(self):
         """A spreadsheet program can leave out the empty cells at the end of a row. The table is whole when a line end follows its
@@ -452,13 +512,19 @@ class TestQcRunManifests(unittest.TestCase):
         first = apply()
         self.assertEqual((first[0], [r[0] for r in first[2]], "WARNING" in first[1]), (0, t.item_id.tolist(), False), first[1])
         self.assertEqual(apply(), first)                                 # made from the copy now
-        copy.unlink()
-        table.write_bytes(short)                                         # no line end: said, and nothing is lost
-        rc, said, result = apply()
-        self.assertEqual((rc, result), (0, first[2]), said)
-        self.assertIn("WARNING: the last row of 04_control_assignment.csv is not complete", said)
         whole = table.read_bytes()
+        copy.unlink()
+        for left in (short, short[:short.rindex(b",")]):                 # no line end: nothing shows that it is whole
+            table.write_bytes(left)
+            for _ in range(2):                                           # the same answer each time
+                rc, out, err = run("dup-apply", "--qc", str(qc))
+                self.assertEqual((rc, table.read_bytes(), copy.exists()), (1, left, False), out + err)
+                self.assertIn("STOPPED, no file was changed: the last row of 04_control_assignment.csv has fewer cells", err)
+        table.write_bytes(short + b"\n")                                 # the advice of the message
+        self.assertEqual(apply(), first)
         for cut in (short, short[:short.rindex(b"\n") + 1] + b'"a remark\n'):     # in the last row; in a cell of two lines
+            for m, _ in all_manifests(qc):
+                m.unlink()
             copy.write_bytes(cut)
             rc, said, _ = apply()
             self.assertEqual((rc, "STOPPED, no file was changed" in said, table.read_bytes()), (1, True, whole), said)

@@ -510,8 +510,11 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
     cache_fit = os.path.join(out_dir, "_cache_two_pulse_fits.csv")
     cache_px = os.path.join(out_dir, "_cache_perpixel_phasor_spread.csv")
-    fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit) else None
-    px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px) else None
+    changed = _prov.changed_since_listed([cache_fit, cache_px], out_dir)          # its values would go into the tables
+    for c in changed:
+        log(f"[evidence] WARNING: {c} is not as the last run manifest lists it: it is not used, and computed again")
+    fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit and cache_fit not in changed) else None
+    px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
     rows, decays, px_jobs = [], {}, []
     for _, it in flim.iterrows():

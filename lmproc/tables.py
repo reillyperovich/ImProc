@@ -16,6 +16,9 @@ an error (KNOWN_ISSUES 78 and 79).
     earlier_table(path)                       its rows, every cell as the text that it is; no row when it is not there
     table_or_warning(path, log)               the same for `report`, which only reads: None for one that cannot be read
     save_table(table, path)                   writes it whole and notes it for the manifest (improc.provenance.written_whole)
+
+And with_names(table, path, columns) and read_sessions(path): an image or a session folder can be called NA or None, which
+pandas gives back as a missing value (KNOWN_ISSUES 82).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -73,6 +76,21 @@ def drop_unlisted_rows(name: str, work_dir: str, log=print) -> None:
         fh.write(rows)
     log(f"{name}: the rows behind those that the last run manifest lists are not used (a run was stopped); the table with them is "
         f"now {where}")
+
+
+def with_names(table: pd.DataFrame, path: str, columns) -> pd.DataFrame:
+    """The table that pandas read from the CSV file, with the names in these columns as they are in the file: a name such as NA or
+    None is not missing. An empty cell is missing, as before."""
+    names = [c for c in columns if c in table and table[c].isna().any()]
+    if names:
+        text = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=names)[names]
+        table[names] = text.where(text != "", table[names])
+    return table
+
+
+def read_sessions(path: str) -> pd.DataFrame:
+    """sessions.csv, every cell as text and an empty one as ''. NA as a confirmed organism or description is empty, as before."""
+    return with_names(pd.read_csv(path, dtype=str), path, ("session",)).fillna("")
 
 
 def _read(path: str) -> pd.DataFrame:

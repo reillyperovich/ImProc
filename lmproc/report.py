@@ -50,7 +50,7 @@ from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .convert import (SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
                       recorded_conversion, second_decode_status)
-from .tables import table_or_warning
+from .tables import read_sessions, table_or_warning, with_names
 
 
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
@@ -133,15 +133,11 @@ CATALOG_TEXT_COLUMNS = (
 def read_catalog_csv(path: str) -> pd.DataFrame:
     """Read catalog_files.csv or catalog_series.csv with every column of CATALOG_TEXT_COLUMNS as text (str).
 
-    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored. An image can be called NA or
-    None, so the names are read as they are.
+    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored. An image or a session folder can
+    be called NA or None, so these names are read as they are (with_names).
     Raises pandas.errors.EmptyDataError for an empty file, like pandas.read_csv."""
-    table = pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS})
-    names = [c for c in ("name", "stem", "out_base") if c in table and table[c].isna().any()]
-    if names:
-        text = pd.read_csv(path, dtype=str, keep_default_na=False, usecols=names)[names]
-        table[names] = text.where(text != "", table[names])
-    return table
+    return with_names(pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS}), path,
+                      ("name", "stem", "out_base", "session", "name_session"))
 
 
 def _is_date(d) -> bool:
@@ -336,7 +332,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
 
     # sessions table with explicit TODO status for rows the owner has not confirmed
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
-    sess = pd.read_csv(sess_path, dtype=str).fillna("") if os.path.exists(sess_path) else pd.DataFrame()
+    sess = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
     if not sess.empty:
         sess["status"] = ["CONFIRMED" if o.strip() else "TODO: organism not confirmed by owner"
                           for o in sess.organism_confirmed]

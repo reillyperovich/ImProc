@@ -46,7 +46,6 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import argparse
 import concurrent.futures as cf
 import csv
-import filecmp
 import hashlib
 import io
 import os
@@ -135,21 +134,29 @@ def main_apply(argv=None) -> int:
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text: 001 stays 001 and matches lists
     refuse_inside_repository({"--qc (table 04 is rewritten)": a.qc})
     p = os.path.join(a.qc, "04_control_assignment.csv"); bak = os.path.join(a.qc, "04_control_assignment_v1_before_duplicate_resolution.csv")
+
+    def stopped(why) -> int:
+        print(f"dup-apply: STOPPED, no file was changed: {why}", file=sys.stderr)
+        return 1
+    if _prov.changed_since_listed([bak], a.qc):                  # what was changed in it would go into table 04
+        return stopped(f"{os.path.basename(bak)}, from which table 04 is made, is not as the last run manifest lists it: it was "
+                       "changed or damaged. If table 04 is right, move the copy to another folder and run dup-apply again. If you "
+                       f"changed the copy yourself, move it to {os.path.basename(p)} and run dup-apply again.")
     if not os.path.exists(bak):
+        if not rows_of(p)[1]:
+            return stopped(f"the last row of {os.path.basename(p)} has fewer cells than its first line has names, and no line end "
+                           "follows it. The table was cut short, or empty cells were left out: add what is missing, or only a line "
+                           "end when nothing is, and run dup-apply again.")
         with _prov.written_whole(bak, []) as tmp:
             shutil.copyfile(p, tmp)
     # table 04 is made from the copy: from one that lacks rows (up to 1.3.1 a step that was stopped could leave it cut short, or
     # table 04 was made again since) those rows of table 04 would be lost. A table 04 that is itself cut short has fewer rows.
     rows, whole = rows_of(bak); n = rows_of(p)[0]
     whole = whole and not cut_in_last_cell(bak, p)
-    if not whole and filecmp.cmp(bak, p, shallow=False):     # nothing of table 04 is lost
-        print(f"dup-apply: WARNING: the last row of {os.path.basename(p)} is not complete: was the table cut short?", file=sys.stderr)
-    elif rows < n or not whole:
-        print(f"dup-apply: STOPPED, no file was changed: {os.path.basename(bak)} has {rows} rows"
-              + ("" if whole else ", the last one not complete,") + f" and table 04 has {n}. The copy was cut short when an "
-              "earlier run was stopped, or table 04 was made again since. If table 04 is complete, move the copy to another "
-              "folder and run dup-apply again.", file=sys.stderr)
-        return 1
+    if rows < n or not whole:
+        return stopped(f"{os.path.basename(bak)} has {rows} rows" + ("" if whole else ", the last one not complete,")
+                       + f" and table 04 has {n}. The copy was cut short when an earlier run was stopped, or table 04 was made "
+                       "again since. If table 04 is complete, move the copy to another folder and run dup-apply again.")
     _prov.note_kept(bak)
     ca = pd.read_csv(bak, low_memory=False, dtype=ID_DTYPES)
     ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)

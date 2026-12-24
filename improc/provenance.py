@@ -1736,10 +1736,10 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
         name ("mtime_ns" is in the other notes: a name can be refused), or that is gone, unless this run moved that very file
         aside: a copy with the same bytes that lay there when it began is another one;
       - the files with data that a manifest lists with other bytes, that this run neither noted nor moved aside, and that it
-        does not write without a note or a move: not_ours(path, steps), see write_run_manifests; or that another arm made in
-        its own output folder (by_another: _listed_by_another);
-      - of these files, those that have the very bytes that are listed (only the time is another), and the files that only a
-        manifest in such another folder lists, with the bytes that they have: the run did not make them."""
+        does not write without a note or a move: not_ours(path, steps), see write_run_manifests; also those that only a
+        manifest in another output folder lists (by_another: _listed_by_another), and those that another arm made there;
+      - of all these files, those that have the very bytes that are listed: only the time is another, the run did not make
+        them. A file that this very step made in another output folder can be of this run, with the same bytes as before."""
     def key(f):
         return os.path.normcase(os.path.abspath(f))
     mine, as_noted, strange, aside = {os.path.normcase(rel): entries for rel, entries in noted.items()}, {}, [], {}
@@ -1762,11 +1762,11 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
             (elsewhere if _sha256_for_manifest(f)[1] == entry.get("sha256") else strange).append(f)
             continue
         entry = by_another(f)
-        if entry and _sha256_for_manifest(f)[1] == entry.get("sha256"):
-            if k not in listed():
+        if entry and (arm not in entry["arms"] or (not_ours and not_ours(rel, entry["steps"]))):
+            if _sha256_for_manifest(f)[1] != entry.get("sha256"):
+                strange.append(f)
+            elif k not in listed():
                 elsewhere.append(f)
-        elif entry and (arm not in entry["arms"] or (not_ours and not_ours(rel, entry["steps"]))):
-            strange.append(f)
     for rel, entries in noted.items():
         f, named = Path(root) / rel, [e for e in entries if "mtime_ns" not in e]
         if named and not os.path.lexists(long_path(f)):
@@ -1807,8 +1807,8 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     which files it writes: not_ours(path relative to the root, steps of all manifests that list the file) is true for a file
     that this run does not write, or that it notes or moves aside whenever it does. Every other file whose size or time
     changed during the run is listed as it is at the end. Below a root another command can have its output folder, with its own
-    manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, and has the bytes that are
-    listed, is not listed here too."""
+    manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, as one of another step, and has
+    the bytes that are listed, is not listed here too."""
     rec = record(arm, step)
     run = run_record()
     with _lock:
