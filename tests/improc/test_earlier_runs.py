@@ -12,7 +12,8 @@ Covered (offline, synthetic files written by the tests; standard library + numpy
       and after it. Notes that were cut off, that cannot be written, of several processes, of several output folders, of a
       run that goes on; a run that ends leaves none; a clock that was set back;
     * a file is noted before it takes its name (written_whole);
-    * a file that something else changes while a run goes on: `improc verify` gives it as CHANGED;
+    * a file that something else changes or deletes while a run goes on: `improc verify` gives it as CHANGED or MISSING; a file
+      whose name was refused, and output folders that reach each other through a link, are not called changed;
     * a run of 1.3.1 or earlier left no notes: the next run lists what it takes as done as it is (note_kept) and names it under
       "from_earlier_runs", but only files that no manifest lists: a file that a manifest lists with other bytes stays CHANGED,
       also when a manifest cannot be read, lies in a folder above or below, or a run with --force was stopped;
@@ -390,6 +391,91 @@ class TestNotes(Case):
         for _ in range(2):
             self.assertEqual(self.changed(), (1, ["s/tif/lost.ome.tif", inside, IMAGE]))      # outside: a file of any program
             self.run_of(kept=[(RECORD, [IMAGE])], notes=True)
+
+    def test_a_noted_file_that_is_gone(self):
+        """A copy with the same bytes that the run had moved aside before it made the file is another one (--identical-bytes, or a
+        table with the same numbers). Only when the run moved the very file aside is it not MISSING."""
+        table = "s/analysis/t.csv"
+        for made_again in (True, False):
+            with self.subTest(made_again=made_again):
+                self.run_of({table: b"same", "u.csv": b"u"}, notes=True)
+                pv.start_run(None)
+                before = pv.snapshot_roots([self.out], "lmproc", "analyse")
+                (self.out / "_superseded").mkdir(exist_ok=True)
+
+                def aside(name):
+                    to = self.out / "_superseded" / f"{made_again}{name}"
+                    os.replace(self.out / table, to)
+                    pv.note_moved(self.out / table, to)
+                aside("1")
+                self.write(self.out, {table: b"same"})
+                os.utime(self.out / table, (2e9, 2e9))
+                pv.note_finished([self.out / table])
+                os.remove(self.out / table) if made_again else aside("2")
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    pv.write_run_manifests([self.out], before, "lmproc", "analyse")
+                self.assertEqual((err.getvalue().count(" was deleted by something else "), self.changed()),
+                                 (1, (1, [table])) if made_again else (0, (0, [])))
+
+    def test_a_name_that_is_refused(self):
+        """The run then writes a record of the failure in place of the file: something else did not change it."""
+        self.run_of({"t.csv": b"old", "u.csv": b"old"}, notes=True)
+        pv.start_run(None)
+        before = pv.snapshot_roots([self.out], "lmproc", "analyse")
+        with mock.patch.object(pv.time, "sleep"), mock.patch.object(pv.os, "replace", side_effect=PermissionError("no")):
+            for name in ("t.csv", "u.csv"):
+                with self.assertRaises(PermissionError), pv.written_whole(self.out / name, []) as tmp:
+                    Path(tmp).write_bytes(b"new")
+        os.makedirs(self.out / "_superseded")
+        os.replace(self.out / "t.csv", self.out / "_superseded" / "t")
+        pv.note_moved(self.out / "t.csv", self.out / "_superseded" / "t")
+        self.write(self.out, {"t.csv": b"FAILED", "u.csv": b"damage"})
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            pv.write_run_manifests([self.out], before, "lmproc", "analyse", lambda *_: True)
+        self.assertEqual([x.split(";")[0].split(os.sep)[-1] for x in err.getvalue().splitlines()],
+                         ["u.csv was changed by something else while this run went on"])
+        self.assertEqual(self.changed(), (1, ["u.csv"]))
+
+    def test_output_folders_that_reach_each_other_through_a_link(self):
+        """work_dir lies in output_root, and the configuration names one of them through a link (Windows: a drive letter for a
+        network path): each file belongs to the inner folder, is noted there, and is not called changed in the outer one."""
+        work, link, away = self.out / "_pipeline", self.dir / "a link with a long name", self.dir / "x"
+        work.mkdir()
+        away.mkdir()
+        try:
+            link.symlink_to(self.out, target_is_directory=True)
+            (self.out / "_away").symlink_to(away, target_is_directory=True)
+        except OSError as err:
+            self.skipTest(f"no links here: {err}")
+        for n, roots in enumerate(([work, link], [link / "_pipeline", self.out], [self.out, link, work], [self.out / "_away", self.out])):
+            with self.subTest(roots=[str(r.relative_to(self.dir)) for r in roots]):
+                inner = roots[-1] if len(roots) == 3 else roots[0]
+                name = f"{inner.name}/a.csv"
+                for again in range(3):
+                    pv.start_run(None)
+                    before = pv.snapshot_roots(roots, "lmproc", "analyse")
+                    if again:                                                 # moved aside, and made again
+                        to = inner / "_superseded" / f"{n}{again}"
+                        to.parent.mkdir(exist_ok=True)
+                        os.replace(inner / "a.csv", to)
+                        pv.note_moved(inner / "a.csv", to)
+                    self.write(self.out, {name: b"%d %d" % (n, again), f"{n}.csv": b"%d" % again})
+                    pv.note_finished([inner / "a.csv", self.out / f"{n}.csv"])
+                    with contextlib.redirect_stderr(io.StringIO()) as err:
+                        got = pv.write_run_manifests(roots, before, "lmproc", "analyse", lambda *_: True)
+                    self.assertEqual((err.getvalue(), len(got), self.verify()[0], self.verify(inner)[0]), ("", 2, 0, 0))
+                    outer = self.doc(self.out)
+                    self.assertEqual(([e["path"] for e in outer["files"]], outer["moved_aside"]), ([f"{n}.csv"], []))
+                    self.assertEqual([e["path"] for e in self.doc(inner)["files"]], ["a.csv"])
+
+    def test_a_manifest_that_something_else_wrote(self):
+        """Its "record" is no object: it is passed over. Every later run ended with a KeyError."""
+        self.run_of({"t.csv": b"1", "u.csv": b"1"}, notes=True)
+        doc = self.doc(self.out)
+        (self.out / "_superseded").mkdir()
+        (self.out / "_superseded" / f"20260101T000000Z_abcdef__{pv.MANIFEST_NAME}").write_text(json.dumps(
+            {**doc, "record": "lmproc", "files": [{**e, "path": "x" + e["path"]} for e in doc["files"]]}), encoding="utf-8")
+        self.assertEqual(pv.changed_since_listed([self.out / "t.csv"], self.out), [])
 
     def test_a_clock_that_was_set_back(self):
         """The stopped run began at noon, the later ones at eleven: what they made is newer all the same."""

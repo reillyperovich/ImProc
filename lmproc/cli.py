@@ -85,7 +85,7 @@ import yaml
 
 from . import __version__
 from .bf import ends_after_ctrl_c
-from .combine import DEFAULT_COMBINED_DIR
+from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .tables import earlier_table, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
@@ -231,11 +231,11 @@ NOTED_TABLES = frozenset((
     "access_denied.csv", "excluded_paths.csv", "catalog_files.csv", "catalog_series.csv", "derived_not_reprocessed.csv",
     "missing_pixel_data.csv", "duplicates.csv", "folder_date_issues.csv", "path_too_long.csv", "source_checks.csv",
     "display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv", "content_hashes.csv"))
-# those in <work_dir>/reports/; the files qa_*.csv and qa_summary.json there are those of lmproc.tools.qa_full_run
+# those in <work_dir>/reports/; qa_*.csv, qa_summary.json and flim_fit_summary.csv there are those of lmproc.tools.qa_full_run
 NOTED_REPORTS = frozenset(("analysis_index.csv", "analysis_skipped.csv", "spectral_missing.csv", "qa_combined_pdfs.csv"))
 
 
-def is_noted_or_not_ours(rel: str, steps, combined_dir: str = DEFAULT_COMBINED_DIR) -> bool:
+def is_noted_or_not_ours(rel: str, steps) -> bool:
     """For improc.provenance.write_run_manifests: whether the file `rel` of an output folder is one that a run with these
     steps does not write, or that it notes (note_finished) or moves aside whenever it does. When such a file has other
     bytes than a manifest lists, and the run did neither, something else changed it. False for a file that LmProc does
@@ -243,8 +243,8 @@ def is_noted_or_not_ours(rel: str, steps, combined_dir: str = DEFAULT_COMBINED_D
     *folders, name = rel.split("/")
     folder = folders[-1] if folders else ""
     if folder == "reports":                       # `report` writes the others without a note
-        return "report" not in steps or name in NOTED_REPORTS or name.startswith("qa_")
-    return folder in ("tif", "meta", "png", "analysis", combined_dir) or name in NOTED_TABLES
+        return "report" not in steps or name in NOTED_REPORTS or name.startswith("qa_") or name == "flim_fit_summary.csv"
+    return folder in ("tif", "_failed", "meta", "png", "analysis") or name.endswith(ALL_SUFFIX) or name in NOTED_TABLES
 
 
 @ends_after_ctrl_c()
@@ -312,11 +312,9 @@ def main(argv=None):
         logf.flush()
         print(msg, flush=True)
 
-    combined_dir = (cfg.get("analysis") or {}).get("combined_dir") or DEFAULT_COMBINED_DIR
-
     def write_manifests():
         return _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps),
-                                         lambda rel, _steps: is_noted_or_not_ours(rel, steps, combined_dir))
+                                         lambda rel, _steps: is_noted_or_not_ours(rel, steps))
 
     def stopped() -> int:
         nonlocal logf

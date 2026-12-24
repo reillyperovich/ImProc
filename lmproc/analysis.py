@@ -749,10 +749,17 @@ def indexed_rows(record: dict, index: list, folder: str):
 
 def missing_fields(record: dict, folder: str):
     """The rows of a series in spectral_missing.csv from the side file of its diagram of the detection windows, which holds them
-    in every version. None when there is no such file (no channel was described)."""
+    in every version. Without a diagram the record says why in its row for analysis_skipped.csv: a colour-camera image has no
+    detection windows and no such rows, and an image that was not found in its .lif file has one row, with this reason. None
+    when the rows are not known."""
     base = str(record.get("series"))
     fields = side_file(folder, base + "__spectral_windows.png").get("missing")
     source = (record.get("inputs") or {}).get("source")
+    why = {str(s.get("kind")): s.get("reason") for s in record.get("skipped") or []}
+    if fields is None and "spectral" in why:
+        fields = []
+    elif fields is None and why.get("spectral_windows", "no channel records") != "no channel records":
+        fields = [dict(channel="", field="all", reason=why["spectral_windows"])]
     return [dict(series=base, source=source, **m) for m in fields] if isinstance(fields, list) else None
 
 

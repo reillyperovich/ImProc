@@ -139,8 +139,8 @@ def main_apply(argv=None) -> int:
     if rows < n or not whole:
         print(f"dup-apply: STOPPED, no file was changed: {os.path.basename(bak)} has {rows} rows"
               + ("" if whole else ", the last one not complete,") + f" and table 04 has {n}. The copy was cut short when an "
-              "earlier run was stopped, or table 04 was made again since. If table 04 is complete, delete the copy and run "
-              "dup-apply again.", file=sys.stderr)
+              "earlier run was stopped, or table 04 was made again since. If table 04 is complete, move the copy to another "
+              "folder and run dup-apply again.", file=sys.stderr)
         return 1
     _prov.note_kept(bak)
     ca = pd.read_csv(bak, low_memory=False, dtype=ID_DTYPES)

@@ -39,6 +39,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 sys.path.insert(0, HERE)
 from improc import provenance as pv  # noqa: E402
+from lmproc import analysis as an  # noqa: E402
 from lmproc import catalog as cat  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
@@ -146,8 +147,12 @@ class TestDamagedTables(tp.Case):
         self.assertEqual((self.run_of("render"), self.run_of("report"), self.said), ([], [], ""))
         listed = {}
         for folder in (self.root, self.wd):
-            for f in pv._listed_as_files(folder):
-                rel = os.path.relpath(f, folder).replace(os.sep, "/")
+            with open(os.path.join(folder, pv.MANIFEST_NAME), encoding="utf8") as fh:
+                names = [e["path"] for e in json.load(fh)["files"]]
+            for m in pv.manifests_below(os.path.join(folder, "_superseded")):
+                names += [e["path"] for e in pv.manifest_entries(m)[1]]
+            for rel in names:
+                f = os.path.join(folder, *rel.split("/"))
                 if os.path.exists(f) and os.path.getsize(f) and pv.output_class(rel) == pv.DATA:
                     listed[f] = rel
         others = sorted(f for f, rel in listed.items() if rel.split("/")[-1] not in ("source_checks.csv", "content_hashes.csv"))
@@ -168,8 +173,16 @@ class TestDamagedTables(tp.Case):
         code, said = ts.verify(self.root)
         self.assertEqual((code, said.count("  CHANGED ")), (1, len(others)), said)
         self.disturbed = self.CATALOGUE
-        self.assertEqual([len(self.run_of(step)) for step in ("convert", "render", "analyse", "report")], [0, 4, 4, 0])
-        self.assertEqual(ts.verify(self.root), (0, mock.ANY))
+        self.assertEqual([len(self.run_of(step, force=True)) for step in ("convert", "render", "analyse", "report")], [0, 4, 4, 0])
+        self.assertEqual(ts.verify(self.root), (0, mock.ANY))                 # force: a changed record can still say "ok"
+
+    def test_files_that_no_step_of_this_run_writes(self):
+        """An OME-TIFF that failed a check, a combined PDF of an earlier analysis.combined_dir, and a table of qa_full_run."""
+        steps = ("catalog", "convert", "render", "analyse", "report")
+        for rel in ("s/tif/_failed/x.ome.tif", "s/figs/x__analysis_ALL.pdf", "reports/flim_fit_summary.csv", "reports/qa_summary.json"):
+            self.assertTrue(cli.is_noted_or_not_ours(rel, steps), rel)
+        for rel in ("reports/summary.json", "notes.txt", "s/figs/x.pdf"):
+            self.assertFalse(cli.is_noted_or_not_ours(rel, steps), rel)
 
     def test_an_error_that_ends_render(self):
         """The PNGs that it had made were in no note: they would be left out of the manifest as changed by something else."""
@@ -220,6 +233,17 @@ class TestDamagedTables(tp.Case):
         for p in records:                                                     # and no series was analysed again
             with open(p, encoding="utf8") as fh:
                 self.assertNotIn("index", json.load(fh))
+
+    def test_no_diagram_of_the_detection_windows(self):
+        """A record of 1.3.1. Every colour-camera image was analysed again: it has no such diagram, and no missing fields."""
+        rec = dict(series="x", inputs=dict(source="a.lif"))
+        for skipped, right in (([dict(kind="spectral", reason="colour-camera (RGB)")], []),
+                               ([dict(kind="spectral_windows", reason="no image x"), dict(kind="emission_profile", reason="no image x")],
+                                [dict(series="x", source="a.lif", channel="", field="all", reason="no image x")]),
+                               ([dict(kind="spectral_windows", reason="no channel records")], None),
+                               ([dict(kind="intensity", reason="lifetime")], None), (None, None)):
+            with self.subTest(skipped):
+                self.assertEqual(an.missing_fields(dict(rec, skipped=skipped), self.tmp), right)
 
     def test_a_table_that_no_manifest_lists_and_that_cannot_be_read(self):
         """An archive without manifests, or a table that a run of 1.3.1 left cut short in its first run."""

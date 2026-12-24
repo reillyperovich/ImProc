@@ -975,13 +975,13 @@ def note_finished(files, now=None) -> list:
     try:
         setting = json.loads(setting)
         left, now = list(dict.fromkeys(_plain(*files))), {_plain(f)[0]: tmp for f, tmp in (now or {}).items()}
-        for root in sorted(setting["roots"], key=len, reverse=True):          # the innermost folder that holds the file
+        for root in setting["roots"]:             # the innermost folder that holds the file comes first (_innermost_first)
             spelled = _spelled_below(root)
             mine = {f: p for f in left for p in [spelled(f)] if p}
-            left = [f for f in left if f not in mine]
             folders = {d: _without_links(root, d) for d in {os.path.dirname(p) for p in mine.values()}}
-            entries = [_entry(root, os.path.join(d, os.path.basename(p)), now.get(f)) for f, p in mine.items()
-                       for d in [folders[os.path.dirname(p)]] if d and os.path.isfile(long_path(now.get(f, p)))]
+            mine = {f: os.path.join(d, os.path.basename(p)) for f, p in mine.items() for d in [folders[os.path.dirname(p)]] if d}
+            left = [f for f in left if f not in mine]                          # behind a link: another folder can hold it
+            entries = [_entry(root, p, now.get(f)) for f, p in mine.items() if os.path.isfile(long_path(now.get(f, p)))]
             if entries:
                 unnamed += [(root, {k: v for k, v in e.items() if k != "mtime_ns"}, setting) for e in entries if "mtime_ns" in e]
                 _add_notes(root, entries, setting)
@@ -1513,6 +1513,27 @@ def verify_manifest(path, base=None) -> list[str]:
             if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
 
 
+def _innermost_first(roots) -> list:
+    """The output folders of a run, each once, one that lies in another before that one. Two of them can have different
+    spellings (a link, or a drive letter for a network path), so the real paths are compared."""
+    real: dict = {}
+    for r in roots:
+        if r:
+            real.setdefault(os.path.normcase(os.path.realpath(str(r))), r)
+    return [real[path] for path in sorted(real, key=len, reverse=True)]
+
+
+def _folders_in(root, roots) -> tuple:
+    """Those of `roots` that lie in the folder `root`, relative to it: by their names, and by their real paths. A file whose
+    relative path begins with one of them belongs to the manifest there."""
+    found = set()
+    for real in (os.path.abspath, os.path.realpath):
+        base = os.path.join(os.path.normcase(real(str(root))), "")
+        paths = [os.path.join(os.path.normcase(real(str(r))), "") for r in roots if r]
+        found |= {p[len(base):] for p in paths if p.startswith(base) and p != base}
+    return tuple(found)
+
+
 def snapshot_roots(roots, arm: str | None = None, step: str | None = None) -> dict:
     """{normalised absolute root: snapshot(root)} for write_run_manifests(). Called once by a command, before it writes
     anything there. A run that was stopped in one of these folders, or in one below, gets its manifest first
@@ -1524,7 +1545,7 @@ def snapshot_roots(roots, arm: str | None = None, step: str | None = None) -> di
         for manifest, n in list_stopped_runs(folder):
             print(f"provenance manifest: {manifest} (of a run that was stopped: the {n} file(s) that it had finished)", flush=True)
     if arm:
-        os.environ[ENV_RUN_NOTES] = json.dumps({"roots": list(dict.fromkeys(roots)), "arm": arm, "step": step})
+        os.environ[ENV_RUN_NOTES] = json.dumps({"roots": _innermost_first(roots), "arm": arm, "step": step})
     return out
 
 
@@ -1595,9 +1616,10 @@ def _listed_as_files(root, strict: bool = False) -> dict:
                      for k in ("moved_aside", "files")]
             created = str((doc.get("run") or doc["record"])["created_utc"])            # in "record" up to 1.1.0
             created = min(created, str(doc.get("listed_utc") or created))              # of a stopped run (list_stopped_runs)
+            step = (doc.get("record") or {}).get("step")
             docs.append(((m.parent == Path(root), created, os.stat(long_path(m)).st_mtime_ns), *names))
             for k in names[1]:
-                steps.setdefault(k, set()).add((doc.get("record") or {}).get("step"))
+                steps.setdefault(k, set()).add(step)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
             if strict and os.path.lexists(long_path(m)):
                 raise ValueError(f"{m} cannot be read: {type(err).__name__}: {err}") from err
@@ -1678,26 +1700,40 @@ def _in_no_manifest(root, kept: list, usable, listed) -> dict:
 def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, not_ours, listed) -> tuple:
     """What something else changed while this run went on, of the `files` that are new or changed in `root`; was: what lay
     there when it began (snapshot); noted: what it had noted there ({path: [entries]}, _read_notes).
-      - {file: (size, SHA-256)} as this run had made it, of a file that has other bytes than it noted, or that is gone;
+      - {file: (size, SHA-256)} as this run had made it, of a file that has other bytes than it noted when the file had its
+        name ("mtime_ns" is in the other notes: a name can be refused), or that is gone, unless this run moved that very file
+        aside: a copy with the same bytes that lay there when it began is another one;
       - the files with data that a manifest lists with other bytes, that this run neither noted nor moved aside, and that it
         does not write without a note or a move: not_ours(path, steps), see write_run_manifests."""
-    mine = {os.path.normcase(rel): entries for rel, entries in noted.items()}
-    aside, as_noted, strange = {os.path.normcase(os.path.abspath(m[0])) for m in moved}, {}, []
+    def key(f):
+        return os.path.normcase(os.path.abspath(f))
+    mine, as_noted, strange, aside = {os.path.normcase(rel): entries for rel, entries in noted.items()}, {}, [], {}
+    for path, to in moved:
+        aside.setdefault(key(path), []).append(to)
     for f in files:
-        rel, key = Path(os.path.relpath(f, root)).as_posix(), os.path.normcase(os.path.abspath(f))
-        entries = mine.get(os.path.normcase(rel))
-        if entries:
-            if _sha256_for_manifest(f)[1] not in {e["sha256"] for e in entries}:
-                as_noted[f] = (entries[-1]["size"], entries[-1]["sha256"])
-        elif (not_ours and rel in was and output_class(rel) == DATA and key not in aside and key in listed()
-                and not_ours(rel, listed()[key]["steps"]) and _sha256_for_manifest(f)[1] != listed()[key].get("sha256")):
+        rel, k = Path(os.path.relpath(f, root)).as_posix(), key(f)
+        entries = mine.get(os.path.normcase(rel), ())
+        if entries and _sha256_for_manifest(f)[1] in {e["sha256"] for e in entries}:
+            continue
+        named = [e for e in entries if "mtime_ns" not in e]
+        if named:
+            as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
+        elif (not_ours and rel in was and output_class(rel) == DATA and k not in aside and k in listed()
+                and not_ours(rel, listed()[k]["steps"]) and _sha256_for_manifest(f)[1] != listed()[k].get("sha256")):
             strange.append(f)
-    for rel, entries in noted.items():                   # one that was noted before it had its name need not have got it
-        f, last = Path(root) / rel, entries[-1]
-        if "mtime_ns" not in last and not os.path.lexists(long_path(f)) and not any(
-                _is(to, last) for path, to in moved if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(f))):
-            as_noted[f] = (last["size"], last["sha256"])
+    for rel, entries in noted.items():
+        f, named = Path(root) / rel, [e for e in entries if "mtime_ns" not in e]
+        if named and not os.path.lexists(long_path(f)):
+            at_first = {os.path.normcase(x): state for x, state in was.items()}.get(os.path.normcase(rel)) if key(f) in aside else None
+            if not any(_is(to, named[-1]) and _state(to) != at_first for to in aside.get(key(f), ())):
+                as_noted[f] = (named[-1]["size"], named[-1]["sha256"])
     return as_noted, strange
+
+
+def _state(path) -> tuple:
+    """(size, time) of a file, as in snapshot(): it keeps them when it is moved."""
+    st = os.stat(long_path(path))
+    return st.st_size, st.st_mtime_ns
 
 
 def _is(path, entry: dict) -> bool:
@@ -1727,19 +1763,17 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     changed during the run is listed as it is at the end."""
     rec = record(arm, step)
     run = run_record()
-    norm = {os.path.normcase(os.path.abspath(str(r))): Path(r) for r in roots if r}
-    keys = sorted(norm, key=len, reverse=True)
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
     os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
     written, failed, earlier, read = [], [], {}, {}
-    for k in keys:
-        root = norm[k]
+    for root in map(Path, _innermost_first(roots)):
+        k = os.path.normcase(os.path.abspath(str(root)))
         try:
-            inner = [o for o in keys if o != k and o.startswith(k.rstrip(os.sep) + os.sep)]
+            inner = _folders_in(root, roots)
 
             def here(f):
-                return not any(os.path.normcase(os.path.abspath(f)).startswith(o + os.sep) for o in inner)
+                return not inner or not os.path.normcase(os.path.relpath(f, root)).startswith(inner)
             now, was = snapshot(root), before.get(k, {})
             files = [f for f in (Path(root) / x for x in sorted(now) if was.get(x) != now[x]) if here(f)]
             moved, absent = ([m for m in _below(root, t) if here(m[0])] for t in (all_moved, all_absent))

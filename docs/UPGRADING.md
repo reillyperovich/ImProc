@@ -563,10 +563,10 @@ The same holds for the tables that keep the rows of images which a run with `--m
 the step begins (known issue 79). A run without `--match` and `--limit` makes the rows of every image of the catalogue again;
 after one with these options, run the step once without them. When `analysis_index.csv` was moved aside, each series with a
 record of 1.3.1 or earlier is analysed again, because only that table holds its rows (entry 52). When it was
-`spectral_missing.csv`, the rows of such a series come from the file `<name>__spectral_windows.json` beside its figures;
-without that file, the series is analysed again. This also happens to the tables of a run of 1.3.1 or earlier that was
-stopped after the step. `report` only reads such tables: it names one that it cannot read, makes its reports without it, and
-writes no number for it in `summary.json` (`null`).
+`spectral_missing.csv`, the rows of such a series come from the file `<name>__spectral_windows.json` beside its figures, or,
+when it has no such figure, from its record; when neither holds them, the series is analysed again. This also happens to the
+tables of a run of 1.3.1 or earlier that was stopped after the step. `report` only reads such tables: it names one that it
+cannot read, makes its reports without it, and writes no number for it in `summary.json` (`null`).
 
 ### 55. Names with letters that the output cannot show
 
