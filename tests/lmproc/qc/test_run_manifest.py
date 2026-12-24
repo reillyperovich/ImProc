@@ -590,7 +590,7 @@ class TestQcRunManifests(unittest.TestCase):
         self.with_cell(table, -1, "treatment", "another label")
         changed = table.read_bytes()
         for _ in range(2):
-            apply(1, f"was changed after dup-apply had made it (treatment of {ids[-1]}), and this would be lost")
+            apply(1, f"something in it is not in this copy and would be lost: treatment of {ids[-1]}.")
         table.replace(qc / "duplicates" / "damaged.csv")                 # both ways that the message names
         self.assertEqual(apply(), whole)
         table.write_bytes(changed)
@@ -609,9 +609,11 @@ class TestQcRunManifests(unittest.TestCase):
         rows = whole.splitlines(keepends=True)
         for left in (rows[:-1], [*rows[:-2], rows[-2].rstrip()], rows[:1], [*rows, rows[-1].replace(b"IT-", b"IT-9")]):
             table.write_bytes(b"".join(left))
-            apply(1, "was changed after dup-apply had made it (its rows)" if len(left) > 1 else "was kept (its rows)")
+            apply(1, "would be lost: row IT-906." if len(left) > 7 else "would be lost: no row IT-0")
         table.write_text("not a table", encoding="utf8")
-        apply(1, "cannot be read (AttributeError")
+        apply(1, "would be lost: it has no column item_id.")
+        table.write_bytes("item_id\n\N{LATIN SMALL LETTER E WITH ACUTE}\n".encode("cp1252"))
+        apply(1, "would be lost: it cannot be read as a CSV file with commas, in UTF-8 (UnicodeDecodeError")
         table.unlink()
         self.assertEqual(apply(), whole)
         # a table of the user's own that was made again: it has no decisions, and the copy is the one to put away
@@ -619,7 +621,7 @@ class TestQcRunManifests(unittest.TestCase):
         self.assertEqual(apply(), whole)
         shutil.copyfile(copy, table)
         self.with_cell(table, 2, "treatment", "made again")
-        apply(1, "If table 04 is right, move the copy to another folder")
+        apply(1, "is a new one, without decisions: move the copy to another folder")
         copy.unlink()
         self.assertEqual(pd.read_csv(io.BytesIO(apply()), dtype=str).treatment[2], "made again")
         copy.unlink()                                                    # and one that has some says that they stay
@@ -627,25 +629,60 @@ class TestQcRunManifests(unittest.TestCase):
         apply(0, "WARNING: marked by an earlier dup-apply already")
 
     def test_a_table_04_that_another_program_saved(self):
-        """Line ends, quotation marks, 0 for 0.0 and TRUE for True are not a change: the step stopped for them (never in a
-        release)."""
+        """Line ends, quotation marks, 0 for 0.0, 15 digits and TRUE for True are not a change: the step stopped for them (never in
+        a release). Another whole number is one, however long it is."""
         import pandas as pd
-        _, table, _, decide, apply = self.dup_apply_folder("qc_saved", (1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
+        _, table, copy, _, apply = self.dup_apply_folder("qc_saved", (1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
+        t = pd.read_csv(table, dtype=str, keep_default_na=False)
+        n = len(t)
+        t.assign(number=[f"2026040112000{i}" for i in range(n)], share=["0.10357142857142858", *["700.0"] * (n - 1)],
+                 text=["007", *["two\nlines"] * (n - 1)], done=["true", *["false"] * (n - 1)]).to_csv(table, index=False)
         whole = apply()
 
         def spreadsheet(t):
-            for c in t.columns.difference(["item_id", "parent_item"]):
-                t[c] = t[c].str.replace(r"^(\d+)\.0$", r"\1", regex=True).replace({"True": "TRUE", "False": "FALSE"})
+            t = t.assign(share=[f"{float(x):.15g}" for x in t.share], done=t.done.str.upper())
+            for c in t.columns.difference(["item_id", "parent_item", "text"]):
+                t[c] = t[c].str.replace(r"^(\d+)\.0$", r"\1", regex=True)
             return b"\xef\xbb\xbf" + t.to_csv(index=False, lineterminator="\r\n").encode()
         for saved in (lambda t: t.to_csv(index=False, lineterminator="\r\n").encode(), lambda t: t.to_csv(index=False, quoting=1).encode(),
-                      spreadsheet):
-            for decisions in ([(1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled")], [(2, 0, "duplicate")], []):
-                decide((1, 0, "duplicate; relabelled"), (3, 1, "duplicate; relabelled"))
-                self.assertEqual(apply(), whole)
-                table.write_bytes(saved(pd.read_csv(table, dtype=str, keep_default_na=False)))
+                      lambda t: t.assign(text=t.text.str.replace("\n", "\r\n")).to_csv(index=False).encode(), spreadsheet):
+            for source in (table, copy):                                 # the user's own table, saved again, is no change either
+                table.write_bytes(saved(pd.read_csv(source, dtype=str, keep_default_na=False)))
                 self.assertNotEqual(table.read_bytes(), whole)
-                decide(*decisions)
-                self.assertEqual(apply() == whole, len(decisions) == 2)
+                self.assertEqual(apply(), whole)
+        for column, value in (("number", "20260401120009"), ("share", "0.1035714285714"), ("text", "7"), ("number", "")):
+            self.with_cell(table, 0, column, value)
+            apply(1, f"would be lost: {column} of {t.item_id[0]}.")
+            table.write_bytes(whole)
+        self.assertEqual(apply(), whole)
+
+    def test_decisions_that_are_withdrawn_or_written_by_hand(self):
+        """What the last run of dup-apply made holds nothing of the user's, whatever the decisions are now. The text of a decision
+        in another table 04 is not taken for one of dup-apply."""
+        import pandas as pd
+        chain = [(1, 0, "duplicate; relabelled"), (2, 1, "duplicate; relabelled"), (4, 3, "duplicate; relabelled"), (3, 0, "duplicate; relabelled"),
+                 (5, 4, "duplicate; relabelled"), (5, 0, "duplicate")]
+        _, table, _, decide, apply = self.dup_apply_folder("qc_marks", *chain)
+        none = b""
+        for decisions in (chain, chain[::-1], [], chain[2:4], [], [(1, 0, "duplicate; relabelled")]):
+            decide(*decisions)
+            whole = apply()
+            none = none if decisions else whole
+            self.assertEqual(whole == none, not decisions)
+        t = pd.read_csv(table, dtype=str, keep_default_na=False)
+        ids, role = t.item_id, t.unit_role[1]
+        self.assertIn(ids[0], role)
+        for row, column, value in ((1, "treatment_source", t.treatment_source[1] + ". Checked again"), (1, "unit_role", ""),
+                                   (1, "unit_role", role.replace(ids[0], ids[2])), (4, "unit_role", role), (1, "parent_item", ids[3])):
+            self.with_cell(table, row, column, value)
+            apply(1, f"would be lost: {column} of {ids[row]}.")
+            table.write_bytes(whole)
+        self.with_cell(table, 1, "treatment", t.treatment[1])            # saved again, and the decision is withdrawn
+        table.write_bytes(table.read_bytes().replace(b"\n", b"\r\n"))
+        decide()
+        apply(1, "If you changed nothing in it, or it is damaged: move 04_control_assignment.csv to another folder.")
+        table.unlink()
+        self.assertEqual(apply(), none)
 
     def test_a_first_dup_apply_that_did_not_end(self):
         """It left a copy and no manifest, and the next run lost what was changed in table 04 meanwhile."""
@@ -659,13 +696,13 @@ class TestQcRunManifests(unittest.TestCase):
         (qc / "later.csv").rename(sets)
         shutil.copyfile(table, copy)                                     # as 1.3.1 left it
         self.with_cell(table, 2, "treatment", "corrected")
-        apply(1, "was changed or made again after 04_control_assignment_v1_before_duplicate_resolution.csv was kept (treatment of")
+        apply(1, "would be lost: treatment of")
         copy.unlink()
         self.assertEqual(pd.read_csv(io.BytesIO(apply()), dtype=str).treatment[2], "corrected")
         for m, _ in all_manifests(qc):                                   # and when somebody has deleted the manifests
             m.unlink()
         self.with_cell(table, 3, "treatment", "corrected too")
-        apply(1, "was changed after dup-apply had made it (treatment of")
+        apply(1, "would be lost: treatment of")
 
     def test_a_decision_on_an_item_that_is_not_in_table_04(self):
         """Up to 1.3.1 it added a row without an item_id. The next runs took that for a table 04 that had been changed (never in a

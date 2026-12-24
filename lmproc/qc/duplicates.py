@@ -34,8 +34,8 @@ Exit code
                read: such an item has no hash and is therefore absent from duplicate detection; the items are listed.
                Items with an empty ome_tiff_relpath (not converted) keep the status 'missing' and are not a failure.
     dup-apply  1, and no file is changed, when the kept copy of table 04 was cut short or changed (known issues 77 and 79),
-               when table 04 has something that is in neither the copy nor the table that is made from it (84), and when a
-               decision takes its labels from an item that is not in table 04.
+               when table 04 has something that would be lost (84), and when a decision takes its labels from an item that is
+               not in table 04.
     both       2 when --qc lies inside the code repository (both steps write into it).
     Item ids are read as text (lmproc.qc.schema.ID_DTYPES), so 001 stays 001 and matches 001 inside control_items.
 Parameters
@@ -54,6 +54,7 @@ import os
 import re
 import shutil
 import sys
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import numpy as np
@@ -134,10 +135,7 @@ def cut_in_last_cell(copy, table) -> bool:
 
 
 ROLE = "duplicate acquisition of {k} (identical pixels): inherits parent flag, excluded from averages"
-SOURCE = "duplicate resolution: identical pixels and timestamp to {k}; label taken from {k} ({action}). Basis: {basis}"
-_ROLE = re.compile(re.escape(ROLE).replace(re.escape("{k}"), "(.+)"))
-_SOURCE = re.compile(re.escape(SOURCE).replace(re.escape("{k}"), "(.+?)", 1).replace(re.escape("{k}"), r"\1")
-                     .replace(re.escape("{action}"), "(.*)").replace(re.escape("{basis}"), "(.*)"), re.DOTALL)
+_ROLE = re.escape(ROLE).replace(re.escape("{k}"), "(.*)")
 
 
 def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
@@ -156,7 +154,8 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
             for c in RELABEL_COLS:
                 if c in ca.columns:
                     ca.loc[i, c] = ca.loc[k, c]
-            ca.loc[i, "treatment_source"] = SOURCE.format(k=k, action=r.action, basis=r.basis)
+            ca.loc[i, "treatment_source"] = (f"duplicate resolution: identical pixels and timestamp to {k}; label taken from "
+                                             f"{k} ({r.action}). Basis: {r.basis}")
         ca.loc[i, "parent_item"] = k
         ca.loc[i, "unit_role"] = ROLE.format(k=k)
 
@@ -172,91 +171,65 @@ def resolved(ca: pd.DataFrame, ds: pd.DataFrame) -> tuple:
     return ca.reset_index(drop=True), marked, int(changed.sum())
 
 
-def cells(source) -> pd.DataFrame:
-    """Table 04 (a path, or a table as `resolved` gives it), every cell as text and a missing one as "". Without the rows that
-    dup-apply added up to 1.3.1 for a decision on an item that is not in table 04: they have no item_id."""
-    source = io.StringIO(source.to_csv(index=False)) if isinstance(source, pd.DataFrame) else source
-    t = pd.read_csv(source, dtype=str).fillna("").replace({"TRUE": "True", "FALSE": "False"})        # as Excel saves them
-    if "unit_role" in t and "item_id" in t:
-        t = t[(t.item_id != "") | ~t.unit_role.str.fullmatch(_ROLE.pattern)]
-    return t.reset_index(drop=True)
+def without_empty_rows(t: pd.DataFrame) -> pd.DataFrame:
+    """Table 04 without the rows that dup-apply added up to 1.3.1 for a decision on an item that is not in it: no item_id."""
+    if "unit_role" not in t or "item_id" not in t:
+        return t
+    return t[t.item_id.fillna("").ne("") | ~t.unit_role.astype(str).str.fullmatch(_ROLE)].reset_index(drop=True)
 
 
-def decisions_in(t: pd.DataFrame) -> pd.DataFrame:
-    """The decisions that an earlier dup-apply has noted in the rows of table 04 (cells)."""
-    out = []
-    for r in t.to_dict("records") if "unit_role" in t else ():
-        role, source = _ROLE.fullmatch(r["unit_role"]), _SOURCE.fullmatch(r.get("treatment_source", ""))
-        if role:
-            new_label = source and source[1] == role[1]
-            out.append(dict(item_id=r["item_id"], keep_item=role[1], action=source[2] if new_label else "duplicate",
-                            basis=source[3] if new_label else ""))
-    return pd.DataFrame(out, columns=["item_id", "keep_item", "action", "basis"])
+def same_cell(a: str, b: str, number: bool) -> bool:
+    """Whether two cells say the same, however a program has written them: TRUE for True, another kind of line break; in a column of
+    numbers 0 for 0.0, and a fraction with 15 digits, as spreadsheet programs save it."""
+    if a.replace("\r\n", "\n") == b.replace("\r\n", "\n") or (a.lower() == b.lower() and a.lower() in ("true", "false")):
+        return True
+    try:
+        x, y = (Decimal(c) if number else Decimal("NaN") for c in (a, b))
+        return x == y or ((x % 1 != 0 or y % 1 != 0) and number and f"{float(x):.15g}" == f"{float(y):.15g}")
+    except (InvalidOperation, OverflowError):                             # not a number
+        return False
 
 
-def in_each_order(noted: pd.DataFrame, listed) -> list:
-    """The noted decisions as they can have been applied: in the order of the items `listed`, and with the kept item of each before
-    or after it. The order matters when a kept item takes its own label from a third one."""
-    keep = dict(zip(noted.item_id, noted.keep_item))
+def differences(a: pd.DataFrame, b: pd.DataFrame, numbers=()) -> tuple:
+    """(how many cells of table 04 `a` are not in `b`, both read as text; which ones, in words). numbers: columns of numbers."""
+    n, words = 0, []
+    for what, x, y, size in (("column", list(a), list(b), len(a)), ("row", list(a.item_id), list(b.item_id), len(a.columns))):
+        there, wanted = set(y), set(x)
+        only = [f"{what} {i or 'without an item_id'}" for i in x if i not in there] + [f"no {what} {i}" for i in y if i not in wanted]
+        n += len(only) * size
+        words += only[:4] + ([f"{len(only) - 4} more"] if len(only) > 4 else [])
+        if x != y and not only:
+            n, words = n + size, [*words, f"the order or number of the {what}s"]
+    if list(a.item_id) != list(b.item_id):                                # the items of both, when each has one row
+        both = [i for i in a.item_id if i in set(b.item_id)] if a.item_id.is_unique and b.item_id.is_unique else []
+        a, b = (t.set_index("item_id").loc[both].reset_index() for t in (a, b))
+    for c in [c for c in a if c in b]:
+        items = [i for i, u, v in zip(a.item_id, a[c], b[c]) if u != v and not same_cell(u, v, c in numbers)]
+        n += len(items)
+        words += [f"{c} of {', '.join(items)}" if len(items) < 4 else f"{c} of {len(items)} items"] if items else []
+    return n, ", ".join(words)
 
-    def depth(i):
-        n = 0
-        while i in keep and n <= len(keep):
-            i, n = keep[i], n + 1
-        return n
-    place = {i: n for n, i in enumerate(listed)}
-    first = noted.assign(n=[depth(i) for i in noted.item_id]).sort_values("n", kind="stable").drop(columns="n")
-    return [noted.assign(n=[place.get(i, len(place)) for i in noted.item_id]).sort_values("n", kind="stable"), first, first.iloc[::-1]]
 
-
-def differences(a: pd.DataFrame, b: pd.DataFrame) -> list:
-    """What differs between two tables (cells), in words; []: nothing. Numbers are compared as numbers, but for ids: a
-    spreadsheet program saves 0.0 as 0."""
+def would_be_lost(table, copy, new: pd.DataFrame, qc) -> str | None:
+    """What table 04 has that would be lost, in words, or None. `new` is the table that dup-apply makes from the copy now. What the
+    last run of dup-apply made, and nobody has changed since, holds nothing of the user's."""
     from lmproc.qc.schema import ID_DTYPES
-    if list(a.columns) != list(b.columns):
-        return ["its columns"]
-    if list(a.item_id) != list(b.item_id):
-        return ["its rows"]
-    out = []
-    for c in a.columns:
-        ne = (a[c] != b[c]).to_numpy(copy=True)
-        if ne.any() and c not in ID_DTYPES:
-            x, y = (pd.to_numeric(t[c], errors="coerce").to_numpy(dtype=float) for t in (a, b))
-            ne &= ~np.isclose(x, y, rtol=1e-12, atol=0)
-        out += [f"{c} of {i}" for i in a.item_id[ne]]
-    return out
-
-
-def would_be_lost(table, copy, first: pd.DataFrame, ds: pd.DataFrame) -> str | None:
-    """What table 04 has that is neither in the copy (first: as it is read) nor in a table that dup-apply makes from it, and what
-    to do about it; None: nothing. Up to 1.3.1 it was lost without a message (KNOWN_ISSUES 84)."""
-    name, kept = os.path.basename(table), os.path.basename(copy)
-    raw, new = Path(table).read_bytes().replace(b"\r\n", b"\n"), resolved(first, ds)[0]
+    listed = _prov._listed_as_files(qc).get(os.path.normcase(os.path.abspath(table)))
+    if listed and listed["steps"] == {"qc.dup-apply"} and _prov.check_entry(table, listed)["status"] == "same":
+        return None
+    text = io.StringIO(new.to_csv(index=False))
     if not rows_of(table)[1]:                                             # only cut short, within a row: it is made again
-        for whole in (new.to_csv(index=False).encode(), Path(copy).read_bytes()):
-            if whole.replace(b"\r\n", b"\n").startswith(raw):
-                return None
-    other = f"If it was damaged, move {name} to another folder. Then run dup-apply again."
+        cut = Path(table).read_bytes().replace(b"\r\n", b"\n")
+        if any(whole.replace(b"\r\n", b"\n").startswith(cut) for whole in (text.getvalue().encode(), Path(copy).read_bytes())):
+            return None
     try:
-        now = cells(table)
-        now.item_id                                                       # noqa: B018 (a table without this column)
-    except (ValueError, AttributeError) as e:
-        return f"{name} cannot be read ({type(e).__name__}: {e}). {other}"
-    noted = decisions_in(now)
-    if not differences(now, cells(first)) or not differences(now, cells(new)):
-        return None
-    try:
-        lost = min((differences(now, cells(resolved(first, d)[0])) for d in in_each_order(noted, ds.item_id)), key=len)
-    except KeyError:                                                      # labels of an item that the copy does not have
-        lost = ["its rows"]
-    if not lost:                                                          # as dup-apply made it, with other decisions
-        return None
-    what = ", ".join(lost[:4]) + (f" and {len(lost) - 4} more" if len(lost) > 4 else "")
-    if len(noted):
-        return (f"{name} was changed after dup-apply had made it ({what}), and this would be lost: it is made from {kept}, the "
-                f"table before the decisions. To keep the change, make it in the copy too and move the copy to {name}. {other}")
-    return (f"{name} was changed or made again after {kept} was kept ({what}), and this would be lost: it is made from this copy. "
-            f"If table 04 is right, move the copy to another folder. {other}")
+        now, was, new = (without_empty_rows(pd.read_csv(f, dtype=str).fillna("")) for f in (table, copy, text))
+    except ValueError as e:
+        return f"it cannot be read as a CSV file with commas, in UTF-8 ({type(e).__name__}: {' '.join(str(e).split())})"
+    if "item_id" not in now:
+        return "it has no column item_id"
+    numbers = [c for c, kind in pd.read_csv(copy, low_memory=False).dtypes.items() if kind.kind in "iuf" and c not in ID_DTYPES]
+    return min((differences(now, t, numbers) for t in (new, was)), key=lambda d: d[0])[1] or None
 
 
 def main_apply(argv=None) -> int:
@@ -285,7 +258,7 @@ def main_apply(argv=None) -> int:
         return stopped(f"{os.path.basename(bak)} is not complete. It was cut short when an earlier run was stopped, or table 04 was "
                        "made again since. If table 04 is complete, move the copy to another folder and run dup-apply again.")
     # everything is read and computed before a file is written: a run that ends with an error here leaves no copy
-    first = pd.read_csv(bak if again else p, low_memory=False, dtype=ID_DTYPES)
+    first = without_empty_rows(pd.read_csv(bak if again else p, low_memory=False, dtype=ID_DTYPES))
     ds = pd.read_csv(os.path.join(a.qc, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
     dup = ds[ds.action.astype(str).str.startswith("duplicate")]
     ids = set(first.item_id)
@@ -293,16 +266,22 @@ def main_apply(argv=None) -> int:
                if "relabelled" in r.action and r.item_id in ids and r.keep_item not in ids]
     if unknown:
         return stopped("duplicate_sets.csv takes labels from an item that is not in table 04: " + ", ".join(unknown))
-    if again and os.path.exists(p):
-        lost = would_be_lost(p, bak, first, ds)
-        if lost:
-            return stopped(lost)
     ca, marked, shorter = resolved(first, ds)
+    lost = would_be_lost(p, bak, ca, a.qc) if again and os.path.exists(p) else None
+    if lost:                                                     # up to 1.3.1 it was lost without a message (known issue 84)
+        name, kept = os.path.basename(p), os.path.basename(bak)
+        return stopped(
+            f"{name} is made from {kept}, the copy of the first run, and something in it is not in this copy and would be lost: "
+            f"{lost}.\n  If you changed {name}: make the change in the copy too, and move the copy to {name}. But what a decision "
+            "sets (parent_item, unit_role, treatment_source, the labels of a relabelled item, a duplicate in control_items) is "
+            f"changed in duplicates/duplicate_sets.csv.\n  If {name} is a new one, without decisions: move the copy to another "
+            f"folder.\n  If you changed nothing in it, or it is damaged: move {name} to another folder.\n  Then run dup-apply again.")
     for what, found in (("not in table 04, so not marked", [str(i) for i in dup.item_id if i not in ids]),
                         ("marked as a duplicate of an item that is not in table 04",
                          [f"{r.item_id} (of {r.keep_item})" for r in dup.itertuples() if r.item_id in ids and r.keep_item not in ids]),
                         ("marked by an earlier dup-apply already, which stays when the decision is taken out of duplicate_sets.csv",
-                         [] if again else list(decisions_in(cells(p)).item_id))):
+                         [] if again or "unit_role" not in first else
+                         list(first.item_id[first.unit_role.astype(str).str.fullmatch(_ROLE)]))):
         if found:
             print(f"dup-apply: WARNING: {what}: {', '.join(found)}", file=sys.stderr)
     if not again:
