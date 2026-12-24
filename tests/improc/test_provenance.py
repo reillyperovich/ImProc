@@ -519,14 +519,13 @@ class TestManifest(IsolatedConfig):
             self.assertEqual(e["size"], p.stat().st_size)
         self.assertEqual(pv.verify_manifest(m[0]), [])
         self.assertEqual(tuple(doc["record"]), pv.RECORD_KEYS + pv.RUN_KEYS)     # as embedded: run keys by default
-        self.assertEqual(tuple(doc["run"]), pv.RUN_KEYS + ("identical_bytes", "finished_utc"))
-        self.assertRegex(doc["run"]["finished_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
-        self.assertGreaterEqual(doc["run"]["finished_utc"], doc["run"]["created_utc"])
+        self.assertEqual(tuple(doc["run"]), pv.RUN_KEYS + ("identical_bytes",))
         self.assertIs(doc["run"]["identical_bytes"], False)
         self.assertEqual({k: doc["record"][k] for k in pv.RUN_KEYS}, {k: doc["run"][k] for k in pv.RUN_KEYS})
         self.assertEqual(doc["run"]["config_sha256"], hashlib.sha256(b"config: x\n").hexdigest())
         self.assertEqual(doc["record"]["step"], "render,report")
         self.assertEqual(doc["manifest_schema"], "improc-manifest/2")
+        self.assertEqual(doc["moved_aside"], [])
         self.assertEqual({e["class"] for e in doc["files"]}, {"data"})
         if Image is not None:
             self.assertEqual([e["embedded"] for e in doc["files"] if e["path"] == "p.png"], ["png: embedded (iTXt)"])
@@ -549,6 +548,27 @@ class TestManifest(IsolatedConfig):
         doc = json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertEqual([e["path"] for e in doc["files"]], ["f1.csv"])
         self.assertEqual(len(list((out / "_superseded").glob(f"*__{pv.MANIFEST_NAME}"))), 1)
+
+    def test_what_a_run_moved_aside_is_listed_in_the_innermost_folder(self):
+        """note_moved, also for a run that moved a file and wrote none; a folder that the run left as it was gets no
+        manifest, and the moves of one run are not those of the next."""
+        outer, inner = self.dir / "w", self.dir / "w" / "out"
+        pv.start_run(None)
+        (inner / "png/_superseded").mkdir(parents=True)
+        (outer / "run.log").write_text("x", encoding="utf-8")
+        before = pv.snapshot_roots([outer, inner])
+        moves = [("a__x.png", "1__a__x.png"), ("b__x.png", "1__b__x.png")]
+        pv.note_moved(inner / "png" / moves[0][0], inner / "png/_superseded" / moves[0][1])
+        pv.note_moved("\\\\?\\" + str(inner / "png" / moves[1][0]), "\\\\?\\" + str(inner / "png/_superseded" / moves[1][1]))
+        self.assertEqual(pv.write_run_manifests([outer, inner], before, "lmproc", "render"), [inner / pv.MANIFEST_NAME])
+        doc = json.loads((inner / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual((doc["files"], doc["moved_aside"]),
+                         ([], [{"path": f"png/{a}", "to": f"png/_superseded/{b}"} for a, b in moves]))
+        self.assertEqual(pv.manifest_entries(inner / pv.MANIFEST_NAME)[1], [])
+        pv.start_run(None)
+        self.assertEqual(pv.write_run_manifests([outer, inner], pv.snapshot_roots([outer, inner]), "lmproc", "render"), [])
+        with self.assertRaises(ValueError):                                  # never a path outside the folder
+            pv.write_manifest(outer, [], pv.record("lmproc", "x"), moved=[(self.dir / "a", self.dir / "b")])
 
     def test_nested_roots_and_outside_files(self):
         outer, inner = self.dir / "w", self.dir / "w" / "out"
@@ -687,10 +707,21 @@ class TestManifestDigestOfThisRun(IsolatedConfig):
         self.assertEqual(files["big.bin"]["sha256"], sha)
         self.assertEqual(pv.verify_manifest(self.out / pv.MANIFEST_NAME), [])
 
+    def test_files_moved_aside_are_handed_over_too(self):
+        pv.note_moved(self.out / "a", self.out / "_superseded/1__a")
+        handed = json.loads(json.dumps(pv.hand_over_digests()))
+        self.assertEqual(pv.hand_over_digests()["moved"], [])
+        pv.take_digests(handed)
+        self.manifest()
+        doc = json.loads((self.out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(doc["moved_aside"], [{"path": "a", "to": "_superseded/1__a"}])
+
     def test_digest_of_another_run_is_not_taken(self):
+        pv.note_moved(self.out / "a", self.out / "_superseded/1__a")
         handed, _ = self.handed()
         pv.start_run(b"config: y\n")
         self.assertEqual(pv.take_digests(handed), 0)
+        self.assertEqual(pv.hand_over_digests()["moved"], [])
         files, read = self.manifest()
         self.assertEqual(read, ["big.bin", "small.csv"])
 

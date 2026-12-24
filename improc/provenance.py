@@ -160,6 +160,7 @@ _run: dict | None = None
 _embed_override: bool | None = None
 EMBED_LOG: list[dict] = []                 # path, format, status, detail of every embed call in this process
 _hashed: dict[str, tuple] = {}             # file -> (state of the file, SHA-256), see file_sha256_remembered
+_moved: list[tuple] = []                   # (path, new path) of the files that this run moved aside, see note_moved
 
 
 # ---------------------------------------------------------------------------------------------
@@ -326,6 +327,7 @@ def start_run(config=None) -> dict:
     with _lock:
         _run = {"run_id": str(uuid.uuid4()), "created_utc": _utc_now(), "config_sha256": config_sha256(config)}
         _hashed.clear()                    # a digest is used only in the run that computed it
+        _moved.clear()
         os.environ[ENV_RUN_ID] = _run["run_id"]
         os.environ[ENV_RUN_CREATED] = _run["created_utc"]
         os.environ[ENV_RUN_CONFIG] = _run["config_sha256"] or ""
@@ -842,18 +844,30 @@ def file_sha256_remembered(path) -> str:
     return sha
 
 
+def note_moved(path, to) -> None:
+    """Remember that this run moved the file `path` to `to` (LmProc moves what it replaces, or does not make again, to
+    `_superseded/`), for "moved_aside" in the manifest of the run. The prefix of a long path on Windows (\\\\?\\) is left
+    out."""
+    plain = [re.sub(r"^\\\\\?\\(UNC\\)?", lambda m: "\\\\" if m.group(1) else "", str(p)) for p in (path, to)]
+    with _lock:
+        _moved.append(tuple(os.path.abspath(p) for p in plain))
+
+
 def hand_over_digests() -> dict:
-    """The digests that file_sha256_remembered kept in this process, for the process that writes the manifest of
-    the same run (a worker process hands them to the process that started it): the run id and, per file, the state
-    the file had when it was hashed and its SHA-256. The digests are handed over once: none is kept here."""
+    """What this process kept for the process that writes the manifest of the same run (a worker process hands it to the
+    process that started it): the run id; per file that file_sha256_remembered hashed, the state the file had then and its
+    SHA-256; and the files that were moved aside (note_moved). It is handed over once: none is kept here."""
     with _lock:
         files = [[key, list(state), sha] for key, (state, sha) in _hashed.items()]
+        moved = [list(m) for m in _moved]
         _hashed.clear()
-    return {"run_id": current_run()["run_id"], "files": files}
+        _moved.clear()
+    return {"run_id": current_run()["run_id"], "files": files, "moved": moved}
 
 
 def take_digests(handed) -> int:
-    """Take digests from hand_over_digests() of another process; returns how many were taken.
+    """Take digests, and the files moved aside, from hand_over_digests() of another process; returns how many digests were
+    taken.
 
     Nothing is taken unless the run id is the id of the run of this process: a digest of another run is not used.
     A digest is taken only if the file has, now, the state it had when it was hashed; write_manifest checks the
@@ -862,9 +876,11 @@ def take_digests(handed) -> int:
     try:
         if handed["run_id"] != current_run()["run_id"]:
             return 0
-        files = list(handed["files"])
-    except (KeyError, TypeError):
+        files, moved = list(handed["files"]), [(str(path), str(to)) for path, to in handed.get("moved", ())]
+    except (KeyError, TypeError, ValueError):
         return 0
+    with _lock:
+        _moved.extend(moved)
     n = 0
     for item in files:
         try:
@@ -965,13 +981,14 @@ CLASS_TEXT = {DATA: "must match this manifest; the same bytes in two runs of thi
                           "differ between runs, and may be rewritten by a later command in the same folder"}
 
 
-def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Path:
-    """Write <output_dir>/improc_manifest.json: the record, the run block (run_record(), identical_bytes, whether the
-    run asked for identical bytes, and finished_utc, the time now; `run` given: that) and, for every file, its path
-    relative to output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class)
-    and the embedding outcome when the file was written in this process. A file that this run has already hashed
+def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=()) -> Path:
+    """Write <output_dir>/improc_manifest.json: the record, the run block (run_record() and identical_bytes,
+    whether the run asked for identical bytes; `run` given: that) and, for every file, its path relative to
+    output_dir (posix separators), size in bytes, SHA-256 of the bytes on disk now, class (output_class) and
+    the embedding outcome when the file was written in this process. A file that this run has already hashed
     with file_sha256_remembered, and that still has the size, times and file number it had then, is not read a
-    second time: its entry holds that digest.
+    second time: its entry holds that digest. "moved_aside" lists the files that the run moved to `_superseded/`
+    (`moved`: (path, new path)), in the order of the moves: such a file is no longer where an earlier manifest lists it.
 
     Files outside output_dir are refused (ValueError): an absolute path could carry a user name. A
     previous manifest is moved to <output_dir>/_superseded/<UTC>_<random>__improc_manifest.json
@@ -993,6 +1010,11 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Pat
         entries.append({"path": rel, "size": size, "sha256": sha,
                         "class": output_class(rel), "embedded": status.get(os.path.normcase(p))})
     entries.sort(key=lambda e: e["path"])
+    aside = []
+    for pair in moved:
+        if any(os.path.commonpath([os.path.normcase(os.path.abspath(p)), base]) != base for p in pair):
+            raise ValueError(f"{pair[0]} or the place it was moved to is not inside {output_dir}")
+        aside.append(dict(zip(("path", "to"), (Path(os.path.relpath(p, out)).as_posix() for p in pair))))
     run = dict(run) if run is not None else run_record()
     same = run["identical_bytes"] if "identical_bytes" in run else identical_bytes()
     statement = ("Provenance is written to metadata and to this manifest only. Pixel data and table values are "
@@ -1002,10 +1024,9 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None) -> Pat
                   "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
                   "run by its SHA-256."))
     doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
-           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same),
-                   "finished_utc": run.get("finished_utc") or _utc_now()},
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)},
            "hash_algorithm": "sha256", "n_files": len(entries),
-           "classes": dict(CLASS_TEXT), "files": entries,
+           "classes": dict(CLASS_TEXT), "files": entries, "moved_aside": aside,
            "embedding_enabled": embedding_enabled(),
            "statement": statement}
     target = out / MANIFEST_NAME
@@ -1045,10 +1066,11 @@ def check_manifest(path, base=None) -> list[dict]:
     of its run (lmproc copies them there before rewriting them); a listed file that has such a copy is checked
     against the copy, which is the file the earlier run wrote.
     Raises OSError or ValueError (json.JSONDecodeError, KeyError as ValueError) for an unreadable manifest, and
-    ValueError for a manifest whose "files" is not a non-empty JSON array (an object, a string, null or []):
-    such a manifest lists nothing that could be checked, and ImProc never writes one (write_run_manifests writes
-    no manifest for a folder without new or changed files). Before this check, `{}`, `""` and `[]` were read as
-    an empty list and `python -m improc verify` reported OK with 0 files checked."""
+    ValueError for a manifest whose "files" is not a non-empty JSON array (an object, a string, null or []; [] is
+    accepted from a run that only moved files aside, "moved_aside"): such a manifest lists nothing that could be
+    checked, and ImProc never writes one (write_run_manifests writes no manifest for a folder that the run left as it
+    was). Before this check, `{}`, `""` and `[]` were read as an empty list and `python -m improc verify` reported OK
+    with 0 files checked."""
     path = Path(path)
     root = Path(base) if base is not None else manifest_base(path)
     archived = path.parent if base is None and path.parent.parent.name == "_superseded" else None
@@ -1063,13 +1085,13 @@ def check_manifest(path, base=None) -> list[dict]:
 
 def manifest_entries(path) -> tuple[dict, list]:
     """(the manifest as read, its list of file entries). Raises as check_manifest() does for a file that cannot
-    be read, is not a manifest, or lists no file."""
+    be read, is not a manifest, or lists no file. The list is empty for a run that only moved files ("moved_aside")."""
     path = Path(path)
     doc = json.loads(path.read_text(encoding="utf-8"))
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, list):
         raise ValueError(f"{path.name} is not an ImProc manifest (no list of files)")
-    if not files:
+    if not files and not doc.get("moved_aside"):
         raise ValueError(f"{path.name} lists no file: nothing to check (ImProc never writes an empty manifest)")
     return doc, files
 
@@ -1115,23 +1137,28 @@ def write_run_manifests(roots, before: dict, arm: str, step: str) -> ManifestRun
     """Write one manifest per output root, listing the files the run created or changed there.
 
     roots: folders; before: snapshot_roots(roots) taken when the run started. A root that does not
-    exist or holds no new or changed file gets no manifest. Nested roots: a file is listed only in
-    the innermost root that contains it. A manifest that cannot be written is reported on stderr, logged
-    and returned in `.failed`; the caller decides the exit code (the command lines of ImProc end such a run
-    with exit code 1 since 1.2.0)."""
+    exist, or in which the run neither made or changed a file nor moved one to `_superseded/` (note_moved), gets no
+    manifest. Nested roots: a file is listed only in the innermost root that contains it. A manifest that cannot be
+    written is reported on stderr, logged and returned in `.failed`; the caller decides the exit code (the command
+    lines of ImProc end such a run with exit code 1 since 1.2.0)."""
     rec = record(arm, step)
     run = run_record()
     norm = {os.path.normcase(os.path.abspath(str(r))): Path(r) for r in roots if r}
     keys = sorted(norm, key=len, reverse=True)
+    with _lock:
+        all_moved = list(_moved)
     written, failed = [], []
     for k in keys:
         root = norm[k]
         try:
             inner = [o for o in keys if o != k and o.startswith(k.rstrip(os.sep) + os.sep)]
-            files = [f for f in changed_files(root, before.get(k, {}))
-                     if not any(os.path.normcase(os.path.abspath(f)).startswith(o + os.sep) for o in inner)]
-            if files:
-                written.append(write_manifest(root, files, rec, run))
+
+            def here(f):
+                return not any(os.path.normcase(os.path.abspath(f)).startswith(o + os.sep) for o in inner)
+            files = [f for f in changed_files(root, before.get(k, {})) if here(f)]
+            moved = [m for m in all_moved if os.path.normcase(m[0]).startswith(k.rstrip(os.sep) + os.sep) and here(m[0])]
+            if files or moved:
+                written.append(write_manifest(root, files, rec, run, moved))
         except Exception as err:
             why = f"{type(err).__name__}: {err}"
             failed.append((root, why))
@@ -1167,13 +1194,13 @@ Recorded in the run block of every manifest and, by default, also at the end of 
   config_sha256  SHA-256 of the configuration file bytes (null if none)
 With --identical-bytes (or {ENV_IDENTICAL_BYTES}=1) these four are left out of the embedded record (kept in the
 manifest), so that two runs on the same source with the same settings write the same bytes. The manifest's run
-block also says whether the run asked for identical bytes (identical_bytes) and when the manifest was written, at
-the end of the run (finished_utc).
+block also says whether the run asked for identical bytes (identical_bytes).
 
 Where it is written:
   {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),
   size, SHA-256 and class ("data" or "run-record") of every file the run created or changed there
-  (all formats, CSV and JSON included). A file is tied to its run by its SHA-256.
+  (all formats, CSV and JSON included), and the files it moved to _superseded/ (moved_aside). A file is
+  tied to its run by its SHA-256.
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
   Check a delivered folder: python -m improc verify <manifest or folder>
