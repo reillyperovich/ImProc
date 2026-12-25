@@ -27,6 +27,7 @@ How to run (repository root)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -304,6 +305,116 @@ class TestB14Cache(Base):
         self.assertEqual(new, float(img[0].max()))
         self.assertNotEqual(new, old)
         self.assertEqual(os.stat(cache_other).st_mtime_ns, t_other)     # unchanged items still come from the cache
+
+
+class TestThumbnailsOfAnotherImage(Base):
+    """An existing thumbnail was kept whatever happened to its image: an average showed the picture or the scale bar of the
+    earlier one beside the new numbers (KNOWN_ISSUES 88)."""
+
+    def thumbnails(self):
+        """(exit code, text, {item: status in _log.csv})"""
+        rc, out = run("avg-thumbnails", "--qc", self.qc)
+        log = pd.read_csv(os.path.join(self.qc, "averages", "_thumbs", "_log.csv")).set_index("item_id").status
+        return rc, out, log.to_dict()
+
+    def thumb(self, item):
+        with np.load(os.path.join(self.qc, "averages", "_thumbs", item + ".npz")) as z:
+            return {k: z[k] for k in z.files}
+
+    def test_it_is_made_again_when_the_image_the_pixel_size_or_a_class_is_another(self):
+        import tifffile
+        for step in (("intensity-metrics", "--qc", self.qc, "--workers", "2"), ("intensity-flags", "--qc", self.qc, "--config", self.cfg),
+                     ("intensity-report", "--qc", self.qc, "--config", self.cfg), ("consolidate", "--qc", self.qc)):
+            self.assertEqual(run(*step)[0], 0)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, set(log.values())), (0, {"ok"}), out)
+        self.assertIn(f"{len(log)} OME-TIFF(s) could not be compared with what convert verified: they have no conversion record", out)
+        kept = dict.fromkeys(log, "cached")
+        self.assertEqual(self.thumbnails()[2], kept)
+
+        tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")      # the image: other pixels, the same size and time
+        img, st, before = qc_synth._image(1000, np.random.default_rng(99)), os.stat(tif), self.thumb("IT-04")
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-04": "ok"}))
+        self.assertFalse(np.array_equal(self.thumb("IT-04")["chs"], before["chs"]))
+        self.assertEqual(self.thumbnails()[2], kept)
+
+        t01 = os.path.join(self.qc, "01_sheet_catalogue_reconciliation.csv")
+        t = pd.read_csv(t01, dtype=str, keep_default_na=False)
+        at = t.item_id == "IT-02"
+        x, _, rest = t.loc[at, "pixel_size_um_xyz"].iloc[0].partition(";")
+        t.loc[at, "pixel_size_um_xyz"] = f"{float(x) * 2:g};{rest}"
+        t.to_csv(t01, index=False)
+        um = float(self.thumb("IT-02")["um_per_px"])
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-02": "ok"}))
+        self.assertAlmostEqual(float(self.thumb("IT-02")["um_per_px"]), 2 * um)
+
+        path = os.path.join(self.qc, "averages", "_thumbs", "IT-01.npz")     # as 1.3.1 wrote it
+        old = {k: v for k, v in self.thumb("IT-01").items() if k != "made_from"}
+        np.savez_compressed(path, **old)
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-01": "ok"}))
+        self.assertEqual(self.thumbnails()[2], kept)
+        os.rename(tif, tif + ".away")                                        # the image is not there: nothing says it is another
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log), (0, kept), out)
+        self.assertIn("1 thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there", out)
+
+    def test_an_image_that_is_not_the_verified_one_is_an_error(self):
+        for step in (("intensity-metrics", "--qc", self.qc, "--workers", "2"), ("intensity-flags", "--qc", self.qc, "--config", self.cfg),
+                     ("intensity-report", "--qc", self.qc, "--config", self.cfg), ("consolidate", "--qc", self.qc)):
+            self.assertEqual(run(*step)[0], 0)
+        meta = os.path.join(self.root, "S1", "meta")
+        os.makedirs(meta, exist_ok=True)
+        tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")
+        rec = dict(status="ok", output_bytes=os.path.getsize(tif), output_sha256="0" * 64, plane_sha256=["1" * 64])
+        path = os.path.join(meta, "img_IT-04.conversion.json")
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, [i for i, s in log.items() if s != "ok"]), (1, ["IT-04"]), out)
+        self.assertIn("the OME-TIFF is not the file that convert verified (SHA-256 ", log["IT-04"])
+        self.assertFalse(os.path.exists(os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz")))
+        with open(tif, "rb") as fh:
+            rec["output_sha256"] = hashlib.sha256(fh.read()).hexdigest()
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log["IT-04"], log["IT-01"]), (0, "ok", "cached"), out)
+        self.assertNotIn("could not be compared", out)
+
+        thumb, right = os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz"), rec["output_sha256"]
+        # the thumbnail is made of the OME-TIFF alone: a projection that was changed is no reason to refuse it
+        with open(os.path.join(meta, "img_IT-04.proj.npz"), "wb") as fh:
+            fh.write(b"another file")
+        os.unlink(thumb)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, projection=dict(sha256="0" * 64)), fh)
+        self.assertEqual(self.thumbnails()[2]["IT-04"], "ok")
+        # an earlier thumbnail that cannot be made again stays, and the message says so
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256="0" * 64, plane_sha256=["2" * 64]), fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, os.path.exists(thumb)), (1, True), out)
+        self.assertIn("An earlier thumbnail stays, and avg-build and avg-summary use it", log["IT-04"])
+        # a record without a SHA-256 shows nothing: said, and the thumbnail is made again once there is one
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump({k: v for k, v in rec.items() if k != "output_sha256"}, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log["IT-04"]), (0, "ok"), out)
+        self.assertIn("1 OME-TIFF(s) could not be compared with what convert verified", out)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256=right), fh)
+        self.assertEqual([self.thumbnails()[2]["IT-04"] for _ in range(2)], ["ok", "cached"])
+        # no record that says "ok": the image is not taken, and the thumbnail that is there stays
+        for text in ("{", json.dumps(dict(rec, status="FAILED_NOT_CONVERTED"))):
+            with open(path, "w", encoding="utf8") as fh:
+                fh.write(text)
+            before = self.thumb("IT-04")["chs"]
+            rc, out, log = self.thumbnails()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("the conversion record of the OME-TIFF has the status ", log["IT-04"])
+            self.assertTrue(np.array_equal(self.thumb("IT-04")["chs"], before))
 
 
 # ------------------------------------------------------------------------------------------------------------------

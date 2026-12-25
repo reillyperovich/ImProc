@@ -82,6 +82,8 @@ SCALE BAR (every PNG; lmproc.scalebar, config render.scale_bar)
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 
@@ -174,9 +176,17 @@ def check_display_groups(groups) -> list:
 
 
 def _projection(row: dict):
-    """(npz, projection meta) of a converted series (meta/<base>.proj.npz)."""
+    """(npz, projection meta) of a converted series (meta/<base>.proj.npz). A file that is not the one that `convert`
+    wrote with the OME-TIFF is refused: its picture would not show the image that was verified (KNOWN_ISSUES 87)."""
+    from .convert import projection_changed, recorded_conversion
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
-    d = np.load(os.path.join(meta_dir, row["out_base"] + ".proj.npz"))
+    path = os.path.join(meta_dir, row["out_base"] + ".proj.npz")
+    with open(nm.lp(path), "rb") as fh:           # read once: what is compared is what is drawn
+        data = fh.read()
+    why = projection_changed(recorded_conversion(row)[1], hashlib.sha256(data).hexdigest())
+    if why:
+        raise ValueError(f"{os.path.basename(path)} is not the file that convert wrote ({why}): run convert")
+    d = np.load(io.BytesIO(data))
     return d, json.loads(bytes(d["meta"]).decode())
 
 
@@ -239,7 +249,7 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
                 d, pm = _projection(rows[ref])
             except (OSError, ValueError, KeyError) as e:
                 d, pm = None, None
-                why = f"the projection of the reference {ref} cannot be read ({type(e).__name__})"
+                why = f"the projection of the reference {ref} cannot be used ({e})"
         if why is None and ref:
             if any(c.get("role") == "RGB" for c in pm["channels"]):
                 why = f"the reference {ref} is a colour-camera image (native values, no display range)"

@@ -215,7 +215,8 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
 - What to do: use `--jobs` for more speed (known issue 42), or give each run its own output folder. After two such runs, run the
   same steps once more, alone, without `--match` and `--limit`; for a series that is CHANGED after that, with `--force` and
-  `--match`.
+  `--match`. When a step of `lmproc.qc` still says that something else changed a file that is right, move this file to
+  another folder and run the step again.
 
 #### 81. LmProc: a folder inside the output root that was replaced by a link is not followed
 
@@ -643,6 +644,41 @@ entry given.
   written in full: a shortened one ends the command with exit code 2, before the step starts. For 1.3.1 and earlier: write
   them in full, and run a step that ran with a shortened one again (`intensity-metrics` with `--force`, `flim-flags` with
   `--refit` and `--recompute-pixel-spread`).
+- **86.** LmProc `analyse`, found by a review of what a figure rests on, also in 1.3.1 and earlier: an OME-TIFF that was
+  changed or damaged after `convert` had verified it was analysed when `analyse` ran by itself (`--steps analyse`). The
+  status was `ok`, and no message said that the figures and tables were those of another image. The next run with
+  `convert` found the file and made it again, but the figures stayed, `already analysed`, and `python -m improc verify` was OK.
+  Now `analyse` compares the size and the SHA-256 with the conversion record before it analyses an image, and for figures
+  that 1.3.1 or earlier made, before it keeps them. For an image that differs, `run.log` and `analysis_skipped.csv` name
+  it, nothing is made, and the exit code is 1. Figures that 1.3.1 or earlier made are made again once when `analyse` found a
+  changed file beside them, or when `convert` of any version made the image more than once: because the file was changed or
+  gone, or with `--force`. Until then the combined PDF and `qa_full_run` do not take them as `ok`
+  (`ANALYSIS_OF_A_CHANGED_FILE`; entry 56). For an archive of 1.2.0 this holds from the first run with `convert` on, which
+  writes the SHA-256 into the record. **Nothing can show it** when a good copy was put back before this version ran:
+  then run `--steps analyse --force` for the image. `improc verify` finds
+  a changed OME-TIFF in every version, but not figures that were made of it earlier. Not compared: figures of this version
+  whose OME-TIFF was changed after they were made (they show the right image), by `qa_full_run` any OME-TIFF, and by
+  `lmproc.qc` those of every step but `avg-thumbnails`; `intensity-metrics` compares its numbers with the tables of `analyse`.
+- **87.** LmProc `render` and `analyse`, also in 1.3.1 and earlier: the projection of an image (`meta/<base>.proj.npz`), from
+  which the PNGs, the image panels and the display ranges are made, was not compared with anything. PNGs of a changed file had
+  no message, and no later run made the file again; only `improc verify` gave it as CHANGED. Now the conversion record holds
+  its SHA-256: `render` and `analyse` refuse a file that differs, with exit code 1, and `convert` makes the image and its
+  projection again (entry 56). For an image that 1.3.1 or earlier converted the record has no SHA-256 of it, and `render` and
+  `analyse` say for how many images they could not compare. When `improc verify` gives such a file as CHANGED, run
+  `--steps convert,render,analyse --force` with `--match` for it.
+- **88.** `lmproc.qc avg-thumbnails`, also in 1.3.1 and earlier: an existing thumbnail (`averages/_thumbs/<item>.npz`) was kept
+  also when the image had been converted again from another source file, or when its channels, their classes or the pixel size
+  had been changed in the tables. `avg-build` then put the earlier picture or scale bar beside the new numbers. Now a thumbnail
+  holds what it was made from and is made again when that differs; those of 1.3.1 and earlier are made again once (entry
+  56). While the OME-TIFF that table 04 names is not there, a thumbnail is kept, and the step says how many. When a thumbnail has
+  to be made and the OME-TIFF is not the file that `convert` verified, or its conversion record cannot be used, the step ends
+  with exit code 1, and the earlier thumbnail stays and is used. For 1.3.1 and earlier: delete the folder `averages/_thumbs/`
+  before the step.
+- **89.** SEmProc `render` and `analyse`, run by themselves, also in 1.3.1 and earlier: as 86, an OME-TIFF that was changed
+  after `convert` gave a PNG and measures with status `ok`. Now both compare it with `out_sha256` of
+  `convert/conversion.csv`; a micrograph that differs has the status `failed` with the reason, and the exit code is 1 (entry
+  56). A PNG and a histogram that an earlier run made stay in place until `render` and `analyse` run again. In a folder in
+  which 1.3.1 or earlier ran one of them without `convert`, run all steps once: `improc verify` does not find such a PNG.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

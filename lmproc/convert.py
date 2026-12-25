@@ -109,7 +109,7 @@ from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
-from improc.provenance import file_sha256_remembered, note_moved, note_absent, note_kept, written_whole   # one hash for both
+from improc.provenance import file_sha256_now, file_sha256_remembered, note_moved, note_absent, note_kept, written_whole   # one hash for both
 
 COLOUR_RGBA = {  # OME Channel Color is a signed 32-bit RGBA integer
     "green": (0, 255, 0), "red": (255, 0, 0), "magenta": (255, 0, 255),
@@ -640,6 +640,73 @@ def recorded_conversion(row: dict) -> tuple:
         return STATUS_RECORD_UNREADABLE, {}
 
 
+def recorded_sha256(record: dict) -> str:
+    """The SHA-256 of the OME-TIFF that a conversion record holds, "" when it holds none (1.2.0 or earlier) or no whole one."""
+    sha = record.get("output_sha256")
+    return sha.lower() if isinstance(sha, str) and len(sha) == 64 else ""
+
+
+def output_changed(row: dict, record: dict, projection: bool = True) -> str:
+    """Why the OME-TIFF of a series, or its projection, is not the file that `convert` verified, or "" when they are: the
+    size and the SHA-256 of the record (KNOWN_ISSUES 86, 87). A record of 1.2.0 or earlier without a SHA-256 can show the
+    size only; a projection that is not there shows nothing. projection=False: for a step that reads the OME-TIFF only."""
+    what = "the OME-TIFF is not the file that convert verified"
+    try:
+        size, want = os.path.getsize(lp(row["out_tif"])), recorded_sha256(record)
+        if record.get("output_bytes") not in (None, size):
+            return f"{what} ({size} bytes, the record has {record['output_bytes']})"
+        got = file_sha256_now(row["out_tif"]) if want else ""
+        if got != want:
+            return f"{what} (SHA-256 {got}, the record has {want})"
+        if not projection:
+            return ""
+        proj = series_records(os.path.dirname(record_path(row)), row["out_base"])[2]
+        why = projection_changed(record, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
+        return f"{RESUME_PROJECTION} ({why})" if why else ""
+    except OSError as e:
+        return f"{OUTPUT_NOT_READ} ({e!r})"[:300]
+
+
+def converted_again(row: dict) -> bool:
+    """Whether `convert` made the OME-TIFF of this series more than once, so that figures which nothing compared with it can be
+    those of an earlier file that had been changed. The records in meta/_superseded/ show it (1.3.1 and earlier keep them
+    too): one that is "ok" and is that of another conversion (converted_utc; the file was changed, or gone, or made again
+    with --force), one that cannot be read, or one of write_not_accepted_record. A record that only got its SHA-256 later
+    (RESUME_ADOPTED) is of the same conversion. A file that was put back from a copy leaves nothing."""
+    name, folder = row["out_base"] + ".conversion.json", os.path.join(os.path.dirname(record_path(row)), "_superseded")
+    now = recorded_conversion(row)[1].get("converted_utc")
+    for f in os.listdir(lp(folder)) if os.path.isdir(lp(folder)) else []:
+        if f.partition("__")[2] == name:
+            try:
+                with open(lp(os.path.join(folder, f)), encoding="utf8") as fh:
+                    rec = json.load(fh)
+                if (rec.get("status") == "ok" and rec.get("converted_utc") != now
+                        or str(rec.get("reason")).startswith((RESUME_CHANGED, RESUME_NO_HASH))):
+                    return True
+            except (OSError, ValueError, AttributeError):
+                return True
+    return False
+
+
+def projection_sha256(record: dict) -> str:
+    """The SHA-256 of the projection that a conversion record holds, "" when it holds none (1.3.1 or earlier)."""
+    made = record.get("projection")
+    return str((made.get("sha256") if isinstance(made, dict) else "") or "").lower()
+
+
+def projection_unproven(row: dict, record: dict) -> bool:
+    """Whether the projection of a series is there and its conversion record holds no SHA-256 to compare it with."""
+    return not projection_sha256(record) and os.path.exists(
+        lp(series_records(os.path.dirname(record_path(row)), row["out_base"])[2]))
+
+
+def projection_changed(record: dict, sha256: str) -> str:
+    """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
+    (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
+    want = projection_sha256(record)
+    return f"SHA-256 {sha256}, the record has {want}" if want and want != sha256 else ""
+
+
 def write_refusal_record(row: dict, reason: str, source_check: dict, versions: dict, set_aside: bool,
                          status: str = STATUS_REFUSED_SOURCE) -> str:
     """Record that a series was not converted because its source file is incomplete (or can be: STATUS_REFUSED_SUSPECT);
@@ -936,7 +1003,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "uncompressed_bytes": raw_bytes,
         "plane_order": "Bio-Formats plane index (DimensionOrder %s)" % info["dimension_order"],
         "plane_zct": zct, "plane_sha256": plane_hashes,
-        "verification": ver, "projection": {"file": proj_path, "bin_factor": proj.f},
+        "verification": ver,
+        "projection": {"file": proj_path, "bin_factor": proj.f, "sha256": file_sha256_remembered(proj_path)},
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
@@ -1065,7 +1133,8 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
     verified: the conversion record is the record of this series (same source file, see _same_source, and same
     source series, so a series is never counted as done because another series once wrote a file under the same
     output name), its status is "ok", and the output has the size and the SHA-256 that the record holds
-    ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run.
+    ("output_bytes", "output_sha256"). The whole output is read for the digest on every re-run. The projection that
+    `render` draws from must have the SHA-256 of the record too (projection_changed), when there is one.
 
     A record without "output_sha256" (written by 1.2.0 or earlier) cannot show that the file is unchanged, so the
     series is not done and is converted again, with one exception when output_root is given: the manifest of the
@@ -1127,6 +1196,10 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         got = file_sha256_remembered(row["out_tif"])          # for the manifest, when no earlier one lists the file
         if got != want.lower():
             return False, f"{RESUME_CHANGED}: SHA-256 {got}, the record has {want}"
+        proj = series_records(meta_dir, row["out_base"])[2]
+        why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
+        if why:
+            return False, f"{RESUME_PROJECTION}: {why}"
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1190,10 +1263,12 @@ def source_state(row: dict, known, digest) -> tuple:
 
 
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
+OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
+RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 

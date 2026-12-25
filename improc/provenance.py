@@ -922,6 +922,16 @@ def file_sha256_remembered(path) -> str:
     return sha
 
 
+def file_sha256_now(path) -> str:
+    """SHA-256 of a file's bytes (hex) as they are now, for a step that compares them with a record before it uses the file.
+    A digest that file_sha256_remembered keeps is taken while the file has the state it had then, so that a whole run reads
+    the file once. Nothing is kept here: a file that is not the recorded one must not get into the manifest as right."""
+    key = os.path.normcase(os.path.abspath(str(path)))
+    with _lock:
+        state, sha = _hashed.get(key, (None, None))
+    return sha if state is not None and _file_state(key) == state else file_sha256(key)
+
+
 def note_moved(path, to) -> None:
     """Remember that this run moved the file `path` to `to` (LmProc moves what it replaces, or does not make again, to
     `_superseded/`), for "moved_aside" in the manifest of the run. The prefix of a long path on Windows (\\\\?\\) is left

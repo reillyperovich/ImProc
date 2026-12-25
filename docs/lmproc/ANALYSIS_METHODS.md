@@ -65,7 +65,8 @@ SHA-256 of the source files, `sha256('<source path>::<series>')`), every paramet
 
 ## 3. Intensity analysis
 
-**Data.** Analyses are run on the verified lossless OME-TIFFs. Planes are read with tifffile, independently of
+**Data.** Analyses are run on the verified lossless OME-TIFFs: a file without the size and the SHA-256 of its conversion
+record is not analysed (after 1.3.1). Planes are read with tifffile, independently of
 Bio-Formats.
 
 **Populations.** `all_voxels` = every pixel of every plane of the channel (all Z and T) at full resolution. `mip` =
@@ -198,7 +199,8 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
-  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or which has figures and no
+  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or can be those of a changed OME-TIFF that
+  `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, after 1.3.1), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
   because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). When the conversion
   or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (after 1.3.1). Rows:

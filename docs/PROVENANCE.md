@@ -15,7 +15,7 @@ configuration hash) names the run. By default, as in 1.1.0, both are embedded in
 ends with the four keys of the run block, so a file found on its own names the run that wrote it. With the switch
 `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`) a run embeds the record alone, and two runs of one version on
 the same source with the same settings give the same bytes in every data output; see "Two runs, the same bytes".
-The run block is always written into the manifest and the run log.
+The run block is always written into the manifest.
 
 ## Guarantees
 
@@ -85,7 +85,7 @@ source. Before 1.2.0 it was random.
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
 
 These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also holds
-`identical_bytes`: whether the run asked for identical bytes) and into the run log, and, unless the run asked for
+`identical_bytes`: whether the run asked for identical bytes), and, unless the run asked for
 identical bytes, at the end of the record embedded in each PNG, OME-TIFF and PDF. In a run with identical bytes a file is
 linked to its run through its SHA-256, which the manifest lists.
 
