@@ -476,7 +476,7 @@ class Source:
         metadata that every step reads, from the setting that the file holds for each channel (lmproc.lif_channels); where
         the setting does not show which channel is which, the values of Bio-Formats are taken out. Returns {series:
         dict(status, reason, changes)}; `changes` is {OME field: "before -> after"}."""
-        from . import lif_channels as lc
+        from . import lif_channels as lc, naming as nm
         from .verify import _open_lif, lif_image_for_series, lif_series_occurrence
         found, unread = {}, ""
         try:
@@ -484,7 +484,7 @@ class Source:
                 images = list(lif.images)
                 for s in range(self.series_count):
                     image, _, why = lif_image_for_series(images, {"name": jstr(self.meta.getImageName(s))}, None,
-                                                         *lif_series_occurrence(self, s))
+                                                         *lif_series_occurrence(self, s), spelling=nm.as_bioformats_spells)
                     found[s] = (lc.channel_settings(image.xml_element) if image is not None else
                                 dict(status=lc.NOT_CONFIRMED, reason=why, channels=[]))
         except Exception as e:                    # not one name or wavelength of this file can be compared

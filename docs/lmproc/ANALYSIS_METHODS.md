@@ -85,9 +85,9 @@ data use `intensity.float_bins` (256) bins for the histogram and the Otsu thresh
 
 **Saturation.** Saturation value = 2^b − 1, with b the OME `SignificantBits` when it is present and smaller than the
 storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
-fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi` and `.vsi` files, b is the number of bits that the
-file states (`Resolution`, `ComponentBitCount` and `Camera Actual Bit Depth`), because Bio-Formats gives 16 for their 12-bit and
-14-bit values (known issue 100; after 1.3.1). When the image holds a higher value than these bits allow, as some images do that
+fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi`, `.vsi` and `.nd2` files, b is the number of bits that the
+file states (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth` and `uiBpcSignificant`), because Bio-Formats gives 16 for
+12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; after 1.3.1). When the image holds a higher value than these bits allow, as some images do that
 LAS X computed, or when its channels have different bits, the maximum of the storage type is used. The column `saturation_rule` says which rule was used.
 
 **Background.** One rule per detector class (`intensity.background`):
@@ -112,7 +112,7 @@ capture the threshold. Flagged statistics are reported, not hidden.
 **Z and T profiles.** Z-stacks: mean and the `intensity.z_profile_percentile` (99th) percentile of each plane at the
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
 against the OME `Plane DeltaT` of its first plane; bleaching ratio = last mean / first mean, raw and
-background-subtracted.
+background-subtracted. For some `.oir` files these times are too short ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 105).
 
 **Channels that are not intensities.** Channels whose type is listed in `intensity.skip_channel_types`
 (`MeanArrivalTime`: Leica mean arrival time, unit s) are not analysed here; they are listed in `analysis_skipped.csv`
@@ -161,7 +161,8 @@ centre ± width/2; dichroic names match `spectral.cellsens_dichroic_regex`. A ba
 distinct band-pass of the channel's group contains that channel's OME `EmissionWavelength` (after the correction made
 by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `band_confidence = inferred_validated`,
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
-`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`.
+`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is wrong
+([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 93 and 104).
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).

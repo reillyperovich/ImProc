@@ -267,8 +267,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    that order; in a sequential scan they are then mostly one or more channels off. The excitation wavelengths go wrong in
    another way. LmProc reads both again from the setting of the sequence of each channel. The sequence is that which LAS X 4
    writes beside the channel (`SequentialSettingIndex`); where the file writes none, as most files of LAS X 3 and older, the k-th
-   active detector of all sequences is channel k, accepted only when their number is that of the channels and the colour table of every channel is
-   that of its detector. An excitation wavelength is written only when one laser line was on in that sequence, and the link to
+   active detector of all sequences is channel k. This is accepted only when their number is that of the channels and, in a scan of
+   more than one sequence, the colour table of every channel is that of its detector, where the setting names one. An excitation wavelength is written only when one laser line was on in that sequence, and the link to
    another laser (`LightSourceSettings`, with its attenuation) is taken out. Where the file
    does not show which channel is which, for example in an image that LAS X computed, the values of Bio-Formats are left out.
    Each change is listed (`Name(corrected)`, `ExcitationWavelength(corrected)`, `LightSourceSettings(removed)`), `lif_channel_check` in the
@@ -836,7 +836,9 @@ SHA-256 before and after the run is recorded and must be equal.
 
 1. **Source.** Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
-   channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. The vendor
+   channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. For a confocal `.lif` the
+   channel names are those of the setting in the file (section 3.2, step 1; after 1.3.1); where the setting does not confirm those of
+   Bio-Formats, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. After 1.3.1 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
    another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). For a `.lif` or a
@@ -921,7 +923,8 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   make is not found (section 3.2, "What the three readers share"); every other format is recorded as
   `not compared`. The second
   decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
-- `verify` compares a file with what Bio-Formats decodes from the source. When the file was written by a converter
+- `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
+  pixel size of an `.ims` (section 3.8, step 1). When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied

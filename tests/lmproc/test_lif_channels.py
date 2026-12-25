@@ -78,6 +78,15 @@ class TestWhatTheFileSays(unittest.TestCase):
         s = read(lif.sequential(properties=[dict(DetectorName="PMT 1", SequentialSettingIndex=k) for k in (0, 1, 3)]))
         self.assertEqual((s["status"], s["reason"]), (lc.NOT_CONFIRMED, "channel 2 names sequence 3 of 3"))
 
+    def test_a_channel_that_names_a_detector_and_no_sequence(self):
+        """Then the detectors of the sequences are read, unless there is one setting only."""
+        named = [dict(DetectorName=d, DyeName=dye) for d, dye in (("PMT 1", "a"), ("HyD 2", "b"), ("HyD 5", "c"))]
+        s = read(lif.sequential(properties=named))
+        self.assertEqual((s["reading"], [c["sequence"] for c in s["channels"]]), ("detectors", [0, 1, 2]))
+        one = lif.setting({1: ("Leica/DAPI", "Blue"), 2: ("Leica/FITC", "Green")}, {405: 1})
+        s = read(lif.image("one", ("Blue", "Green"), one, properties=named[:2]))
+        self.assertEqual((s["reading"], [c["dye"] for c in s["channels"]]), ("property", ["a", "b"]))
+
     def test_what_does_not_show_which_channel_is_which(self):
         derived = lif.sequential(luts=("Blue", "Green"))                     # a channel was left out
         coloured = lif.sequential(luts=("Blue", "Red", "Green"))             # colours changed, or channels in another order
@@ -113,16 +122,22 @@ class TestWhatTheFileSays(unittest.TestCase):
         def rec(cls, name, attribute, data="0", variant=""):
             return (f'<FilterSettingRecord ClassName="{cls}" ObjectName="{name}" Attribute="{attribute}" Data="{data}" '
                     f'Variant="{variant}" />')
-        records = "".join((rec("CDetectionUnit", "PMT 1", "State", variant="Active"),
-                           rec("CDetectionUnit", "PMT 2", "State", variant="Inactive"),
-                           rec("CDetectionUnit", "PMT 3", "State", variant="Active"),
+        # by name, as LAS AF writes them; the channels follow the number of the detector
+        records = "".join((rec("CDetectionUnit", "HyD 2", "State", "2", variant="Active"),
+                           rec("CDetectionUnit", "PMT 1", "State", "1", variant="Active"),
+                           rec("CDetectionUnit", "PMT 3", "State", "3", variant="Active"),
+                           rec("CDetectionUnit", "PMT 4", "State", "4", variant="Inactive"),
+                           rec("CDetectionUnit", "PMT NDD1", "State", "1000", variant="Active"),    # not the detector 1
+                           rec("CDetectionUnit", "PMT Trans", "State", "100", variant="Active"),
                            rec("CSpectrophotometerUnit", "SP Mirror Channel 1", "Stain", variant="FITC"),
+                           rec("CSpectrophotometerUnit", "SP Mirror Channel 2", "Stain", variant="Cy3"),
                            rec("CSpectrophotometerUnit", "SP Mirror Channel 3", "Stain", variant="None"),
                            rec("CAotf", "AOTF (488)", "Intensity", "488", "20"), rec("CAotf", "AOTF (561)", "Intensity", "561", "0")))
-        xe = element(lif.image("old", ("Green", "Red"), f"<FilterSetting>{records}</FilterSetting>"))
+        xe = element(lif.image("old", ("Green", "Red", "Blue", "Gray", "Gray"), f"<FilterSetting>{records}</FilterSetting>"))
         s = lc.channel_settings(xe)
-        self.assertEqual([(c["detector"], c["dye"], c["lines"]) for c in s["channels"]],
-                         [("PMT 1", "FITC", [(488.0, 20.0)]), ("PMT 3", "", [(488.0, 20.0)])])
+        self.assertEqual([(c["detector"], c["dye"]) for c in s["channels"]],
+                         [("PMT 1", "FITC"), ("HyD 2", "Cy3"), ("PMT 3", ""), ("PMT Trans", ""), ("PMT NDD1", "")])
+        self.assertEqual([c["lines"] for c in s["channels"]], [[(488.0, 20.0)]] * 5)
 
     def test_what_is_put_in_the_place_of_the_values_of_bio_formats(self):
         s = read(lif.sequential())
@@ -137,13 +152,13 @@ class TestWhatTheFileSays(unittest.TestCase):
     def test_the_bits_that_the_file_states(self):
         one = "Image|ChannelDescription|Resolution"
         many = "ChannelDescription #{}|Resolution"
-        for keys, n, bits in (({many.format(k): "12" for k in range(3)}, 3, 12),
-                              ({"ChannelDescription|Resolution": "14"}, 1, 14),
-                              ({many.format(0): "12"}, 3, 12),              # <Image> without attribute: the last one only
-                              ({many.format(k): "12" for k in range(2)}, 3, None),                  # not stated for all
-                              ({many.format(k): b for k, b in enumerate(("12", "16"))}, 2, None),    # they differ
-                              ({"Image #0|ChannelDescription|Resolution": "8", "Image #1|ChannelDescription|Resolution": "12"}, 1, 8),
-                              ({one: "12"}, 1, None), ({}, 1, None)):
+        for keys, n, bits in (({many.format(k): "12" for k in range(3)}, 3, [12]),
+                              ({"ChannelDescription|Resolution": "14"}, 1, [14]),
+                              ({many.format(0): "12"}, 3, [12]),            # <Image> without attribute: the last one only
+                              ({many.format(k): "12" for k in range(2)}, 3, []),                    # not stated for all
+                              ({many.format(k): b for k, b in enumerate(("16", "12"))}, 2, [12, 16]),
+                              ({"Image #0|ChannelDescription|Resolution": "8", "Image #1|ChannelDescription|Resolution": "12"}, 1, [8]),
+                              ({one: "12"}, 1, []), ({}, 1, [])):
             for where in ("global", "series"):
                 self.assertEqual(lc.stated_bits({where: keys}, n), bits, keys)
 
@@ -170,20 +185,22 @@ class TestSaturation(unittest.TestCase):
         for stated in (None, 0, 16, 32):
             self.assertEqual(value(np.uint16, 16, stated, 10), value(np.uint16, 16))
         self.assertEqual(value(np.uint16, 12, 16, 10)[0], 4095)
+        self.assertEqual(value(np.uint16, 16, "why", 10), (65535.0, "dtype uint16 maximum (SignificantBits = 16); why"))
         self.assertIsNone(value(np.float32, 32, 12, 1)[0])
 
-    def test_the_bits_that_a_czi_and_a_vsi_state(self):
+    def test_the_bits_that_other_formats_state(self):
         image, one, many = ("Information|Image|" + x for x in ("ComponentBitCount", "Channel|ComponentBitCount",
                                                                "Channel|ComponentBitCount #{}"))
-        for keys, bits in (({image: "12"}, 12), ({image: "14", one: "14"}, 14), ({image: "8"}, 8),
-                           ({image: "12", many.format(1): "12", many.format(2): "12"}, 12),
-                           ({image: "16", many.format(1): "16", many.format(2): "12"}, None),            # they differ
-                           ({image: ""}, None), ({"HardwareSetting|Camera|ValidBits": "12"}, None), ({}, None)):
+        for keys, bits in (({image: "12"}, [12]), ({image: "14", one: "14"}, [14]), ({image: "8"}, [8]),
+                           ({image: "12", many.format(1): "12", many.format(2): "12"}, [12]),
+                           ({image: "16", many.format(1): "16", many.format(2): "12"}, [12, 16]),
+                           ({image: ""}, []), ({"HardwareSetting|Camera|ValidBits": "12"}, []), ({}, [])):
             self.assertEqual(an.camera_bits({"global": keys, "series": {}}, ".czi"), bits, keys)
         camera = "Camera Actual Bit Depth"
-        for keys, bits in (({camera: "14", "Microscope " + camera: "14"}, 14), ({"Microscope " + camera: "12"}, 12), ({}, None),
-                           ({camera + " #1": "12", camera + " #2": "16"}, None)):
+        for keys, bits in (({camera: "14", "Microscope " + camera: "14"}, [14]), ({"Microscope " + camera: "12"}, [12]), ({}, []),
+                           ({camera + " #1": "12", camera + " #2": "16"}, [12, 16])):
             self.assertEqual(an.camera_bits({"global": {}, "series": keys}, ".vsi"), bits, keys)
+        self.assertEqual(an.camera_bits({"global": {"uiBpcSignificant": "12", "uiBpcInMemory": "16"}}, ".nd2"), [12])
 
     def test_a_czi_analysed_by_an_earlier_version_is_analysed_again_once(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -192,10 +209,12 @@ class TestSaturation(unittest.TestCase):
         row = dict(path=os.path.join(folder, "a.CZI"), out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a", channels="[]")
         record = dict(inputs=dict(channel_names=["one"]))
 
-        def early(value, bits, record=record, **changed):
-            with open(os.path.join(folder, "meta", "a.original_metadata.json"), "w", encoding="utf8") as fh:
-                json.dump({"global": {"Information|Image|ComponentBitCount": bits}, "series": {}}, fh)
-            pd.DataFrame(dict(channel=[0], saturation_value=[value])).to_csv(
+        saved = os.path.join(folder, "meta", "a.original_metadata.json")
+
+        def early(value, bits, record=record, highest=4000, **changed):
+            with open(saved, "w", encoding="utf8") as fh:
+                json.dump({"global": {"Information|Image|ComponentBitCount": bits}, "series": {}} if bits else [], fh)
+            pd.DataFrame(dict(channel=[0], saturation_value=[value], max=[highest])).to_csv(
                 os.path.join(folder, "analysis", "a__intensity_stats.csv"), index=False)
             return an.of_an_earlier_reading({**row, **changed}, {}, record)
         self.assertTrue(early(65535, "12"))
@@ -204,7 +223,26 @@ class TestSaturation(unittest.TestCase):
         self.assertFalse(early(255, "8"))
         self.assertFalse(early(4095, "12"))
         self.assertFalse(early(65535, "12", path=os.path.join(folder, "a.nd2")))
-        self.assertFalse(early(65535, "12", record=dict(inputs=dict(channel_names=["one"], stated_bits=12))))      # as it is now
+        self.assertFalse(early(65535, "12", highest=4096))                  # right: the image holds more than 12 bits
+        self.assertFalse(early(65535, ""))                                  # the saved metadata cannot be read
+        unread = dict(inputs=dict(channel_names=["one"], stated_bits=an.BITS_NOT_KNOWN))
+        self.assertFalse(early(65535, "", record=unread))
+        self.assertTrue(early(65535, "16", record=unread))                  # it can be read again
+        os.remove(saved)
+        self.assertEqual([an.of_an_earlier_reading(row, {}, r) for r in (record, unread)], [False, False])
+        for stated in (12, None):                                           # as it is now
+            self.assertFalse(early(65535, "12", record=dict(inputs=dict(channel_names=["one"], stated_bits=stated))))
+
+    def test_what_the_table_says_when_there_is_not_one_number(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "meta"))
+        row = dict(path="a.czi", out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a")
+        key = "Information|Image|Channel|ComponentBitCount #{}"
+        for bits, found in ((("12", "12"), 12), (("16", "12"), "ComponentBitCount in the .czi differs between the channels (12, 16)"),
+                            ((), None)):
+            with open(os.path.join(folder, "meta", "a.original_metadata.json"), "w", encoding="utf8") as fh:
+                json.dump({"global": {key.format(k): b for k, b in enumerate(bits)}}, fh)
+            self.assertEqual(an.bits_of_the_file(row, 2), found)
 
     def test_the_highest_value(self):
         for dtype, values in ((np.uint16, [3, 9, 4]), (np.int16, [-7, -3, -5]), (np.uint32, [3, 70000]), (np.float32, [0.5, 2])):
@@ -249,6 +287,13 @@ class TestLaserLines(unittest.TestCase):
         self.assertEqual(len(why), 3)
         self.assertIn("does not show in which sequence it was scanned: channel 1 has the colour table 'Red'", why[0])
 
+    def test_no_reason_that_is_not_true_when_the_setting_is_not_read(self):
+        name, xml, pixels = lif.sequential()
+        w = self.windows((name, xml.replace('Name="HardwareSetting"', 'Name="HardwareSettingList"'), pixels))
+        self.assertEqual([m["reason"] for m in w["missing"] if m["field"] == "hardware_setting"],
+                         ["no HardwareSetting attachment; the HardwareSettingList of older files is not read for this table"])
+        self.assertFalse([m for m in w["missing"] if m["field"] == "excitation"], w["missing"])
+
 
 class TestTheNoteOfTheRun(unittest.TestCase):
     def test_it_says_replaced_only_of_what_was_replaced(self):
@@ -259,7 +304,7 @@ class TestTheNoteOfTheRun(unittest.TestCase):
         self.assertIn("were replaced by those that the file states for each channel; see", note(Name="none -> Leica/DAPI"))
         self.assertIn("were left out, because the file states no dye or more than one laser line", note(ExcitationWavelength="555.0 -> none nm"))
         self.assertIn("for each channel, or left out where", note(Name="a -> b", ExcitationWavelength="555.0 -> none nm"))
-        self.assertIn("were left out, because the file does not show which channel they belong to (why)", note("why", Name="a -> none"))
+        self.assertIn("were left out, because the setting in the file does not confirm them (why)", note("why", Name="a -> none"))
 
 
 class WithBioFormats(unittest.TestCase):
@@ -369,6 +414,57 @@ class WithBioFormats(unittest.TestCase):
             pixels = src.meta.getRoot().getImage(0).getPixels()
             self.assertEqual([pixels.getChannel(c).getLightSourceSettings() is None for c in (0, 1)], [True, False])
 
+    def test_a_name_with_letters_that_bio_formats_does_not_know(self):
+        """It gives them as other characters. The image is found all the same, and the right one of two."""
+        from lmproc.bf import Source, jstr
+        path = os.path.join(self.src, "letters.lif")
+        other = lif.image("\u03b2 2", ("Blue", "Green"), lif.setting({1: ("Leica/DAPI", "Blue"), 2: ("Leica/FITC", "Green")}, {405: 1}))
+        lif.write_lif(path, [lif.sequential("\u03b2 1 \u2019x\u2019 \u03a9"), other, lif.sequential("caf\u00e9 \u00b5m")])
+        with Source(path) as src:
+            self.assertEqual({k: v["status"] for k, v in src.lif_channels.items()}, dict.fromkeys(range(3), lc.READ))
+            names = [[jstr(src.meta.getChannelName(s, c)) for c in range(int(src.meta.getChannelCount(s)))] for s in range(3)]
+        self.assertEqual(names, [DYES, ["Leica/DAPI", "Leica/FITC"], DYES])
+
+    def test_lmproc_verify_says_which_names_it_did_not_compare(self):
+        from lmproc import verify_cli
+        self.run_steps("catalog", "convert")
+        out = os.path.join(os.path.dirname(self.out), "checked")
+        for series, name, said in ((3, "colours", True), (0, "scan", False)):
+            with mock.patch("builtins.print") as shown:
+                code = verify_cli.main(["--source", os.path.join(self.src, "a.lif"), "--series", str(series),
+                                        "--ome-tiff", self.files(".ome.tif")[name], "--out", out])
+            lines = [str(c.args[0]) for c in shown.call_args_list]
+            self.assertEqual(code, 0, lines)
+            self.assertEqual([x for x in lines if "channel names" in x], [
+                "  channel names: channels [0, 1, 2] not compared: the setting in the source does not confirm the names that "
+                "Bio-Formats gives (channel 1 has the colour table 'Red', its detector 'Green')"] if said else [])
+
+    def test_saved_metadata_that_is_gone_or_damaged(self):
+        """The bits are read from it. Without it `analyse` says that they are not known, and reads them when it is back."""
+        self.run_steps("catalog", "convert", "render", "analyse", "report")
+        saved = self.files(".original_metadata.json")["twelve"]
+        with open(saved, "rb") as fh:
+            whole = fh.read()
+        for damage in (lambda: os.remove(saved), lambda: self.put(saved, whole[:500])):
+            damage()
+            logs = self.run_steps("analyse", match_base="twelve", force=True)
+            said = [x for x in logs if "the bits that the source file states are not known" in x]
+            self.assertEqual(len(said), 1, logs)
+            t = self.table("twelve", "intensity_stats")
+            self.assertTrue(t.saturation_rule.str.contains(an.BITS_NOT_KNOWN).all())
+            self.assertFalse([x for x in self.run_steps("analyse") if "WARNING" in x or "analysed again" in x])
+            self.put(saved, whole)
+            self.assertEqual(self.statuses()["twelve"], an.STATUS_OF_AN_EARLIER_READING)
+            said = [x for x in self.run_steps("analyse") if "analysed again" in x]
+            self.assertEqual([("could not be read then" in x) for x in said], [True], said)
+            self.assertEqual(set(self.table("twelve", "intensity_stats").saturation_value), {4095})
+            self.assertEqual(set(self.statuses().values()), {"ok"})
+
+    @staticmethod
+    def put(path, content):
+        with open(path, "wb") as fh:
+            fh.write(content)
+
     def test_a_whole_run_and_an_archive_of_an_earlier_version(self):
         logs = self.run_steps("catalog", "convert", "render", "analyse", "report")
         # the OME-TIFF
@@ -385,7 +481,7 @@ class WithBioFormats(unittest.TestCase):
         said = {k: [x for x in logs if x.startswith("note ") and re.search(rf"{k}: channel names", x)] for k in rec}
         self.assertEqual({k: len(v) for k, v in said.items()}, dict(scan=1, twelve=1, sum=1, colours=1, one=0), logs)
         self.assertIn("replaced by those that the file states", said["scan"][0])
-        self.assertIn("left out, because the file does not show which channel they belong to (channel 1 has", said["colours"][0])
+        self.assertIn("left out, because the setting in the file does not confirm them (channel 1 has", said["colours"][0])
         self.assertFalse([x for x in logs if "known issue 101" in x])
         compared, early = "were taken from the stored setting of each channel", "version 1.3.1 or earlier"
         self.assertIn(compared, self.methods())

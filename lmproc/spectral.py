@@ -153,7 +153,9 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                                                     for w in main.findall("FilterWheel/Wheel")])
         out, missing, lasers_all = [], [], {}
         if main is None:
-            missing.append(dict(channel="", field="hardware_setting", reason="no HardwareSetting attachment"))
+            older = xe.find("./Data/Image/Attachment[@Name='HardwareSettingList']") is not None        # LAS AF (KNOWN_ISSUES 103)
+            missing.append(dict(channel="", field="hardware_setting", reason="no HardwareSetting attachment" + (
+                "; the HardwareSettingList of older files is not read for this table" if older else "")))
         if len(props) != len(chans):
             missing.append(dict(channel="", field="channel_alignment",
                                 reason=f"{len(props)} LIF ChannelDescriptions vs {len(chans)} converted channels"))
@@ -215,7 +217,7 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
             if s is None:
                 missing.append(dict(channel=k, field="excitation",
                                     reason=f"the file does not show in which sequence it was scanned: {order['reason']}"))
-            elif not lz and ch.get("role") != "TL":
+            elif not lz and defn is not None and ch.get("role") != "TL":
                 missing.append(dict(channel=k, field="excitation",
                                     reason=f"no laser line with IntensityDev > {thr} % in sequence {s}"))
             out.append(rec)

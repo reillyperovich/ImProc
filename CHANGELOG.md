@@ -54,7 +54,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **LmProc: saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted** (known issue 100; UPGRADING, entry
   70). Bio-Formats gives 16 bits, not the number that the file states, so the saturation value was 65535 and the saturated
   fraction 0. `analyse` reads the bits from the original metadata that `convert` saves; when the image holds a higher value,
-  they are not used. `lmproc.qc intensity-metrics` uses the saturation value of the table.
+  they are not used. When these metadata are gone or damaged, a `WARNING` says that the bits are not known.
+  `lmproc.qc intensity-metrics` uses the saturation value of the table.
 - **LmProc: dye names and excitation wavelengths in the OME-TIFF of a confocal `.lif` are those of the channel** (known issue 101;
   UPGRADING, entry 70). Bio-Formats gives them to other channels in many sequential scans. The new module
   `lmproc/lif_channels.py` reads the setting of each channel from the file. It was compared with the headers of 95 public files:
@@ -66,7 +67,9 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
   have the status `ANALYSIS_OF_AN_EARLIER_READING`.
 - **Found and not changed:** the saved vendor metadata lack entries of lists, such as detector gains and laser lines (known issue
-  103).
+  103). Bio-Formats 8.0.0 gives wrong times for some files, without a message: exposure times of a camera `.czi` are 1000 times too long
+  (known issue 104) and can be those of another track (93), and the times of an `.oir` time series are too short when an
+  interval was set (105). A `.vsi` gets no times (106). Each entry says where the right ones are.
 - **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
   issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
   the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.

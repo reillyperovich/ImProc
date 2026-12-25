@@ -7,7 +7,8 @@ For every series with action == 'convert' in catalog_series.csv:
 
  1. METADATA. The OME-XML that Bio-Formats builds from the vendor file
     (with original-metadata population ON) is reduced to this one Image.
-    Every vendor key/value is kept as an OME OriginalMetadata annotation.
+    Every vendor key/value that Bio-Formats returns is kept as an OME OriginalMetadata
+    annotation.
     OME fields Bio-Formats left EMPTY are filled from vendor keys that the
     catalogue parsed (channel names, display colour, pixel size, acquisition
     date, a meaningful Image name). Non-empty fields are never overwritten,
@@ -1334,7 +1335,7 @@ def lif_channel_note(rep: dict) -> str:
         return ""
     reason, out = rep[LIF_CHECK]["reason"], sum(v.startswith("none") for v in now)
     if reason:
-        said = f"left out, because the file does not show which channel they belong to ({reason})"
+        said = f"left out, because the setting in the file does not confirm them ({reason})"
     elif out == len(now):
         said = "left out, because the file states no dye or more than one laser line for the channel"
     else:

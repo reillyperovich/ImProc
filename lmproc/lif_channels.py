@@ -99,18 +99,18 @@ def _from_records(hardware) -> list:
     def value(cls, attribute):
         return [(r.get("ObjectName") or "", r.get("Data"), r.get("Variant") or "") for r in records
                 if r.get("ClassName") == cls and r.get("Attribute") == attribute]
-    active = [name for name, _, state in value("CDetectionUnit", "State") if state == "Active"]
-    stains = {re.sub(r"\D+", "", name): stain for name, _, stain in value("CSpectrophotometerUnit", "Stain")}
+    # Data = the number of the detector: 1 to 5 inside the scan head, as "SP Mirror Channel 1" to "5"; 100 for transmitted
+    # light; from 1000 non-descanned ones, from 1200 APDs. These have no mirror, so no dye ("PMT NDD1" is not "PMT 1"). The
+    # records are in the order of the names (HyD 2 before PMT 1), the channels in that of the DetectorList of newer images
+    active = [(name, _number(unit) or 0) for name, unit, state in value("CDetectionUnit", "State") if state == "Active"]
+    active.sort(key=lambda d: (1000 <= d[1] < 1200, d[1]))
+    stains = {_number(re.sub(r"\D+", "", name)): stain for name, _, stain in value("CSpectrophotometerUnit", "Stain")}
     lines = {}
     for name, nm, pct in value("CAotf", "Intensity"):      # "AOBS" is the beam splitter, "...Low" the second level
         nm, pct = _number(nm), _number(pct)
         if "AOTF" in name.upper() and not name.endswith("Low") and nm and nm > 300 and pct and pct > 0:
             lines[nm] = max(pct, lines.get(nm, 0.0))
-    out = []
-    for name in active:
-        out.append(dict(sequence=0, detector=name, dye=_dye(stains.get(re.sub(r"\D+", "", name) or None)),
-                        lines=sorted(lines.items())))
-    return out
+    return [dict(sequence=0, detector=name, dye=_dye(stains.get(unit)), lines=sorted(lines.items())) for name, unit in active]
 
 
 def channel_settings(xe) -> dict:
@@ -136,7 +136,7 @@ def channel_settings(xe) -> dict:
         return dict(out, status=READ, reading="detectors", n_sequences=1, channels=old[0])
     sequences = settings[0]
     out["n_sequences"] = len(sequences)
-    if props and all(p.get("DetectorName") for p in props):
+    if props and all(p.get("DetectorName") and (len(sequences) == 1 or p.get("SequentialSettingIndex")) for p in props):
         found = []
         for k, p in enumerate(props):
             s = _number(p.get("SequentialSettingIndex") or 0)
@@ -169,10 +169,10 @@ def corrected(setting: dict, names: list, excitation: list) -> tuple:
     return (dyes if any(names) else names), (single if any(excitation) else list(excitation))
 
 
-def stated_bits(metadata: dict, n_channels: int):
+def stated_bits(metadata: dict, n_channels: int) -> list:
     """The bits per value that a .lif states for its channels ("Resolution" of ChannelDescription), from the original
-    metadata that `convert` saves (<base>.original_metadata.json): one number, or None when it is not stated for each of
-    the n_channels, or when they differ. Bio-Formats does not read it: it gives 12-bit values as 16 bits (KNOWN_ISSUES
+    metadata that `convert` saves (<base>.original_metadata.json): the different numbers, [] when it is not stated for each
+    of the n_channels. Bio-Formats does not read it: it gives 12-bit values as 16 bits (KNOWN_ISSUES
     100). When <Image> has no attribute, Bio-Formats gives every channel the number 0 and keeps the last one only
     (KNOWN_ISSUES 103): one value with that number then stands for all channels. In 95 public files the channels of
     an image never differed."""
@@ -185,4 +185,4 @@ def stated_bits(metadata: dict, n_channels: int):
     bits = found[min(found)] if found else {}         # the image itself; a higher number is an image inside it
     if list(bits) == [0]:
         bits = dict.fromkeys(range(n_channels), bits[0])
-    return next(iter(bits.values())) if sorted(bits) == list(range(n_channels)) and len(set(bits.values())) == 1 else None
+    return sorted(set(bits.values())) if sorted(bits) == list(range(n_channels)) else []
