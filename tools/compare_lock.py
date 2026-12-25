@@ -16,8 +16,9 @@ Inputs
     kind with one address for each package and the packages of pip in the line 'python -m pip install --no-deps ...' (Linux).
     A listing as `micromamba list` or `conda list` writes it.
 Output
-    One line per difference: the package, what the lock file has, what the environment has. With --notice, the same as one
-    annotation of GitHub Actions, which the page of the pull request shows.
+    One line per difference: the package, what the lock file has, what the environment has. With --notice, after that, the same
+    as one annotation of GitHub Actions, which the page of the pull request shows. GitHub cuts the text of an annotation after
+    4096 characters (about 60 differences); the log of the job has the whole list.
 Exit codes: 0 also when something differs (a newer dependency is no fault); 2 a file that cannot be read as what it should be.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -91,9 +92,9 @@ def main(argv: list | None = None) -> int:
         read.append(packages)
     rows = differences(*read, a.ignore)
     text = f"{len(read[1])} packages, {len(rows)} other than in {Path(a.lock).name}" + "".join("\n" + r for r in rows)
-    if a.notice:                                                     # a line break in an annotation is written as %0A
-        text = f"::notice title={a.notice}::" + text.replace("%", "%25").replace("\n", "%0A")
     print(text)
+    if a.notice:                                                     # a line break in an annotation is written as %0A
+        print(f"::notice title={a.notice}::" + text.replace("%", "%25").replace("\n", "%0A"))
     return 0
 
 

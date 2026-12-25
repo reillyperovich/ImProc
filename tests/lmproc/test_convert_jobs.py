@@ -90,8 +90,9 @@ def _trace(event) -> None:
 
 
 class Src(core.FakeVendorSource):
-    """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, UNTIL waits there until another
-    process has opened OTHER_FILE (60 s at most, so it does not depend on the speed of the computer), BAD fails to open it,
+    """lmproc.bf.Source stand-in. Orders by file name: UNTIL waits before the file is opened until another process
+    has opened OTHER_FILE (60 s at most, so it does not depend on the speed of the computer), SLOW waits there for 1.5 s, after
+    UNTIL when a file has both, BAD fails to open it,
     END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
     file is closed, when the worker waits for its next file. FAIL gives an error for the first series. STOP is Ctrl+C when
     the second series is read, STOP_AT_OPEN when the file is opened: Java ends first, and every call of it fails. TERM is a
@@ -104,13 +105,13 @@ class Src(core.FakeVendorSource):
 
     def __enter__(self):
         _trace(f"open {os.path.basename(self.path)}")
-        if _ordered(SLOW, self.path):
-            time.sleep(1.5)
         if _ordered(UNTIL, self.path):
             limit = time.monotonic() + 60
             opened = f"open {os.environ[OTHER_FILE]}\n"
             while opened not in Path(os.environ[TRACE]).read_text(encoding="utf8") and time.monotonic() < limit:
                 time.sleep(0.05)
+        if _ordered(SLOW, self.path):
+            time.sleep(1.5)
         if _ordered(BAD, self.path):
             raise OSError("this file cannot be opened")
         if _java_ended or _ordered(STOP_AT_OPEN, self.path):
@@ -461,6 +462,7 @@ class TestParentBeforeProjection(JobsCase):
 
     def test_projection_file_starts_after_its_parent_file_is_finished(self):
         os.environ[UNTIL], os.environ[OTHER_FILE] = "parent.vsi", "other.vsi"
+        os.environ[SLOW] = "parent.vsi"                # time in which a projection that does not wait is opened, and seen
         trace = os.path.join(self.tmp, "trace.txt")
         os.environ[TRACE] = trace
 

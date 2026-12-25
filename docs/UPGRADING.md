@@ -79,9 +79,9 @@ install `bftools` into an environment of its own.
   several pieces Bio-Formats reads the first piece and gives zeros for the rest, without an error. The environment has the package
   `hdf5plugin`, so h5py, the second decoder, reads these files too, and `convert` refuses a wrong image. Without a second decoder
   that compared it, a file with LZ4 is refused as well.
-- **Planes of zeros.** From 8.1.0 to 9.0.0 the Imaris reader of Bio-Formats keeps a part of the file in memory, and for a file that
-  is stored in blocks of one plane it returns zeros for every plane, without an error (known issue 90). `convert` switches that
-  memory off, so the reader takes each plane from the file as 8.0.0 did, and it does not accept planes of zeros on the word of
+- **Planes of zeros.** From 8.1.0 to 9.0.0 the Imaris reader of Bio-Formats keeps a part of the file in memory, and for an image of
+  more than one Z plane that is stored in blocks of one plane it returns zeros, without an error (known issue 90). `convert`
+  switches that memory off, so the reader takes each plane from the file as 8.0.0 did, and it does not accept planes of zeros on the word of
   Bio-Formats: a series with such a plane, and without a second decoder that compared it, fails its verification.
 - The smaller resolution levels that Bio-Formats lists as series of their own are compared with h5py as well. They were `not
   compared`.
@@ -91,7 +91,8 @@ install `bftools` into an environment of its own.
   such a file.
 
 **What you see.**
-- `ok` for files that were `unreadable` before. Of 24 public `.ims` files, 18 could be converted before and 23 can now.
+- `ok` for files that were `unreadable` before. Of 24 public `.ims` files, the full image of 18 was converted before, and that of 23 is
+  now. In one of these the two smaller resolution levels are refused for their pixel size (known issue 64), as before.
 - In `verification.second_decoder` of `meta/<base>.conversion.json`: `bioformats_imaris_cache` (`switched off by ImProc`),
   `ims_resolution_level`, and for a series that fails for its planes of zeros `zero_planes_not_confirmed` with the reason. Such a
   series has the status `FAILED_VERIFICATION`, its file is in `tif/_failed/`, and the exit code is 1.
@@ -119,7 +120,7 @@ both releases can still be wrong in both: this was a comparison, not a proof. Wh
 | `.czi` | Lasers with their power, and for some the model, in 14 files; they were missing. | 9.0.0 |
 | `.czi` | In one file two filter sets no longer name their dichroic mirror, although the file does, and the identifier of a mirror is `Dichroic:Dichroic:1`. | 8.0.0; a small loss of 9.0.0 |
 | `.oir` | The time of each plane of one time series: 20, 40 and 60 s, where it was 10, 20 and 30 s. | 9.0.0: the frames of the file were recorded 20 s apart |
-| `.vsi` | The time of each plane, in all six files; it was missing. | 9.0.0 |
+| `.vsi` | The time of each plane of the main image, in all six files; it was missing (the small overview image has none). | 9.0.0 |
 | `.ims` | Five files can be read that could not (entry 60). | 9.0.0 |
 | `.vsi` | Other names in the original metadata: the time stamps are `Timestamp Value #N` and `Timestamp Units #N`. They stood among `Value #N` and `Units #N`, whose numbers have moved, so the same name can hold another setting. | 9.0.0 |
 | `.nd2`, `.oir` | More entries in the original metadata, and for `.oir` other names of numbered ones (`#01`, where it was `#1`). | |

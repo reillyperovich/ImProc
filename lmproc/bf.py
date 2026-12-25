@@ -37,8 +37,8 @@ VERSION
 THE CACHE OF THE IMARIS READER IS SWITCHED OFF (KNOWN_ISSUES 90)
     From 8.1.0 on, the .ims reader of Bio-Formats keeps the last block of
     planes of a Z stack in memory. In every release from 8.1.0 to 9.0.0 that
-    cache gives planes of zeros, without an error, when the file is stored in
-    blocks one plane deep. `Source` sets the size limit of the cache to 0
+    cache gives planes of zeros, without an error, when an image of more than
+    one Z plane is stored in blocks one plane deep. `Source` sets the size limit of the cache to 0
     (`imaris_cache_off()`), so that every plane is read from the file as in
     8.0.0, and records that it did.
 
@@ -527,7 +527,7 @@ def imaris_cache_off(reader) -> str:
     IMARIS_CACHE_NONE (another reader, or a release before 8.1.0) or IMARIS_CACHE_NOT_OFF with the reason.
 
     From 8.1.0 on (pull request 4249 of ome/bioformats) the reader keeps the last block of planes of a Z stack in the field
-    `buffer` when that block is smaller than the field `maxBufferSize` (1 GiB). For a file stored in blocks that are one plane
+    `buffer` when that block is smaller than the field `maxBufferSize` (1 GiB). For a Z stack stored in blocks that are one plane
     deep the library returns two-dimensional arrays, which the code that copies a plane out of the cache does not know: it
     returns zeros, without an error (8.1.0 to 9.0.0; KNOWN_ISSUES 90). With a limit of 0 no block is smaller, and the reader
     takes the way without the cache, which is the code of 8.0.0. Both fields are private and there is no setting for it, so

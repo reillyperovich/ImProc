@@ -49,11 +49,13 @@ class CompareLock(unittest.TestCase):
 
     def test_what_differs(self):
         changed = LISTING.replace("3.12.16     h1_0_cpython", "3.12.17     h2_0_cpython") + "  coverage  7.18.0  pypi_0  pypi\n  zlib  1.3  h5  conda-forge\n"
-        code, text = self.call(BY_NAME, changed, "--ignore", "coverage")
+        code, text = plain = self.call(BY_NAME, changed, "--ignore", "coverage")
         self.assertEqual((code, text.splitlines()[1:]), (0, ["python: 3.12.16 h1_0_cpython -> 3.12.17 h2_0_cpython", "zlib: absent -> 1.3 h5"]))
         _, text = self.call(BY_NAME, changed, "--ignore", "coverage", "--notice", "a title")
-        self.assertEqual(text.count("\n"), 1)
-        self.assertTrue(text.startswith("::notice title=a title::5 packages, 2 other than in environment-x.lock.txt%0Apython: "), text)
+        self.assertTrue(text.startswith(plain[1]), text)                       # the whole list first, for the log of the job
+        notice = text[len(plain[1]):]
+        self.assertEqual(notice.count("\n"), 1)
+        self.assertTrue(notice.startswith("::notice title=a title::5 packages, 2 other than in environment-x.lock.txt%0Apython: "), text)
 
     def test_a_file_without_packages(self):
         self.assertEqual(self.call("# nothing\n", LISTING)[0], 2)

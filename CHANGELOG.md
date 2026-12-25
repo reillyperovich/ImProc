@@ -43,8 +43,8 @@ to 62.
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later, which a pip installation on Python 3.12 brings
   (a function had moved; it ended with an `ImportError`). Results are the same as with 0.7, which the environment file keeps.
-- **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` that is stored in blocks of one plane** (known issue 90). ImProc
-  switches the cause off, a cache of its Imaris reader, before it reads a plane.
+- **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
+  one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
 
 ## Unreleased
 

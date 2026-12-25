@@ -449,11 +449,12 @@ given.
 - **27, in part.** LmProc, Imaris `.ims`: files that are compressed with LZ4 are read (but see 91) and compared with h5py, and so are two files
   that were `unreadable` for another reason (entry 60). What stays open is under 27 and 91 above.
 - **90.** LmProc `convert`, Imaris `.ims`, in no release of ImProc: **Bio-Formats 8.1.0 to 9.0.0 returns zeros, without an error,
-  for an image that is stored in HDF5 blocks of one plane.** Its Imaris reader keeps the last blocks of a stack in memory, and the
-  code that takes a plane out of that memory does not know the shape in which the HDF5 library returns such blocks. Seen in one
+  for an image of more than one Z plane that is stored in HDF5 blocks of one plane.** Its Imaris reader keeps the last blocks of a
+  stack in memory, and the code that takes a plane out of that memory does not know the shape in which the HDF5 library returns such blocks. Seen in one
   public file, in which all 33 planes were zeros. ImProc switches that memory off before it reads a plane, and the 33 planes are
-  those of Bio-Formats 8.0.0 and of h5py. Should that fail in another release, or the zeros have another cause, the series is not
-  accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60). Any other program that reads `.ims`
+  those of Bio-Formats 8.0.0 and of h5py. In a second public file, the one of 27 that no release can read whole, the same memory
+  gave 5 planes of zeros in the place of an error; switched off, they end with the error. Should that fail
+  in another release, or the zeros have another cause, the series is not accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60). Any other program that reads `.ims`
   files with these releases of Bio-Formats can be concerned.
 
 ## Fixed for the next version
