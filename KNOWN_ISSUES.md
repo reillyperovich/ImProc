@@ -123,7 +123,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds are understood:
   - Datasets compressed with LZ4 (HDF5 filter 32004): `catalog` lists the file as `unreadable`, with
     `RuntimeException('Unknown filter type=32004')` or `IOException('... Invalid argument')`, and the run ends with exit
-    code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`).
+    code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`), but do not use a newer release with this
+    version of ImProc for that: from 8.1.0 to 9.0.0 it can give planes of zeros for an `.ims`, without an error. With
+    any release other than 8.0.0, an `.ims` series that the second decoder did not compare is `FAILED_VERIFICATION`, with exit code 1
+    (UPGRADING, entry 73). `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails

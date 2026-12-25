@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 72). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 73). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -47,6 +47,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
 | 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 | 72 | LmProc `analyse`, `lmproc.qc flim-flags` | [Lifetimes: one of two solutions with the same curve, and the decay of the whole image](#72-lifetimes-one-of-two-solutions-with-the-same-curve-and-the-decay-of-the-whole-image) | 0 → 1 with `--combine` alone or `qa_full_run` for FLIM images of a `.lif` until `analyse` has run once | | other lifetimes for some FLIM images; those of 1.3.1 or earlier are fitted again once |
+| 73 | LmProc `convert`, `verify` | [An `.ims` that was not compared is refused with another release of Bio-Formats](#73-an-ims-that-was-not-compared-is-refused-with-another-release-of-bio-formats) | only with another Bio-Formats than 8.0.0: 0 → 1 for such a file, 0 → 2 with `python -m lmproc verify` | | `FAILED_VERIFICATION` where it was `ok` without a second reading |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -770,6 +771,24 @@ that do not come from these fits are as before. `<base>__flim_phasor.csv` comes 
 **What to do.** Run `--steps analyse` once, then `lmproc.qc flim-flags all` and what you made from its tables. Compare lifetimes that you reported
 before with the new ones. Where `other_solution` is not empty, the choice between the two rests on the assumption that the IRF is faster than
 the sample; only a measured IRF can confirm it.
+
+### 73. An `.ims` that was not compared is refused with another release of Bio-Formats
+
+**What changed.** ImProc installs Bio-Formats 8.0.0 and is tested with it. You can give it another jar (`LMPROC_BF_JAR`, or another version of
+`bftools` in the environment). From 8.1.0 to 9.0.0 Bio-Formats can give planes of zeros for an Imaris `.ims`, without an error (known issue
+27). The second decoder (entry 41) finds them, but it does not read every series. With any release other than 8.0.0, an `.ims`
+series that it did not compare is not accepted now. With 8.0.0 nothing changes.
+
+**What you see,** only with another release:
+- `FAILED_VERIFICATION` and exit code 1 for such a series, in `tif/_failed/`, with the reason in the column `second_decoder_reason`:
+  `not compared (...), and Bio-Formats 9.0.0 is not the release that this version of ImProc is tested with (8.0.0) ...`. This is
+  so for files packed with LZ4, for the smaller resolution levels that Bio-Formats lists as series of their own, and without h5py.
+  Of 45 series in 24 public `.ims` that 9.0.0 reads well, 26 are refused for this reason.
+- `python -m lmproc verify` refuses such a source with exit code 2, because it would compare the file with planes that can be zeros.
+
+**What to do.** Use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
+hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
+accepted, each with a `WARNING`: then look at every image.
 
 # From 1.3.0 to 1.3.1
 

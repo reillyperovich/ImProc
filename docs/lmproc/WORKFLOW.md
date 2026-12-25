@@ -338,7 +338,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
    `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
-   the second decode switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log`
+   the second decode switched off, or no pairing) is "not compared" and passes when every other check passes, except a series of
+   an `.ims` that another release of Bio-Formats than 8.0.0 read: it fails, unless the second decode is switched off; `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
    Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
@@ -623,7 +624,8 @@ which is written in Java, and inflates with `java.util.zip` (read in the bytecod
 two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
 the datasets and cuts the image out of the chunks. On 17 public `.ims` files 3,599 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin for them, which is optional and not pinned, because Bio-Formats
-8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27).
+8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27). With another release of
+Bio-Formats, a series of an `.ims` that was not compared fails ([UPGRADING.md](../UPGRADING.md), entry 73).
 
 What follows from this:
 

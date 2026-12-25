@@ -419,7 +419,8 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
+                     ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
+                     verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 
 
@@ -957,6 +958,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
             occurrence, n_named = lif_series_occurrence(src, s)
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named)
+        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".ims":
+            second = ims_without_second_reader(second, versions.get("bioformats"), second_on)
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"

@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 72. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 73. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -21,6 +21,9 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   is opened without a lock, and only for reading. An image of another size than the file states fails its verification,
   and planes that a stopped acquisition never recorded are counted and named; a chunk layer that is larger than 256 MiB is
   read in bands.
+- **With another release of Bio-Formats than 8.0.0, `convert` refuses an `.ims` series that the second decoder did not compare**, and so
+  does `python -m lmproc verify` (known issue 27; UPGRADING, entry 73). From 8.1.0 to 9.0.0 Bio-Formats can give planes of zeros for an
+  `.ims`, without an error. Nothing changes with 8.0.0, which the environment files install.
 - **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
   of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). 7 public files are complete by this check, and
   every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
