@@ -164,10 +164,12 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
     the image;
   - **the image of another file, because of its name**. When the name of a `.czi` ends with something in brackets, as
     `Exp (control).czi`, and `Exp.czi` is in the same folder, Bio-Formats opens `Exp.czi` instead: the output with the name
-    `Exp (control)` holds the pixels and the metadata of `Exp`. This concerns ordinary file names, and was tried with files made for
-    the test. Also, `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the parts of one
+    `Exp (control)` holds the pixels and the metadata of `Exp`. This concerns ordinary file names (public: 8 images of one
+    deposit, `<name> (high resolution).czi` beside `<name>.czi`; the output of each was the image of the other file). Also,
+    `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the parts of one
     image. That is right for a recording that ZEN divided (public: four tiles in four files), does no harm for the second
-    download of the same file, and gives mixed pixels, or those of the other file, when they are different recordings;
+    download of the same file, and gives mixed pixels, or those of the other file, when they are different recordings
+    (public: 3 pairs, both outputs of each pair were mixed);
   - wrong or black channels in a file with channels of different data types;
   - an empty image for a scene that the file does not hold, when the numbers of its scenes have a gap;
   - for the **raw data of an ApoTome** (compression number 121; public), the first of the raw images of each plane and nothing

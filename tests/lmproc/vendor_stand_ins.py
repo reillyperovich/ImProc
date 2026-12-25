@@ -68,8 +68,8 @@ class CziSegment:
 
 
 class _Kind(int):
-    dtype = property(lambda self: np.dtype({0: "u1", 1: "u2", 2: "f4", 3: "u1", 4: "u2"}[int(self)]))
-    samples = property(lambda self: 3 if int(self) in (3, 4) else 1)
+    dtype = property(lambda self: np.dtype({0: "u1", 1: "u2", 2: "f4", 3: "u1", 4: "u2", 9: "u1"}[int(self)]))
+    samples = property(lambda self: {3: 3, 4: 3, 9: 4}.get(int(self), 1))
 
 
 class _Entry:

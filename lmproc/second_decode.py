@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import filecmp
 import functools
 import hashlib
 import importlib
@@ -1510,9 +1511,9 @@ def _one_recording(a: dict, b: dict):
     they do not say it. ZEN gives the parts of a mosaic the same metadata, or the same identifier and numbers of their own."""
     if a["part"] != b["part"] and a["recording"] == b["recording"] and a["recording"].strip("0-"):
         return True
-    if any(a["sizes"][k] != b["sizes"][k] for k in a["sizes"].keys() & b["sizes"].keys()):
-        return False
-    return next((a["times"][k] == b["times"][k] for k in CZI_TIMES if k in a["times"] and k in b["times"]), None)
+    one = next((a["times"][k] == b["times"][k] for k in CZI_TIMES if k in a["times"] and k in b["times"]), None)
+    sizes = {k for k in a["sizes"].keys() & b["sizes"].keys() if not one or k in "XY"}      # with one time, each part may count its own tiles
+    return False if any(a["sizes"][k] != b["sizes"][k] for k in sizes) else one
 
 
 @functools.lru_cache(maxsize=1)
@@ -1546,7 +1547,8 @@ def _czi_together(files: tuple) -> tuple:
         across = np.minimum(places[:, 0] + places[:, 2], x + w) - np.maximum(places[:, 0], x)
         down = np.minimum(places[:, 1] + places[:, 3], y + h) - np.maximum(places[:, 1], y)
         return 2 * across.clip(0) * down.clip(0) > np.minimum(places[:, 2] * places[:, 3], w * h)
-    copies, before = set(), {}                                     # before: {(scene, plane): the blocks of the files before this one}
+    # {(scene, plane): the blocks of the files before this one}, and the same with the number of the tile
+    copies, before, numbered = set(), {}, {}
     try:
         for _, group in itertools.groupby(blocks, key=lambda b: b.file):
             group = [b for b in group if b.whole or not b.level]
@@ -1562,7 +1564,7 @@ def _czi_together(files: tuple) -> tuple:
                     rivals = [others[i] for i in np.flatnonzero(over)]
                     # two tiles with numbers of their own in files of one recording are two tiles, wherever they are
                     rivals = [a for a in rivals if not (known[a.file, b.file] and a.tile != b.tile and min(a.tile, b.tile) >= 0)]
-                    rivals += [a for a in others if a.tile == b.tile >= 0 and not known[a.file, b.file] and a not in rivals]
+                    rivals += [a for a in numbered.get((b.scene(), key, b.tile), ()) if not known[a.file, b.file] and a not in rivals]
                     if any(a.place() == b.place() and pixels(a) == pixels(b) for a in rivals):
                         copies.add((b.file, b.at))
                         break
@@ -1571,6 +1573,8 @@ def _czi_together(files: tuple) -> tuple:
             for b in group:
                 for key, _ in b.planes():
                     before.setdefault((b.scene(), key), []).append(b)
+                    if b.tile >= 0:
+                        numbered.setdefault((b.scene(), key, b.tile), []).append(b)
     finally:
         for czi in czis.values():
             czi.close()
@@ -1580,6 +1584,7 @@ def _czi_together(files: tuple) -> tuple:
 class CziReader(SecondReader):
     library, loggers, must_have = "czifile", ("imagecodecs",), "CziSegment"
     needs = "pip install czifile (version 2026.12.12 was tested; it needs Python 3.12 or later)"
+    alpha = "czifile replaces the fourth sample (alpha) of the pixels"
 
     def open(self, used_files=(), n_series=None, thumbnails=(), pyramid=None):
         import czifile
@@ -1604,7 +1609,7 @@ class CziReader(SecondReader):
             if stale:
                 why.warnings.append(f"look at the image: the file holds {stale:,} block(s) that its directory does not list any more (replaced or "
                                     "deleted), and Bio-Formats uses them")
-            if self.mixed and n != 4:                              # not the image of this file: it does not even have its planes
+            if self.mixed and str(why) != self.alpha:              # not the image of this file: it does not even have its planes
                 raise Disagrees(f"{self.mixed}. {str(why)[:1].upper()}{str(why)[1:]}") from why
             raise
         if self.mixed and self.dtype != BF_NUMPY_DTYPES.get(info.get("pixel_type"), self.dtype):
@@ -1617,8 +1622,8 @@ class CziReader(SecondReader):
     def _own(self, path) -> bool:
         if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(self.path)):
             return True
-        with contextlib.suppress(OSError):                         # one file by two names (a network drive, a link)
-            return os.path.samefile(path, self.path)
+        with contextlib.suppress(OSError):                         # one file by two names (a link); some network drives number every file 0
+            return os.stat(path).st_ino != 0 and os.path.samefile(path, self.path)
         return False
 
     @staticmethod
@@ -1634,7 +1639,14 @@ class CziReader(SecondReader):
         output must be the image of this file alone."""
         def seen(paths):
             return tuple((p, os.path.getsize(p), os.stat(p).st_mtime_ns) for p in paths)
-        alone, files = [next((p for p in used if self._own(p)), self.path)], czi_file_order(used)
+        files = czi_file_order(used)
+        if not any(self._own(p) for p in files):
+            twin = next((p for p in files if filecmp.cmp(p, self.path, shallow=False)), None)
+            if twin:                                               # "name (copy).czi" beside "name.czi": the image is that of this file too
+                self.warnings.append(f"Bio-Formats opened {os.path.basename(twin)} instead of {os.path.basename(self.path)}, because of the name: "
+                                     "one is a copy of the other")
+                self.path = twin
+        alone = [next((p for p in used if self._own(p)), self.path)]
         if not any(self._own(p) for p in files):
             self.mixed = (f"Bio-Formats opened {_some(map(os.path.basename, files))} instead of {os.path.basename(self.path)}, because of the name: "
                           "the output is made from that. Give this file another name, or convert it from a folder of its own")
@@ -1702,7 +1714,9 @@ class CziReader(SecondReader):
                                   ["look at the image: Bio-Formats can leave channels of another data type empty"])
             mine, first_c = [b for b in whole if b.kind == kinds[s]], s
         else:
-            if n_series not in (None, n):
+            # when another recording brings more scenes, those of this file keep their numbers, as long as only one axis is counted
+            more = self.mixed and n_series and n_series > n and len(self.layout["order"]) < 2
+            if n_series not in (None, n) and not more:
                 raise NotCompared(f"the numbers of the scenes, views and acquisition blocks in the file make {n} series, and Bio-Formats gives "
                                   f"{n_series}", [f"look at the images: they are not cut into {n} as the numbers in the file say"])
             mine = [b for b in whole if self._series_of(b) == s]
@@ -1730,7 +1744,7 @@ class CziReader(SecondReader):
         if int(kind.samples) != samples:
             raise NotCompared(f"the pixels have {int(kind.samples)} samples in the file, and Bio-Formats gives {samples}")
         if samples == 4:
-            raise NotCompared("czifile replaces the fourth sample (alpha) of the pixels")
+            raise NotCompared(self.alpha)
         # 32-bit integers: the format does not say whether they have a sign; the bytes are compared
         self.dtype = np.dtype("uint32") if dtype == np.dtype("int32") and info.get("pixel_type") == "uint32" else dtype
         self.samples, self.height, self.width = samples, int(info["size_y"]), int(info["size_x"])

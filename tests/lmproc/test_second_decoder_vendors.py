@@ -84,15 +84,15 @@ class Case(unittest.TestCase):
         return os.path.join(self.tmp, name)
 
     def decode(self, path, a, series=0, edit=None, facts=None, **info):
-        """The record for the planes that "Bio-Formats" gives: a, an array (T, C, Z, Y, X) or (T, C, Z, Y, X, 3), after
+        """The record for the planes that "Bio-Formats" gives: a, an array (T, C, Z, Y, X) or (T, C, Z, Y, X, samples), after
         edit(a)."""
         a = a.copy()
         if edit:
             edit(a)
         t, c, z, y, x = a.shape[:5]
-        colour = a.ndim == 6
-        i = dict(series=series, size_z=z, size_c=c * (3 if colour else 1), size_t=t, size_y=y, size_x=x, image_count=z * c * t,
-                 rgb_channel_count=3 if colour else 1, pixel_type={"float32": "float"}.get(str(a.dtype), str(a.dtype)), **info)
+        samples = a.shape[5] if a.ndim == 6 else 1
+        i = dict(series=series, size_z=z, size_c=c * samples, size_t=t, size_y=y, size_x=x, image_count=z * c * t,
+                 rgb_channel_count=samples, pixel_type={"float32": "float"}.get(str(a.dtype), str(a.dtype)), **info)
         zct = [(k, j, h) for h in range(t) for j in range(c) for k in range(z)]
         if self.CHANNELS_FIRST:
             zct = [(k, j, h) for h in range(t) for k in range(z) for j in range(c)]
@@ -955,12 +955,58 @@ class CziWithStandIn(Case):
             self.same(path, a, facts=facts, warning=text)                                  # a copy: the pixels are right
             # the other file has another number of time points, scenes, or another type of the pixels
             self.fails(text, path, vf.image((3, *a.shape[1:])), facts=facts)
-            self.fails(text + ". Give this file another name, or convert it from a folder of its own. The numbers of the scenes", path, other,
-                       facts={**facts, "n_series": 2})
+            self.fails(text, path, other, facts={**facts, "n_series": 2})
+            self.fails("pixels for 12 plane(s) that the file does not hold", path, other, series=1, facts={**facts, "n_series": 2})
             self.fails("This file holds uint16, and Bio-Formats gives uint8", path, vf.image(a.shape, "uint8"), facts=facts)
             for more in ((0, 0), (0, 0), (0, 2), (0, 0), (0, 0)), ((0, 0), (0, 0), (0, 0), (0, 0), (0, 9)):        # with nothing in it
                 self.fails("This file holds 3 planes along Z, 2 channels, 20 x 24 pixels, and Bio-Formats gives", path, np.pad(a, more), facts=facts)
         self.same(path, a, facts={"used_files": [os.path.join(self.tmp, ".", mine)]})      # the same file by another name
+        # it has fewer scenes than this one, or other samples; four samples in both cannot be compared
+        self.write([vf.czi_block(a[0, 0, 0], S=s, X=100 * s) for s in range(2)], mine)
+        self.fails("The numbers of the scenes, views and acquisition blocks in the file make 2 series, and Bio-Formats gives 1", path, other,
+                   facts={**facts, "n_series": 1})
+        self.write(self.blocks(a), mine)
+        four = vf.image((1, 1, 1, 24, 20, 4), "uint8")
+        self.fails("The pixels have 1 samples in the file, and Bio-Formats gives 4", path, four, facts=facts)
+        self.write([vf.czi_block(four[0, 0, 0], "BGRA32")], mine)
+        self.not_compared("czifile replaces the fourth sample (alpha) of the pixels", path, four, facts=facts, warning=text)
+
+    def test_a_copy_that_bio_formats_opens_instead(self):
+        """"s (copy).czi" beside "s.czi", and a second copy of one part of a recording: the output is the image of this file too."""
+        path, other = self.write(self.blocks(), "s.czi"), self.path("s (copy).czi")
+        shutil.copy(path, other)
+        text = "Bio-Formats opened s.czi instead of s (copy).czi, because of the name: one is a copy of the other"
+        self.same(other, self.a, facts={"used_files": [path]}, warning=text)
+        self.fails("1 of 12 plane(s)", other, self.a, facts={"used_files": [path]}, warning=text, edit=lambda a: a.__setitem__((0, 0, 2, 3, 3), 7))
+        four, whole = self.tiles(self.a[0, 0, 0]), self.a[:1, :1, :1]
+        names = "s.czi", "s(1) (1).czi", "s(2).czi", "s(3).czi"
+        used = [self.write([b], n, stated={"CreationDate": "1"}) for b, n in zip(four, names)]
+        for asked, warning in ((self.path("s(1).czi"), "Bio-Formats opened s.czi, s(1) (1).czi, s(2).czi, s(3).czi instead of s(1).czi"), (used[1], "4 files together")):
+            shutil.copy(used[1], self.path("s(1).czi"))
+            self.same(asked, whole, facts={"used_files": used}, warning=warning.replace("s.czi, s(1) (1).czi, s(2).czi, s(3).czi", "s(1) (1).czi"))
+
+    def test_a_drive_that_gives_every_file_the_same_number(self):
+        path = self.write(self.blocks(), "Exp (control).czi")
+        other = vf.image(self.a.shape, seed=8)
+        used, real = [self.write(self.blocks(other), "Exp.czi")], os.stat
+
+        def stat(*args, **kw):
+            got = real(*args, **kw)
+            return os.stat_result((got.st_mode, 0, 0, *got[3:]), {"st_mtime_ns": got.st_mtime_ns})
+        with mock.patch("os.stat", stat):
+            self.assertTrue(os.path.samefile(path, used[0]))
+            self.fails("Bio-Formats opened Exp.czi instead of Exp (control).czi", path, other, facts={"used_files": used})
+
+    def test_another_recording_with_more_scenes(self):
+        """The scenes of the file itself keep their numbers; the further ones are of the other file."""
+        mine, others = vf.image((2, 24, 20)), vf.image((3, 24, 20), seed=8)
+        path = self.write([vf.czi_block(p, S=s, X=100 * s) for s, p in enumerate(mine)], "s.czi", stated={"CreationDate": "1"})
+        other = self.write([vf.czi_block(p, S=s, X=100 * s) for s, p in enumerate(others)], "s (1).czi", stated={"CreationDate": "2"})
+        facts, differ = {"used_files": [path, other], "n_series": 3}, "are different recordings by their metadata"
+        for s in range(2):
+            self.same(path, mine[None, None, s:s + 1], series=s, facts=facts, warning=differ)
+            self.fails(differ, path, others[None, None, s:s + 1], series=s, facts=facts)
+        self.fails("pixels for 1 plane(s) that the file does not hold", path, others[None, None, 2:], series=2, facts=facts)
 
     def test_files_that_belong_together_or_do_not(self):
         """By the metadata, by the numbers of the tiles, and by their places."""
@@ -973,6 +1019,7 @@ class CziWithStandIn(Case):
                 ("the time is the same", dict(CreationDate="1", SizeM=4), dict(CreationDate="1", SizeM=4), True, True),
                 ("the better time counts", dict(CreationDate="1", AcquisitionDateAndTime="3"), dict(CreationDate="2", AcquisitionDateAndTime="3"), True, True),
                 ("one identifier, two numbers", {}, dict(part=1), True, True),
+                ("each states its own tiles", dict(CreationDate="1", SizeM=2), dict(CreationDate="1", SizeM=3), True, True),
                 ("nothing is known, and a number stands twice", {}, {}, True, False),
                 ("another time", dict(CreationDate="1"), dict(CreationDate="2"), True, False),
                 ("another size", dict(CreationDate="1", SizeX=20), dict(CreationDate="1", SizeX=30), True, False)):

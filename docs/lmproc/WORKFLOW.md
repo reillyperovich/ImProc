@@ -663,7 +663,7 @@ two tiles at one place with different pixels. Else the output must be the image 
 C and T or their place; a recording that was stopped, or a file that the program did not finish; fewer planes than the settings
 or the metadata of the file state; two tiles at the same place, of which the output has one; planes that were recorded at several places and that the
 output lays on each other; time points whose numbers have gaps; parts of one image in several files, and a copy (`name (1).czi`)
-that lies beside its original; reference images that Bio-Formats leaves out; an `.oif` whose planes come from the folder of another one.
+that lies beside its original, also when Bio-Formats opened the original in its place; reference images that Bio-Formats leaves out; an `.oif` whose planes come from the folder of another one.
 
 *What is* `not compared`: a file that the second reader cannot open; planes whose compressed data are damaged, or that the
 reader does not know (the others are compared, and a difference among them fails); another data type; labels and previews of a
@@ -688,6 +688,10 @@ labels and previews, one image with a fourth sample (alpha), which czifile repla
 planes compared, 114 planes of `.czi` are not in the file (a channel that was not recorded at every time point, for example) and are zeros in
 the output. Two more files could not be opened by Bio-Formats: an `.oir` without an image, and a file with the extension
 `.oif` that is none.
+
+Not in the table: 22 public `.czi` that lie beside a file of the same name without the brackets, 11 pairs. For 14 of them the output is
+not the image of the file (entry 95), and each of these is `MISMATCH`; the 8 others, and all 22 from a folder of their own, are
+`identical`.
 
 On 990 damaged or unusual files made for the test (cut short, blocks missing, zeroed or exchanged, planes left out, wrong
 sizes, mixed data types) and on 1,600 `.czi` changed at random places (Bio-Formats opened 1,052 of them), no series in which Bio-Formats gave other pixels than the file

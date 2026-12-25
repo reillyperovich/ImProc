@@ -201,7 +201,8 @@ def write_lsm(path, planes, z=1, t=1, m=1, p=1, scan=0, bits=None, compress=None
 
 
 # --- .czi ----------------------------------------------------------------------------------------------------
-CZI_TYPES = {"GRAY8": (0, "<u1", 1), "GRAY16": (1, "<u2", 1), "GRAY32FLOAT": (2, "<f4", 1), "BGR24": (3, "<u1", 3), "BGR48": (4, "<u2", 3)}
+CZI_TYPES = {"GRAY8": (0, "<u1", 1), "GRAY16": (1, "<u2", 1), "GRAY32FLOAT": (2, "<f4", 1), "BGR24": (3, "<u1", 3), "BGR48": (4, "<u2", 3),
+             "BGRA32": (9, "<u1", 4)}
 
 
 def czi_segment(name: str, body: bytes) -> bytes:
@@ -210,7 +211,7 @@ def czi_segment(name: str, body: bytes) -> bytes:
 
 
 def czi_block(data, kind="GRAY16", compression=0, level=0, listed=True, stored=None, deleted=False, xml=b"", part=0, **at):
-    """One block: data: array (..., Y, X[, 3]) or the compressed bytes; at: axis = start or (start, size), X and Y the place of
+    """One block: data: array (..., Y, X[, 3 or 4]) or the compressed bytes; at: axis = start or (start, size), X and Y the place of
     the upper left corner; stored: (rows, columns) as stored when it differs from the place in the image; part: not 0 for a
     block that is in another file of the recording and only listed here."""
     if isinstance(data, np.ndarray):
