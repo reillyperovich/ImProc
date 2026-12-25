@@ -198,7 +198,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).
 - **LmProc `catalog`: a file that Bio-Formats cannot open because it was cut short is called incomplete** (known issue 54;
   UPGRADING, entry 47): in the reason in `catalog_files.csv` and in a line `INCOMPLETE` of `run.log`, by the check that `convert`
-  makes. The file class stays `unreadable`, and the exit code 1.
+  makes. The same for a `.lif` that liffile cannot read because whole blocks of its pixel data are missing. The file class
+  stays `unreadable`, and the exit code 1.
 - **LmProc `catalog`: session folders whose names are only numbers do not share one output folder** (known issue 28;
   UPGRADING, entry 48).
 - **LmProc `catalog`: an `.oif` without its folder `.oif.files` is `header_only`** and listed in `missing_pixel_data.csv`, like a
@@ -250,10 +251,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   the check refused none. 12 of these `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the
   `.lif` and 3 of the `.lsm` are marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last
   plane or the last time point begins, as after a recording that was stopped; in the others nothing points to that. Five
-  more public files are not whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are
-  whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the
-  end of the file. An `.nd2` that the recording program never finished is converted and marked `not closed`, and all its
-  141 planes are right.
+  more public files are not whole. The check calls four of them incomplete: two `.lif` that are cut short (5 of 47 and 18
+  of 71 images are whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data
+  stand behind the end of the file. A run converts none of the four: `convert` refuses the two `.czi`, and the two `.lif`
+  are already `unreadable` in `catalog`. The fifth, an `.nd2` that the recording program never finished, is converted and
+  marked `not closed`, and all its 141 planes are right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only). `--out`
   writes a table; its name must end in `.csv`, so that it can never be that of a source file.

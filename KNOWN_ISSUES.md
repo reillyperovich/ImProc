@@ -380,11 +380,13 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 - **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a `.lif`, `.lsm`, `.czi` or `.nd2` that is
   shorter than its own tables say is refused, and a `.vsi` when Bio-Formats can still open it. What stays open:
-  - a file that was cut short so that Bio-Formats cannot open it is refused by `catalog`, not by `convert`: it is
-    `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason there, and a line `INCOMPLETE` in
-    `run.log`, say that the file was cut short; in 1.3.1 only `python -m lmproc.tools.check_sources` does. This is the usual
-    case for a `.vsi` with a cut `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end,
-    so a copy that stopped early has lost it;
+  - a file that was cut short so that Bio-Formats, or for a `.lif` the package liffile, cannot open it is refused by
+    `catalog`, not by `convert`: it is `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason
+    there, and a line `INCOMPLETE` in `run.log`, say that the file was cut short; in 1.3.1 only
+    `python -m lmproc.tools.check_sources` does. This is the usual case for a `.vsi` with a cut `.ets` file: in the `.ets`
+    files that were looked at, the table of the tiles is at the end, so a copy that stopped early has lost it. It is also
+    what happens to a `.lif` in which whole blocks of pixel data are missing: liffile stops at the first of them, and the
+    message of 1.3.1 is only `KeyError('MemBlock_...')`;
   - a file of full size with an unfilled end is still converted with status `ok` and exit code 0, because a complete file
     with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When 4096 or more bytes at
     the end of a file of any format are zero, the last lines of `convert`, the column `source_check` of
@@ -418,10 +420,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the `.lif` and 3 of the `.lsm` are
     marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last plane or the last time point
     begins, as after a recording that was stopped; in the others nothing points to that. Five more public files are not
-    whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole), and two `.czi` of
-    11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
-    `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
-    right.
+    whole. The check calls four of them incomplete: two `.lif` that are cut short (5 of 47 and 18 of 71 images are
+    whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind
+    the end of the file. A run converts none of the four: `convert` refuses the two `.czi`, and the two `.lif` are
+    already `unreadable` in `catalog` (first point above). The fifth, an `.nd2` that the recording program never
+    finished, is converted and marked `not closed`, and all its 141 planes are right.
   - The check of `.vsi` was tried on complete public `.ets` files, on small files built by the tests, and on a Windows
     workstation: it called none of 1,582 real files incomplete, 1,238 of them `.vsi` (240 of these have no `.ets` file and are
     `not checked`, entry 57), and it found the two `.vsi` of which an `.ets` file was cut for the test. The check of a compressed

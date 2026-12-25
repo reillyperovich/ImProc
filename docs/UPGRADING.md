@@ -291,7 +291,9 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
 - When Bio-Formats cannot open a file and the file itself shows that it was cut short, the reason in `catalog_files.csv` begins
   with `the source file is incomplete`, and `run.log` has a line `INCOMPLETE` (known issue 54). It was only the message of
   Bio-Formats. The class `unreadable` and exit code 1 are as before. A script that searches this column for the
-  message of Bio-Formats still finds it, behind the new text.
+  message of Bio-Formats still finds it, behind the new text. The same holds for a `.lif` in which whole blocks of pixel data
+  are missing. There it is the package liffile that cannot read the file (`KeyError('MemBlock_...')`), although the
+  text names Bio-Formats.
 - The images of a `.lif` that could not be compared with a copy in another `.lif` have a row in `<work_dir>/duplicates.csv`
   (`duplicate-check-not-done (kept)`) and a reason in the new column `duplicate_check` of `catalog_series.csv` (known issue 22).
   They are kept and converted, as before. Of a LAS X tile scan only tile 1 is compared; the rows of
