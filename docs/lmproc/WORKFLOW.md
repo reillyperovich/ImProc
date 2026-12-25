@@ -691,7 +691,7 @@ the output. Two more files could not be opened by Bio-Formats: an `.oir` without
 
 Not in the table: 22 public `.czi` that lie beside a file of the same name without the brackets, 11 pairs. For 14 of them the output is
 not the image of the file (entry 95), and each of these is `MISMATCH`; the 8 others, and all 22 from a folder of their own, are
-`identical`.
+`identical` (labels and overviews apart, which are not compared).
 
 On 990 damaged or unusual files made for the test (cut short, blocks missing, zeroed or exchanged, planes left out, wrong
 sizes, mixed data types) and on 1,600 `.czi` changed at random places (Bio-Formats opened 1,052 of them), no series in which Bio-Formats gave other pixels than the file
