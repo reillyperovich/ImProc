@@ -244,21 +244,24 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
   (`intensity-metrics` with `--force`).
 
-#### 103. LmProc `convert`: the saved vendor metadata lack some entries of lists, such as the gain of all detectors but one
+#### 103. LmProc `convert`: the saved vendor metadata lack entries of lists, such as detector gains and laser lines
 
 Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 
 - What happens: `<base>.original_metadata.json` and the `OriginalMetadata` annotations in the OME-TIFF hold the vendor metadata as
   Bio-Formats returns them. In some lists, Bio-Formats (8.0.0, and also 9.0.0) gives every entry the same name, for example
-  `DetectorList #0|Detector #0|Gain`, and the last one replaces the others.
+  `DetectorList #0|Detector #0|Gain` or `Aotf #2|LaserLineSetting #0|LaserLine`, and the last one replaces the others.
 - Where: in 92 of 93 public `.lif` files (detectors, laser lines, filter wheels). In 59 of them the gain of only one detector of a list is
-  left, and in 57 a detector that was on is replaced by one that was off, such as a transmitted-light detector. Also in the
+  left, and in 57 a detector that was on is replaced by one that was off, such as a transmitted-light detector. In 66 the
+  intensity of laser lines is lost: only the last line of each laser or AOTF is left, often one that was off. Also in the
   public `.ims` and `.nd2` files that were looked at (names, colours, wavelengths and exposure times of the channels: only the
   last one), and in `.czi` files for the display settings only. Not in `.lsm`, `.oib`, `.oir` and `.vsi` files.
 - What the user sees: nothing says that entries are missing. The pixels, the PNGs, the figures and the tables do not depend on
   them.
-- What to do: keep the source files. Read such settings in the program of the vendor, or in the file itself (for `.lif`:
-  the Python package `liffile`), not in the saved metadata.
+- What to do: keep the source files, and do not compare detector gains or laser powers by the saved metadata. For a `.lif`, the laser
+  lines that were on, with their intensity in percent, are in `<base>__spectral_windows.csv`, which `analyse` reads from the
+  file itself (up to 1.3.1 with the fault of entry 102 below), and so is the gain of the detector where the file names it beside the
+  channel, as most files of LAS X 4. Read other settings in the program of the vendor.
 
 ### vEmProc (volume EM)
 
@@ -697,8 +700,8 @@ entry given.
   which 1.3.1 or earlier ran one of them without `convert`, run all steps once: `improc verify` does not find such a PNG.
 - **100.** LmProc `analyse`, also in 1.3.1 and earlier: a Leica `.lif`, Zeiss `.czi` or Evident/Olympus `.vsi` can hold values of
   12 or 14 bits in 16 bits. The file states this (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth`), but Bio-Formats
-  gives 16 bits. The saturation value was therefore 65535 instead of 4095 or 16383, and `<base>__intensity_stats.csv` and the
-  figures showed no saturated voxel in an image that had some. No message said so. The pixels and all other numbers were
+  (8.0.0, and also 9.0.0) gives 16 bits. The saturation value was therefore 65535 instead of 4095 or 16383, and
+  `<base>__intensity_stats.csv` and the figures showed no saturated voxel in an image that had some. No message said so. The pixels and all other numbers were
   right. Such images are in 13 of 95 public `.lif` files and in 37 of 314 public `.czi` files, from cameras and from confocal
   detectors; of 15 of these `.czi` files, 8 had saturated voxels that were not counted. Now the stated bits are used, unless
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.

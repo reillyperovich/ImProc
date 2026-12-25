@@ -65,8 +65,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   beside a channel** (known issue 102; UPGRADING, entry 70), as most files of LAS X 3 and older. Every channel had those of the
   first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
   have the status `ANALYSIS_OF_AN_EARLIER_READING`.
-- **Found and not changed:** the saved vendor metadata lack some entries of lists, such as the gain of all detectors but one
-  (known issue 103).
+- **Found and not changed:** the saved vendor metadata lack entries of lists, such as detector gains and laser lines (known issue
+  103).
 - **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
   issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
   the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.
