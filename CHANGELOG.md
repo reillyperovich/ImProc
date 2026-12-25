@@ -30,7 +30,7 @@ to 62.
 
 ### Changed
 - **Bio-Formats 9.0.0, where it was 8.0.0** (UPGRADING, entries 59 and 61). Known issues 25 and 26 are fixed by it, and 27 in
-  part. The two releases, and 8.3.0, 8.4.0 and 8.5.0, read 127 public files, and each plane, size, pixel type, pixel size and
+  part. The two releases, and 8.3.0, 8.4.0 and 8.5.0, read 126 public files, and each plane, size, pixel type, pixel size and
   metadata entry was compared. By themselves, 8.0.0 and 9.0.0 give other planes for
   three files: a `.nd2` that `convert` refused with 8.0.0 and that is right with 9.0.0; an `.ims` for which 9.0.0 gives zeros in all 33
   planes (known issue 90); and an `.ims` for which it gives 5 planes of zeros where 8.0.0 ends with an error. With the cache

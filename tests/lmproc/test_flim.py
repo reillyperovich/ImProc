@@ -569,7 +569,7 @@ class TestPtuRequired(unittest.TestCase):
                 mock.patch.object(F, "PtuHistogramSource", return_value=F.ArrayHistogramSource(photons, "CYXH", STEP, T, FREQ)):
             records, _ = self._run("ptu", d)
             self.assertEqual([r for r in records if r.get("skipped")], [])
-            with open(next(os.path.join(d, f) for f in os.listdir(d) if "phasor" in f and f.endswith(".csv")), encoding="utf-8") as fh:
+            with open(os.path.join(d, "a__flim_phasor.csv"), encoding="utf-8") as fh:
                 rows = list(csv.DictReader(x for x in fh if not x.startswith("#")))
         row = next(r for r in rows if r["what"].startswith("per-pixel maps"))
         self.assertEqual(int(row["n_pixels"]), 256)

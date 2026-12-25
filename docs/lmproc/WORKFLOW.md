@@ -620,7 +620,7 @@ such a file differs and fails. Not traced function by function as liffile was (T
 HDF Group), which its wheel holds (HDF5 2.0.0). Bio-Formats reads an `.ims` through the HDF5 reader of netCDF-Java,
 which is written in Java, and inflates with `java.util.zip` (read in the bytecode of the jar with `javap`, 2026-12-23): the
 two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
-the datasets and cuts the image out of the chunks. On 23 public `.ims` files all planes were equal. Some `.ims` are
+the datasets and cuts the image out of the chunks. On 24 public `.ims` files 11,445 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin (7.1.0, MIT, by the European Synchrotron Radiation Facility) for them,
 which the environment has after 1.4.0, and Bio-Formats reads them from 8.1.0 with a decoder in Java (`io.airlift`
 aircompressor), so the two share no LZ4 code either.

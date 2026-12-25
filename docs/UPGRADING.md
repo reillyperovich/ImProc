@@ -28,7 +28,7 @@ converted again.
 | 59 | LmProc | [Bio-Formats 9.0.0, by a command of its own](#59-bio-formats-900-by-a-command-of-its-own) | 2 without it, nothing is run | | a `WARNING` for a run with another Bio-Formats |
 | 60 | LmProc `convert`, `verify` | [Imaris `.ims`: more files, more checks](#60-imaris-ims-more-files-more-checks) | 1 → 0 for files that Bio-Formats 8.0.0 could not read; 0 → 1 for planes of zeros that no second reader confirmed, for a wrong smaller level, and for a file whose image is not stored in blocks | | files with LZ4 are converted |
 | 61 | LmProc `catalog`, `convert` | [What Bio-Formats 9.0.0 reads differently](#61-what-bio-formats-900-reads-differently) | 1 → 0 for some `.nd2` and `.czi` | | corrected exposure times (`.czi`) and plane times (`.oir`), more metadata; in `analyse` `exposure_s` of `spectral_windows.csv` (`.czi`) and `time_s` of `t_profile.csv` (`.oir`, `.vsi`) |
-| 62 | all | [Other versions of the packages](#62-other-versions-of-the-packages) | | | none in the pixels |
+| 62 | all | [Other versions of the packages](#62-other-versions-of-the-packages) | | | none in the images and tables; `versions` in the records names them |
 
 ### 58. Python 3.12
 
@@ -104,9 +104,9 @@ why h5py could not compare it; a missing package is the usual one (`pip install 
 
 ### 61. What Bio-Formats 9.0.0 reads differently
 
-**What changed.** Both releases read the same 127 public files, 364 series and 21,572 planes, and everything
+**What changed.** Both releases open the same 126 public files, with 363 series and 21,571 planes, and everything
 that they returned was compared: the SHA-256 of each plane, the sizes, the pixel type, the pixel size, the OME-XML and the original
-metadata. **No pixel size differs, and, with the memory of the Imaris reader switched off as ImProc does (entry 60), no plane that
+metadata. Neither can read 2,130 of these planes, the full image of one `.ims` (known issue 27). **No pixel size differs, and, with the memory of the Imaris reader switched off as ImProc does (entry 60), no plane that
 1.4.0 accepted.** Bio-Formats 9.0.0 by itself gives zeros for the 33 planes of one `.ims`, and for 5 planes of another one that 8.0.0
 cannot read (known issue 27); with the memory switched off, the 33 are right and the 5 end with the error. A value that is the same in
 both releases can still be wrong in both: this was a comparison, not a proof. What differs:
@@ -142,7 +142,20 @@ and 26 are converted by the next run, without `--force`.
 
 ### 62. Other versions of the packages
 
-TODO: the comparison of two whole runs is not finished.
+**What changed.** In the LmProc environment `tifffile` is 2026.12.12 (it was 2026.3.3) and `imagecodecs` 2026.11.11 (2026.3.6),
+because `czifile`, `oiffile` and `oirfile` need them. These three and `hdf5plugin` are new, and `bftools` is gone (entry 59). The other
+packages that the `.yml` file names have the same versions as before, and in the emproc environment only Python changed. An
+installation with pip takes the newest package that fits, for example phasorpy 0.13 where the environment has 0.7. The tests of LmProc
+pass with those too (on 2026-12-25).
+
+**What you see.** The same images and tables. 45 public files (`.czi`, `.ims`, `.lif`, `.lsm`, `.nd2`, `.oib`, `.oir`, `.vsi`; 61 image series)
+were converted, rendered and analysed with 1.4.0 and with this version, each in its own environment. All 2,578 planes are equal, and
+so are 766 of the 768 PNG images and 426 of the 429 tables. The three tables are the ones of entry 61: `exposure_s` of a `.czi`, and
+`time_s` of an `.oir` and of a `.vsi`. The two images are the time profiles that are drawn from the last two. Two archives that 1.4.0
+had made were continued with this version: nothing was converted or analysed again, no output changed, and `improc verify` found
+every file unchanged. The SEM example of `python -m improc quickstart` gives the same bytes in every image with Python 3.11 and 3.12.
+
+**What to do.** Nothing.
 
 # From 1.3.1 to the next version
 

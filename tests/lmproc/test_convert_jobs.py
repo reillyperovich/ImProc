@@ -32,6 +32,7 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import pandas as pd
@@ -49,7 +50,8 @@ SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMP
                                      "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
 FAIL, STOP, STOP_AT_OPEN = "LMPROC_TEST_FAIL", "LMPROC_TEST_STOP", "LMPROC_TEST_STOP_AT_OPEN"
 TERM, OTHER = "LMPROC_TEST_TERM", "LMPROC_TEST_OTHER"
-ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM, OTHER)
+UNTIL, OTHER_FILE = "LMPROC_TEST_UNTIL", "LMPROC_TEST_OTHER_FILE"
+ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM, OTHER, UNTIL, OTHER_FILE)
 _patches = []
 _java_ended = []                                  # not empty: Ctrl+C has ended the Java virtual machine of this process
 
@@ -88,7 +90,8 @@ def _trace(event) -> None:
 
 
 class Src(core.FakeVendorSource):
-    """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, BAD fails to open it,
+    """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, UNTIL waits there until another
+    process has opened OTHER_FILE (60 s at most, so it does not depend on the speed of the computer), BAD fails to open it,
     END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
     file is closed, when the worker waits for its next file. FAIL gives an error for the first series. STOP is Ctrl+C when
     the second series is read, STOP_AT_OPEN when the file is opened: Java ends first, and every call of it fails. TERM is a
@@ -103,6 +106,11 @@ class Src(core.FakeVendorSource):
         _trace(f"open {os.path.basename(self.path)}")
         if _ordered(SLOW, self.path):
             time.sleep(1.5)
+        if _ordered(UNTIL, self.path):
+            limit = time.monotonic() + 60
+            opened = f"open {os.environ[OTHER_FILE]}\n"
+            while opened not in Path(os.environ[TRACE]).read_text(encoding="utf8") and time.monotonic() < limit:
+                time.sleep(0.05)
         if _ordered(BAD, self.path):
             raise OSError("this file cannot be opened")
         if _java_ended or _ordered(STOP_AT_OPEN, self.path):
@@ -452,7 +460,7 @@ class TestParentBeforeProjection(JobsCase):
         self.assertEqual(jobs.file_blockers([(a, [dict(_csmip_parents="not json")])]), [[]])
 
     def test_projection_file_starts_after_its_parent_file_is_finished(self):
-        os.environ[SLOW] = "parent.vsi"
+        os.environ[UNTIL], os.environ[OTHER_FILE] = "parent.vsi", "other.vsi"
         trace = os.path.join(self.tmp, "trace.txt")
         os.environ[TRACE] = trace
 

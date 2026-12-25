@@ -149,7 +149,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - **After 1.4.0:** fixed in part. With Bio-Formats 9.0.0 the three files with LZ4 are read (entry 91 gives a limit), and the two
   others that were `unreadable` (UPGRADING, entry 60). The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
   the public file of this kind cannot be read, and its first series is failed. The third and fourth fault are in 9.0.0 too, and
-  `convert` finds them as before.
+  `convert` finds them as before. The third is in one of 24 public files: its two smaller levels get 0.143 µm, where 0.571 and 1.143 µm
+  are right, and `convert` refuses them.
 
 #### 91. Imaris `.ims` compressed with LZ4: Bio-Formats cannot read every such file (after 1.4.0)
 
@@ -338,8 +339,8 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `paper/README.md` for 1.1.0 were made on Linux before the Linux lock files existed, so their exact packages are
   not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
   installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
-- **After 1.4.0:** all four files are of 2026-12-25 (Python 3.12). The Linux ones record environments in which the suites passed, and
-  the Windows ones are the solution of the `.yml` files for Windows. `requests` is a conda package in both lmproc files, as in the `.yml`.
+- **After 1.4.0:** all four files are of 2026-12-25 (Python 3.12). Each records an environment in which the tests passed on its system.
+  `requests` is a conda package in both lmproc files, as in the `.yml`.
   Bio-Formats is in none of them: `python -m lmproc.tools.get_bioformats` fetches it and checks its SHA-256.
 
 #### 18. Bio-Formats command-line tools on Windows
@@ -520,7 +521,7 @@ entry given.
 - **64.** LmProc `convert`, found in the same review, also in 1.3.1 and earlier: Bio-Formats 8.0.0 can give a smaller
   resolution level of an `.ims` the pixel size of the full image (entry 27 above). Such a series was converted with status
   `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Tried on files built for the
-  test; not seen in a real file. Now the pixel size of a level is compared with the length of the image that the file
+  test, and later seen in one public file. Now the pixel size of a level is compared with the length of the image that the file
   states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41).
 - **65.** LmProc `convert`, found by a further review, also in 1.3.1 and earlier: the image itself of an `.ims` could have
   a wrong pixel size and scale bar with status `ok`. Bio-Formats 8.0.0 does not look at the unit of the length that the
@@ -876,7 +877,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone.
 - After 1.4.0 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of
-  127 public files was compared between the two (UPGRADING, entry 61).
+  126 public files was compared between the two (UPGRADING, entry 61).
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
