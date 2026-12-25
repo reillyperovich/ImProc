@@ -46,8 +46,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   issues 86, 87 and 89; UPGRADING, entry 56). `convert` compared an OME-TIFF with its record on every run, but `analyse`, run by
   itself, read what was there: figures and tables of a changed image had the status `ok`, and they stayed when `convert`
   had made the right file again. Now `analyse` compares the size and the SHA-256 first, also before it keeps figures of 1.3.1
-  or earlier, and the image is an error of the run. When `convert` found a changed file and made it again, the figures that
-  1.3.1 or earlier made of the image are made again once; until then they have the status `ANALYSIS_OF_A_CHANGED_FILE` in
+  or earlier, and the image is an error of the run. Figures that 1.3.1 or earlier made of an image which `convert` has made
+  more than once are made again once; until then they have the status `ANALYSIS_OF_A_CHANGED_FILE` in
   `qa_full_run` and for the combined PDF. The projection file from which `render` draws has its SHA-256 in the conversion
   record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF with
   `out_sha256` of `conversion.csv`.

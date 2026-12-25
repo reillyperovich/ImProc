@@ -328,6 +328,7 @@ class TestThumbnailsOfAnotherImage(Base):
             self.assertEqual(run(*step)[0], 0)
         rc, out, log = self.thumbnails()
         self.assertEqual((rc, set(log.values())), (0, {"ok"}), out)
+        self.assertIn(f"{len(log)} OME-TIFF(s) could not be compared with what convert verified: they have no conversion record", out)
         kept = dict.fromkeys(log, "cached")
         self.assertEqual(self.thumbnails()[2], kept)
 
@@ -405,6 +406,15 @@ class TestThumbnailsOfAnotherImage(Base):
         with open(path, "w", encoding="utf8") as fh:
             json.dump(dict(rec, output_sha256=right), fh)
         self.assertEqual([self.thumbnails()[2]["IT-04"] for _ in range(2)], ["ok", "cached"])
+        # no record that says "ok": the image is not taken, and the thumbnail that is there stays
+        for text in ("{", json.dumps(dict(rec, status="FAILED_NOT_CONVERTED"))):
+            with open(path, "w", encoding="utf8") as fh:
+                fh.write(text)
+            before = self.thumb("IT-04")["chs"]
+            rc, out, log = self.thumbnails()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("the conversion record of the OME-TIFF has the status ", log["IT-04"])
+            self.assertTrue(np.array_equal(self.thumb("IT-04")["chs"], before))
 
 
 # ------------------------------------------------------------------------------------------------------------------

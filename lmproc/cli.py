@@ -1050,10 +1050,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         # KNOWN_ISSUES 86, 87: no figure and no table of a file that was not verified. Figures that are there already were
         # made after this comparison, or by 1.3.1 or earlier, which made none: then the file is compared now
         finished = not a.force and an.already_analysed(r, acfg)
-        unproven = finished and not an.was_compared(an.analysis_record(r, acfg))
+        unproven = an.made_without_comparison(r, acfg)
         changed = output_changed(r, conv) if unproven or not finished else ""
         if finished and not changed:
-            n_blind += unproven and not recorded_sha256(conv)
             rec, folder = an.analysis_record(r, acfg), an.analysis_dir(r, acfg)
             rows_ = an.recorded_rows(rec, folder)
             of_131 = rows_ is None                # a record of 1.3.1 or before
@@ -1068,13 +1067,15 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 an.note_absent_products(r, acfg, made=an.listed_outputs(rec) or [], aside=aside)
                 an.note_kept_products(r, acfg, there)
                 n_skip += 1
+                n_blind += unproven and not recorded_sha256(conv)
+                n_blind_proj += unproven and projection_unproven(r, conv)
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
                 continue
             log(f"analyse {r['out_folder']}/{base}: the tables in reports/ do not hold its rows (a run was stopped, a table was "
                 "set aside, or two folders hold the name): analysed again")
-        elif not (finished or a.force):
+        elif not (finished or a.force or changed):
             why = an.why_again(r, acfg)
             if why:
                 log(f"analyse {r['out_folder']}/{base}: {why[:800]}: analysed again")
@@ -1087,6 +1088,12 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 "the changed one" if unproven else "Figures and tables that it has stay as they are"))
             skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
             noted.add(key)                        # the figures of an earlier analysis stay, with their rows
+            if unproven:
+                try:
+                    an.note_changed_file(r, acfg)
+                except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+                    log(f"WARNING analyse {r['out_folder']}/{base}: its __analysis.json could not be marked: {e!r}. When the right "
+                        "file is there again, run --steps analyse --force for this image")
             continue
         compared = bool(recorded_sha256(conv))
         n_blind += not compared

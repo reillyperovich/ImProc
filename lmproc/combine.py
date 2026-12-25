@@ -419,7 +419,8 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
         why = [f"{k} status {v}" for k, v in (("conversion", cst), ("analysis", None if again else ast))
                if v is not None and v != "ok"]
         if not why and again:
-            why = [f"analysis status {ast}{f' ({gone})' if gone else ''}, run the step analyse"]
+            steps = "steps convert and" if ast == an.STATUS_OF_A_CHANGED_FILE else "step"
+            why = [f"analysis status {ast}{f' ({gone})' if gone else ''}, run the {steps} analyse"]
         # figures without the record of the conversion (a `convert` that was stopped: nothing says that they show the image
         # that is there now) or without that of the analysis, which `analyse` writes last (stopped: some may be missing)
         if not why and (cst is None or not aj) and any(is_product(p["kind"]) for p in

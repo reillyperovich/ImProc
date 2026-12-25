@@ -679,7 +679,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
     "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file) or
-    STATUS_FILES_MISSING (missing_files; `detail` names them). A record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
+    STATUS_FILES_MISSING (missing_files; `detail` names them). A record that cannot be opened or used is STATUS_UNREADABLE
+    too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
     try:
@@ -697,6 +698,7 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
 
 def why_again(row: dict, acfg: dict) -> str:
     """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
+    from .convert import converted_again
     status, _, detail = analysis_status(row, acfg)
     if status is None:
         try:
@@ -706,7 +708,8 @@ def why_again(row: dict, acfg: dict) -> str:
         return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
-            STATUS_OF_A_CHANGED_FILE: "its figures can be those of a changed OME-TIFF that convert has made again since "
+            STATUS_OF_A_CHANGED_FILE: "its figures can be those of a changed OME-TIFF that "
+                                      f"{'convert has made again' if converted_again(row) else 'was replaced'} since "
                                       "(version 1.3.1 or earlier)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
@@ -720,11 +723,36 @@ def was_compared(record: dict) -> bool:
 
 
 def can_show_a_changed_file(row: dict, record: dict) -> bool:
-    """Whether figures that are "ok" can be those of an OME-TIFF that was changed after `convert` and that `convert` has made
-    again since: 1.3.1 and earlier did not compare the file before they analysed it, and kept its figures when the right
-    file was there again (KNOWN_ISSUES 86). record: <base>__analysis.json."""
-    from .convert import changed_output_replaced, recorded_conversion, recorded_sha256
-    return not was_compared(record) and bool(recorded_sha256(recorded_conversion(row)[1])) and changed_output_replaced(row)
+    """Whether figures that are "ok" can be those of an OME-TIFF that was changed after `convert`: 1.3.1 and earlier did not
+    compare the file before they analysed it, and kept its figures when the right file was there again (KNOWN_ISSUES 86).
+    Known when `analyse` found the changed file beside them (note_changed_file); possible when `convert` made the file again.
+    record: <base>__analysis.json."""
+    from .convert import converted_again, recorded_conversion, recorded_sha256
+    if was_compared(record):
+        return False
+    return bool((record.get("inputs") or {}).get("ome_tiff_changed")) or (
+        bool(recorded_sha256(recorded_conversion(row)[1])) and converted_again(row))
+
+
+def made_without_comparison(row: dict, acfg: dict) -> bool:
+    """Whether the series has figures with the status "ok" that were made by a version that did not compare the OME-TIFF."""
+    try:
+        rec = analysis_record(row, acfg)
+        return rec.get("status") == "ok" and not was_compared(rec)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def note_changed_file(row: dict, acfg: dict) -> None:
+    """Write into <base>__analysis.json that `analyse` found a changed OME-TIFF beside figures that were made without a
+    comparison ("ome_tiff_changed"): the combined PDF and qa_full_run then do not take them as "ok", and the figures are
+    made again once the right file is there, however it came back."""
+    path = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
+    with open(path, encoding="utf8") as fh:
+        rec = json.load(fh)
+    if not rec["inputs"].get("ome_tiff_changed"):
+        rec["inputs"]["ome_tiff_changed"] = True
+        write_json(rec, path)
 
 
 def already_analysed(row: dict, acfg: dict) -> bool:

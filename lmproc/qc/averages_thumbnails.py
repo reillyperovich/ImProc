@@ -16,9 +16,10 @@ Outputs
                of the RAW grey values, area-averaged with one integer factor (no scaling, no background subtraction);
       ch_keys  channel indices, classes emission classes, um_per_px (after down-sampling), shape_yx (original).
       made_from  JSON text of what it was made from: the planes of the image (SHA-256), channels, classes, pixel size.
-    <qc>/averages/_thumbs/_log.csv. OME-TIFFs are only read, and one that is not the file that `convert` verified is an error
-    of its item. An existing thumbnail is kept while its made_from is that of the item now, or the OME-TIFF is not there;
-    otherwise it is made again (one of 1.3.1 or earlier has no made_from: once).
+    <qc>/averages/_thumbs/_log.csv. OME-TIFFs are only read. An existing thumbnail is kept while its made_from is that of the
+    item now, or the OME-TIFF is not there; otherwise it is made again (one of 1.3.1 or earlier has no made_from: once). An
+    OME-TIFF that is not the file that `convert` verified is an error of its item when a thumbnail has to be made of it; an
+    earlier thumbnail then stays, and avg-build and avg-summary use it.
 Parameters
     --qc DIR (required)
 Exit code
@@ -66,20 +67,22 @@ def made_from(tif, channels, um):
     return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um)))
 
 def conversion(tif):
-    """(catalogue row, conversion record) of an OME-TIFF of LmProc; the record is {} for a file without one."""
+    """(catalogue row, conversion record) of an OME-TIFF of LmProc; the record is {} for a file without one. ValueError for
+    a record that cannot be read or is not "ok": nothing says then that the file is a verified one."""
     from lmproc.convert import recorded_conversion
     row = dict(out_tif=tif, out_base=os.path.basename(tif).removesuffix(".ome.tif"))
     status, record = recorded_conversion(row)
-    return row, record if status == "ok" else {}
+    if status not in (None, "ok"): raise ValueError(f"the conversion record of the OME-TIFF has the status {status}: run convert")
+    return row, record
 
 def refuse_changed(tif):
     """ValueError for an OME-TIFF that is not the file of its conversion record. Returns whether it could be compared: a
-    record of 1.2.0 or earlier holds no SHA-256."""
+    record of 1.2.0 or earlier holds no SHA-256, and a file that LmProc did not write has no record."""
     from lmproc.convert import output_changed, recorded_sha256
     row, record = conversion(tif)
     why = output_changed(row, record, projection=False) if record else ""
     if why: raise ValueError(why + ": run convert")
-    return not record or bool(recorded_sha256(record))
+    return bool(recorded_sha256(record))
 
 def thumbnail_source(path):
     """The text made_from of an existing thumbnail; None for one of 1.3.1 or earlier, or one that cannot be read."""
@@ -123,8 +126,8 @@ def run(QC):
     if n_gone:
         print(f"{n_gone} thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there")
     if n_blind:
-        print(f"{n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no SHA-256 "
-              "(written by 1.2.0 or earlier)")
+        print(f"{n_blind} OME-TIFF(s) could not be compared with what convert verified: they have no conversion record, or one "
+              "without a SHA-256 (written by 1.2.0 or earlier)")
     return log
 
 def main(argv=None) -> int:

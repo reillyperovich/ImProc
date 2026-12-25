@@ -11,8 +11,9 @@ Purpose
         run.log and analysis_skipped.csv, writes nothing and leaves the figures that are there;
       * `render` and `analyse` refuse a projection file (proj.npz) that is not the one that `convert` wrote, and `convert`
         makes both files again;
-      * after that the next run ends without an error, and an analysis of 1.3.1 or earlier is made again when the image that it
-        read was one that `convert` did not accept; until then `analyse`, the combined PDF and qa_full_run do not call it ok;
+      * after that the next run ends without an error, and an analysis of 1.3.1 or earlier is made again when `analyse` found
+        a changed file beside it, or `convert` has made the image more than once; until then the combined PDF and qa_full_run
+        do not call it ok;
       * unchanged files are used as before, and a record without a SHA-256 (1.2.0, or for the projection 1.3.1) is not refused:
         the run says that the file was not compared.
 Inputs
@@ -23,6 +24,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import json
 import os
+import shutil
 import sys
 import unittest
 
@@ -163,8 +165,8 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
         self.assertEqual(status, {"a_01": an.STATUS_OF_A_CHANGED_FILE, "b_01": "ok"})         # for the combined PDF and qa_full_run
         failed, logs = self.run_steps("analyse", combine=True)
         self.assertEqual(failed["combine"], 1, logs)
-        self.assertTrue([x for x in logs if "combine a_01: not-verified (analysis status ANALYSIS_OF_A_CHANGED_FILE, run the step "
-                                            "analyse); not combined" in x], logs)
+        self.assertTrue([x for x in logs if "combine a_01: not-verified (analysis status ANALYSIS_OF_A_CHANGED_FILE, run the steps "
+                                            "convert and analyse); not combined" in x], logs)
         failed, logs = self.run_steps("analyse")
         self.assertEqual(failed["analyse"], 0, logs)
         self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF" in x], logs)
@@ -183,11 +185,60 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
             line, = [x for x in logs if x.startswith(f"analyse ERROR {FOLDER}/a_01: the OME-TIFF is not the file that convert ")]
             self.assertIn("did not compare the file (1.3.1 or earlier) and can be those of the changed one", line)
             self.assertTrue([x for x in logs if "ok 0, failed 1, already analysed 1" in x], logs)
+            self.assertFalse([x for x in logs if "analysed again" in x], logs)
             self.assertIn("not analysed, run convert", self.skipped("a_01")[0])
+            for combine in (logs, self.run_steps("analyse", combine=True)[1]):       # in the same run, and by itself
+                self.assertTrue([x for x in combine if "combine a_01: not-verified (analysis status ANALYSIS_OF_A_CHANGED_FILE, "
+                                                       "run the steps convert and analyse); not combined" in x], combine)
         self.assertEqual(self.convert_again()[0]["convert"], 0)
         self.assertTrue([x for x in self.run_steps("analyse")[1] if "ok 1, failed 0, already analysed 1" in x])
         self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
         self.assertEqual(self.skipped("a_01"), [])
+
+    def test_figures_of_1_3_1_are_made_again_when_the_right_file_was_put_back(self):
+        """`analyse` said that they can be wrong. It does not forget that when `convert` has nothing to find any more."""
+        self.assertEqual(self.run_steps("analyse")[0]["analyse"], 0)
+        self.as_1_3_1_wrote_them("a_01", "b_01")
+        with open(self.a["out_tif"], "rb") as fh:
+            right = fh.read()
+        self.change_pixels(self.a)
+        failed, logs = self.run_steps("analyse", force=True)                 # b_01 is analysed again, a_01 is refused
+        self.assertEqual(failed["analyse"], 1, logs)
+        self.assertTrue([x for x in logs if x.startswith(f"analyse ERROR {FOLDER}/a_01") and "can be those of the changed one" in x])
+        with open(self.a["out_tif"], "wb") as fh:
+            fh.write(right)
+        failed, logs, _ = self.convert_again()
+        self.assertFalse([x for x in logs if "NOT ACCEPTED" in x], logs)
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 0, logs)
+        self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that was replaced since "
+                                            "(version 1.3.1 or earlier): analysed again" in x], logs)
+        self.assertTrue([x for x in logs if "ok 1, failed 0, already analysed 1" in x], logs)
+        self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
+
+    def test_figures_of_1_3_1_are_made_again_when_the_image_was_converted_a_second_time(self):
+        """With --force, or because its OME-TIFF or its record was gone: then no message has named a changed file."""
+        for how in ("force", "deleted", "cut record"):
+            with self.subTest(how=how):
+                self.assertEqual(self.run_steps("analyse", force=True)[0]["analyse"], 0)
+                self.as_1_3_1_wrote_them("a_01", "b_01")
+                record = os.path.join(os.path.dirname(self.proj(self.a)), "a_01.conversion.json")
+                shutil.rmtree(os.path.join(os.path.dirname(record), "_superseded"), ignore_errors=True)
+                self.edit_record(self.a, lambda rec: rec.update(converted_utc="2026-01-01T00:00:00+00:00"))
+                self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
+                if how == "cut record":
+                    with open(record, "w", encoding="utf8") as fh:
+                        fh.write('{"status": "ok"')
+                elif how == "deleted":
+                    os.remove(self.a["out_tif"])
+                log = self.run_convert("o", 1, force=how == "force")[1]
+                failed, logs = self.run_steps("analyse")
+                self.assertEqual(failed["analyse"], 0, logs)
+                self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that convert "
+                                                    "has made again since" in x], (log, logs))
+                n = 2 if how == "force" else 1                           # --force made both images again
+                self.assertTrue([x for x in logs if f"ok {n}, failed 0, already analysed {2 - n}" in x], logs)
+                self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
 
     def test_figures_of_a_file_that_was_made_again_because_nothing_could_be_compared(self):
         """1.2.0 accepted a file by its size; `convert` makes one without a SHA-256 and without a manifest again."""
@@ -261,6 +312,10 @@ class TestAProjectionChangedAfterConvert(Changed):
         self.assertTrue([x for x in logs if x.startswith("render: the projections of 2 series could not be compared")], logs)
         failed, logs = self.run_steps("analyse")
         self.assertEqual(failed["analyse"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith("analyse: the projections of 2 series could not be compared")], logs)
+        self.as_1_3_1_wrote_them("a_01", "b_01")                             # figures of 1.3.1 are kept, and it is said of them too
+        logs = self.run_steps("analyse")[1]
+        self.assertTrue([x for x in logs if "already analysed 2" in x], logs)
         self.assertTrue([x for x in logs if x.startswith("analyse: the projections of 2 series could not be compared")], logs)
         failed, logs, _ = self.convert_again()
         self.assertEqual(failed["convert"], 0, logs)

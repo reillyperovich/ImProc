@@ -667,19 +667,24 @@ def output_changed(row: dict, record: dict, projection: bool = True) -> str:
         return f"the OME-TIFF or its projection cannot be read ({e!r})"[:300]
 
 
-def changed_output_replaced(row: dict) -> bool:
-    """Whether `convert` found once that the OME-TIFF of this series was not the file that was verified, or had no SHA-256 to
-    compare it with (RESUME_NO_HASH), and made it again: the record that it wrote then (write_not_accepted_record; 1.3.1
-    too) lies in meta/_superseded/. A file that was made again with --force or put back from a copy leaves no such record."""
+def converted_again(row: dict) -> bool:
+    """Whether `convert` made the OME-TIFF of this series more than once, so that figures which nothing compared with it can be
+    those of an earlier file that had been changed. The records in meta/_superseded/ show it (1.3.1 and earlier keep them
+    too): one that is "ok" and is that of another conversion (converted_utc; the file was changed, or gone, or made again
+    with --force), one that cannot be read, or one of write_not_accepted_record. A record that only got its SHA-256 later
+    (RESUME_ADOPTED) is of the same conversion. A file that was put back from a copy leaves nothing."""
     name, folder = row["out_base"] + ".conversion.json", os.path.join(os.path.dirname(record_path(row)), "_superseded")
+    now = recorded_conversion(row)[1].get("converted_utc")
     for f in os.listdir(lp(folder)) if os.path.isdir(lp(folder)) else []:
         if f.partition("__")[2] == name:
             try:
                 with open(lp(os.path.join(folder, f)), encoding="utf8") as fh:
-                    if str(json.load(fh).get("reason")).startswith((RESUME_CHANGED, RESUME_NO_HASH)):
-                        return True
+                    rec = json.load(fh)
+                if (rec.get("status") == "ok" and rec.get("converted_utc") != now
+                        or str(rec.get("reason")).startswith((RESUME_CHANGED, RESUME_NO_HASH))):
+                    return True
             except (OSError, ValueError, AttributeError):
-                continue
+                return True
     return False
 
 

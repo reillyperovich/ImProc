@@ -43,7 +43,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 53 | LmProc | [A conversion that ends with an error is failed, not `NOT_RUN`](#53-a-conversion-that-ends-with-an-error-is-failed-not-not_run) | 1 as before; 0 → 1 with `report` alone for such a series | an OME-TIFF without a record is in `_superseded/` | `FAILED_NOT_CONVERTED` where the tables said `NOT_RUN`; no PNG of an image without a record |
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
-| 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that `convert` then found changed, and thumbnails, are made again |
+| 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -616,23 +616,28 @@ every run. The steps after it did not, when they ran without `convert` (known is
   `png/_superseded/`. In SEmProc, the status `failed` with the reason in `render/display_ranges.csv` or
   `analyse/image_quality.csv`; an earlier PNG or histogram of the micrograph stays.
 - A run with all steps repairs it, as before: `NOT ACCEPTED AS DONE`, the image is converted again, exit code 0.
-- Once, for an image that 1.3.1 or earlier analysed and that `convert` of 1.3.1 or of this version did not accept as done, because
-  its OME-TIFF was changed or could not be compared: `analyse <folder>/<image>: its figures can be those of a changed OME-TIFF that
-  convert has made again since (version 1.3.1 or earlier): analysed again`. 1.3.1 left such figures in place, with the status
-  `ok`. Until then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_A_CHANGED_FILE`, and `--combine` makes no combined PDF of them.
+- Once, for an image that 1.3.1 or earlier analysed and that `convert` of any version has made more than once (its OME-TIFF was
+  changed, gone or could not be compared, or `--force`): `analyse <folder>/<image>: its figures can be those of a changed OME-TIFF
+  that convert has made again since (version 1.3.1 or earlier): analysed again`. 1.3.1 left such figures in place, with the status
+  `ok`. Nothing tells whether the file had been changed, so this comes for an unchanged one too, as for every image of an archive
+  of 1.2.0 that a later version converted again. Until `analyse` has run, `qa_full_run` gives exit code 1 with
+  `ANALYSIS_OF_A_CHANGED_FILE`, and `--combine` makes no combined PDF of them. The same holds for such figures after `analyse`
+  found the changed file beside them (`... that was replaced since`).
 - In an archive that 1.3.1 or earlier converted, `render` and `analyse` say for how many images the projection could not be
   compared, because the record has no SHA-256 of it. For a record of 1.2.0 or earlier without a SHA-256 of the OME-TIFF,
   `analyse` says the same of the image. Nothing is refused or made again for that.
 - `--steps analyse` without `convert` now reads every OME-TIFF whose figures 1.3.1 or earlier made, each time, which takes time in a large
   archive. A run with `convert` reads each file once, as before.
-- The first `avg-thumbnails` makes every thumbnail of 1.3.1 or earlier again whose OME-TIFF is there.
+- The first `avg-thumbnails` makes every thumbnail of 1.3.1 or earlier again whose OME-TIFF is there. One that cannot be made, because
+  the OME-TIFF was changed or its conversion record cannot be used, is an error (exit code 1); the earlier thumbnail stays, and
+  `avg-build` and `avg-summary` use it.
 
 **What to do.**
 - Run `python -m improc verify <output_root>` once on an archive of 1.3.1 or earlier, then a run with all steps. A projection that
   is CHANGED is not made again by that run: run `--steps convert,render,analyse --force` with `--match` for this image.
-- Did `analyse` of 1.3.1 or earlier ever run without `convert`, and was an OME-TIFF replaced by a good copy, or made again with
-  `--force`, after that? Then nothing shows that its figures are those of the changed file, and `improc verify` is OK. Run
-  `--steps analyse --force` once, with `--match` for the image.
+- Did `analyse` of 1.3.1 or earlier ever run without `convert`, and was an OME-TIFF replaced by a good copy after that? Then nothing
+  shows that its figures are those of the changed file, and `improc verify` is OK. Run `--steps analyse --force` once, with
+  `--match` for the image.
 - SEmProc: when `render` or `analyse` of 1.3.1 or earlier ran without `convert`, run all steps once.
 - When an image was converted again, or table 01 or 03 changed, after the thumbnails had been made, run `avg-thumbnails`,
   `avg-build` and `avg-summary` again.
