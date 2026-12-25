@@ -432,7 +432,8 @@ def length_um(length):
 
 
 class OtherRecording(Exception):
-    """Bio-Formats reads another file than the one that was asked for (lmproc/czi_names.py)."""
+    """Bio-Formats reads another file than the one that was asked for, or one of its tiles only
+    (lmproc/czi_names.py, lmproc/czi_tiles.py)."""
 
 
 class Source:
@@ -458,7 +459,14 @@ class Source:
         self.reader.setId(path)
         if str(path).lower().endswith(".czi"):
             from .czi_names import other_recording
-            other = other_recording(str(path), self.used_files())
+            from .czi_tiles import tiles_left_out
+            used, sizes = self.used_files(), []
+            for i in range(int(self.reader.getSeriesCount())):
+                self.reader.setSeries(i)
+                if not self.reader.isThumbnailSeries():               # a picture of the label or of the whole slide
+                    sizes.append((int(self.reader.getSizeX()), int(self.reader.getSizeY())))
+            self.reader.setSeries(0)
+            other = other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
             if other:
                 self.close()
                 raise OtherRecording(other)
