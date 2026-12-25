@@ -505,6 +505,26 @@ def perpixel_spread(summary_json, phasor_rows):
                           px_cov_GS=float(np.sum(w * (G - gm) * (S - sm)) / w.sum()))
     return res
 
+def fits_of_other_decays(fit_cache, decays):
+    """Acquisitions whose present decay (__flim_fit_ch<k>.csv) is not the one of the cached fit, by the number of its photons:
+    `analyse` has written another decay since (known issue 109), or the acquisition is new."""
+    of = {} if fit_cache.empty else {(i, int(k)): n for i, k, n in zip(fit_cache["item_id"], fit_cache["flim_channel"], fit_cache["p2_photons_hist"])}
+    return sorted({i for (i, k), (_, d, _) in decays.items() if not abs(of.get((i, k), np.nan) - d.sum()) <= 0.5})
+
+def spreads_to_read(px_cache, px_jobs, analysed_again):
+    """Acquisitions whose per-pixel spread is not in the cache or was calibrated with another IRF than the present one. The rows of
+    1.3.1 or earlier do not hold their IRF: there it is the acquisitions that `analyse` has fitted since (analysed_again: their
+    __flim_fits.csv has the column other_solution). One whose maps could not be read (px_error) waits for --recompute-pixel-spread."""
+    c = px_cache.reindex(columns=["item_id", "flim_channel", "px_irf_phase_rad", "px_irf_modulation", "px_error"])
+    failed = set(c.loc[c["px_error"].notna(), "item_id"])
+    of = {(i, int(k)): (a, m) for i, k, a, m in zip(c["item_id"], c["flim_channel"], c["px_irf_phase_rad"], c["px_irf_modulation"])}
+    def other(i, r):
+        was, now = of.get((i, int(r["channel"]))), (r["irf_phase_rad"], r["irf_modulation"])
+        if was is None:
+            return True
+        return (np.isfinite(was).all() or i in analysed_again) and not np.allclose(was, now, rtol=0, atol=1e-6, equal_nan=True)
+    return sorted({i for i, _, rows in px_jobs if i not in failed for _, r in rows.iterrows() if other(i, r)})
+
 def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ca, st, flim = load_phase1(qc_dir)
     log(f"[evidence] FLIM acquisitions in 04_control_assignment.csv: {len(flim)}")
@@ -516,7 +536,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit and cache_fit not in changed) else None
     px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
-    rows, decays, px_jobs = [], {}, []
+    rows, decays, px_jobs, analysed_again, phasors = [], {}, [], set(), set()
     for _, it in flim.iterrows():
         base = os.path.join(it["analysis_dir"], it["image_name"])
         fits = _read_opt(base + "__flim_fits.csv")
@@ -527,6 +547,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         summ = json.load(open(base + "__flim_summary.json", encoding="utf-8")) if os.path.exists(base + "__flim_summary.json") else None
         s_it = st[st["item_id"] == it["item_id"]]
         expected = parse_expected(it["expected_channels"])
+        phasors.update((it["item_id"], int(c)) for c in ([] if phas is None else phas["channel"]))
         if summ is not None and phas is not None:
             px_jobs.append((it["item_id"], summ, phas[phas["what"].str.startswith("summed")]))
         for k in (1, 2, 3):
@@ -573,6 +594,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             # ---- lmproc own fit of the whole-image decay (selected reconvolution model + selected tail fit)
             sel = tail = None
             if fits is not None:
+                if "other_solution" in fits.columns:
+                    analysed_again.add(it["item_id"])
                 a = fits[(fits["channel"] == k) & (fits["fit_type"] == "reconvolution") & (fits["selected"] == True)]
                 b = fits[(fits["channel"] == k) & (fits["fit_type"] == "tail") & (fits["selected"] == True)]
                 sel = a.iloc[0] if len(a) == 1 else None
@@ -661,6 +684,28 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         log(f"[evidence] no row holds a value for {', '.join(absent)}: columns written as NA")
     log(f"[evidence] rows (acquisition x detector): {len(ev)}; stored decays found: {len(decays)}")
 
+    # A cache that was made of the results of an earlier `analyse` gave their values to the tables, without a message.
+    other = fits_of_other_decays(fit_cache, decays) if fit_cache is not None else []
+    if other:
+        log(f"[evidence] {len(other)} acquisition(s) are not in the cached fits, or have another decay there (for example {other[0]}): "
+            "all decays are fitted again")
+        fit_cache = None
+    if fit_cache is not None and len(fit_cache):                 # rows of decays that are there no more
+        there = [(i, int(k)) in decays for i, k in zip(fit_cache["item_id"], fit_cache["flim_channel"])]
+        if not all(there):
+            log(f"[evidence] {len(there) - sum(there)} cached fit(s) have no stored decay any more: not used")
+            fit_cache = fit_cache[there]
+    if px_cache is not None and len(px_cache):
+        items = {i for i, _ in phasors}
+        there = [i in items if int(k) == 0 else (i, int(k)) in phasors for i, k in zip(px_cache["item_id"], px_cache["flim_channel"])]
+        if not all(there):
+            log(f"[evidence] {len(there) - sum(there)} cached per-pixel spread(s) have no phasor any more: not used")
+            px_cache = px_cache[there]
+    to_read = {i for i, _, _ in px_jobs} if px_cache is None else set(spreads_to_read(px_cache, px_jobs, analysed_again))
+    if px_cache is not None and to_read:
+        log(f"[evidence] {len(to_read)} acquisition(s) are not in the cache of the per-pixel spread, or have, or can have, another IRF "
+            f"there (for example {min(to_read)}): they are read again")
+
     # ---- pulse-resolved two-pulse fits (cached)
     if fit_cache is None:
         keys = sorted(decays)
@@ -674,18 +719,25 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     ev = ev.merge(fit_cache, on=["item_id", "flim_channel"], how="left")
 
     # ---- per-pixel phasor spread from the LAS X maps (cached)
-    if px_cache is None:
-        log(f"[evidence] reading per-pixel LAS X phasor maps of {len(px_jobs)} acquisitions (read-only) ...")
+    if px_cache is None or to_read:
+        jobs = [j for j in px_jobs if j[0] in to_read]
+        log(f"[evidence] reading per-pixel LAS X phasor maps of {len(jobs)} acquisitions (read-only) ...")
         res = []
-        for item_id, summ, prow in px_jobs:
+        for item_id, summ, prow in jobs:
+            irf = {int(c): dict(px_irf_phase_rad=float(a), px_irf_modulation=float(m))
+                   for c, a, m in zip(prow["channel"], prow["irf_phase_rad"], prow["irf_modulation"])}
             try:
                 d = perpixel_spread(summ, prow)
             except Exception as e:                      # never fail silently: record the reason
                 d = {}
                 res.append(dict(item_id=item_id, flim_channel=0, px_error=f"{type(e).__name__}: {e}"))
             for ch, v in d.items():
-                v.update(item_id=item_id, flim_channel=ch); res.append(v)
-        px_cache = pd.DataFrame(res)
+                v.update(item_id=item_id, flim_channel=ch, **irf[ch]); res.append(v)
+        kept = [] if px_cache is None else [px_cache[~px_cache["item_id"].isin(to_read)]]
+        px_cache = pd.concat([*kept, pd.DataFrame(res)], ignore_index=True)
+        for c_ in ("px_irf_phase_rad", "px_irf_modulation"):      # also where no map could be used: shows the version
+            if len(px_cache) and c_ not in px_cache.columns:
+                px_cache[c_] = np.nan
         write_csv(px_cache, cache_px, "cache of the per-pixel calibrated phasor centroid and spread (photon-weighted)")
     else:
         log(f"[evidence] using cached per-pixel phasor spread: {cache_px}")
@@ -694,7 +746,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     # channel row of the acquisition, a clause of value_caveat, and exit code 1 of the step (see main)
     px_err = (px_cache.loc[px_cache["px_error"].notna(), ["item_id", "px_error"]].drop_duplicates("item_id")
               if "px_error" in px_cache.columns else None)
-    px_cache = px_cache[px_cache["flim_channel"] > 0].drop(columns=[c for c in ("px_error",) if c in px_cache.columns])
+    px_cache = px_cache[px_cache["flim_channel"] > 0].drop(columns=[c for c in ("px_error", "px_irf_phase_rad", "px_irf_modulation")
+                                                                    if c in px_cache.columns])
     ev = ev.merge(px_cache.rename(columns={c: "ph_" + c for c in px_cache.columns if c.startswith("px_")}),
                   on=["item_id", "flim_channel"], how="left")
     if px_err is not None and len(px_err):
@@ -1672,6 +1725,9 @@ def step_qcplot(qc_dir, out_dir):
                     ax.text(0.5, 0.5, "no pulse-resolved fit", transform=ax.transAxes, ha="center"); continue
                 c = c.iloc[0]
                 dd = pd.read_csv(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
+                if not abs(c["p2_photons_hist"] - d.sum()) <= 0.5:
+                    log(f"[qcplot] WARNING: {it['item_id']}, {er['detector']}: `analyse` has written another decay since the fit: run the step evidence")
+                    ax.text(0.5, 0.5, "another decay since the fit:\nrun the step evidence", transform=ax.transAxes, ha="center"); continue
                 p = np.array(json.loads(c["p2_params"])); na, nb = int(c["p2_nA"]), int(c["p2_nB"])
                 bkg, ma, mb = model_counts(t, p, na, nb, parts=True)
                 mu = bkg + ma + mb

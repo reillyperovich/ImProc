@@ -335,7 +335,7 @@ def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
-    from .bf import Source, out_of_java_heap
+    from .bf import Source, bf_version, out_of_java_heap
     t0 = time.time()
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
@@ -371,6 +371,14 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         except Exception as err:
             raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
                           [:400]) from None
+        release = bf_version().get("bioformats") if source.lower().endswith(".ims") else None
+        if release is not None and V.ims_zeros_possible(release):
+            # another release of Bio-Formats than the tested one: the file would be compared with planes that can be zeros
+            second = V.ims_without_second_reader(V.second_decoder_check(source, ".ims", info, zct, hashes,
+                                                                       n_series=src.series_count), release, True)
+            if second["passed"] is False:
+                raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
+                              f"second reader, so nothing was compared with them: {second['reason']}"[:700])
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)

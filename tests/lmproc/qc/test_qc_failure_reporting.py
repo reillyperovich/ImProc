@@ -462,7 +462,7 @@ def flim_archive(base, excitation, px_cache=None, lif_summary=True):
     if lif_summary:
         with open(b + "__flim_summary.json", "w", encoding="utf-8") as fh:
             json.dump({"lif_path": os.path.join(base, "does_not_exist.lif"), "image_path": "img", "channels": {}}, fh)
-    pd.DataFrame({"t_ns": np.arange(128) * 0.097, "counts": np.full(128, 10.0)}).to_csv(b + "__flim_fit_ch1.csv", index=False)
+    pd.DataFrame({"t_ns": np.arange(128) * 0.097, "counts": np.full(128, 1e5 / 128)}).to_csv(b + "__flim_fit_ch1.csv", index=False)
     pd.DataFrame([dict(item_id="F-01", flim_channel=1, p2_status="fitted", p2_model="single-pulse Gaussian-IRF reconvolution, 1-exp",
                        p2_chi2_red=1.0, p2_photons_hist=1e5, pA_photons=1e5, pA_frac=1.0, pA_at_bound=False, pA_f_subbin=0.0,
                        pA_n_exp=1, pA_taus="1.0000", pA_fractions="1.0000", pA_tau_int=1.0, pA_tau_amp=1.0, pA_g=0.5, pA_s=0.4)]

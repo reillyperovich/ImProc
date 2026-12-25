@@ -1465,6 +1465,31 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                 pass
 
 
+TESTED_BIOFORMATS = "8.0.0"            # the release that the environment files install
+
+
+def ims_zeros_possible(version) -> str:
+    """"" for the release of Bio-Formats that ImProc is tested with, else why an .ims read by it is not trusted unseen:
+    8.1.0 to 9.0.0 give planes of zeros, without an error, for some .ims (LZ4, or blocks of one plane)."""
+    if str(version) == TESTED_BIOFORMATS:
+        return ""
+    return (f"Bio-Formats {version} is not the release that this version of ImProc is tested with ({TESTED_BIOFORMATS}): 8.1.0 to "
+            "9.0.0 can give planes of zeros for an .ims without an error")
+
+
+def ims_without_second_reader(rec: dict, version, enabled: bool) -> dict:
+    """The record of the second decode of an .ims (`rec`). With another release of Bio-Formats than the tested one, a
+    series that no second reader compared (passed None) fails; with second_decoder.enabled: false (`enabled` False), given
+    up on purpose, it gets a "warning". With the tested release the record is returned as it is."""
+    why = ims_zeros_possible(version)
+    if why and rec.get("passed") is None:
+        if enabled:
+            rec.update(passed=False, reason=f"not compared ({rec.get('reason')}), and {why}")
+        else:
+            rec["warning"] = ". Also, ".join(filter(None, (rec.get("warning"), f"not compared, and {why}")))
+    return rec
+
+
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
                          n_series: int | None = None) -> dict:

@@ -587,12 +587,15 @@ def meta_dir_of(row: dict) -> str:
 
 
 # what the run says of figures that stay although of_an_earlier_reading (cli.py, tools/qa_full_run.py)
-KEPT = ("a saturation value or laser lines that are not, or may not be, those that the source file states (made by version 1.3.1 or "
-        "earlier, or while the saved metadata could not be read; known issues 100 and 102)")
+KEPT = ("a saturation value, laser lines or lifetimes that are not, or may not be, those of the source file (made by version 1.3.1 or "
+        "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109)")
 # why such an image is not analysed again (inputs_can_be_read), and what to do
-KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted",
-                     "Put the .lif that was converted back and run the step analyse again, or, when another one replaced it on "
-                     "purpose, run all steps"),
+KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted; or its decays were "
+                     "fitted from a PTU export that cannot be found or read (the package ptufile reads it), or their table is open in "
+                     "another program",
+                     "Put the .lif that was converted, or the export, back and run the step analyse again. When another .lif replaced "
+                     "it on purpose, run all steps. To fit the decays that LAS X stored in place of an export, set flim.fit.source to "
+                     "lasx_stored_decay"),
             ".vsi": ("the metadata that convert saved (<base>.original_metadata.json) cannot be read",
                      'With the source file in its place, run --steps catalog,convert --match "[.]vsi$" --force, then the other '
                      "steps")}
@@ -635,13 +638,30 @@ def bits_of_the_file(row: dict, n_channels: int):
     return bits[0] if bits else None
 
 
+def _table_of(row: dict, acfg: dict, kind: str):
+    """The table <base>__<kind>.csv of an analysed image; without rows and columns when it is damaged, None when it is not there or
+    cannot be opened: another program can hold it for a moment, and nothing is known of it then."""
+    import pandas as pd
+    path = os.path.join(analysis_dir(row, acfg), f"{row['out_base']}__{kind}.csv")
+    try:
+        return pd.read_csv(path)
+    except OSError:
+        return None
+    except ValueError:                            # also an empty table
+        return pd.DataFrame()
+
+
 def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     """Whether 1.3.1 or earlier analysed this image with a saturation value of the storage type although the file states fewer
     bits and no value of the image is above them (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif
-    to every channel (KNOWN_ISSUES 102); also when the table has to say that the bits are not known or differ between the
-    channels, and when the saved metadata could not be read then (BITS_NOT_KNOWN) and can be now. record:
-    <base>__analysis.json."""
+    to every channel (KNOWN_ISSUES 102), or fitted the decays of a FLIM image, where it could take the decay of a region for
+    that of the whole image and either of two solutions with one curve (KNOWN_ISSUES 108 and 109; its table lacks a column);
+    also when the table has to say that the bits are not known or differ between the channels, and when the saved metadata
+    could not be read then (BITS_NOT_KNOWN) and can be now. record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
+    fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
+    if fits is not None and "other_solution" not in fits:
+        return True
     if file_type(row) not in STATES_BITS or inputs.get(STATED_BITS, BITS_NOT_KNOWN) != BITS_NOT_KNOWN:
         return False
     import pandas as pd
@@ -651,19 +671,11 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         bits = BITS_NOT_KNOWN
     if STATED_BITS in inputs:
         return bits != BITS_NOT_KNOWN
-    folder, base = analysis_dir(row, acfg), str(row["out_base"])
-
-    def table(kind):
-        try:
-            return pd.read_csv(os.path.join(folder, f"{base}__{kind}.csv"))
-        except (OSError, ValueError):             # ValueError: also an empty table
-            return pd.DataFrame()
-    spectral = table("spectral_windows")
+    spectral, stats = ({} if t is None else t for t in (_table_of(row, acfg, k) for k in ("spectral_windows", "intensity_stats")))
     if file_type(row) == ".lif" and "detector" in spectral and spectral["detector"].isna().all():
-        meta = side_file(folder, base + "__spectral_windows.png").get("metadata") or {}
+        meta = side_file(analysis_dir(row, acfg), f"{row['out_base']}__spectral_windows.png").get("metadata") or {}
         if (meta.get("n_sequences") or 1) > 1:
             return True
-    stats = table("intensity_stats")
     value, highest = (pd.to_numeric(stats[c], errors="coerce").max() if c in stats else np.nan for c in ("saturation_value", "max"))
     if isinstance(bits, str):
         return value in STORAGE_LIMITS
@@ -713,11 +725,50 @@ def kept_texts(rows: list) -> list:
     return out
 
 
+def fitted_from_an_export(row: dict, acfg: dict) -> bool:
+    """Whether decays in <base>__flim_fits.csv are those of a PTU export, and the settings still allow one."""
+    fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
+    if fits is None or "decay_source" not in fits:
+        return False
+    from . import flim
+    return (fits["decay_source"].astype(str).str.startswith(flim.OF_A_PTU_EXPORT).any()
+            and flim.settings(acfg.get("flim") or {})["fit"]["source"] != "lasx_stored_decay")
+
+
+def _export_can_be_read(row: dict, acfg: dict) -> bool:
+    """Whether the PTU export is there from which the decays in <base>__flim_fits.csv were fitted; True when it was none, False when
+    that table cannot be opened. Without the export `analyse` fits the decay that LAS X stored, and makes no phasor of each pixel."""
+    from . import flim
+    base = os.path.join(analysis_dir(row, acfg), str(row["out_base"]))
+    if _table_of(row, acfg, "flim_fits") is None:
+        return not os.path.exists(base + "__flim_fits.csv")
+    if not fitted_from_an_export(row, acfg):
+        return True
+    fc = flim.settings(acfg.get("flim") or {})
+    try:
+        with open(base + "__flim_summary.json", encoding="utf8") as fh:
+            image_path = str(json.load(fh)["image_path"])
+    except FileNotFoundError:
+        return True                               # as for every image of which a file is gone: it is analysed again
+    except OSError:
+        return False
+    except (ValueError, KeyError, TypeError):     # damaged: as if it were gone
+        return True
+    try:
+        export = flim.find_ptu_export(str(row["path"]), image_path, fc)
+        if export is None:
+            return False
+        flim.PtuHistogramSource(export).ptu.close()
+        return True
+    except Exception:                             # whatever its reader raises, or the reader is not installed
+        return False
+
+
 def inputs_can_be_read(row: dict, acfg: dict) -> bool:
     """Whether an image that of_an_earlier_reading names can be analysed again without a loss.
     .lif: analyse reads the laser lines from the source file. It has to be there, whole, and the one that was converted:
     another file can lie under its path, with images of the same names. As in `convert`, a file is read for this only when
-    source_hashes.csv does not know it.
+    source_hashes.csv does not know it. The same for a PTU export from which its decays were fitted.
     .vsi: the detection bands are in the metadata that `convert` saved, so these have to be there.
     Other formats: always; everything is in the OME-TIFF and beside it."""
     from .convert import source_state
@@ -745,7 +796,7 @@ def inputs_can_be_read(row: dict, acfg: dict) -> bool:
             return False
     except OSError:
         return False
-    return source_state(row, lambda *key: known.get(key), lambda p: _digest(*stamp(p)))[0] != "changed"
+    return source_state(row, lambda *key: known.get(key), lambda p: _digest(*stamp(p)))[0] != "changed" and _export_can_be_read(row, acfg)
 
 
 def input_identity(row: dict) -> dict:
@@ -903,7 +954,8 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
             STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
-                                          "source file states (known issues 100 and 102)",
+                                          "source file states, or fitted its FLIM decays (known issues 100, 102, 108 and 109), or its "
+                                          "table of these fits is damaged",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")

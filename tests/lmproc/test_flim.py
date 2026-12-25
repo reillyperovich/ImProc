@@ -501,24 +501,87 @@ if __name__ == "__main__":
                 self.fail("the worker still runs 20 s after the run has ended")
 
 
-class TestPtuRequired(unittest.TestCase):
-    """`fit.source: ptu` requires a PTU export (known issue 23): the whole of `analyse_lif_flim`, on a stand-in for the
-    .lif that holds one photon-counting channel and the decay histogram that LAS X stores in the XML."""
+class TestTwoSolutions(unittest.TestCase):
+    """The EMG model has the same curve for two sets of parameters: the tail of the IRF and a neighbouring lifetime, as a rule
+    the shortest, exchanged (known issue 108)."""
 
-    def _run(self, source, folder, search_dirs=()):
-        """Run analyse_lif_flim with this `fit.source`; the records, and the rows of the summary."""
+    def test_the_two_have_one_curve(self):
+        rng = np.random.default_rng(5)
+        for n, satellite in ((1, None), (2, None), (3, {"t_ns": 9.0, "rel_height": 0.01})):
+            m = F.DecayModel(TC * 1e9, STEP * 1e9, T * 1e9, n, satellite=satellite is not None, irf_model="emg")
+            for _ in range(20):
+                tau = np.sort(np.exp(rng.uniform(np.log(0.2), np.log(6.0), n)))
+                tail = [1.6, 0.08, 0.5 * tau[0], 7.0] + ([0.01, 9.0] if satellite else [])
+                p = np.r_[rng.uniform(1e3, 1e5, n), tau, tail]
+                q = F.exchange_irf_tail(m, p)
+                a, b, back = m.unpack(p), m.unpack(q), F.exchange_irf_tail(m, q)
+                self.assertEqual((b["tau_irf"], min(b["tau"])), (tau[0], 0.5 * tau[0]))
+                if n == 3:              # a tail longer than two lifetimes: one of its neighbours, whichever gives amplitudes above zero
+                    p2 = np.r_[p[:n], tau, 1.6, 0.08, np.sqrt(tau[1] * tau[2]), 7.0, 0.01, 9.0]
+                    q2 = F.exchange_irf_tail(m, p2)
+                    self.assertIn(m.unpack(q2)["tau_irf"], (tau[1], tau[2]))
+                    self.assertTrue((q2[:n] > 0).all())
+                    self.assertLess(np.abs(m.mu(q2) - m.mu(p2)).max(), 1e-9 * m.mu(p2).max())
+                    np.testing.assert_allclose(F.exchange_irf_tail(m, q2), p2, rtol=1e-6)
+                self.assertTrue((b["a"] > 0).all())
+                self.assertLess(np.abs(m.mu(q) - m.mu(p)).max(), 1e-9 * m.mu(p).max())
+                np.testing.assert_allclose(back, p, rtol=1e-6)
+                (_, _, _, int_p), (_, _, _, int_q) = F._derived(m, p), F._derived(m, q)
+                self.assertAlmostEqual(int_p + a["tau_irf"], int_q + b["tau_irf"], places=9)
+                self.assertAlmostEqual((a["a"] * a["tau"]).sum() / (b["a"] * b["tau"]).sum(), 1, places=9)
+
+    def test_a_component_without_photons_is_not_taken_for_the_tail(self):
+        """Two fits with one lifetime too many: the time of the empty component (amplitude at its lower bound) means nothing."""
+        m = F.DecayModel(TC * 1e9, STEP * 1e9, T * 1e9, 2, irf_model="emg")
+        lo, hi = np.r_[[1e-6] * 2, [0.01] * 2, 0, 0.001, 0.005, 0], np.r_[[1e12] * 2, [50] * 2, 12, 2, 2.0, 1e9]
+        for tail, tau, unused in ((0.9955, 0.1491, 0.6079), (0.68752, 0.24325, 0.01)):
+            p = np.array([1.2e7, 1e-6, tau, unused, 1.6, 0.06, tail, 5.0])
+            q = F.other_solution(m, p, lo, hi)
+            self.assertEqual((q[6], q[2], q[3], q[1]), (tau, tail, unused, 1e-6))
+            self.assertAlmostEqual(F._derived(m, q)[2], tail, places=6)
+            self.assertLess(np.abs(m.mu(q) - m.mu(p)).max(), 1e-7 * m.mu(p).max())
+
+    def test_the_tail_of_the_irf_is_the_shorter_time_whatever_the_search_ends_in(self):
+        """Up to 1.3.1 the seeds 0.1 and 0.9 ns for the tail of the IRF gave a lifetime of 0.6 and of 0.15 ns for this decay."""
+        m = F.DecayModel(TC * 1e9, STEP * 1e9, T * 1e9, 1, irf_model="emg")
+        y = np.round(m.mu(np.array([4e5, 0.6, 1.6, 0.06, 0.15, 5.0])))
+        for seed in (0.1, 0.9):
+            r = F.fit_decay(y, TC, STEP, T, 1, fc(tau_irf_seed_ns=seed), irf_model="emg")
+            self.assertTrue(r["converged"])
+            for name, value in (("tauirf_ns", 0.15), ("tau1_ns", 0.6), ("tau_amp_ns", 0.6), ("a1", 4e5)):
+                self.assertAlmostEqual(r[name], value, delta=0.01 * value, msg=name)
+            self.assertRegex(r["other_solution"], r"^the same curve with tau_irf = 0\.[56]\d* ns and lifetimes of 0\.1[45]\d* ns: "
+                                                  r"tau_amp = 0\.1[45]\d* ns, tau_int = 0\.1[45]\d* ns$")
+        self.assertEqual(F.fit_decay(y, TC, STEP, T, 1, fc(), irf_model="gaussian")["other_solution"], "")
+        # a shortest lifetime above the upper bound of tau_irf (2 ns) cannot be the tail of the IRF: one solution
+        lo, hi = np.zeros(6), np.array([1e9, 50, 12, 2, 2.0, 1e9])
+        for tau, two in ((1.9, True), (2.1, False)):
+            other = F.other_solution(m, np.array([4e5, tau, 1.6, 0.06, 0.15, 5.0]), lo, hi)
+            self.assertEqual(other is not None, two)
+
+
+def decay_entry(counts, channel=0, **index):
+    """One LifetimeDecays entry of the LAS X XML. index: StackPlaneIndex, RegionIndex, ... (-1 = the whole image)."""
+    index = {"StackPlaneIndex": -1, **index}
+    return (f"<LifetimeDecays><Channel>{channel}</Channel>" + "".join(f"<{k}>{v}</{k}>" for k, v in index.items())
+            + f"<RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep>"
+            f"<Period>{T}</Period><RawDataFrequency>{' '.join(str(int(v)) for v in counts)}</RawDataFrequency></LifetimeDecays>")
+
+
+class TestStoredDecays(unittest.TestCase):
+    """The .lif is a stand-in that holds one photon-counting channel and the decay histograms that LAS X stores in the XML."""
+
+    def _run(self, source, folder, search_dirs=(), entries=None):
+        """Run the whole of analyse_lif_flim with this `fit.source`; the records, and the rows of the summary."""
         import json
         from unittest import mock
 
         import liffile
 
-        counts = simulate([2.0e-9], [1.0], n=200_000)
+        entries = entries or decay_entry(simulate([2.0e-9], [1.0], n=200_000))
         xml = ET.fromstring(
             "<Element><Data><SingleMoleculeDetection><Dataset><FlimData><LifetimeDecays>"
-            "<NumberChannels>1</NumberChannels><LifetimeDecays><Channel>0</Channel><StackPlaneIndex>-1</StackPlaneIndex>"
-            f"<RawDataStartTime>{STEP / 2}</RawDataStartTime><RawDataTimeStep>{STEP}</RawDataTimeStep>"
-            f"<Period>{T}</Period><RawDataFrequency>{' '.join(str(int(v)) for v in counts)}</RawDataFrequency>"
-            "</LifetimeDecays></LifetimeDecays></FlimData></Dataset></SingleMoleculeDetection></Data></Element>")
+            f"<NumberChannels>1</NumberChannels>{entries}</LifetimeDecays></FlimData></Dataset></SingleMoleculeDetection></Data></Element>")
 
         class Acquisition(liffile.LifFlimImage):
             """One raw FLIM acquisition with what analyse_lif_flim reads of it, and nothing else."""
@@ -539,6 +602,36 @@ class TestPtuRequired(unittest.TestCase):
         with open(os.path.join(folder, "a__flim_summary.json"), encoding="utf-8") as fh:
             return records, json.load(fh)
 
+    def test_the_decay_of_a_region_is_not_taken_for_the_whole_image(self):
+        """LAS X stores the decay of each region drawn in it after that of the whole image (known issue 109)."""
+        import pandas as pd
+        whole, first, last = (simulate([tau], [1.0], n=n) for tau, n in ((2.0e-9, 200_000), (1.0e-9, 50_000), (4.0e-9, 20_000)))
+        entries = decay_entry(whole, RegionIndex=-1), decay_entry(first, RegionIndex=0), decay_entry(last, RegionIndex=1)
+        for order in (entries, entries[::-1]):
+            with tempfile.TemporaryDirectory() as d:
+                _, summary = self._run("auto", d, entries="".join(order))
+                fits = pd.read_csv(os.path.join(d, "a__flim_fits.csv"))
+            self.assertAlmostEqual(summary["channels"]["0"]["fit"]["tau1_ns"], 2.0, delta=0.05)
+            self.assertEqual(set(fits.loc[fits["fit_type"] == "reconvolution", "n_photons"]), {whole.sum()})
+            self.assertTrue(fits["decay_source"].str.endswith("not fitted: the decays of 2 region(s) drawn in LAS X").all())
+        # with nothing for the whole image, nothing is fitted, and the channel is listed
+        for part in ("RegionIndex", "StackPlaneIndex", "TimeIndex", "LoopIndex", "EmissionWavelengthIndex", "ExcitationWavelengthIndex"):
+            with tempfile.TemporaryDirectory() as d:
+                records, _ = self._run("auto", d, entries=decay_entry(first, **{part: 0}))
+                self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
+            self.assertIn("LAS X stored no whole-image decay histogram for channel 1", [r for r in records if r.get("skipped")][0]["skipped"])
+
+    def test_each_channel_has_its_own_calculated_irf(self):
+        """One IRF per channel, whatever the number of regions."""
+        irf = "<InstrumentResponseFunctions><Frequency>{}</Frequency></InstrumentResponseFunctions>".format
+        entries = "".join(decay_entry(np.full(4, c + 1), channel=c, RegionIndex=r) for c in (0, 1) for r in (-1, 0))
+        decays = F.whole_image_decays(ET.fromstring(
+            f"<FlimData><LifetimeDecays>{entries}</LifetimeDecays><CalculatedInstrumentResponseFunctions>{irf('1 2')}{irf('3 4')}"
+            "</CalculatedInstrumentResponseFunctions></FlimData>"))
+        self.assertEqual([(c, d["counts"][0], list(d["lasx_irf"]["counts"]), d["n_regions"]) for c, d in decays.items()],
+                         [(0, 1, [1, 2], 1), (1, 2, [3, 4], 1)])
+
+    # `fit.source: ptu` requires a PTU export (known issue 23)
     def test_without_an_export_nothing_is_fitted_and_the_channel_is_listed(self):
         with tempfile.TemporaryDirectory() as d:
             records, summary = self._run("ptu", d)
