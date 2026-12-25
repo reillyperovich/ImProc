@@ -41,6 +41,8 @@ DEFINITIONS (all parameters in config/lmproc/blocks/analysis.yaml, copied into e
                   CDF(v) >= p), computed from exact integer histograms.
     saturation    2**bits - 1, bits = OME Pixels SignificantBits (vendor bit
                   depth) if present, else the storage dtype; float data: none.
+                  Of a .lif, .czi and .vsi the bits that the file states, which
+                  Bio-Formats does not pass on (bits_of_the_file).
                   saturated fraction = fraction of voxels >= saturation value.
     background    per detector class (camera | photon_counting | integrating |
                   unknown): 'mip_percentile' (p-th percentile of the MIP, e.g.
@@ -64,6 +66,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -407,6 +410,12 @@ class Hist:
         nz = np.nonzero(self.counts)[0]
         return nz + self.offset, self.counts[nz]
 
+    def highest(self):
+        """The highest value; None without values."""
+        if self.n == 0:
+            return None
+        return float(self.values_counts()[0][-1]) if self.is_int else float(max(a.max() for a in self.vals if a.size))
+
     def stats(self, pcts) -> dict:
         if self.n == 0:
             return {"n": 0}
@@ -500,11 +509,18 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     return float(centres[:-1][int(np.argmax(var))])
 
 
-def saturation_value(dtype, sig_bits):
+def saturation_value(dtype, sig_bits, stated=None, highest=None, where="the file"):
+    """(saturation value, the rule in words). stated: the bits that the file states for its values (bits_of_the_file), and
+    where; highest: the highest value of the image, which shows when they are not the limit (a computed image, a sum)."""
     dtype = np.dtype(dtype)
     if not np.issubdtype(dtype, np.integer):
         return None, "float data: no saturation value"
     full = int(np.iinfo(dtype).max)
+    if stated and 0 < stated < min(sig_bits or 999, dtype.itemsize * 8):
+        if highest is None or highest <= 2 ** stated - 1:
+            return float(2 ** stated - 1), f"2^{stated}-1 ({where} = {stated})"
+        value, rule = saturation_value(dtype, sig_bits)
+        return value, f"{rule}; {where} = {stated}, but the image holds {highest:g}"
     if sig_bits and 0 < sig_bits < dtype.itemsize * 8:
         return float(2 ** sig_bits - 1), f"2^{sig_bits}-1 (OME SignificantBits = {sig_bits})"
     return float(full), f"dtype {dtype} maximum" + (f" (SignificantBits = {sig_bits})" if sig_bits else "")
@@ -563,6 +579,67 @@ def meta_dir_of(row: dict) -> str:
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
 
 
+STATED_BITS = "stated_bits"     # key of "inputs" in <base>__analysis.json: bits_of_the_file, None when none are stated
+# formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100), and the field
+STATES_BITS = {".lif": "Resolution in the .lif", ".czi": "ComponentBitCount in the .czi",
+               ".vsi": "Camera Actual Bit Depth in the .vsi"}
+_BIT_KEYS = {".czi": r"Information\|Image\|(Channel\|)?ComponentBitCount( #\d+)?",
+             ".vsi": r"(Microscope )?Camera Actual Bit Depth( #\d+)?"}
+
+
+def file_type(row: dict) -> str:
+    return os.path.splitext(str(row.get("path", "")))[1].lower()
+
+
+def camera_bits(metadata: dict, ext: str):
+    """The bits per value that a .czi (ComponentBitCount of the image and of its channels) or a .vsi (of the camera)
+    states, from the original metadata that `convert` saves: one number, or None when it is not stated or differs between the
+    channels. Bio-Formats reads both, but writes SignificantBits without them: 16 for an image of 12 or 14 bits."""
+    found = [v for where in ("global", "series") for k, v in (metadata.get(where) or {}).items()
+             if re.fullmatch(_BIT_KEYS[ext], k)]
+    bits = {int(b) for b in map(_num, found) if b}
+    return bits.pop() if len(bits) == 1 else None
+
+
+def bits_of_the_file(row: dict, n_channels: int):
+    """The bits per value that the source file of this series states (.lif: lif_channels.stated_bits; else camera_bits), from
+    the original metadata that `convert` saved beside the OME-TIFF, in every version. None when there is none."""
+    from .lif_channels import stated_bits
+    try:
+        with open(os.path.join(meta_dir_of(row), row["out_base"] + ".original_metadata.json"), encoding="utf8") as fh:
+            metadata = json.load(fh)
+        ext = file_type(row)
+        return camera_bits(metadata, ext) if ext in _BIT_KEYS else stated_bits(metadata, n_channels)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
+    """Whether 1.3.1 or earlier analysed this .lif, .czi or .vsi with a saturation value of the storage type although the file
+    states fewer bits (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif to every channel
+    (KNOWN_ISSUES 102). record: <base>__analysis.json."""
+    inputs = record.get("inputs") or {}
+    if file_type(row) not in STATES_BITS or STATED_BITS in inputs:
+        return False
+    import pandas as pd
+    folder, base = analysis_dir(row, acfg), str(row["out_base"])
+
+    def table(kind):
+        try:
+            return pd.read_csv(os.path.join(folder, f"{base}__{kind}.csv"))
+        except (OSError, ValueError):             # ValueError: also an empty table
+            return pd.DataFrame()
+    spectral = table("spectral_windows")
+    if file_type(row) == ".lif" and "detector" in spectral and spectral["detector"].isna().all():
+        meta = side_file(folder, base + "__spectral_windows.png").get("metadata") or {}
+        if (meta.get("n_sequences") or 1) > 1:
+            return True
+    stats = table("intensity_stats")
+    value = pd.to_numeric(stats["saturation_value"], errors="coerce").max() if "saturation_value" in stats else 0
+    bits = bits_of_the_file(row, len(inputs.get("channel_names") or _json_cell(row.get("channels"), []))) if value > 255 else None
+    return bool(bits) and value > 2 ** bits - 1
+
+
 def input_identity(row: dict) -> dict:
     """What an analysis is derived from: OME-TIFF bytes + the plane SHA-256
     list recorded (and verified) at conversion, the pixel size and the channel
@@ -589,9 +666,11 @@ def input_identity(row: dict) -> dict:
 
 
 # what analysis_status, and so lmproc.combine and lmproc.tools.qa_full_run, say of figures that were made from an earlier
-# conversion; of a record with "ok" of which a figure or table is gone; and of a record that is no JSON
+# conversion, or with a reading of the .lif that is corrected since; of a record with "ok" of which a figure or table is
+# gone; and of a record that is no JSON
 STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
 STATUS_OF_A_CHANGED_FILE = "ANALYSIS_OF_A_CHANGED_FILE"
+STATUS_OF_AN_EARLIER_READING = "ANALYSIS_OF_AN_EARLIER_READING"
 STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
 STATUS_UNREADABLE = "UNREADABLE"
 
@@ -678,9 +757,9 @@ def missing_files(row: dict, acfg: dict, record: dict) -> list:
 def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
-    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file) or
-    STATUS_FILES_MISSING (missing_files; `detail` names them). A record that cannot be opened or used is STATUS_UNREADABLE
-    too: one series never ends the step."""
+    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file),
+    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading) or STATUS_FILES_MISSING (missing_files; `detail` names them). A
+    record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
     try:
@@ -690,6 +769,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
         if status == "ok" and can_show_a_changed_file(row, rec):
             return STATUS_OF_A_CHANGED_FILE, rec, ""
+        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and os.path.exists(str(row["path"])):
+            return STATUS_OF_AN_EARLIER_READING, rec, ""     # not without the source: its laser lines are read from it
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
@@ -711,6 +792,8 @@ def why_again(row: dict, acfg: dict) -> str:
                                           "conversion",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
+            STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
+                                          "source file states (known issues 100 and 102)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -968,6 +1051,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
         chans = _cc
     ident = dict(input_identity(row), ome_tiff_compared=compared)
+    if file_type(row) in STATES_BITS:             # since after 1.3.1 (of_an_earlier_reading)
+        ident[STATED_BITS] = bits_of_the_file(row, len(chans))
     # no creation time in the side files (since 1.2.0): they are data outputs, identical between runs; the time of
     # the run is in the run manifest (improc_manifest.json, "run")
     common_side = {"author": AUTHOR, "orcid": ORCID_URL, "inputs": ident,
@@ -983,7 +1068,6 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             chans = chans + [{"index": c, "name": (st.channels[c]["name"] if c < len(st.channels) else None),
                               "role": "UNKNOWN", "colour": None} for c in range(len(chans), nC)]
         px, py, pz = st.px_x, st.px_y, st.px_z
-        sat, sat_rule = saturation_value(st.dtype, st.sig_bits)
         P, pbin, psrc = load_projection(row, st, icfg["projection"])
         timeseries, zstack = st.st > 1, st.sz > 1
         stats_rows = []
@@ -1023,6 +1107,10 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                                   time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None)))
             mip = mipall if (icfg["projection"] == "z_and_t" and timeseries) else mip0
             per_ch[c] = dict(hist=h, mip=mip, zprof=zprof, tprof=tprof)
+
+        highest = [h.highest() for d in per_ch.values() for h in d.get("rgb_hists") or [d["hist"]] if h.n]
+        sat, sat_rule = saturation_value(st.dtype, st.sig_bits, ident.get(STATED_BITS), max(highest, default=None),
+                                         STATES_BITS.get(file_type(row)))
 
         # ---------------- RGB images: histograms only -------------------------
         if st.is_rgb or (chans and chans[0].get("role") == "RGB"):

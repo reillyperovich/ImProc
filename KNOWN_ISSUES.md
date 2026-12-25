@@ -244,6 +244,22 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
   (`intensity-metrics` with `--force`).
 
+#### 103. LmProc `convert`: the saved vendor metadata lack some entries of lists, such as the gain of all detectors but one
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- What happens: `<base>.original_metadata.json` and the `OriginalMetadata` annotations in the OME-TIFF hold the vendor metadata as
+  Bio-Formats returns them. In some lists, Bio-Formats (8.0.0, and also 9.0.0) gives every entry the same name, for example
+  `DetectorList #0|Detector #0|Gain`, and the last one replaces the others.
+- Where: in 92 of 93 public `.lif` files (detectors, laser lines, filter wheels). In 59 of them the gain of only one detector of a list is
+  left, and in 57 a detector that was on is replaced by one that was off, such as a transmitted-light detector. Also in the
+  public `.ims` and `.nd2` files that were looked at (names, colours, wavelengths and exposure times of the channels: only the
+  last one), and in `.czi` files for the display settings only. Not in `.lsm`, `.oib`, `.oir` and `.vsi` files.
+- What the user sees: nothing says that entries are missing. The pixels, the PNGs, the figures and the tables do not depend on
+  them.
+- What to do: keep the source files. Read such settings in the program of the vendor, or in the file itself (for `.lif`:
+  the Python package `liffile`), not in the saved metadata.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -679,6 +695,36 @@ entry given.
   `convert/conversion.csv`; a micrograph that differs has the status `failed` with the reason, and the exit code is 1 (entry
   56). A PNG and a histogram that an earlier run made stay in place until `render` and `analyse` run again. In a folder in
   which 1.3.1 or earlier ran one of them without `convert`, run all steps once: `improc verify` does not find such a PNG.
+- **100.** LmProc `analyse`, also in 1.3.1 and earlier: a Leica `.lif`, Zeiss `.czi` or Evident/Olympus `.vsi` can hold values of
+  12 or 14 bits in 16 bits. The file states this (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth`), but Bio-Formats
+  gives 16 bits. The saturation value was therefore 65535 instead of 4095 or 16383, and `<base>__intensity_stats.csv` and the
+  figures showed no saturated voxel in an image that had some. No message said so. The pixels and all other numbers were
+  right. Such images are in 13 of 95 public `.lif` files and in 37 of 314 public `.czi` files, from cameras and from confocal
+  detectors; of 15 of these `.czi` files, 8 had saturated voxels that were not counted. Now the stated bits are used, unless
+  the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
+  For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
+  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535; tables of
+  an earlier version stay as they are while the source file is not there, and a `WARNING` gives their number. In public `.lsm`, `.oib`,
+  `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number. An `.ims` does not state one. For `.vsi` only the
+  reading was tested, on two public files without a saturated voxel.
+- **101.** LmProc `convert`, also in 1.3.1 and earlier: the dye names (`Name`) and excitation wavelengths inside the OME-TIFF of a
+  confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
+  status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
+  open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
+  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right. In one
+  `.lif` of each of 92 public records, names were wrong in 18 files and wavelengths in 38, most of them sequential scans.
+  Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
+  and a wavelength also where more than one laser line was on (entry 70). An archive of an earlier version is not converted again
+  by itself; a `WARNING` gives the command. For 1.3.1 and earlier: look up the dyes and laser lines in LAS X, not in the OME-TIFF.
+  The column `dye` of `channel_table.csv` is empty for such files, and stays so. Not compared with the file: other
+  values of a channel that Bio-Formats gives from the same settings, such as detector gain and offset or filter names.
+- **102.** LmProc `analyse`, also in 1.3.1 and earlier: `<base>__spectral_windows.*` of a sequential scan gave every channel the laser
+  lines of the first sequence, for example 405 nm for a red dye, without a message, when the `.lif` names no sequence beside a
+  channel. This is so in most files of LAS X 3 and older, and in a few images of LAS X 4. In 95 public `.lif` files it
+  was so for 350 images of 26 files; 8 of these images, all in one file, are of LAS X 4. Now the sequence is that of the detector of the
+  channel, and where the file does not show it, no line is given and the reason is in `spectral_missing.csv` (entry 70). Such
+  images are analysed again once, when the source file is there. For 1.3.1 and earlier: when the channels of a sequential scan
+  all have the same laser lines, look them up in LAS X.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
@@ -807,8 +853,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone.
-- Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
-  control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
+- Entries 25 to 27 and 103, and what entries 100 and 101 correct, are faults of Bio-Formats 8.0.0, the decoder that this release
+  pins, and are outside ImProc's control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
 - Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.

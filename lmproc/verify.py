@@ -725,8 +725,12 @@ def _open_lif(path: str):
 
 def lif_tiles(image) -> int:
     """Number of Bio-Formats series that one liffile image gives: the size of its tile dimension 'M' (a tile
-    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure)."""
-    dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure). Also 1 for an image whose sizes liffile refuses: then
+    the other images of the file are still found."""
+    try:
+        dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    except ValueError:
+        return 1
     if "M" in dims and len(shape) == len(dims):
         return max(1, int(shape[dims.index("M")]))
     return 1

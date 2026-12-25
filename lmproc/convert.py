@@ -12,7 +12,9 @@ For every series with action == 'convert' in catalog_series.csv:
     catalogue parsed (channel names, display colour, pixel size, acquisition
     date, a meaningful Image name). Non-empty fields are never overwritten,
     except a pixel size that the check of item 3 f. found to differ from the
-    vendor value when convert.on_pixel_size_mismatch is "vendor".
+    vendor value when convert.on_pixel_size_mismatch is "vendor", and the
+    dye names and excitation wavelengths of a .lif, which Bio-Formats can
+    give to the wrong channels (lmproc.lif_channels).
     Each filled or replaced field is listed in the sidecar under "enriched".
  2. PIXELS. Planes are streamed from Bio-Formats in full-width row bands,
     hashed (SHA-256 over the plane's bytes in C order; streaming over row
@@ -813,6 +815,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     filled = enrich_metadata(meta, row, chans, enrich, provenance)
     if getattr(src, "pixel_size_removed", ""):                       # an .ims in the unit "Pixel" (lmproc/bf.py)
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
+    lif_check = (getattr(src, "lif_channels", None) or {}).get(s)     # a .lif: dyes and excitation wavelengths (lmproc/bf.py)
+    if lif_check:
+        filled.update(lif_check["changes"])
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -997,6 +1002,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # source as Bio-Formats gives it), "vendor" (a vendor value that filled an empty field) or "none"
         "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,
+        # a .lif: whether its setting shows the dye and the laser line of each channel (lmproc/lif_channels.py); the
+        # values of Bio-Formats that were replaced or left out are under "enriched"
+        **({LIF_CHECK: {k: lif_check[k] for k in ("status", "reason")}} if lif_check else {}),
         "writer": {"library": f"tifffile {tifffile.__version__}", "ome_xml": "Bio-Formats OMEXMLService",
                    "compression": f"zlib/Deflate level {level} (lossless)", "bigtiff": bool(big),
                    "tiled": bool(tiled), "tile": [tile, tile] if tiled else None},
@@ -1306,6 +1314,33 @@ def second_decode_counts(statuses) -> str:
             f"not compared {statuses.count('not compared')}")
     n = statuses.count(SECOND_DECODE_NOT_RECORDED)
     return text + (f", not recorded {n}" if n else "")
+
+
+LIF_CHECK = "lif_channel_check"                  # key of the conversion record, since after 1.3.1
+
+
+def lif_not_compared(row: dict) -> bool:
+    """True for a series of a .lif that an earlier version (1.3.1 or before) converted with status "ok": it wrote the dye
+    names and the excitation wavelengths into the OME-TIFF as Bio-Formats gives them (KNOWN_ISSUES 101)."""
+    status, rec = recorded_conversion(row)
+    return status == "ok" and LIF_CHECK not in rec
+
+
+def lif_channel_note(rep: dict) -> str:
+    """The line for run.log when names or excitation wavelengths that Bio-Formats gave a .lif were not those of the file."""
+    now = [str(v).rsplit(" -> ", 1)[-1] for k, v in (rep.get("enriched") or {}).items()
+           if k.startswith("Channel[") and k.endswith("(corrected)")]
+    if not now or LIF_CHECK not in rep:
+        return ""
+    reason, out = rep[LIF_CHECK]["reason"], sum(v.startswith("none") for v in now)
+    if reason:
+        said = f"left out, because the file does not show which channel they belong to ({reason})"
+    elif out == len(now):
+        said = "left out, because the file states no dye or more than one laser line for the channel"
+    else:
+        said = "replaced by those that the file states for each channel" + (
+            ", or left out where it states no dye or more than one laser line" if out else "")
+    return f"channel names or excitation wavelengths of Bio-Formats were {said}; see 'enriched' in its conversion.json"
 
 
 def ims_not_compared(row: dict) -> bool:

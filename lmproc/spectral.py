@@ -14,7 +14,9 @@ channel plotted at its detection-band centre.
         channel k        own ChannelDescription k: DetectorName, DyeName,
                          ChannelType (PhotonCounting/PhotonIntegration/
                          MeanArrivalTime), DigitalGatingMode,
-                         SequentialSettingIndex s
+                         SequentialSettingIndex s; where the file writes none
+                         (most of LAS X 3 and older), s is the sequence of the
+                         k-th active detector (lmproc.lif_channels)
         setting          HardwareSetting/ATLConfocalSettingDefinition (master);
                          for sequential acquisitions with >1 sequence, the
                          s-th LDM_Block_Sequential_List definition for lasers
@@ -121,6 +123,7 @@ def _lasers_of(defn, thr: float) -> list:
 def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: dict) -> dict:
     import liffile
     from .catalog import channel_props_of
+    from .lif_channels import channel_settings
     thr = float(acfg["spectral"].get("laser_min_intensity_percent", 0.0))
     with liffile.LifFile(lif_path) as lf:
         images = list(lf.images)
@@ -136,6 +139,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         props = channel_props_of(xe)
         main, seqs = _hw(xe)
         multi = len(seqs) > 1
+        # most files of LAS X 3 and older write no sequence beside a channel: then it is that of its detector (KNOWN_ISSUES 102)
+        order = channel_settings(xe) if multi and any(not p.get("SequentialSettingIndex") for p in props) else None
         meta = dict(source="Leica LIF XML (liffile)", image_path=im.path, occurrence=occurrence,
                     n_sequences=max(1, len(seqs)), objective=None if main is None else main.get("ObjectiveName"),
                     numerical_aperture=None if main is None else main.get("NumericalAperture"),
@@ -155,10 +160,12 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
         for k, ch in enumerate(chans):
             p = props[k] if k < len(props) else {}
             s = int(p.get("SequentialSettingIndex") or 0)
+            if order is not None and not p.get("SequentialSettingIndex"):
+                s = order["channels"][k]["sequence"] if k < len(order["channels"]) else None
             # a sequence index with no definition of its own falls back to the master setting: recorded,
             # and the band is flagged as master_setting_only (never presented as read 'exact')
-            no_seq_def = multi and s >= len(seqs)
-            defn = seqs[s] if (multi and s < len(seqs)) else main
+            no_seq_def = multi and s is not None and s >= len(seqs)
+            defn = None if s is None else seqs[s] if (multi and s < len(seqs)) else main
             if no_seq_def:
                 missing.append(dict(channel=k, field="sequence_setting",
                                     reason=(f"SequentialSettingIndex {s} but only {len(seqs)} sequence definitions: "
@@ -183,7 +190,8 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                     conf = "master_setting_only"
                     bsrc = "master " + bsrc + f" (sequence {s} definition has no Spectro block)"
             lz = _lasers_of(defn, thr)
-            lasers_all[s] = lz
+            if s is not None:
+                lasers_all[s] = lz
             dye = p.get("DyeName") or (det.get("DyeName") if det is not None else "") or ch.get("dye") or ""
             rec = dict(channel=k, name=ch.get("name"), role=ch.get("role"), colour=ch.get("colour"), dye=dye,
                        detector=p.get("DetectorName"), detector_type=None if det is None else det.get("Type"),
@@ -204,7 +212,10 @@ def lif_windows(lif_path: str, name: str, occurrence: int, chans: list, acfg: di
                 missing.append(dict(channel=k, field="detection_band", reason=why))
             else:
                 rec.update(band_begin_nm=band[0], band_end_nm=band[1], band_source=bsrc, band_confidence=conf)
-            if not lz and ch.get("role") != "TL":
+            if s is None:
+                missing.append(dict(channel=k, field="excitation",
+                                    reason=f"the file does not show in which sequence it was scanned: {order['reason']}"))
+            elif not lz and ch.get("role") != "TL":
                 missing.append(dict(channel=k, field="excitation",
                                     reason=f"no laser line with IntensityDev > {thr} % in sequence {s}"))
             out.append(rec)

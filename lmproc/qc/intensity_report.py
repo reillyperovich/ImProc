@@ -412,8 +412,8 @@ the flagging without any mask. Mask diagnostics: `mask_fraction`, `mask_eta` (Ot
 the frame", "mask covers > 95 % of the frame", "weak separation: Otsu eta < 0.5"). A mask below 0.1 % of the frame is treated as failed
 (image not assessable, never used as reference).
 
-**Per channel and population.** Raw n, min, max, mean, median, p99, p99.9; saturation value (dtype maximum, or 2^SignificantBits - 1) and
-saturated fraction (value >= saturation value) for the whole frame and inside the mask; in-mask background-subtracted mean, median, p99,
+**Per channel and population.** Raw n, min, max, mean, median, p99, p99.9; saturation value (that of the lmproc table: the highest value
+that the stated bits allow) and saturated fraction (value >= saturation value) for the whole frame and inside the mask; in-mask background-subtracted mean, median, p99,
 p99.9 and SD; whole-frame background-subtracted mean, p99, p99.9; exposure time and in-mask counts per second where the exposure is
 recorded (camera systems).
 

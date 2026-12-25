@@ -454,6 +454,7 @@ class Source:
         self.reader.setId(path)
         self.series_count = int(self.reader.getSeriesCount())
         self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
+        self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats 8.0.0 does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
@@ -468,6 +469,64 @@ class Source:
             for ax in "XYZ":
                 getattr(self.meta, f"setPixelsPhysicalSize{ax}")(None, s)
         return found["reason"]
+
+    def _correct_lif_channels(self) -> dict:
+        """Bio-Formats (8.0.0 and 9.0.0) gives the dyes and the excitation wavelengths of a confocal .lif to other
+        channels than the file does, mostly in sequential scans (KNOWN_ISSUES 101). They are put right here, in the
+        metadata that every step reads, from the setting that the file holds for each channel (lmproc.lif_channels); where
+        the setting does not show which channel is which, the values of Bio-Formats are taken out. Returns {series:
+        dict(status, reason, changes)}; `changes` is {OME field: "before -> after"}."""
+        from . import lif_channels as lc
+        from .verify import _open_lif, lif_image_for_series, lif_series_occurrence
+        found, unread = {}, ""
+        try:
+            with _open_lif(self.path) as lif:
+                images = list(lif.images)
+                for s in range(self.series_count):
+                    image, _, why = lif_image_for_series(images, {"name": jstr(self.meta.getImageName(s))}, None,
+                                                         *lif_series_occurrence(self, s))
+                    found[s] = (lc.channel_settings(image.xml_element) if image is not None else
+                                dict(status=lc.NOT_CONFIRMED, reason=why, channels=[]))
+        except Exception as e:                    # not one name or wavelength of this file can be compared
+            unread = f"the setting could not be read with liffile: {type(e).__name__}: {e}"[:300]
+        out = {}
+        for s in range(self.series_count):
+            setting = found.get(s) or dict(status=lc.NOT_CONFIRMED, reason=unread, channels=[])
+            out[s] = dict(status=setting["status"], reason=setting["reason"], changes=self._set_lif_channels(s, setting))
+        return out
+
+    def _set_lif_channels(self, s: int, setting: dict) -> dict:
+        """Write the names and the excitation wavelengths of lif_channels.corrected into series `s`; what was changed.
+        The laser that Bio-Formats links to a channel (LightSourceSettings, with its attenuation) goes with a wavelength
+        that was wrong."""
+        from ome.units import UNITS
+        from ome.units.quantity import Length
+        from java.lang import Double
+        from . import lif_channels as lc
+        m, changes = self.meta, {}
+        n = int(m.getChannelCount(s))
+        names = [jstr(m.getChannelName(s, c)) for c in range(n)]
+        waves = [m.getChannelExcitationWavelength(s, c) for c in range(n)]
+        waves = [None if w is None else float(w.value(UNITS.NANOMETER).doubleValue()) for w in waves]
+        if setting["status"] == lc.READ and len(setting["channels"]) != n:
+            setting.update(status=lc.NOT_CONFIRMED, reason=f"{len(setting['channels'])} channels in the setting, {n} in the image")
+        new_names, new_waves = lc.corrected(setting, names, waves)
+        for c in range(n):
+            if (names[c] or None) != new_names[c]:
+                m.setChannelName(new_names[c], s, c)
+                changes[f"Channel[{c}].Name(corrected)"] = f"{names[c] or 'none'} -> {new_names[c] or 'none'}"
+            was, now = waves[c], new_waves[c]
+            if (was is None) != (now is None) or (was is not None and abs(was - now) >= 1):
+                m.setChannelExcitationWavelength(None if now is None else Length(Double(now), UNITS.NANOMETER), s, c)
+                changes[f"Channel[{c}].ExcitationWavelength(corrected)"] = f"{was or 'none'} -> {now or 'none'} nm"
+                channel = m.getRoot().getImage(s).getPixels().getChannel(c)
+                laser = channel.getLightSourceSettings()
+                if laser is not None:
+                    channel.setLightSourceSettings(None)
+                    part = laser.getAttenuation()
+                    changes[f"Channel[{c}].LightSourceSettings(removed)"] = (
+                        f"{jstr(laser.getID())}" + ("" if part is None else f", attenuation {float(part.getValue()):g}"))
+        return changes
 
     # --- context manager -------------------------------------------------
     def __enter__(self):

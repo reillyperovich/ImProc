@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -51,6 +51,22 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `qa_full_run` and for the combined PDF. The projection file from which `render` draws has its SHA-256 in the conversion
   record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF with
   `out_sha256` of `conversion.csv`.
+- **LmProc: saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted** (known issue 100; UPGRADING, entry
+  70). Bio-Formats gives 16 bits, not the number that the file states, so the saturation value was 65535 and the saturated
+  fraction 0. `analyse` reads the bits from the original metadata that `convert` saves; when the image holds a higher value,
+  they are not used. `lmproc.qc intensity-metrics` uses the saturation value of the table.
+- **LmProc: dye names and excitation wavelengths in the OME-TIFF of a confocal `.lif` are those of the channel** (known issue 101;
+  UPGRADING, entry 70). Bio-Formats gives them to other channels in many sequential scans. The new module
+  `lmproc/lif_channels.py` reads the setting of each channel from the file. It was compared with the headers of 95 public files:
+  where the file states the sequence of a channel twice, both readings agreed for all 347 channels. Values that cannot be
+  confirmed are left out, each change is in the conversion record, and a `WARNING` counts the `.lif` files of an archive that an
+  earlier version converted.
+- **LmProc: the laser lines in `spectral_windows` are those of the sequence of the channel, also when a `.lif` names no sequence
+  beside a channel** (known issue 102; UPGRADING, entry 70), as most files of LAS X 3 and older. Every channel had those of the
+  first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
+  have the status `ANALYSIS_OF_AN_EARLIER_READING`.
+- **Found and not changed:** the saved vendor metadata lack some entries of lists, such as the gain of all detectors but one
+  (known issue 103).
 - **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
   issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
   the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.

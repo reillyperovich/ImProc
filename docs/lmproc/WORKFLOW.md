@@ -27,8 +27,8 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 |---|---|
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
 | A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2` or an Imaris `.ims` source, a second decoder (liffile, nd2, h5py) decodes every plane again and must give the same hash |
-| Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
-| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
+| Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value that Bio-Formats returns is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json`; Bio-Formats loses some entries of lists, for example the gain of all detectors but one (known issue 103) |
+| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; a non-empty field is corrected in two cases only (section 3.2): cellSens emission wavelengths, when the channel counts match, and, after 1.3.1, the dye names and excitation wavelengths of confocal `.lif` images; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
 | An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi` or `.ims`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
@@ -256,12 +256,23 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    to this one image; `<MetadataOnly/>` is replaced by one `TiffData` per IFD (IFD i = Bio-Formats plane i) with UUIDs.
    Fields Bio-Formats left empty are filled from vendor keys the catalogue parsed: channel names, display colours,
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
-   never overwritten, with one exception (and a pixel size replaced on a mismatch only where the configuration asks
+   never overwritten, with two exceptions (and a pixel size replaced on a mismatch only where the configuration asks
    for it, step 3 (f)): **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
-   wavelength is cleared; each change is listed (`EmissionWavelength(corrected)`). A provenance record (source path,
+   wavelength is cleared; each change is listed (`EmissionWavelength(corrected)`). **Dyes and laser lines of confocal
+   `.lif` images** (`lmproc/lif_channels.py`, after 1.3.1; known issue 101). Bio-Formats 8.0.0 collects the dyes of all settings
+   that are stored with an image, first those of the setting that was open when it was saved, and gives them to the channels in
+   that order; in a sequential scan they are then mostly one or more channels off. The excitation wavelengths go wrong in
+   another way. LmProc reads both again from the setting of the sequence of each channel. The sequence is that which LAS X 4
+   writes beside the channel (`SequentialSettingIndex`); where the file writes none, as most files of LAS X 3 and older, the k-th
+   active detector of all sequences is channel k, accepted only when their number is that of the channels and the colour table of every channel is
+   that of its detector. An excitation wavelength is written only when one laser line was on in that sequence, and the link to
+   another laser (`LightSourceSettings`, with its attenuation) is taken out. Where the file
+   does not show which channel is which, for example in an image that LAS X computed, the values of Bio-Formats are left out.
+   Each change is listed (`Name(corrected)`, `ExcitationWavelength(corrected)`, `LightSourceSettings(removed)`), `lif_channel_check` in the
+   conversion record says how the channels were read, and `run.log` has a line `note`. A provenance record (source path,
    SHA-256 of every source file, versions, time, sample annotation, channel-name inheritance) is embedded as an OME
    `CommentAnnotation` (namespace `lmproc/provenance`).
 2. **Pixels.** Bio-Formats decodes each plane; the bytes are hashed (SHA-256 in C order) and written by tifffile:
@@ -708,7 +719,8 @@ FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then on
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
 `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
-`analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+`analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
+did not read (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all after 1.3.1). When the conversion or the analysis of the series failed, the combined PDF of an
 earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
@@ -753,7 +765,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
   record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
   figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that 1.3.1 or earlier can have made of a changed
-  OME-TIFF, because `convert` has made the image again since or `analyse` found the changed file, `ANALYSIS_OF_A_CHANGED_FILE`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
+  OME-TIFF, because `convert` has made the image again since or `analyse` found the changed file, `ANALYSIS_OF_A_CHANGED_FILE`, figures of a source file whose bits or laser lines 1.3.1 or earlier did not read,
+  `ANALYSIS_OF_AN_EARLIER_READING`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
   have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
@@ -913,6 +926,8 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied
   only when the counts match.
+- Dye names and excitation wavelengths of a `.lif` are those of the acquisition setting in the file: which dye was
+  chosen in LAS X for the detector, not what the sample held.
 - Raw TCSPC photon streams in `.lif` are not decoded (FLIM_METHODS.md, section 1); FLIM fits use the whole-image decays
   stored by LAS X unless a PTU export is provided.
 - State, validation and known gaps: [HANDOVER.md](HANDOVER.md).

@@ -711,7 +711,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts
+        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, lif_not_compared, path_key, second_decode_counts
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -801,6 +801,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "issue 65). " + ("" if h5py_installed() else "Install it (pip install h5py). ")
                 + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
                   "then the other steps")
+        lif = [path for path, records in files if path.lower().endswith(".lif") and any(map(lif_not_compared, records))]
+        if lif:
+            log(f"WARNING convert: {len(lif)} .lif file(s) were converted by an earlier version: the dye names and excitation "
+                "wavelengths inside their OME-TIFFs can be those of another channel, mostly in sequential scans (known issue "
+                '101). To write them again, run --steps convert --match "[.]lif$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
@@ -1019,7 +1024,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if len(o) == 1:
             indexed.setdefault(next(iter(o)), []).append(x)
     in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
-    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
+    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = n_early = 0
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1070,6 +1075,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
+                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: the source file is not there
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1160,6 +1166,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_blind_proj:
         log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
+    if n_early:
+        log(f"WARNING analyse: {n_early} series keep a saturation value or laser lines that version 1.3.1 or earlier did not read "
+            "right (known issues 100 and 102), because the source file is not there. Connect it and run the step analyse again")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail

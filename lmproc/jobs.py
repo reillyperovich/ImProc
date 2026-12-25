@@ -346,6 +346,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                             f"{second.get('reason')}")
                     if ok and second.get("warning"):
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")
+                    note = cv.lif_channel_note(rep) if ok else ""
+                    if note:
+                        log(f"note {r['out_folder']}/{r['out_base']}: {note}")
                 except _Stop:
                     raise
                 except Exception as e:

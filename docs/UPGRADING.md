@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -44,6 +44,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
+| 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -642,6 +643,43 @@ every run. The steps after it did not, when they ran without `convert` (known is
 - SEmProc: when `render` or `analyse` of 1.3.1 or earlier ran without `convert`, run all steps once.
 - When an image was converted again, or table 01 or 03 changed, after the thumbnails had been made, run `avg-thumbnails`,
   `avg-build` and `avg-summary` again.
+
+### 70. Bits, dyes and laser lines that the source file states
+
+**What changed.** Three values that Bio-Formats or LmProc did not read right are taken from what the source file itself states. Up to
+1.3.1 they were wrong in some files, without a message (known issues 100 to 102). The pixels, the PNGs, the names, roles and
+colours that LmProc gives the channels, and every other number of the tables were right.
+- **Saturation** (`.lif`, `.czi`, `.vsi`). For images of 12 or 14 bits, `analyse` takes 4095 or 16383 as the saturation value, not 65535,
+  unless the image holds a higher value.
+- **Dye names and excitation wavelengths inside the OME-TIFF** (`.lif`), which Fiji, napari or QuPath show. Bio-Formats gives them to
+  the wrong channels in many confocal images, mostly in sequential scans. `convert` replaces them by those of the file. It
+  leaves both out where the file does not show which channel is which, and a wavelength also where more than one laser line was
+  on, as in many STED images. The link to a laser with its attenuation (`LightSourceSettings`) is taken out with a wrong wavelength.
+- **Laser lines** in `<base>__spectral_windows.*` (`.lif`): each channel of a sequential scan has those of its own sequence. Files that
+  name no sequence beside a channel, as most of LAS X 3 and older, had the lines of the first sequence for every channel.
+
+**What you see.**
+- `saturation_value` 4095 or 16383 in `<base>__intensity_stats.csv` and in the intensity figures of such images, with the reason in
+  `saturation_rule`; `saturated_n` and `saturated_fraction` are higher when the image has saturated voxels.
+- In `run.log`, `note <folder>/<image>: channel names or excitation wavelengths of Bio-Formats were replaced ...` or `... left out ...`;
+  each change is in `metadata_corrections.csv` and under `enriched` in the conversion record.
+- Once, for an image that 1.3.1 or earlier analysed with one of these wrong values: `analyse <folder>/<image>: version 1.3.1 or
+  earlier did not read the bits or the laser lines that its source file states (known issues 100 and 102): analysed again`. Until
+  then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When the
+  source file is not there, the tables stay as they are, and a line `WARNING analyse: N series keep a saturation value or laser
+  lines ...` says so.
+- In an archive that 1.3.1 or earlier converted, `convert` leaves the OME-TIFFs as they are and says so: `WARNING convert: N .lif
+  file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
+  `METHODS_batch_conversion.md` has a line `TODO` for these files.
+- `python -m lmproc verify` compares the channel names of an OME-TIFF with the corrected ones. A file with other names, written by
+  1.3.1 or by another converter, gives `NOT VERIFIED` and exit code 1, although its pixels are right. It does not compare the
+  wavelengths.
+
+**What to do.**
+- To have the right names inside the OME-TIFFs of an earlier archive, run `--steps convert --match "[.]lif$" --force` once, then the
+  other steps. This is needed only if you use these names or wavelengths outside ImProc.
+- If you excluded or compared images by their saturated fraction, look at 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images again.
+- After `analyse`, run `lmproc.qc intensity-metrics` and the steps after it again for these images.
 
 # From 1.3.0 to 1.3.1
 
