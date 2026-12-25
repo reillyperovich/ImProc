@@ -72,6 +72,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -167,7 +168,7 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
                       ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("h5py", "h5py"), ("jpype", "jpype"),
-                      ("pandas", "pandas"), ("zarr", "zarr")):
+                      ("pandas", "pandas"), ("zarr", "zarr"), ("czifile", "czifile"), ("oiffile", "oiffile")):
         try:
             m = __import__(mod)
             v[name] = getattr(m, "__version__", "?")
@@ -711,7 +712,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts
+        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts, second_reader_missing
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -801,6 +802,17 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "issue 65). " + ("" if h5py_installed() else "Install it (pip install h5py). ")
                 + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
                   "then the other steps")
+        lacks = [(path, {w for w in map(second_reader_missing, records) if w}) for path, records in files]
+        lacks = [(path, why) for path, why in lacks if why]
+        if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
+            need = sorted({w for _, why in lacks for w in why} - {"earlier"})
+            missing = [n for n in need if importlib.util.find_spec(n) is None]
+            kinds = sorted({os.path.splitext(path)[1].lower()[1:] for path, _ in lacks})
+            log(f"{'WARNING ' if need else ''}convert: {'' if need else 'note: '}{len(lacks)} file(s) ({', '.join('.' + k for k in kinds)}) are ok "
+                "without the second decode, because "
+                + (f"{' and '.join(need)} was not installed or too old" if need else "an earlier version converted them") + ". "
+                + (f"Install what is missing (pip install {' '.join(missing)}). " if missing else "")
+                + f'To compare them, run --steps convert --match "[.]({"|".join(kinds)})$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

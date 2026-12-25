@@ -47,8 +47,11 @@ For every series with action == 'convert' in catalog_series.csv:
        (neither has code in common with Bio-Formats) decodes every plane
        again and each must give the SHA-256 that Bio-Formats gave; a
        difference fails ("second_decoder", status MISMATCH, planes and both
-       digests listed). Other formats, an image or series the second decoder
-       does not give as the same planes, or the key
+       digests listed). Since after 1.3.1 also .ims (h5py), since after 1.4.0
+       also Zeiss .czi (czifile) and .lsm (tifffile) and Olympus .oib, .oif
+       (oiffile) and .oir (read by lmproc itself): lmproc/second_decode.py,
+       which says what each reader shares with Bio-Formats. Other formats, an
+       image or series the second decoder does not give as the same planes, or the key
        second_decoder.enabled: false are recorded as "not compared" with the
        reason, which neither passes nor fails.
     f. (since after 1.1.0) the check of the pixel size against the vendor
@@ -408,6 +411,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
+from .second_decode import READERS  # noqa: E402
 
 
 def final_names(meta) -> list:
@@ -927,10 +931,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         ver["bioformats_readback"] = ver_bf
         ver["ome_xml_schema_valid"] = xml_valid
         ver["ome_xml_write_check"] = write_check
-        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py): every
-        # plane must give the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are
-        # recorded as "not compared" with the reason; that neither passes nor fails. A disagreement fails the
-        # conversion.
+        # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py. Zeiss .czi:
+        # czifile, .lsm: tifffile; Olympus .oib, .oif: oiffile, .oir: read there; lmproc/second_decode.py): every plane must give
+        # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded as
+        # "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
@@ -939,8 +943,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
             # without a UniqueID, the image is found by the series name and its occurrence among every series of the
             # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
             occurrence, n_named = lif_series_occurrence(src, s)
+        # an .oir and a .czi: identifiers of the channels, files that Bio-Formats put together, attached pictures
+        facts = src.second_decode_facts() if second_on and hasattr(src, "second_decode_facts") else None
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                      enabled=second_on, n_series=n_named)
+                                      enabled=second_on, n_series=n_named, source_facts=facts)
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
@@ -1274,8 +1280,9 @@ RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-25
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
-# is "not compared" passes when every other check passes: the second decode exists for .lif, .nd2 and .ims only,
-# and can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
+# is "not compared" passes when every other check passes: the second decode exists for the formats of
+# verify.SECOND_DECODERS only, and can be switched off. These statuses are counted apart, so that "passed" is not read
+# as "compared and equal".
 SECOND_DECODE_STATUSES = ("identical", "MISMATCH", "not compared")
 SECOND_DECODE_NOT_RECORDED = "not recorded"          # a record written before the second decode, or unreadable
 
@@ -1319,6 +1326,23 @@ def ims_not_compared(row: dict) -> bool:
     size = v.get("pixel_size_check") or {}
     why = [(v.get("second_decoder") or {}).get("reason"), *(a.get("reason") for a in (size.get("axes") or {}).values())]
     return not size.get("vendor_source") or any("h5py is not installed" in str(w) for w in why)
+
+
+def second_reader_missing(row: dict) -> str:
+    """For a series of a .czi, .lsm, .oib, .oif or .oir whose conversion is "ok" and could be compared: why it was not. The package
+    that reads the format a second time ("czifile", "oiffile") when it was not installed or too old, "earlier" when a version
+    without a second reader for the format converted it; "" for every other series."""
+    ext = os.path.splitext(str(row.get("path")))[1].lower()
+    if ext not in READERS:
+        return ""
+    status, rec = recorded_conversion(row)
+    second = ((rec.get("verification") or {}).get("second_decoder") or {}) if status == "ok" else None
+    if second is None or second.get("status") == "identical":
+        return ""
+    why = str(second.get("reason") or "")
+    if "is not installed" in why or "is too old" in why:
+        return READERS[ext].library
+    return "earlier" if not second or why.startswith("no second decoder for") else ""
 
 
 def already_done(row: dict) -> bool:

@@ -2,10 +2,10 @@
 # Copyright 2026 Reilly J. Perovich
 """lmproc/complete.py: is a source file complete?
 
-What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims) or with tifffile (.lsm):
+What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims, .oir) or with tifffile (.lsm):
   - a complete file is "complete", without a warning; also a compressed .lsm, whose strip lengths are those before
     compression, a .czi that names subblocks of another file part, and a .vsi with its .ets files; a .vsi with a stack
-    folder that holds no .ets file gets a warning;
+    folder that holds no .ets file gets a warning; an .oir is checked with the files in which it goes on;
   - the same file cut at EVERY length is never "complete", raises nothing, and the outcome names the missing bytes
     where the file tells them;
   - the same file with its last bytes set to zero: "incomplete" where a structure stood there, otherwise a warning
@@ -35,7 +35,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
 from lmproc import complete as co  # noqa: E402
+import vendor_files as vf  # noqa: E402
 
 RNG = np.random.default_rng(5)
 
@@ -135,12 +137,23 @@ def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
     return b.getvalue()
 
 
+def oir(planes=3, closed=True) -> bytes:
+    """An .oir file: head, settings, blocks of pixels, index."""
+    with tempfile.TemporaryDirectory() as d:
+        a = vf.image((planes, 12, 10))
+        vf.write_oir(os.path.join(d, "a.oir"), vf.oir_blocks([(f"z{k + 1:03d}", 0, a[k]) for k in range(planes)], 5), (12, 10),
+                     axes=[("ZSTACK", planes)], closed=closed)
+        with open(os.path.join(d, "a.oir"), "rb") as fh:
+            return fh.read()
+
+
 def look(data: bytes, ext: str) -> dict:
     return co.check_open(io.BytesIO(data), len(data), ext)
 
 
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
-         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0))}
+         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
+         "oir": (".oir", oir())}
 
 
 class TestCompleteFiles(unittest.TestCase):
@@ -164,6 +177,47 @@ class TestCompleteFiles(unittest.TestCase):
             code = {3: "H", 4: "I"}[int(kind)]
             data[at:at + struct.calcsize(code) * count] = struct.pack(f"<{count}{code}", *[60000] * count)
         self.assertEqual(look(bytes(data), ".lsm")["outcome"], "complete")
+
+    def test_an_lsm_whose_pixels_are_longer_than_the_file(self):
+        """No strip ends behind the file, and together they need more than it has: what a file of 4 GiB or more, whose positions are
+        cut to 32 bits, looks like when a part of it is missing."""
+        import tifffile
+        data = bytearray(lsm(pages=3))
+        with tifffile.TiffFile(io.BytesIO(bytes(data))) as tf:
+            tag, at, total = tf.pages[0].tags[279], tf.pages[0].dataoffsets[0], sum(sum(p.databytecounts) for p in tf.pages)
+            one = tf.pages[0].databytecounts[0]
+        longer = len(data) - at
+        struct.pack_into({3: "<H", 4: "<I"}[int(tag.dtype)], data, tag.valueoffset, longer)
+        r = look(bytes(data), ".lsm")
+        self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", total - one + longer - len(data)), r)
+
+    def test_an_lsm_of_4_gib_and_more(self):
+        data, size = lsm(pages=3), 2 ** 32 + 5
+        _, _, total = co._lsm_directories(io.BytesIO(data), len(data), False)
+        self.assertEqual(total, 3 * 24 * 30)
+        with self.assertRaisesRegex(co.Unknown, "the pixel data are not longer than the file"):
+            co.check_lsm(io.BytesIO(data), size)
+        with mock.patch.object(co, "_lsm_directories", return_value=("", 0, size + 9)), self.assertRaises(co.Incomplete) as e:
+            co.check_lsm(io.BytesIO(data), size)
+        self.assertEqual(e.exception.missing, 9)
+        with mock.patch.object(co, "_lsm_directories", side_effect=co.Incomplete("a table lies behind the end")), \
+                self.assertRaisesRegex(co.Unknown, "32 bits: a table lies behind the end"):
+            co.check_lsm(io.BytesIO(data), size)
+        self.assertEqual(co._lsm_directories(io.BytesIO(data), len(data), True)[2], total)
+
+    def test_an_oir_that_was_not_closed(self):
+        """The program broke off: the head gives no numbers, and there is no index."""
+        data = oir(closed=False)
+        r = look(data, ".oir")
+        self.assertEqual(r["outcome"], "not closed", r)
+        self.assertIn("The last planes can be missing", r["warning"])
+        ends = 0
+        for n in range(96, len(data)):
+            r = look(data[:n], ".oir")
+            self.assertIn(r["outcome"], ("not closed", "incomplete"), n)
+            ends += r["outcome"] == "not closed"
+        self.assertLess(ends, 30)                                # only where a block ends
+        self.assertEqual(look(data + b"\1" * 50, ".oir")["outcome"], "not checked")
 
     def test_black_pixels_at_the_end_are_a_warning_and_no_refusal(self):
         n = co.ZERO_RUN + 5                                                  # and the last byte of the block's name
@@ -367,7 +421,7 @@ class TestUnknownFiles(unittest.TestCase):
         for ext in co.CHECKS:
             for n in range(0, 120):
                 self.assertIn(look(b"\0" * n, ext)["outcome"], ("incomplete", "not checked"))
-        for ext in (".oib", ".oir", ".oif", ".vsi", ""):
+        for ext in (".oib", ".oif", ".vsi", ""):
             self.assertEqual(look(pixels(50), ext)["outcome"], "not checked")
             r = look(b"x" + b"\0" * co.ZERO_RUN, ext)
             self.assertEqual((r["outcome"], r["warning"] != ""), ("ends in zeros", True), ext)
@@ -379,6 +433,9 @@ class PathCase(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.tmp = d.name
 
+    def path(self, name):
+        return os.path.join(self.tmp, name)
+
     def put(self, name, data):
         p = os.path.join(self.tmp, *name.split("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -388,6 +445,24 @@ class PathCase(unittest.TestCase):
 
 
 class TestPaths(PathCase):
+    def test_an_oir_is_checked_with_the_files_in_which_it_goes_on(self):
+        whole = oir()
+        p = self.put("a [1].oir", whole)
+        for name in ("a [1]_00001", "a [1]_00002", "a [1]_0001", "a [1]_00001.txt", "b_00001"):
+            self.put(name, whole)
+        self.assertEqual([os.path.basename(x) for x in co.oir_parts(p)], ["a [1]_00001", "a [1]_00002"])
+        self.assertEqual(co.oir_parts(self.path("a [1]_00001")), [])
+        r = co.check(p)
+        self.assertEqual((r["outcome"], r["warning"], r["file"]), ("complete", "", p))
+        second = self.put("a [1]_00002", whole[:-30])
+        r = co.check(p)
+        self.assertEqual((r["outcome"], r["file"], r["missing_bytes"]), ("incomplete", second, 30))
+        os.remove(self.path("a [1]_00001"))
+        self.put("a [1]_00002", whole)
+        r = co.check(p)
+        self.assertEqual(r["outcome"], "complete")
+        self.assertIn("goes on in 1 other file(s), the last of them a [1]_00002: at least one is missing", r["warning"])
+
     def test_extension_in_capitals(self):
         p = self.put("A.LIF", lif()[:-10])
         r = co.check(p)

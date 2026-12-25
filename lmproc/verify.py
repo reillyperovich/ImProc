@@ -51,8 +51,8 @@ FUNCTIONS (inputs, outputs, parameters)
     verify_with_tifffile / verify_with_bioformats keywords plane_zct and source_gaps_not_compared, and
     compare_pixel_facts keywords harmless and source_gaps_not_compared: used only by the verify step (planes
     found by Z, C and T; a value that the source does not state is not compared). `convert` passes none of them.
-    second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True, n_series=None)
-        -> record
+    second_decoder_check(path, ext, info, zct, bf_hashes, uid=None, occurrence=0, enabled=True, n_series=None,
+                         source_facts=None) -> record
     second_decode_lif(path, info, zct, bf_hashes, uid=None, occurrence=0, lif=None, n_series=None) -> record
     lif_image_for_series(images, info, uid=None, occurrence=0, n_series=None) -> (image, how, reason)
     lif_series_occurrence(src, series) -> (occurrence, n_series)
@@ -68,7 +68,8 @@ FUNCTIONS (inputs, outputs, parameters)
         {"decoder", "status" ("identical" | "MISMATCH" | "not compared"), "passed" (True | False | None),
         "reason", ...}; any other format, an image or series that the second decoder does not give as the same
         planes, or enabled=False is "not compared" (passed None). `convert` fails on "MISMATCH";
-        lmproc.tools.crosscheck_lif runs the same comparison for a .lif.
+        lmproc.tools.crosscheck_lif runs the same comparison for a .lif. The formats of Zeiss (.czi, .lsm) and of
+        Olympus (.oib, .oif, .oir) have their second decode in lmproc/second_decode.py (since after 1.4.0).
     check_pixel_size(info, vendor, ext=None, tolerance=None) -> record
         The check of the pixel size against the vendor metadata (since after 1.1.0): per axis, the Bio-Formats
         value against the vendor value that the catalogue read without Bio-Formats' pixel-size code
@@ -87,7 +88,8 @@ FUNCTIONS (inputs, outputs, parameters)
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
     time for large planes (memory bound only; the digest is the same for any band height).
 
-READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, Linux x86-64; Windows and macOS: TODO)
+READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, Linux x86-64; Windows and macOS: TODO; for
+the readers of .czi, .lsm, .oib, .oif and .oir see lmproc/second_decode.py)
     Bio-Formats 8.0.0 (decodes the source; read-back with Bio-Formats): Java, the Open Microscopy Environment,
         LIFReader GPL-2.0-or-later. Reads the pixels of a .lif as raw bytes at the plane's offset (no codec),
         parses the LAS X XML with javax.xml, inflates TIFF Deflate with java.util.zip (ome.codecs.ZlibCodec;
@@ -135,6 +137,7 @@ import os
 import numpy as np
 
 from .bf import Source
+from .second_decode import BF_NUMPY_DTYPES, READERS, second_decode
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
                 "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
@@ -712,9 +715,9 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 # each frame's offset); it is by the author of tifffile and carries adapted copies of some tifffile helpers. nd2 is
 # pure Python as well (its own parse of the chunk map; raw or inflated bytes of each frame). A misreading of the
 # format that both decoders make is not found. What the readers share: the module docstring, READERS.
-SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2", ".ims": "h5py"}   # file extension -> library; other formats: "not compared"
-BF_NUMPY_DTYPES = {"uint8": "uint8", "int8": "int8", "uint16": "uint16", "int16": "int16", "uint32": "uint32",
-                   "int32": "int32", "float": "float32", "double": "float64"}
+# Zeiss .czi and .lsm and Olympus .oib, .oif and .oir (after 1.4.0) have their readers in lmproc/second_decode.py.
+SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2", ".ims": "h5py",   # file extension -> library; others: "not compared"
+                   **{ext: reader.library for ext, reader in READERS.items()}}
 
 
 def _open_lif(path: str):
@@ -1460,10 +1463,12 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
 
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
-                         n_series: int | None = None) -> dict:
+                         n_series: int | None = None, source_facts: dict | None = None) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
-    file does not hold every block of the image, because both readers then agree on zeros); for any other format, or when switched off by the configuration
+    file does not hold every block of the image, because both readers then agree on zeros), and
+    second_decode.second_decode() for .czi, .lsm, .oib, .oif and .oir (since after 1.4.0; source_facts:
+    bf.Source.second_decode_facts); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
     comparison (passed None)."""
     ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
@@ -1485,6 +1490,8 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                     "were never written")
             rec["warning"] = f"{rec['warning']}. Also, {text}" if rec.get("warning") else text
         return rec
+    if ext in READERS:
+        return second_decode(path, ext, info, zct, bf_hashes, **(source_facts or {}))
     return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence, n_series=n_series)
 
 
