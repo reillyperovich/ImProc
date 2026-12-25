@@ -838,7 +838,7 @@ SHA-256 before and after the run is recorded and must be equal.
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. For a confocal `.lif` the
    channel names are those of the setting in the file (section 3.2, step 1; after 1.3.1); where the setting does not confirm those of
-   Bio-Formats, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
+   Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. After 1.3.1 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
    another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). For a `.lif` or a

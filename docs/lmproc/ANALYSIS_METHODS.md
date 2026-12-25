@@ -87,8 +87,8 @@ data use `intensity.float_bins` (256) bins for the histogram and the Otsu thresh
 storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
 fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi`, `.vsi` and `.nd2` files, b is the number of bits that the
 file states (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth` and `uiBpcSignificant`), because Bio-Formats gives 16 for
-12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; after 1.3.1). When the image holds a higher value than these bits allow, as some images do that
-LAS X computed, or when its channels have different bits, the maximum of the storage type is used. The column `saturation_rule` says which rule was used.
+12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; after 1.3.1). When Bio-Formats gives 16 bits and the image holds a higher value than the
+stated bits allow, as some images do that LAS X computed, or when its channels have different bits, the maximum of the storage type is used. The column `saturation_rule` says which rule was used.
 
 **Background.** One rule per detector class (`intensity.background`):
 

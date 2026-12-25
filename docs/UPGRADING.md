@@ -647,8 +647,9 @@ every run. The steps after it did not, when they ran without `convert` (known is
 ### 70. Bits, dyes and laser lines that the source file states
 
 **What changed.** Three values that Bio-Formats or LmProc did not read right are taken from what the source file itself states. Up to
-1.3.1 they were wrong in some files, without a message (known issues 100 to 102). The pixels, the PNGs, the names, roles and
-colours that LmProc gives the channels, and every other number of the tables were right.
+1.3.1 they were wrong in some files, without a message (known issues 100 to 102). The pixels and every other number of the tables were
+right. So were the names, roles and colours that LmProc gives the channels in its PNGs, figures and tables, but for confocal `.lif`
+images whose name has a letter beyond Latin-1, such as a Greek one or a typographic apostrophe: these could be those of another channel too.
 - **Saturation** (`.lif`, `.czi`, `.vsi`, and a TIFF file of NIS-Elements with the ending `.nd2`). For images of 12 or 14 bits,
   `analyse` takes 4095 or 16383 as the saturation value, not 65535, unless the image holds a higher value or the file states different
   bits for its channels.
@@ -664,26 +665,30 @@ colours that LmProc gives the channels, and every other number of the tables wer
 - `saturation_value` 4095 or 16383 in `<base>__intensity_stats.csv` and in the intensity figures of such images, with the reason in
   `saturation_rule`; `saturated_n` and `saturated_fraction` are higher when the image has saturated voxels.
 - `WARNING analyse <folder>/<image>: the bits that the source file states are not known ...` when
-  `<base>.original_metadata.json` is gone or damaged. The saturation value is then that of the storage type.
+  `<base>.original_metadata.json` is gone or damaged and Bio-Formats gives no smaller number. The saturation value is then that of the
+  storage type, and `saturation_rule` says why.
 - In `run.log`, `note <folder>/<image>: channel names or excitation wavelengths of Bio-Formats were replaced ...` or `... left out ...`;
   each change is in `metadata_corrections.csv` and under `enriched` in the conversion record.
 - Once, for an image that 1.3.1 or earlier analysed with one of these wrong values: `analyse <folder>/<image>: version 1.3.1 or
   earlier did not read the bits or the laser lines that its source file states (known issues 100 and 102): analysed again`. Until
   then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When the
-  source file is not there, or a `.lif` is damaged, the tables stay as they are. `--steps analyse` then has a line `WARNING analyse:
-  N series keep a saturation value or laser lines ...`, and `--combine` one of the same kind; a run of all steps leaves such an
-  image out of the catalogue and has no such line.
+  source file is not there or is not the file that was converted, or a `.lif` is damaged, the tables stay as they are. `--steps
+  analyse` then has a line `WARNING analyse: N series keep a saturation value or laser lines ...`, and `--combine` one of the same kind.
+  A run of all steps leaves an image whose source file is gone or cannot be opened out of the catalogue, and has no such line for it.
 - In an archive that 1.3.1 or earlier converted, `convert` leaves the OME-TIFFs as they are and says so: `WARNING convert: N .lif
   file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
-  `METHODS_batch_conversion.md` has a line `TODO` for these files.
+  `METHODS_batch_conversion.md` has a line `TODO` for these files. A second line, `WARNING convert: the PNGs, figures and tables of N
+  .lif image(s) too show the names, roles and colours of other channels ...`, names the images with such a letter in their name.
 - `python -m lmproc verify` compares the channel names of an OME-TIFF with the corrected ones. A file with other names, written by
   1.3.1 or by another converter, gives `NOT VERIFIED` and exit code 1, although its pixels are right. Where the setting in the `.lif`
-  does not confirm the names of Bio-Formats, or states no dye, they are not compared: the file can be `VERIFIED` with names of other channels, and a
-  line below the result says `channel names: channels [...] not compared`. The wavelengths are never compared.
+  does not confirm the names of Bio-Formats, or states no dye, or where Bio-Formats gives no name, they are not compared: the file can be
+  `VERIFIED` with names of other channels, and a line below the result says `channel names: channels [...] not compared` and why. Where
+  Bio-Formats gives no name, this line lists the dyes that the file states. The wavelengths are never compared.
 
 **What to do.**
-- To have the right names inside the OME-TIFFs of an earlier archive, run `--steps convert --match "[.]lif$" --force` once, then the
-  other steps. This is needed only if you use these names or wavelengths outside ImProc.
+- To have the right names inside the OME-TIFFs of an earlier archive, run `--steps catalog,convert --match "[.]lif$" --force` once, then
+  the other steps. This is needed if you use these names or wavelengths outside ImProc, and for the images that the second `WARNING convert`
+  names: their PNGs, figures and tables are made again with the right names.
 - If you excluded or compared images by their saturated fraction, look at 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images again.
 - After `analyse`, run `lmproc.qc intensity-metrics` and the steps after it again for these images.
 

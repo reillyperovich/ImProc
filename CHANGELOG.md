@@ -54,7 +54,7 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **LmProc: saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted** (known issue 100; UPGRADING, entry
   70). Bio-Formats gives 16 bits, not the number that the file states, so the saturation value was 65535 and the saturated
   fraction 0. `analyse` reads the bits from the original metadata that `convert` saves; when the image holds a higher value,
-  they are not used. When these metadata are gone or damaged, a `WARNING` says that the bits are not known.
+  they are not used. When these metadata are gone or damaged, a `WARNING` and the table say that the bits are not known.
   `lmproc.qc intensity-metrics` uses the saturation value of the table.
 - **LmProc: dye names and excitation wavelengths in the OME-TIFF of a confocal `.lif` are those of the channel** (known issue 101;
   UPGRADING, entry 70). Bio-Formats gives them to other channels in many sequential scans. The new module

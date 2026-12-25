@@ -287,8 +287,8 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   milliseconds. They are 1000 times too long. This concerns every `.czi` of a camera whose settings hold exposure times: 104 of
   314 public files. The images are right.
 - What the user sees: an exposure time of 100 ms as `ExposureTime="100.0" ExposureTimeUnit="s"` in the OME-XML and as 100 in
-  `exposure_s` of `<base>__spectral_windows.csv` and `<base>__emission_profile.csv` (`analyse`), with no message. If you copied
-  such a time into an input table of `lmproc.qc`, its values per second are 1000 times too small.
+  `exposure_s` of `<base>__spectral_windows.csv` (`analyse`), with no message. If you copied such a time into an input table of
+  `lmproc.qc`, its values per second are 1000 times too small.
 - What to do: do not use the exposure times of a `.czi` from these places. The recorded ones are in
   `meta/<base>.original_metadata.json`, under `global`: `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in the order of
   the channels, and without a number when the image has one channel. They are in nanoseconds, so 100 ms is 100000000. Correct the
@@ -764,9 +764,10 @@ entry given.
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
   For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
   `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
-  column `saturation_rule` says so; tables of an earlier version stay as they are while the source file is not there or is damaged. `analyse` reads
-  the bits from `<base>.original_metadata.json`: when that file is gone or damaged, a `WARNING` and `saturation_rule` say that they
-  are not known. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
+  column `saturation_rule` says so; tables of an earlier version stay as they are while the source file that was converted is not there or
+  is damaged, and a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
+  damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for an image
+  that 1.3.1 or earlier analysed. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
   TIFF file of NIS-Elements with the ending `.nd2` (`uiBpcSignificant` 12, given as 16), which is now treated in the same way. For an
   `.ims` no number is read: most state none, and one that Imaris made from a `.lif` can hold that of the `.lif`. For `.vsi` only
   the reading was tested, on two public files without a saturated voxel.
@@ -774,12 +775,16 @@ entry given.
   confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
   status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
   open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
-  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right. In one
+  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for one
+  case: when the name of the image has a letter beyond Latin-1 (a Greek one, a typographic apostrophe) or a line break, LmProc 1.3.1 and earlier took
+  them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such names are in 1 of 95 public `.lif` files, whose
+  images have no dyes. In one
   `.lif` of each of 92 public records, names were wrong in 18 files and wavelengths in 38, most of them sequential scans.
   Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
   and a wavelength also where more than one laser line was on (entry 70). In an older LAS AF file without sequences, only the
   detectors inside the scan head have a dye. An archive of an earlier version is not converted again
-  by itself; a `WARNING` gives the command. For 1.3.1 and earlier: look up the dyes and laser lines in LAS X, not in the OME-TIFF.
+  by itself; a `WARNING` gives the command, and a second one names the images whose PNGs, figures and tables show the names of other
+  channels too. For 1.3.1 and earlier: look up the dyes and laser lines in LAS X, not in the OME-TIFF.
   The column `dye` of `channel_table.csv` is empty for such files, and stays so. Not compared with the file: other
   values of a channel that Bio-Formats gives from the same settings, such as detector gain and offset or filter names.
 - **102.** LmProc `analyse`, also in 1.3.1 and earlier: `<base>__spectral_windows.*` of a sequential scan gave every channel the laser
@@ -918,7 +923,10 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
   typographic apostrophe) is not found by its name, because Bio-Formats gives it other characters: its second decode is
-  `not compared`, and there is no `<base>__spectral_windows.csv` for it. The conversion record and `spectral_missing.csv` say so.
+  `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
+  colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
+  `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
+  `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds

@@ -48,9 +48,10 @@ Writes
                                  ANALYSIS_OF_A_CHANGED_FILE = 1.3.1 or earlier can have made them of an OME-TIFF that
                                  was changed: convert has made it again since, or
                                  analyse found the changed one;
-                                 ANALYSIS_OF_AN_EARLIER_READING = 1.3.1 or earlier made them of a .lif, .czi or .vsi whose bits
-                                 per value or laser lines it did not read (KNOWN_ISSUES 100, 102): run the step analyse;
-                                 when the source file is not there this cannot be done: 'ok', and the reason says it;
+                                 ANALYSIS_OF_AN_EARLIER_READING = the bits per value or the laser lines that the source file
+                                 states were not read for them (by 1.3.1 or earlier, or because the saved metadata could
+                                 not be read; KNOWN_ISSUES 100, 102): run the step analyse; without the source file that
+                                 was converted this cannot be done: 'ok', and the reason says it;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
                                  reason for anything not 'ok', with the names of those files.
@@ -87,8 +88,6 @@ PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms
 
 
 NOT_IN_TABLE = "ANALYSIS_NOT_IN_INDEX"
-EARLY = ("the source file is not there or is damaged: saturation value or laser lines as version 1.3.1 or earlier gave them (known issues 100 "
-         "and 102)")
 
 
 def steps_to_run(absent) -> str:
@@ -323,7 +322,7 @@ def main(argv=None):
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
                        n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
-                       reason=EARLY if early else "" if cs == "ok" and ast == "ok" else
+                       reason=f"{an.KEPT_WHY}; so it keeps {an.KEPT}" if early else "" if cs == "ok" and ast == "ok" else
                        f"conversion={cs}; analysis={ast}" + (f" ({gone})"[:600] if gone else "")))
     ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",
                                    "n_analysis_outputs", "skipped_items", "reason"])

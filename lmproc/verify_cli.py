@@ -42,7 +42,8 @@ REFERENCE
     Two exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
     from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
-    file (lmproc/lif_channels.py). Where that setting does not confirm them, the names are not compared, and a line says so.
+    file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
+    are not compared, and a line says so.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -375,8 +376,12 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
         lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
     names = list(info["ome_channel_names"])
-    no_name = ("the source has no name for them" if not lif.get("reason") else
-               f"the setting in the source does not confirm the names that Bio-Formats gives ({lif['reason']})")
+    no_name = "the source has no name for them"
+    if lif.get("reason"):
+        no_name = f"the setting in the source does not confirm the names that Bio-Formats gives ({lif['reason']})"
+    elif any(lif.get("dyes") or []) and not any(names):
+        no_name = "Bio-Formats gives no name for them; the setting in the source states " + ", ".join(
+            f"{c}: {dye or 'no dye'}" for c, dye in enumerate(lif["dyes"]))
     t_src = time.time() - t0
     broken = []                                            # readers that cannot decode the pixel data of the file
     try:

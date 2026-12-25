@@ -1327,6 +1327,19 @@ def lif_not_compared(row: dict) -> bool:
     return status == "ok" and LIF_CHECK not in rec
 
 
+def lif_other_names_shown(row: dict) -> bool:
+    """True for a converted series of a .lif whose names, roles and colours in the PNGs, figures and tables too are those of
+    other channels. The catalogue of 1.3.1 or before did not find its image by name (a letter beyond Latin-1) and took the names
+    that Bio-Formats gave; in the catalogue of this version, row, they are those of the file."""
+    try:
+        status, rec = recorded_conversion(row)
+        now, then = json.loads(row["channels"]), rec["channels"]
+        return (status == "ok" and any("lif-xml-mismatch" in str(c.get("rule")) for c in now)
+                and [c.get("name") or None for c in now] != [c.get("name") or None for c in then])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
 def lif_channel_note(rep: dict) -> str:
     """The line for run.log when names or excitation wavelengths that Bio-Formats gave a .lif were not those of the file."""
     now = [str(v).rsplit(" -> ", 1)[-1] for k, v in (rep.get("enriched") or {}).items()

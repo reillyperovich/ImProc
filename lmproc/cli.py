@@ -711,7 +711,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, lif_not_compared, path_key, second_decode_counts
+        from .convert import (CATALOGUE_OUTPUTS, ims_not_compared, lif_not_compared, lif_other_names_shown, path_key,
+                              second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -805,7 +806,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if lif:
             log(f"WARNING convert: {len(lif)} .lif file(s) were converted by an earlier version: the dye names and excitation "
                 "wavelengths inside their OME-TIFFs can be those of another channel, mostly in sequential scans (known issue "
-                '101). To write them again, run --steps convert --match "[.]lif$" --force, then the other steps')
+                '101). To write them again, run --steps catalog,convert --match "[.]lif$" --force, then the other steps')
+        shown = [r["out_base"] for path, records in files if path.lower().endswith(".lif") for r in records
+                 if lif_other_names_shown(r)]
+        if shown:
+            log(f"WARNING convert: the PNGs, figures and tables of {len(shown)} .lif image(s) too show the names, roles and colours "
+                "of other channels, because the image name has a letter that Bio-Formats does not know (known issue 101): "
+                + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
+                + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
@@ -920,8 +928,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             early = sum(st == "ok" and an.of_an_earlier_reading(r, acfg, rec) for r in todo.to_dict("records")
                         if isinstance(r.get("out_tif"), str) for st, rec, _ in [an.analysis_status(r, acfg)])
             if early:
-                log(f"WARNING combine: the figures of {early} item(s) show a saturation value or laser lines that version 1.3.1 or "
-                    "earlier did not read right (known issues 100 and 102), because the source file is not there or is damaged")
+                log(f"WARNING combine: the figures of {early} item(s) show {an.KEPT}, because {an.KEPT_WHY}")
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -1081,7 +1088,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
-                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: the source is gone or damaged
+                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: an.KEPT_WHY
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1173,9 +1180,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
     if n_early:
-        log(f"WARNING analyse: {n_early} series keep a saturation value or laser lines that version 1.3.1 or earlier did not read "
-            "right (known issues 100 and 102), because the source file is not there or is damaged. Connect it, or put a whole copy "
-            "in its place, and run the step analyse again")
+        log(f"WARNING analyse: {n_early} series keep {an.KEPT}, because {an.KEPT_WHY}. Connect it, or put a whole copy in its "
+            "place, and run the step analyse again")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail

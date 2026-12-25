@@ -229,12 +229,16 @@ class TestSaturation(unittest.TestCase):
         early(4095, "12")
         self.put(table, b"")
         self.assertTrue(an.of_an_earlier_reading(row, {}, record))
-        self.assertFalse(early(65535, ""))                                  # the saved metadata cannot be read
+        self.assertTrue(early(65535, ""))                                   # the saved metadata cannot be read: the table says it
+        self.assertFalse(early(4095, ""))                                   # Bio-Formats passed the bits on
+        self.assertFalse(early(255, ""))
         unread = dict(inputs=dict(channel_names=["one"], stated_bits=an.BITS_NOT_KNOWN))
         self.assertFalse(early(65535, "", record=unread))
         self.assertTrue(early(65535, "16", record=unread))                  # it can be read again
         os.remove(saved)
-        self.assertEqual([an.of_an_earlier_reading(row, {}, r) for r in (record, unread)], [False, False])
+        self.assertEqual([an.of_an_earlier_reading(row, {}, r) for r in (record, unread)], [True, False])
+        with mock.patch.object(an, "bits_of_the_file", return_value="ComponentBitCount in the .czi differs"):
+            self.assertEqual([an.of_an_earlier_reading(row, {}, r) for r in (record, unread)], [True, True])
         for stated in (12, None):                                           # as it is now
             self.assertFalse(early(65535, "12", record=dict(inputs=dict(channel_names=["one"], stated_bits=stated))))
 
@@ -253,6 +257,13 @@ class TestSaturation(unittest.TestCase):
             with open(os.path.join(folder, "meta", "a.original_metadata.json"), "w", encoding="utf8") as fh:
                 json.dump({"global": {key.format(k): b for k, b in enumerate(bits)}}, fh)
             self.assertEqual(an.bits_of_the_file(row, 2), found)
+
+    def test_bits_that_are_not_known_are_named_only_where_they_matter(self):
+        """An .nd2 of 12 bits has them from Bio-Formats: its value is right without the saved metadata."""
+        self.assertEqual(an.saturation_value("uint16", 12, an.BITS_NOT_KNOWN), (4095, "2^12-1 (OME SignificantBits = 12)"))
+        value, rule = an.saturation_value("uint16", 16, an.BITS_NOT_KNOWN)
+        self.assertEqual(value, 65535)
+        self.assertIn(an.BITS_NOT_KNOWN, rule)
 
     def test_the_highest_value(self):
         for dtype, values in ((np.uint16, [3, 9, 4]), (np.int16, [-7, -3, -5]), (np.uint32, [3, 70000]), (np.float32, [0.5, 2])):
@@ -435,6 +446,72 @@ class WithBioFormats(unittest.TestCase):
             names = [[jstr(src.meta.getChannelName(s, c)) for c in range(int(src.meta.getChannelCount(s)))] for s in range(3)]
         self.assertEqual(names, [DYES, ["Leica/DAPI", "Leica/FITC"], DYES])
 
+    def names_of(self, *images):
+        """(status of the setting, [name of each channel]) per series of a .lif with these images, as `convert` takes them."""
+        from lmproc.bf import Source, jstr
+        path = os.path.join(self.src, "names.lif")
+        lif.write_lif(path, images)
+        with Source(path) as src:
+            return [(src.lif_channels[s]["status"], [jstr(src.meta.getChannelName(s, c)) for c in
+                                                     range(int(src.meta.getChannelCount(s)))]) for s in range(src.series_count)]
+
+    def test_an_image_is_not_taken_for_another_one_of_its_name(self):
+        """liffile keeps the last of two images of one name, and Bio-Formats writes the line break of a name in another way."""
+        two = lif.image("a b", ("Blue", "Green"), lif.setting({1: ("Leica/HOECHST", "Blue"), 2: ("Leica/EGFP", "Green")}, {405: 1}))
+        named, left_out = ["Leica/HOECHST", "Leica/EGFP"], (lc.NOT_CONFIRMED, [None] * 3)
+        for name in ("a&#10;b", "a&#xA;b", "a&#9;b", "a&#13;b"):
+            self.assertEqual(self.names_of(lif.sequential(name), two), [left_out, (lc.READ, named)], name)
+        self.assertEqual(self.names_of(two, two), [(lc.NOT_CONFIRMED, [None] * 2)] * 2)
+        self.assertEqual(self.names_of(lif.sequential("a b"), two), [left_out, (lc.NOT_CONFIRMED, [None] * 2)])
+        self.assertEqual(self.names_of(lif.sequential("a  b"), two), [(lc.READ, DYES), (lc.READ, named)])
+
+    def test_lmproc_verify_names_the_dyes_that_bio_formats_does_not_give(self):
+        """LAS X 4 with detectors whose dye stands only beside the channel."""
+        from lmproc import verify_cli
+        none = [lif.setting({k: ("", lut)}, {nm: 2}) for k, lut, nm in ((1, "Blue", 405), (2, "Green", 488))]
+        dyes = [dict(DetectorName=f"HyD S {k + 1}", DyeName=d, SequentialSettingIndex=k) for k, d in enumerate(DYES[:2])]
+        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.image("one", ("Blue", "Green"), none[1], none, properties=dyes),
+                                                         lif.sequential("scan")])
+        self.run_steps("catalog", "convert")
+        with mock.patch("builtins.print") as shown:
+            code = verify_cli.main(["--source", os.path.join(self.src, "a.lif"), "--series", "0", "--ome-tiff",
+                                    self.files(".ome.tif")["one"], "--out", os.path.join(os.path.dirname(self.out), "checked")])
+        self.assertEqual(code, 0)
+        self.assertEqual([x for x in (str(c.args[0]) for c in shown.call_args_list) if "channel names" in x], [
+            "  channel names: channels [0, 1] not compared: Bio-Formats gives no name for them; the setting in the source states "
+            "0: Leica/DAPI, 1: Leica/ALEXA 488"])
+
+    def test_pictures_with_the_names_of_other_channels_are_named(self):
+        """Up to 1.3.1 an image with a Greek letter in its name got the names of Bio-Formats in its PNGs and tables too."""
+        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("\u03b2 one"), lif.sequential("scan")])
+        self.run_steps("catalog", "convert", "render", "analyse", "report")
+
+        def pngs():
+            return sorted(n for d, _, names in os.walk(self.out) for n in names if d.endswith("png") and "s00_one" in n)
+        right = pngs()
+        self.assertTrue([n for n in right if "ch00_Leica_DAPI_blue" in n], right)
+        shifted = [DYES[2], *DYES[:2]]
+        self.assertEqual([c["name"] for c in self.json_of("one", ".conversion.json")["channels"]], DYES)
+
+        def as_131(j):
+            j.pop(cv.LIF_CHECK)
+            for c, name in zip(j["channels"], shifted if j["source_series"] == 0 else [c["name"] for c in j["channels"]]):
+                c["name"] = name
+        for k in ("one", "scan"):
+            self.edit(k, ".conversion.json", as_131)
+        for _ in range(2):
+            logs = self.run_steps("catalog", "convert", "render", "analyse", "report")
+            said = [x for x in logs if x.startswith("WARNING convert: the PNGs, figures and tables of 1 .lif image(s) too show")]
+            self.assertEqual(len(said), 1, logs)
+            self.assertIn("a__s00_one. Run", said[0])
+        self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), shifted)
+        command = re.search(r'--steps (\S+) --match "(.*?)" --force', said[0])
+        self.run_steps(*command.group(1).split(","), match=command.group(2), force=True)
+        self.run_steps("render", "analyse", "report")
+        self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), DYES)
+        self.assertEqual(pngs(), right)
+        self.assertFalse([x for x in self.run_steps("catalog", "convert") if "WARNING convert" in x])
+
     def test_lmproc_verify_says_which_names_it_did_not_compare(self):
         from lmproc import verify_cli
         self.run_steps("catalog", "convert")
@@ -531,8 +608,8 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(set(self.statuses().values()), {"ok"})
         self.assertFalse([x for x in self.run_steps("analyse") if "known issues 100 and 102" in x])      # once
         # what the warning says to do
-        command = re.search(r'--steps convert --match "(.*?)" --force', warned[0])
-        self.run_steps("convert", match=command.group(1), force=True)
+        command = re.search(r'--steps catalog,convert --match "(.*?)" --force', warned[0])
+        self.run_steps("catalog", "convert", match=command.group(1), force=True)
         logs = self.run_steps("render", "analyse", "report")
         self.assertFalse([x for x in self.run_steps("convert") if "known issue 101" in x], logs)
         self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), rec)}, {"ok"})
@@ -545,8 +622,13 @@ class WithBioFormats(unittest.TestCase):
         source = os.path.join(self.src, "a.lif")
         with open(source, "rb") as fh:
             whole = fh.read()
+        lif.write_lif(os.path.join(self.src, "b.lif"), [lif.sequential("scan", luts=("Red", "Green", "Blue")), *[
+            lif.image(k, ("Blue", "Green"), OPEN) for k in ("twelve", "sum", "colours", "one")]])
+        with open(os.path.join(self.src, "b.lif"), "rb") as fh:
+            another = fh.read()                                         # a whole file with images of the same names
+        os.remove(os.path.join(self.src, "b.lif"))
         os.remove(source)
-        for state in (None, b"", whole[:5000], whole[:-100], whole[:200] + b"\xff\xdc" * 50 + whole[300:]):
+        for state in (None, b"", whole[:5000], whole[:-100], whole[:200] + b"\xff\xdc" * 50 + whole[300:], another):
             if state is not None:
                 self.put(source, state)
             self.assertEqual(self.statuses()["scan"], "ok")
@@ -558,6 +640,9 @@ class WithBioFormats(unittest.TestCase):
                 self.assertEqual(len(said), 1, logs)
             self.assertEqual(self.table("scan", "spectral_windows").to_csv(), table)
         self.put(source, whole)
+        with mock.patch.object(V, "_open_lif", side_effect=PermissionError(13, "open in another program")):
+            self.assertEqual(self.statuses()["scan"], "ok")
+        self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)             # a moment later
         logs = self.run_steps("analyse")
         self.assertEqual(len([x for x in logs if "analysed again" in x]), 1, logs)
         self.assertFalse([x for x in logs if "WARNING analyse" in x])

@@ -474,17 +474,24 @@ class Source:
         """Bio-Formats (8.0.0 and 9.0.0) gives the dyes and the excitation wavelengths of a confocal .lif to other
         channels than the file does, mostly in sequential scans (KNOWN_ISSUES 101). They are put right here, in the
         metadata that every step reads, from the setting that the file holds for each channel (lmproc.lif_channels); where
-        the setting does not show which channel is which, the values of Bio-Formats are taken out. Returns {series:
-        dict(status, reason, changes)}; `changes` is {OME field: "before -> after"}."""
+        the setting does not show which channel is which, or the image cannot be told from others of its name, the values of
+        Bio-Formats are taken out. Returns {series: dict(status, reason, changes, dyes)}; `changes` is {OME field: "before ->
+        after"}, `dyes` the dye that the setting states for each channel."""
         from . import lif_channels as lc, naming as nm
-        from .verify import _open_lif, lif_image_for_series, lif_series_occurrence
+        from .verify import _open_lif, lif_image_for_series, lif_series_occurrence, lif_tiles
         found, unread = {}, ""
         try:
             with _open_lif(self.path) as lif:
-                images = list(lif.images)
+                images, held = list(lif.images), {}         # held: how many series the images of a name are, tiles counted
+                for image in images:
+                    key = nm.name_key(nm.as_bioformats_spells(image.path))
+                    held[key] = held.get(key, 0) + lif_tiles(image)
                 for s in range(self.series_count):
-                    image, _, why = lif_image_for_series(images, {"name": jstr(self.meta.getImageName(s))}, None,
-                                                         *lif_series_occurrence(self, s), spelling=nm.as_bioformats_spells)
+                    name, (k, n) = jstr(self.meta.getImageName(s)), lif_series_occurrence(self, s)
+                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n, spelling=nm.as_bioformats_spells)
+                    if image is not None and held[nm.name_key(name)] != n:       # liffile keeps one image of a path
+                        image, why = None, (f"liffile finds {held[nm.name_key(name)]} image(s) or tile(s) of the name {name!r}, "
+                                            f"Bio-Formats {n}")
                     found[s] = (lc.channel_settings(image.xml_element) if image is not None else
                                 dict(status=lc.NOT_CONFIRMED, reason=why, channels=[]))
         except Exception as e:                    # not one name or wavelength of this file can be compared
@@ -492,7 +499,9 @@ class Source:
         out = {}
         for s in range(self.series_count):
             setting = found.get(s) or dict(status=lc.NOT_CONFIRMED, reason=unread, channels=[])
-            out[s] = dict(status=setting["status"], reason=setting["reason"], changes=self._set_lif_channels(s, setting))
+            changes = self._set_lif_channels(s, setting)             # it can find that the setting is not confirmed
+            out[s] = dict(status=setting["status"], reason=setting["reason"], changes=changes,
+                          dyes=[c["dye"] for c in setting["channels"]] if setting["status"] == lc.READ else [])
         return out
 
     def _set_lif_channels(self, s: int, setting: dict) -> dict:
