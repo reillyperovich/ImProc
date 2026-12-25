@@ -657,23 +657,34 @@ class TestNotes(Case):
         self.assertEqual(self.notes(), [])
 
     def test_a_run_that_notes_more_while_another_one_starts(self):
-        """The other one read its notes and deleted them unread, with what had been added in between."""
-        self.run_of({"a": b"a"}, stop=True, notes=True)
-        setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
+        """The other one read its notes and deleted them unread, with what had been added in between. A start time is in whole
+        seconds: when the other one began later, it is the newer one that lists what came while it went on."""
+        top = self.out
+        for seconds, listed in ((0, ["a", "b"]), (1, ["a"])):
+            self.out = top / str(seconds)
+            self.out.mkdir()
+            with self.subTest(seconds=seconds):
+                with mock.patch.object(pv, "_utc_now", return_value="2030-01-01T00:00:00+00:00"):
+                    self.run_of({"a": b"a"}, stop=True, notes=True)
+                setting, run, real = os.environ[pv.ENV_RUN_NOTES], pv.current_run(), pv._put_manifest
 
-        def put(*a, **k):
-            now = dict(pv._run)
-            with mock.patch.dict(os.environ, {pv.ENV_RUN_NOTES: setting}), mock.patch.dict(pv._run, run):
-                self.write(self.out, {"b": b"b"})
-                pv.note_finished([self.out / "b"])
-            self.assertEqual(pv._run, now)
-            return real(*a, **k)
-        with mock.patch.object(pv, "_put_manifest", put):
-            self.run_of()
-        self.assertEqual(len(self.notes()), 1)
-        self.run_of()
-        self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (["a", "b"], [], 0))
-        self.assertNotIn("NOT CHECKED", self.verify()[1])
+                def put(*a, **k):
+                    now = dict(pv._run)
+                    with mock.patch.dict(os.environ, {pv.ENV_RUN_NOTES: setting}), mock.patch.dict(pv._run, run):
+                        self.write(self.out, {"b": b"b"})
+                        pv.note_finished([self.out / "b"])
+                    self.assertEqual(pv._run, now)
+                    return real(*a, **k)
+                with mock.patch.object(pv, "_utc_now", return_value=f"2030-01-01T00:00:0{seconds}+00:00"):
+                    with mock.patch.object(pv, "_put_manifest", put):
+                        self.run_of()
+                    self.assertEqual(len(self.notes()), 1)
+                    self.run_of()
+                self.assertEqual(([e["path"] for e in self.doc(self.out)["files"]], self.notes(), self.verify()[0]), (listed, [], 0))
+                self.assertNotIn("NOT CHECKED", self.verify()[1])
+                for name in "ab":                                  # both are in a manifest that counts
+                    self.damage(name)
+                self.assertEqual(self.changed(), (1, ["a", "b"]))
 
     def test_an_output_folder_inside_another(self):
         """A file is noted in the innermost one, as in the manifests. A run in the outer folder writes both; one in the inner
