@@ -1478,6 +1478,15 @@ def calibrate(g, s, irfp) -> tuple:
     return phasor_transform(np.asarray(g, float), np.asarray(s, float), -irfp["phase_rad"], 1.0 / irfp["modulation"])
 
 
+def median_filter():
+    """phasorpy's phasor_filter_median: it is in phasorpy.phasor up to phasorpy 0.7 and in phasorpy.filter from 0.8 on."""
+    try:
+        from phasorpy.filter import phasor_filter_median
+    except ImportError:
+        from phasorpy.phasor import phasor_filter_median
+    return phasor_filter_median
+
+
 def apparent_lifetimes(g, s, frequency_hz) -> tuple:
     """(tau_phase_ns, tau_modulation_ns) via phasorpy (frequency in MHz)."""
     from phasorpy.lifetime import phasor_to_apparent_lifetime
@@ -2409,12 +2418,12 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         pmap_src = None
                         prow["note"] = "LAS X phasor maps not in the raw frame (frame check failed); per-pixel phasor not reported"
                 if G is not None:
-                    from phasorpy.phasor import phasor_filter_median, phasor_threshold
+                    from phasorpy.phasor import phasor_threshold
                     Gc, Sc = calibrate(G, S, irfp)
                     mean_ = np.asarray(I, float)
                     Gf, Sf = np.nan_to_num(Gc), np.nan_to_num(Sc)
-                    mf, Gf, Sf = phasor_filter_median(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
-                                                      repeat=int(fc["phasor"]["median_repeat"]))
+                    mf, Gf, Sf = median_filter()(mean_, Gf, Sf, size=int(fc["phasor"]["median_size"]),
+                                                 repeat=int(fc["phasor"]["median_repeat"]))
                     mt, Gt, St = phasor_threshold(mf, Gf, Sf, mean_min=float(fc["phasor"]["min_photons_per_pixel"]))
                     with np.errstate(invalid="ignore", divide="ignore"):
                         tp, tm = apparent_lifetimes(Gt, St, freq_hz)
