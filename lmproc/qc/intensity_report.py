@@ -333,7 +333,7 @@ data of the expected channel exceed the assigned reference images under the stat
 
 ## 1. How to re-run
 
-Conda environment `lmproc` (python 3.11; numpy, pandas, scipy, tifffile), from the ImProc repository root. Threads only (process pools can be refused in sandboxed sessions).
+Conda environment `lmproc` (python 3.12; numpy, pandas, scipy, tifffile), from the ImProc repository root. Threads only (process pools can be refused in sandboxed sessions).
 
 ```
 python -m lmproc.qc intensity-metrics --qc <qc folder> --workers 11   # {vs['n_items_done']} OME-TIFFs; run times per item in intensity_metrics_log.csv; resumable (_cache); --force recomputes

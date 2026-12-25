@@ -84,7 +84,7 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .bf import ends_after_ctrl_c
+from .bf import ends_after_ctrl_c, not_the_tested_bioformats
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .tables import earlier_table, read_sessions, save_table, set_aside_changed
@@ -348,6 +348,9 @@ def main(argv=None):
         logf.close()
         return 2
     log("lmproc", versions.get("lmproc"), "git", versions.get("git_commit"), "Bio-Formats", versions.get("bioformats"))
+    other_release = not_the_tested_bioformats(versions)
+    if other_release:
+        log(f"WARNING: {other_release}")
     if git_state.get("log"):
         log(git_state["log"])
     log("identical bytes: " + ("on (--identical-bytes or IMPROC_IDENTICAL_BYTES=1): the record embedded in outputs "
@@ -797,8 +800,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
         if ims:
             log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
-                "because h5py was not installed or an earlier version converted them: their scale bars can be wrong (known "
-                "issue 65). " + ("" if h5py_installed() else "Install it (pip install h5py). ")
+                "because h5py or hdf5plugin was not installed or an earlier version converted them: their scale bars can be "
+                "wrong (known issue 65), and so can their pixels (known issue 91). " + ("" if h5py_installed(with_filters=True)
+                                              else "Install both (pip install h5py hdf5plugin). ")
                 + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
                   "then the other steps")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)

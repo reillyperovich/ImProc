@@ -27,13 +27,15 @@ The run block is always written into the manifest.
 * **Nothing leaves the machine unless you ask for it.** ImProc has no telemetry, no usage reporting and no
   automatic update check. The record is written to local files only: the provenance code
   (`improc/provenance.py`) has no network code, and the tests check that it imports no network library and works
-  with network sockets disabled. Two commands of the toolkit use the network, and only when you run them:
-  `python -m lmproc.qc references --online` sends DOIs to Crossref (and, with `--refresh-open-sources`, article
+  with network sockets disabled. Three commands of the toolkit use the network, and only when you run them:
+  `python -m lmproc.tools.get_bioformats` fetches the Bio-Formats file from the release page of its authors on
+  `github.com` (one HTTPS GET request, which GitHub forwards to its file server, with a fixed User-Agent; with
+  `--from-file` or `--check` it makes none), `python -m lmproc.qc references --online` sends DOIs to Crossref (and, with `--refresh-open-sources`, article
   identifiers to Europe PMC), and `python -m improc check-update` asks the public release list of the project
   (one HTTPS GET request to `https://api.github.com/repos/reillyperovich/ImProc/releases/latest`, with a fixed
   User-Agent `improc-check-update`) for the latest version and prints it beside the installed version, with the
   address of the changelog (exit code `0` up to date, `1` a newer release exists, `2` the check could not be
-  made, with the reason). Neither sends a provenance record, an install id or anything about your data; the
+  made, with the reason). None of them sends a provenance record, an install id or anything about your data; the
   update check does not send the installed version either. As with any web request, the server that answers
   sees the network address the request comes from. No run, step or import of the toolkit calls the
   update check: its module, `improc/check_update.py`, is the only module of `improc/` that opens a connection,

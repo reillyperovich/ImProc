@@ -17,8 +17,9 @@ below. The PyPI name `improc` belongs to an unrelated project: `pip install impr
 
 There are two routes:
 
-1. **conda (supported, full functionality).** The pinned environments bring Java, the Bio-Formats jar and the
-   bftools command-line tools, which pip cannot install. Use this route for vendor-file conversion with LmProc.
+1. **conda (supported, full functionality).** The pinned environments bring Java, which pip cannot install, and one
+   command adds Bio-Formats, which neither conda nor pip has at the tested release (see
+   [Bio-Formats](#bio-formats-one-command)). Use this route for vendor-file conversion with LmProc.
 2. **pip (reduced).** Python packages only, with the configuration templates and the Dragonfly export macro
    inside the package. Enough for SEmProc, vEmProc and `lmproc.qc`. The LmProc pipeline additionally needs a
    Java runtime and the Bio-Formats jar from somewhere else (see
@@ -48,11 +49,44 @@ git clone --branch v1.3.1 --depth 1 https://github.com/reillyperovich/ImProc.git
 cd ImProc
 conda env create -f environment-lmproc.yml
 conda env create -f environment-emproc.yml
+conda activate lmproc
+python -m lmproc.tools.get_bioformats
 ```
 
-`environment-lmproc.yml` contains Python 3.11, `openjdk` (the JVM that JPype starts), `bftools` 8.0.0 (which
-supplies `bioformats_package.jar`) and every Python package of `lmproc`, `lmproc.qc` and `lmproc.tools`.
-`environment-emproc.yml` contains the packages of both EM arms.
+`environment-lmproc.yml` contains Python 3.12, `openjdk` (the JVM that JPype starts) and every Python package of
+`lmproc`, `lmproc.qc` and `lmproc.tools`. `environment-emproc.yml` contains the packages of both EM arms, and needs no
+Java and no Bio-Formats. The last line fetches Bio-Formats, once for each new environment.
+
+### Bio-Formats: one command
+
+LmProc reads vendor files with Bio-Formats 9.0.0, one Java file, `bioformats_package.jar` (52 MB). Up to ImProc 1.4.0 the
+conda package `bftools` brought Bio-Formats 8.0.0. On 2026-12-25 the conda channels bioconda and ome had no release after
+8.1.1, and those have
+faults that 9.0.0 does not (UPGRADING, entry 59), so ImProc has a command for it:
+
+```bat
+python -m lmproc.tools.get_bioformats
+```
+
+It works in the same way on Windows, Linux and macOS, in a conda environment and in a Python virtual environment, and does this:
+
+1. It fetches the file from the release page of its authors, the Open Microscopy Environment:
+   `https://github.com/ome/bioformats/releases/download/v9.0.0/bioformats_package.jar`.
+2. It compares the size (52,385,751 bytes) and the SHA-256 with those that are fixed in `lmproc/bf.py`:
+   `3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb`. A file that differs in one byte is not installed, and
+   the command ends with exit code 1.
+3. It puts the file into the environment that runs it, at `share/bioformats-9.0.0/bioformats_package.jar`, where LmProc looks
+   first. When the right file is there already, nothing is fetched.
+
+| I want to | Command |
+|---|---|
+| See which file a run would use, and whether it is the tested one | `python -m lmproc.tools.get_bioformats --check` |
+| Install on a computer without the internet, from a copy that was fetched elsewhere | `python -m lmproc.tools.get_bioformats --from-file <the jar>` |
+| Use an environment that I cannot write to | `python -m lmproc.tools.get_bioformats --to <folder>`; the command prints how to set `LMPROC_BF_JAR` |
+
+Every run records the version and the SHA-256 of the file that it used (`bioformats`, `bioformats_jar`,
+`bioformats_jar_sha256` under `versions` in `run_config.used.yaml`), and prints a `WARNING` when it is not the tested file. Such
+a run is not refused, so another release can be tried on purpose with `LMPROC_BF_JAR`.
 
 Then either run the arms from the repository root:
 
@@ -77,7 +111,7 @@ install above.
 
 ## Route 2: pip (reduced)
 
-Requires Python 3.11 or newer (only 3.11 is tested) and, for the `git+` form, git on the PATH. Use a fresh virtual
+Requires Python 3.12 or newer (only 3.12 is tested) and, for the `git+` form, git on the PATH. Use a fresh virtual
 environment or conda environment.
 
 The exact line for this release, with every extra:
@@ -127,7 +161,7 @@ and pypdf. That is enough to import every package, print the help of every comma
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `bioformats` | JPype1, imagecodecs, zarr, nd2 (which brings dask, ome-types and pydantic), h5py | LmProc `catalog`/`convert` and every `lmproc` run (the command starts the JVM with Bio-Formats for each run). **Also needs a JVM and `bioformats_package.jar`, which pip cannot install.** |
+| `bioformats` | JPype1, imagecodecs, zarr, nd2 (which brings dask, ome-types and pydantic), h5py, hdf5plugin, czifile, oiffile, oirfile | LmProc `catalog`/`convert` and every `lmproc` run (the command starts the JVM with Bio-Formats for each run). **Also needs a JVM and `bioformats_package.jar`, which pip cannot install.** |
 | `flim` | phasorpy (which brings xarray and scikit-learn), scipy | LmProc FLIM analysis (fits, phasors). PTU raw exports also need `ptufile` (optional, untested, not included). |
 | `qc` | scipy, requests | `python -m lmproc.qc` steps intensity-metrics and flim-flags (scipy); `references --online` (requests) |
 | `em` | scipy, scikit-image, zstandard | vEmProc truez, morpho and traced (scipy), morpho (scikit-image), decoding of Dragonfly sessions in session-read, export-compare, morpho, traced and mesh (zstandard). vEmProc inventory, mrc, session-index and versions need only the core. |
@@ -142,8 +176,11 @@ LmProc looks for the jar and the JVM in this order (see `lmproc/bf.py`):
    with an error (exit code 2, nothing run); it is never passed over.
 2. Fixed places inside the environment of the Python that runs ImProc (`sys.prefix`), nowhere else, in this
    order; the first that exists is used.
-   - Jar: `bin/bioformats_package.jar` (where every bioconda build of `bftools` puts it, on Windows too), then
-     `Library/bin/bioformats_package.jar` and `share/bftools*/bioformats_package.jar`.
+   - Jar: `share/bioformats-9.0.0/bioformats_package.jar`, where `python -m lmproc.tools.get_bioformats` puts the tested
+     file. Then the places of an environment that was made for ImProc 1.4.0 or earlier: `bin/bioformats_package.jar` (where
+     every bioconda build of `bftools` puts it, on Windows too), `Library/bin/bioformats_package.jar` and
+     `share/bftools*/bioformats_package.jar`. A run with a jar of these places prints a `WARNING`, because it is another
+     release than the tested one.
    - JVM, as conda-forge's `openjdk` installs it: `Library/lib/jvm/bin/server/jvm.dll` (Windows),
      `lib/jvm/lib/server/libjvm.so` (Linux) and `lib/jvm/lib/server/libjvm.dylib` (macOS); then the places of
      `openjdk` builds made before July 2022, which put the JDK into the environment itself:
@@ -168,21 +205,26 @@ and home folder of the Java that ran). The simplest way to provide both is to in
 into the same conda environment as ImProc:
 
 ```bat
-conda install -c conda-forge -c bioconda openjdk=17 bftools=8.0.0
+conda install -c conda-forge openjdk=17
+python -m lmproc.tools.get_bioformats
 ```
+
+In a Python virtual environment without conda, install a Java runtime, version 11 or later (17 is the tested one), and run the
+second line.
 
 The versions recorded in a run report (Bio-Formats, Java, every Python package) decide how a vendor file was
 decoded. For results that must be reproduced, use Route 1 with the lock file.
 
 The environment files pin the packages that ImProc imports, not their dependencies. A fresh build therefore gets the
-newest compatible dependencies: in a fresh build of `environment-lmproc.yml` on 2026-12-06, six of them were newer
-than in `environment-lmproc.lock.txt` (fonttools, idna, pip, pyside6, shiboken6, tornado; patch or minor versions).
+newest compatible dependencies, which can be newer than those in the lock file (on 2026-12-06 there were six such
+packages, with other patch or minor versions).
 The lock file records the environment in which the tests were run; compare it with `conda list` when a result must
 match a published run exactly. The lock files `environment-lmproc.lock.txt` and `environment-emproc.lock.txt` are for
 64-bit Windows (`win-64`). For 64-bit Linux, `environment-lmproc.linux-64.lock.txt` and
 `environment-emproc.linux-64.lock.txt` are explicit lock files: `conda create --name lmproc --file
 environment-lmproc.linux-64.lock.txt` (or `micromamba create`) installs exactly the conda packages listed, then the
-`pip install --no-deps ...` line in the header of the lmproc file adds the packages that pip installed.
+`pip install --no-deps ...` line in the header of the lmproc file adds the packages that pip installed, and
+`python -m lmproc.tools.get_bioformats` adds Bio-Formats, checked by its SHA-256.
 
 ## Known limits of a plain pip install
 
@@ -246,7 +288,7 @@ The conda route works on 64-bit Linux with the same environment files. The lock 
 are Windows-specific; `environment-<arm>.linux-64.lock.txt` record Linux environments in which the suites passed
 (records of tested environments, usable with `conda create --file`). On a cluster, build the environments where there is internet access (usually a
 login node) and run the arms in batch jobs on compute nodes, which often have none: ImProc downloads nothing at
-run time, and the Bio-Formats jar and the JVM come with `environment-lmproc.yml`.
+run time. The JVM comes with `environment-lmproc.yml`; fetch Bio-Formats on the login node too, as shown below.
 
 ```bash
 # once, on a node with internet access (micromamba shown; conda or mamba take the same arguments)
@@ -254,6 +296,7 @@ git clone --branch v1.3.1 --depth 1 https://github.com/reillyperovich/ImProc.git
 cd <code-dir>/ImProc
 micromamba create -y -n lmproc -f environment-lmproc.yml
 micromamba create -y -n emproc -f environment-emproc.yml
+micromamba run -n lmproc python -m lmproc.tools.get_bioformats
 micromamba run -n lmproc python -m pip install --no-deps -e .
 micromamba run -n emproc python -m pip install --no-deps -e .
 ```

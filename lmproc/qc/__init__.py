@@ -28,7 +28,7 @@ Layout
     lmproc.qc.averages_build      avg-build
     lmproc.qc.averages_summary    avg-summary
     lmproc.qc.references          references (tables of published lifetimes and spectra; data in lmproc/qc/references/)
-Requires: Python >= 3.11, numpy, pandas, scipy, tifffile, matplotlib, pillow, pyyaml; liffile (flim-flags evidence:
+Requires: Python >= 3.12, numpy, pandas, scipy, tifffile, matplotlib, pillow, pyyaml; liffile (flim-flags evidence:
 per-pixel phasor maps); requests (references --online only).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """

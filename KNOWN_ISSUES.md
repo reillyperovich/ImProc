@@ -104,6 +104,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
   recorded as `not compared` rests on Bio-Formats 8.0.0 alone: take particular care with 8-bit and 32-bit
   multichannel ones, RGB included.
+- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, and all 132 planes of the file above are equal in both readers
+  (UPGRADING, entry 61).
 
 #### 26. Zeiss `.czi`: for some files Bio-Formats 8.0.0 builds OME-XML that the OME schema rejects, and `convert` refuses them
 
@@ -117,6 +119,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   plane unchanged; only the metadata is refused. Found in two public `.czi` files so far.
 - Until fixed: the planes of such a file in `tif/_failed/` are verified, but its OME-XML is not valid OME, and software
   that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
+- **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, and the OME-XML of both files is valid (UPGRADING, entry 61).
 
 #### 27. Imaris `.ims`: Bio-Formats 8.0.0 cannot read some files
 
@@ -143,6 +146,49 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   second dataset can also be smaller than the image, or larger without a read error. Up to 1.3.1 such a file could be
   converted with status `ok` and a part of the image missing, or with added pixels (tried on files built for the test; not
   seen in a real file). For the next version the sizes are compared too, and such a series fails its verification.
+- **After 1.4.0:** fixed in part. With Bio-Formats 9.0.0 the three files with LZ4 are read (entry 91 gives a limit), and the two
+  others that were `unreadable` (UPGRADING, entry 60). The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
+  the public file of this kind cannot be read, and its first series is failed. The third and fourth fault are in 9.0.0 too, and
+  `convert` finds them as before.
+
+#### 91. Imaris `.ims` compressed with LZ4: Bio-Formats cannot read every such file (after 1.4.0)
+
+- Two faults of Bio-Formats 8.1.0 to 9.0.0, outside ImProc's control. Up to 1.4.0 no file with LZ4 can be read at all (entry 27).
+- **A block that did not get smaller.** The LZ4 filter of HDF5 stores a block as it is when compression would not make it smaller,
+  which is likely for an image of pure noise. Bio-Formats decompresses such a block all the same and ends with an error
+  (`MalformedInputException`): `catalog` lists the file as `unreadable`, or, when the first such block is met later, `run.log` has a
+  line `ERROR` and the series the status `FAILED_NOT_CONVERTED`, with this error in both. The exit code is 1, and no image is
+  written.
+- **A block in several pieces.** The filter can compress a block in pieces of a size that the writing program sets. Bio-Formats
+  decompresses the first piece and **returns zeros for the rest, without an error**. ImProc finds this: h5py decodes the file a second
+  time, the planes differ, and the series fails its verification. A file with LZ4 that h5py could not decode, because `hdf5plugin`
+  is not installed, fails too, with the reason. Two ways are left in which the wrong image is accepted: without `h5py` ImProc does
+  not know how the file is compressed, and the `WARNING` at the end of the step says that the pixels of the `.ims` were not checked;
+  and `second_decoder.enabled: false` gives a `WARNING` that names LZ4.
+- Found with files built for the test. The three public files with LZ4 that were tried have neither kind of block: each of their
+  blocks is one piece.
+- Until fixed: read the file with `h5py` and `hdf5plugin`, or save it again from Imaris with another compression.
+
+#### 92. Imaris `.ims`: an image that is not stored in blocks cannot be read (after 1.4.0)
+
+- A fault of Bio-Formats 8.1.0 to 9.0.0, outside ImProc's control. Bio-Formats 8.0.0, and so ImProc 1.4.0, reads such a file.
+- What happens: HDF5 can store an image in blocks (*chunked*) or in one piece (*contiguous*). Imaris writes blocks. For an image
+  in one piece, which another program can write, the Imaris reader of these releases ends with a `NullPointerException`.
+- What the user sees: `catalog` lists the file as `unreadable`, and the run ends with exit code 1. Found with a file built for
+  the test; no public file that was tried is of this kind.
+- Until fixed: open the file in Imaris and save it again, or convert it with ImProc 1.4.0.
+
+#### 93. Zeiss `.czi`: the exposure time can be that of a track that was switched off (after 1.4.0)
+
+- A fault of Bio-Formats 8.0.0 to 9.0.0, outside ImProc's control, so it is in 1.4.0 and earlier too.
+- What happens: a `.czi` lists every track of the experiment, also those that were switched off. Bio-Formats takes the exposure time
+  of the first channel from the first track in that list, and so on, so the times of the channels are shifted when a track before
+  them was off. Seen in one of the three public files that have exposure times: its channels were recorded with 40, 50 and 40 ms,
+  and Bio-Formats gives 320, 15 and 40. The images are right.
+- What the user sees: wrong values, with no message, in `ExposureTime` of the OME-XML and in `exposure_s` of
+  `<base>__spectral_windows.csv` (`analyse`). Values per second that are computed from them are wrong too.
+- Until fixed: take the exposure times from the entries `Information|Image|Channel|ExposureTime` (`#1`, `#2`, ... in the order of the
+  channels) under `global` in `meta/<base>.original_metadata.json`. They are in nanoseconds and were right in this file.
 
 #### 42. LmProc `convert`: limits of worker processes (`--jobs`)
 
@@ -292,11 +338,16 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `paper/README.md` for 1.1.0 were made on Linux before the Linux lock files existed, so their exact packages are
   not archived. `environment-lmproc.yml` pins `requests` as a conda package, while the lock file records it as
   installed by pip (same version); the release was tested in environments newly created from the `.yml` files.
+- **After 1.4.0:** all four files are of 2026-12-25 (Python 3.12). The Linux ones record environments in which the suites passed, and
+  the Windows ones are the solution of the `.yml` files for Windows. `requests` is a conda package in both lmproc files, as in the `.yml`.
+  Bio-Formats is in none of them: `python -m lmproc.tools.get_bioformats` fetches it and checks its SHA-256.
 
 #### 18. Bio-Formats command-line tools on Windows
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
+- **After 1.4.0:** `bftools` is no longer in the LmProc environment. That section gives a wrapper that uses the Bio-Formats file which
+  `python -m lmproc.tools.get_bioformats` fetches, for every system.
 
 #### 54. LmProc `convert`: a source file that was cut short can give wrong images with status `ok`
 
@@ -386,6 +437,23 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   `Get-FileHash <file>` (Windows PowerShell), `sha256sum <file>` (Linux) or `shasum -a 256 <file>` (macOS). If they differ,
   copy the file again and convert it with `--force` (entry 55). Where no original exists, look at the last planes of
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
+
+## Fixed for the version after 1.4.0
+
+These changes are not released. What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry
+given.
+
+- **25.** LmProc `convert`, Nikon `.nd2`: 8-bit and 32-bit multichannel files are decoded rightly, by Bio-Formats 9.0.0 (entry 61).
+- **26.** LmProc `convert`, Zeiss `.czi`: the OME-XML that was not valid is valid, by Bio-Formats 9.0.0 (entry 61).
+- **27, in part.** LmProc, Imaris `.ims`: files that are compressed with LZ4 are read (but see 91) and compared with h5py, and so are two files
+  that were `unreadable` for another reason (entry 60). What stays open is under 27 and 91 above.
+- **90.** LmProc `convert`, Imaris `.ims`, in no release of ImProc: **Bio-Formats 8.1.0 to 9.0.0 returns zeros, without an error,
+  for an image that is stored in HDF5 blocks of one plane.** Its Imaris reader keeps the last blocks of a stack in memory, and the
+  code that takes a plane out of that memory does not know the shape in which the HDF5 library returns such blocks. Seen in one
+  public file, in which all 33 planes were zeros. ImProc switches that memory off before it reads a plane, and the 33 planes are
+  those of Bio-Formats 8.0.0 and of h5py. Should that fail in another release, or the zeros have another cause, the series is not
+  accepted: planes of zeros of an `.ims` need a second reader that finds the same (entry 60). Any other program that reads `.ims`
+  files with these releases of Bio-Formats can be concerned.
 
 ## Fixed for the next version
 
@@ -807,6 +875,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone.
+- After 1.4.0 the decoder is Bio-Formats 9.0.0, and what is said here of 8.0.0 holds for it. Every plane of
+  127 public files was compared between the two (UPGRADING, entry 61).
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.

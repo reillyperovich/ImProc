@@ -504,6 +504,7 @@ class TestCrosscheckLif(unittest.TestCase):
         FakeLifFile.FILES = {n: [FakeLifImage("img", PLANES)] for n in ("good.lif", "mismatch.lif", "nomatch.lif")}
         self.fake_liffile = types.ModuleType("liffile")
         self.fake_liffile.LifFile = FakeLifFile
+        self.versions = {}
 
     def catalog(self, names, ext=".lif"):
         rows = []
@@ -518,8 +519,11 @@ class TestCrosscheckLif(unittest.TestCase):
         from lmproc.tools import crosscheck_lif as cc
         out = os.path.join(self.tmp, "reports", "lif_crosscheck.csv")
         buf = io.StringIO()
+        self.said = io.StringIO()
         with mock.patch.object(cc, "start_jvm"), mock.patch.object(cc, "Source", FakeSource), \
-                mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), contextlib.redirect_stdout(buf):
+                mock.patch.object(cc, "bf_version", return_value=self.versions), \
+                mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), contextlib.redirect_stdout(buf), \
+                contextlib.redirect_stderr(self.said):
             code = cc.main(["--catalog", self.catalog(names, ext), "--out", out])
         return code, pd.read_csv(out), buf.getvalue()
 
@@ -528,6 +532,10 @@ class TestCrosscheckLif(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(df.status.tolist(), ["identical"])
         self.assertIn("ALL IDENTICAL", text)
+        self.assertEqual(self.said.getvalue(), "")
+        self.versions = {"bioformats": "8.0.0", "bioformats_jar": "x.jar", "bioformats_jar_sha256": "0" * 64}
+        self.run_tool(["good.lif"])                                      # it judges a decoder: it says which one
+        self.assertIn("crosscheck_lif: WARNING: this run reads the files with Bio-Formats 8.0.0 (x.jar)", self.said.getvalue())
 
     def test_every_other_status_is_1_and_every_file_is_checked(self):
         code, df, text = self.run_tool(["bad.lif", "good.lif", "mismatch.lif", "nomatch.lif"])
@@ -546,6 +554,7 @@ class TestCrosscheckLif(unittest.TestCase):
         p = self.catalog(["mismatch.lif"])
         argv = ["crosscheck_lif", "--catalog", p, "--out", os.path.join(self.tmp, "o.csv")]
         with mock.patch("lmproc.bf.start_jvm"), mock.patch("lmproc.bf.Source", FakeSource), \
+                mock.patch("lmproc.bf.bf_version", return_value={}), \
                 mock.patch.dict(sys.modules, {"liffile": self.fake_liffile}), mock.patch.object(sys, "argv", argv), \
                 contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)          # module already imported by another test
