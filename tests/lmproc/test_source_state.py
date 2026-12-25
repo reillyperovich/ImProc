@@ -397,6 +397,10 @@ class TestSecondDecoderThatCannotRead(SourceCase):
             said = self.lines(logs, "note: ")
             self.assertEqual((failed, len(said)), (0, n), logs)
             self.assertTrue(not n or said[0] == f"note: {FOLDER}/a_01: not compared by the second decoder: {reason}", said)
+        got = {"status": "not compared", "passed": None, "reason": "compression 121", "warning": "look at the image"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):              # a warning does not take its place
+            failed, logs, _ = self.run_convert(name="note_and_warning")
+        self.assertEqual((failed, len(self.lines(logs, "note: ")), len(self.lines(logs, "WARNING "))), (0, 3, 3), logs)
 
     def test_a_package_that_cannot_be_loaded_does_not_end_the_run(self):
         import sys

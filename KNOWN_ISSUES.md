@@ -162,9 +162,12 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
     scenes can get the name and the stage position of one another;
   - **empty places in a mosaic, or an empty or scrambled plane**, where the file stores a tile or a plane in another size than it has in
     the image;
-  - **pixels of another file**: `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the
-    parts of one image. That is right for a recording that ZEN divided (public: four tiles in four files), does no harm for the
-    second download of the same file, and mixes the pixels when the other file is another mosaic, or has more planes;
+  - **the image of another file, because of its name**. When the name of a `.czi` ends with something in brackets, as
+    `Exp (control).czi`, and `Exp.czi` is in the same folder, Bio-Formats opens `Exp.czi` instead: the output with the name
+    `Exp (control)` holds the pixels and the metadata of `Exp`. This concerns ordinary file names, and was tried with files made for
+    the test. Also, `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the parts of one
+    image. That is right for a recording that ZEN divided (public: four tiles in four files), does no harm for the second
+    download of the same file, and gives mixed pixels, or those of the other file, when they are different recordings;
   - wrong or black channels in a file with channels of different data types;
   - an empty image for a scene that the file does not hold, when the numbers of its scenes have a gap;
   - for the **raw data of an ApoTome** (compression number 121; public), the first of the raw images of each plane and nothing
@@ -172,13 +175,15 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
 - What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
   cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
   raw data of an ApoTome cannot be decoded by czifile: `not compared` with a `WARNING`. Parts of one image in several files
-  are compared together and named in a `WARNING`, and so is a copy. A file that holds one scene of several can have the name and
+  are compared together and named in a `WARNING`, and so is a copy; different recordings (by the time and the size in their metadata, or by their
+  pixels) are not taken together, and the output must be the image of the file itself. A file that holds one scene of several can have the name and
   the stage position of the first scene: a `WARNING`, because the pixels are right.
 - A damaged `.czi` can also keep Bio-Formats busy until its memory is full, without an end (3 of 1,600 files that were changed at
   random places): `convert` and `catalog` stand still at this file. Stop the run with Ctrl+C and copy the file again.
 - What to do (advice that was not tried): open the file in ZEN, or ZEN lite, which costs nothing, and save the image again: the whole image at full size,
-  one data type, time points from the first one, ApoTome images after processing. Then convert the new file. For a file that is mixed
-  up with another one because of its name, put it into a folder of its own, or give it another name.
+  one data type, time points from the first one, ApoTome images after processing. Then convert the new file. Before `catalog`, look for `.czi`
+  files whose names end with brackets and that lie beside the file without them. Unless they are the parts of one recording, give them names without
+  brackets, or put each into a folder of its own; for output that exists already, do so and convert them again.
 
 #### 96. Zeiss `.lsm`: rare files that Bio-Formats 8.0.0 and 9.0.0 decode wrongly
 

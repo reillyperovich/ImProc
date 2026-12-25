@@ -344,7 +344,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         # the second decoder began to read this image and could not: worth a look, no failure
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: not compared by the second decoder: "
                             f"{second.get('reason')}")
-                    elif ok and not second.get("warning") and cv.second_decode_not_possible(r, second):
+                    elif ok and cv.second_decode_not_possible(r, second):
                         log(f"note: {r['out_folder']}/{r['out_base']}: not compared by the second decoder: {second.get('reason')}")
                     if second.get("warning"):                      # also of a series that failed: it can tell why
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")

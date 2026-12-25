@@ -226,8 +226,9 @@ def czi_block(data, kind="GRAY16", compression=0, level=0, listed=True, stored=N
                 deleted=deleted, xml=xml, part=part)
 
 
-def write_czi(path, blocks, stated=(), behind=b""):
-    """stated: the sizes that the metadata give, {"SizeT": 5}; behind: bytes behind the last segment."""
+def write_czi(path, blocks, stated=(), behind=b"", part=0):
+    """stated: the sizes that the metadata give, {"SizeT": 5}; behind: bytes behind the last segment; part: the number of the
+    file in a recording of several."""
     out, entries = bytearray(32 + 512), []
     for b in blocks:
         entry = b"DV" + struct.pack("<iqii", b["kind"], len(out), b["part"], b["compression"]) + bytes([b["level"], 0]) + b"\0" * 4
@@ -243,7 +244,7 @@ def write_czi(path, blocks, stated=(), behind=b""):
     xml = f"<ImageDocument><Metadata><Information><Image>{xml}</Image></Information></Metadata></ImageDocument>".encode()
     metadata = len(out)
     out += czi_segment("ZISRAWMETADATA", struct.pack("<ii", len(xml), 0).ljust(256, b"\0") + xml)
-    head = struct.pack("<iiii", 1, 0, 0, 0) + b"\1" * 32 + struct.pack("<iqqiq", 0, directory, metadata, 0, 0)
+    head = struct.pack("<iiii", 1, 0, 0, 0) + b"\1" * 32 + struct.pack("<iqqiq", part, directory, metadata, 0, 0)
     out[: 32 + 512] = czi_segment("ZISRAWFILE", head.ljust(512, b"\0"))
     out += behind
     with open(path, "wb") as fh:

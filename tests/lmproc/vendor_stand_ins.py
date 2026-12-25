@@ -114,7 +114,8 @@ class CziFile:
         self.filesize = len(self.bytes)
         directory, = struct.unpack_from("<q", self.bytes, 32 + 52)
         CziSegment(self, directory)
-        self.header = types.SimpleNamespace(file_part=0, directory_position=directory)
+        self.header = types.SimpleNamespace(file_part=struct.unpack_from("<i", self.bytes, 32 + 48)[0], directory_position=directory,
+                                            primary_file_guid=self.bytes[32 + 16: 32 + 32].hex())
         self.entries, at = [], directory + 32 + 128
         for _ in range(struct.unpack_from("<i", self.bytes, directory + 32)[0]):
             self.entries.append(_Entry(self.bytes, at))

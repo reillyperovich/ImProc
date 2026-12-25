@@ -38,7 +38,7 @@ were tested are 2026.12.12 and 2026.10.15.
 - A `WARNING` in `run.log` and a text in `second_decoder_reason`, with the status `ok`, for planes, rows or tiles that the file does
   not hold and that are zeros in the output, for a recording that was stopped or that holds fewer planes than its settings state,
   for planes that were recorded at several places, for a `.czi` that Bio-Formats puts together with other files of a similar
-  name, and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
+  name, or for which it opens another file, and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
 - `not compared` with the reason, also in a line `note:` or `WARNING` of `run.log`, for a file that the second reader cannot decode and
   for the label and the preview of a slide; and in an environment without these packages (`czifile is not installed ...`). A line at the end of `convert` counts the files
   that were not compared for this reason, or because an earlier version converted them, and gives the command that does it.

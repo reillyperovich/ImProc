@@ -19,7 +19,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
   were not compared because a package was missing or an earlier version converted them, and says what to install.
 - **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also
   in the files in which a long recording goes on; and an `.lsm` of 4 GiB or more whose pixels are longer than the file.
-- `tests/lmproc/test_second_decoder_vendors.py`: 146 tests on small files with known pixels, which `vendor_files.py` writes in these
+- `tests/lmproc/test_second_decoder_vendors.py`: 154 tests on small files with known pixels, which `vendor_files.py` writes in these
   formats; with Java they are converted with Bio-Formats too.
 
 ### Changed

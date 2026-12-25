@@ -70,6 +70,7 @@ import copy
 import functools
 import hashlib
 import importlib
+import itertools
 import logging
 import os
 import re
@@ -1324,6 +1325,7 @@ CZI_COMPRESSION = {0: "none", 1: "JPEG", 2: "LZW", 4: "JPEG XR", 5: "Zstandard",
 CZI_SHARED = {1: "JPEG: in the conda environment both readers decode it with libjpeg-turbo, because the Java there is linked to it",
               4: "JPEG XR: both readers decode it with Microsoft's jxrlib"}
 CZI_STATED = {"Z": "planes along Z", "T": "time points", "S": "scenes", "M": "tiles"}
+CZI_TIMES = "AcquisitionDateAndTime", "CreationDate"      # what tells one recording from another, the better one first
 CZI_BAND_BYTES = 64 * 2 ** 20          # a plane is put together in bands of rows of at most this size
 CZI_HELD_BYTES = 2 ** 30               # decoded blocks that are kept for the next band
 CZI_MAX_AXES = 100                     # an entry has about ten; czifile needs gigabytes for a damaged number
@@ -1426,11 +1428,11 @@ def _czi_directory(f, size: int):
 def _czi_layout(files: tuple) -> dict:
     """What the directories of the files say, kept for the next series of the same source. files: (path, size, time of the
     last change) of each. {"blocks", "notes", "stale": blocks that no directory lists, "length", "order": see _series_of,
-    "stated": sizes that the metadata of the first file give}"""
+    "stated": sizes that the metadata of the first file give, "says": what each file says of itself, see _one_recording}"""
     import czifile
     if not hasattr(czifile, CziReader.must_have):
         raise NotCompared(f"czifile {getattr(czifile, '__version__', '')} is too old: {CziReader.needs}")
-    blocks, notes, stale, names, stated, further = [], [], 0, [], {}, []
+    blocks, notes, stale, names, says, further = [], [], 0, [], [], []
     for k, (path, size, _) in enumerate(files):
         with open(path, "rb") as f:                                # by its position: what each block says of itself
             carried = {at: _czi_entry(f, at + 48) for at in _czi_segments(f, size)}
@@ -1469,11 +1471,13 @@ def _czi_layout(files: tuple) -> dict:
             else:
                 names += [CZI_SERIES] * len(here)
             blocks += here
-            if k == 0:
-                with contextlib.suppress(Exception):
-                    m = re.search(r"<Image>(.*?)</Image>", czi.metadata() or "", re.DOTALL)
-                    text = re.sub(r"<Dimensions>.*?</Dimensions>", "", m[1], flags=re.DOTALL) if m else ""
-                    stated = {a: int(v) for a, v in re.findall(r"<Size([ZTSM])>(\d+)</Size", text)}
+            says.append({"part": part, "recording": str(czi.header.primary_file_guid), "sizes": {}, "times": {}})
+            with contextlib.suppress(Exception):
+                xml = czi.metadata() or ""
+                m = re.search(r"<Image>(.*?)</Image>", xml, re.DOTALL)
+                text = re.sub(r"<Dimensions>.*?</Dimensions>", "", m[1], flags=re.DOTALL) if m else ""
+                says[k]["sizes"] = {a: int(v) for a, v in re.findall(r"<Size([A-Z])>(\d+)</Size", text)}
+                says[k]["times"] = {a: v.strip() for a, v in reversed(re.findall(rf"<({'|'.join(CZI_TIMES)})>([^<]+)</", xml))}
     if not blocks:
         raise NotCompared("the file holds no blocks of pixels", notes)
     if not any(b.whole for b in blocks):
@@ -1497,7 +1501,80 @@ def _czi_layout(files: tuple) -> dict:
             if b.start(a) > before[a] and a not in order:
                 order.append(a)
             before[a] = b.start(a)
-    return {"blocks": blocks, "notes": notes, "stale": stale, "length": length, "order": order, "stated": stated, "first_scene": min(scenes)}
+    return {"blocks": blocks, "notes": notes, "stale": stale, "length": length, "order": order, "first_scene": min(scenes), "says": says,
+            "stated": {a: v for a, v in says[0]["sizes"].items() if a in CZI_STATED}}
+
+
+def _one_recording(a: dict, b: dict):
+    """Whether two files are parts of one recording, by what they say of themselves (_czi_layout: "says"): True, False, or None when
+    they do not say it. ZEN gives the parts of a mosaic the same metadata, or the same identifier and numbers of their own."""
+    if a["part"] != b["part"] and a["recording"] == b["recording"] and a["recording"].strip("0-"):
+        return True
+    if any(a["sizes"][k] != b["sizes"][k] for k in a["sizes"].keys() & b["sizes"].keys()):
+        return False
+    return next((a["times"][k] == b["times"][k] for k in CZI_TIMES if k in a["times"] and k in b["times"]), None)
+
+
+@functools.lru_cache(maxsize=1)
+def _czi_together(files: tuple) -> tuple:
+    """What several files are to each other that Bio-Formats puts together into one image. files: as for _czi_layout.
+    -> (why they are different recordings, or ""; the blocks that are copies of a block of another file, as (file, position))."""
+    import czifile
+    layout, digests, czis = _czi_layout(files), {}, {}
+    says, blocks = layout["says"], layout["blocks"]
+    known = {(j, k): _one_recording(says[j], says[k]) for k in range(len(files)) for j in range(k)}
+    if False in known.values():
+        j, k = next(pair for pair, one in known.items() if one is False)
+        return " and ".join(os.path.basename(files[i][0]) for i in (j, k)) + " are different recordings by their metadata", frozenset()
+
+    def pixels(b):
+        """What tells whether two blocks hold the same: compression, type, and the SHA-256 of the data as they are stored."""
+        if (b.file, b.at) not in digests:
+            path = files[b.file][0]
+            if b.file not in czis:
+                czis[b.file] = czifile.CziFile(path)
+            data = b.entry.read_segment_data(czis[b.file])
+            with open(path, "rb") as f:
+                f.seek(data.data_offset)
+                digests[b.file, b.at] = b.code, int(b.kind), hashlib.sha256(f.read(data.data_size)).hexdigest()
+        return digests[b.file, b.at]
+
+    def same_tile(places, b):
+        """Which of `places` (x, y, w, h) have more than half of the smaller of the two areas in common with block b. The tiles of a
+        mosaic overlap by much less."""
+        x, y, w, h = b.place()
+        across = np.minimum(places[:, 0] + places[:, 2], x + w) - np.maximum(places[:, 0], x)
+        down = np.minimum(places[:, 1] + places[:, 3], y + h) - np.maximum(places[:, 1], y)
+        return 2 * across.clip(0) * down.clip(0) > np.minimum(places[:, 2] * places[:, 3], w * h)
+    copies, before = set(), {}                                     # before: {(scene, plane): the blocks of the files before this one}
+    try:
+        for _, group in itertools.groupby(blocks, key=lambda b: b.file):
+            group = [b for b in group if b.whole or not b.level]
+            places = {}
+            for b in group:
+                for key, _ in b.planes():
+                    others = before.get((b.scene(), key))
+                    if not others:
+                        continue
+                    if (b.scene(), key) not in places:
+                        places[b.scene(), key] = np.array([a.place() for a in others], np.int64)
+                    over = same_tile(places[b.scene(), key], b)
+                    rivals = [others[i] for i in np.flatnonzero(over)]
+                    # two tiles with numbers of their own in files of one recording are two tiles, wherever they are
+                    rivals = [a for a in rivals if not (known[a.file, b.file] and a.tile != b.tile and min(a.tile, b.tile) >= 0)]
+                    rivals += [a for a in others if a.tile == b.tile >= 0 and not known[a.file, b.file] and a not in rivals]
+                    if any(a.place() == b.place() and pixels(a) == pixels(b) for a in rivals):
+                        copies.add((b.file, b.at))
+                        break
+                    if rivals:
+                        return "They hold different pixels of the same planes", frozenset()
+            for b in group:
+                for key, _ in b.planes():
+                    before.setdefault((b.scene(), key), []).append(b)
+    finally:
+        for czi in czis.values():
+            czi.close()
+    return "", frozenset(copies)
 
 
 class CziReader(SecondReader):
@@ -1508,20 +1585,13 @@ class CziReader(SecondReader):
         import czifile
         self.czi, self.held, self.lacks, self.kept, self.skip, self.mixed = [], {}, {}, (None, None), set(), ""
         info, s = self.info, int(self.info["series"])
+        files = self._files(list(used_files or [self.path]))
         if s in set(thumbnails):
             raise NotCompared("a picture of the label or an overview that is stored as an attachment: it is not among the recorded planes")
-        files = czi_file_order(list(used_files or [self.path]))
-        strange = [p for p in files if not self._own(p) and not self._is_czi(p)]
-        if strange:                                                # "name(1).tif" beside "name.czi"
-            self.warnings.append(f"Bio-Formats also opened {_some(map(os.path.basename, strange))}, because of the name; that is not a .czi file")
-            files = [p for p in files if p not in strange]
-        self.layout = _czi_layout(tuple((p, os.path.getsize(p), os.stat(p).st_mtime_ns) for p in files))
+        self.layout = _czi_layout(files)
         self.warnings += self.layout["notes"]
-        self.files = files
-        for p in files:
+        for p, _, _ in files:
             self.czi.append(czifile.CziFile(p))
-        if len(files) > 1:
-            self._together(files)
         n = int(info.get("rgb_channel_count") or 1)
         many = int(info.get("resolution_count") or 1) > 1 if pyramid is None else pyramid
         self.fill_byte = 255 if n > 1 and many else 0              # ZeissCZIReader.getFillColor
@@ -1534,50 +1604,72 @@ class CziReader(SecondReader):
             if stale:
                 why.warnings.append(f"look at the image: the file holds {stale:,} block(s) that its directory does not list any more (replaced or "
                                     "deleted), and Bio-Formats uses them")
+            if self.mixed and n != 4:                              # not the image of this file: it does not even have its planes
+                raise Disagrees(f"{self.mixed}. {str(why)[:1].upper()}{str(why)[1:]}") from why
             raise
+        if self.mixed and self.dtype != BF_NUMPY_DTYPES.get(info.get("pixel_type"), self.dtype):
+            raise Disagrees(f"{self.mixed}. This file holds {self.dtype}, and Bio-Formats gives {info['pixel_type']}")
+        if self.mixed and self._too_large(info, n):
+            raise Disagrees(f"{self.mixed}. {self._too_large(info, n)}")
         self._stated()
         self._codecs()
 
     def _own(self, path) -> bool:
-        return os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(self.path))
+        if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(self.path)):
+            return True
+        with contextlib.suppress(OSError):                         # one file by two names (a network drive, a link)
+            return os.path.samefile(path, self.path)
+        return False
 
     @staticmethod
     def _is_czi(path) -> bool:
         with open(path, "rb") as f:
             return f.read(10) == b"ZISRAWFILE"
 
-    def _stored_sha256(self, b) -> tuple:
-        """What tells whether two blocks hold the same pixels: compression, type, and the SHA-256 of the data as they are stored."""
-        data = b.entry.read_segment_data(self.czi[b.file])
-        with open(self.files[b.file], "rb") as f:
-            f.seek(data.data_offset)
-            return b.code, int(b.kind), hashlib.sha256(f.read(data.data_size)).hexdigest()
-
-    def _together(self, files):
-        """Bio-Formats reads "name.czi", "name(1).czi" ... of one folder as one image, whatever they are. When no two of them hold
-        the same tile of a plane, they can be parts of one mosaic. When they do, and the pixels are the same, one is a copy. When the
-        pixels differ, the files are different recordings, and the output must be the image of the opened file alone."""
-        names, seen, copies, differ = [os.path.basename(p) for p in files], {}, set(), False
-        for b in self.layout["blocks"]:
-            if b.whole and not differ:
-                for key, _ in b.planes():
-                    a = seen.setdefault((b.scene(), key, b.tile if b.tile >= 0 else b.place()), b)
-                    if a.file != b.file and (b.file, b.at) not in copies:
-                        if self._stored_sha256(a) != self._stored_sha256(b):
-                            differ = True
-                            break
-                        copies.add((b.file, b.at))
-        text = f"Bio-Formats puts {len(files)} files together into one image, because of their names: {_some(names)}. "
-        if differ:
-            own = next((k for k, p in enumerate(files) if self._own(p)), 0)
-            self.skip = {(b.file, b.at) for b in self.layout["blocks"] if b.file != own}
-            self.mixed = text + "They hold different pixels of the same planes. Convert each from a folder of its own"
+    def _files(self, used) -> tuple:
+        """The files whose blocks make up the image, as _czi_layout wants them. Bio-Formats goes by the names of the files in the folder,
+        and not by what they hold: for "name (anything).czi" it opens "name.czi" when there is one, and it reads "name.czi",
+        "name(1).czi", "name (2).czi" ... as one image. When no two of them hold the same tile of a plane, they can be parts of
+        one mosaic. When they do, and the pixels are the same, one is a copy. Else the files are different recordings, and the
+        output must be the image of this file alone."""
+        def seen(paths):
+            return tuple((p, os.path.getsize(p), os.stat(p).st_mtime_ns) for p in paths)
+        alone, files = [next((p for p in used if self._own(p)), self.path)], czi_file_order(used)
+        if not any(self._own(p) for p in files):
+            self.mixed = (f"Bio-Formats opened {_some(map(os.path.basename, files))} instead of {os.path.basename(self.path)}, because of the name: "
+                          "the output is made from that. Give this file another name, or convert it from a folder of its own")
             self.warnings.append(self.mixed)
-        elif copies:
-            self.skip = copies
+            return seen(alone)
+        strange = [p for p in files if not self._own(p) and not self._is_czi(p)]
+        if strange:                                                # "name(1).tif" beside "name.czi"
+            self.warnings.append(f"Bio-Formats also opened {_some(map(os.path.basename, strange))}, because of the name; that is not a .czi file")
+            files = [p for p in files if p not in strange]
+        if len(files) == 1:
+            return seen(files)
+        text = f"Bio-Formats puts {len(files)} files together into one image, because of their names: {_some(map(os.path.basename, files))}. "
+        differ, self.skip = _czi_together(seen(files))
+        if differ:
+            self.mixed = f"{text}{differ}. Convert each from a folder of its own"
+            self.warnings.append(self.mixed)
+            return seen(alone)
+        if self.skip:
             self.warnings.append(text + "They hold the same planes with the same pixels: one is a copy")
         else:
             self.warnings.append(text + "They hold different tiles or planes. If they do not belong together, convert each from a folder of its own")
+        return seen(files)
+
+    def _too_large(self, info, samples) -> str:
+        """For an image to which another recording gives its size: whether that is more than the blocks of this file make up."""
+        blocks, scenes = self.layout["blocks"], {}
+        z, r, c, i = (max(b.last(a) for b in blocks) + 1 for a in "ZRCI")
+        for b in blocks:
+            scenes.setdefault(b.scene(), []).append(b)
+        w, h = (max(max(getattr(b, at) + getattr(b, size) for b in v) - min(getattr(b, at) for b in v) for v in scenes.values()) for at, size in ("xw", "yh"))
+        has = [z * r, c * i, w, h]
+        gives = [int(info["size_z"]), int(info["size_c"]) // samples, int(info["size_x"]), int(info["size_y"])]
+        if self.resized or "size_in_the_file" in self.facts or not any(g > n for g, n in zip(gives, has)):
+            return ""
+        return "This file holds {} planes along Z, {} channels, {:,} x {:,} pixels, and Bio-Formats gives {}, {}, {:,} x {:,}".format(*has, *gives)
 
     def _series_of(self, b) -> int:
         """The series number that Bio-Formats gives a block."""
@@ -1735,7 +1827,7 @@ class CziReader(SecondReader):
     def _stored_size(self, info):
         """The block of an image that is stored in another size than the file gives it (super-resolution images: the picture of
         the molecules is finer than the camera's). Bio-Formats gives such an image as it is stored, in a series of its own."""
-        images = [b for b in self.layout["blocks"] if not b.level]
+        images = [b for b in self.layout["blocks"] if not b.level and (b.file, b.at) not in self.skip]
         fits = [b for b in images if (b.stored_w, b.stored_h) == (int(info["size_x"]), int(info["size_y"]))]
         if len(images) > 2 or all(b.whole for b in images) or len(fits) != 1 or len(self.zct) != 1:
             return None
@@ -1854,9 +1946,10 @@ class CziReader(SecondReader):
         n, wrong = self.width * self.height * self.samples * self.dtype.itemsize, {}
         with contextlib.suppress(Unreadable):
             pixels = self._block(b, at)
-            if pixels.any():
+            one_value = pixels.min() == pixels.max()
+            if not one_value or (pixels[:1, :1].copy().view(np.uint8) != self.fill_byte).any():
                 wrong[_plane_sha256(n, self.fill_byte)] = f"{text}: Bio-Formats does not resize it and gives an empty plane"
-            if pixels.nbytes >= n:
+            if pixels.nbytes >= n and not one_value and (b.stored_w, b.stored_h) != (self.width, self.height):
                 wrong[hashlib.sha256(pixels.tobytes()[:n]).hexdigest()] = f"{text}: Bio-Formats does not resize it and cuts its rows wrongly"
         return NotCompared(text, [f"look at the image: {text}, and Bio-Formats is not known to resize it"], wrong)
 

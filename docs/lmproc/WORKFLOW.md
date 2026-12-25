@@ -654,8 +654,10 @@ neither reader blends them. Pixels that no tile covers are zeros (white for colo
 and that the file does not hold; a whole plane that the file holds and Bio-Formats leaves out; an image of another size than the
 file states; an image that the file holds only as smaller copies, which Bio-Formats gives as an empty one; scenes that get the
 name and the place of another scene; tiles and planes that Bio-Formats leaves empty or cuts wrongly because the file stores them
-in another size than they have; an image with pixels of another file whose name is similar. The reason names the cause where
-it is known.
+in another size than they have; an image with pixels of another file whose name is similar, and the image of `Exp.czi` when
+`Exp (control).czi` was asked for: Bio-Formats goes by the names in the folder. For a `.czi` the files that Bio-Formats put together are
+compared as one image only when they can be one recording: the same time and size in their metadata, where these are given, and no
+two tiles at one place with different pixels. Else the output must be the image of the file itself. The reason names the cause where it is known.
 
 *What passes with a* `WARNING`: planes, rows and tiles that the file does not hold and that are zeros in the output, named by their Z,
 C and T or their place; a recording that was stopped, or a file that the program did not finish; fewer planes than the settings
