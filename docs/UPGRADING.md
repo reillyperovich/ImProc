@@ -7,7 +7,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 - From 1.4.0: read [From 1.4.0 to the version after it](#from-140-to-the-version-after-it) (entries 58 to 62). These changes
   are not released yet.
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56, 70 and 71). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -116,11 +116,11 @@ both releases can still be wrong in both: this was a comparison, not a proof. Wh
 |---|---|---|
 | `.nd2` | Every plane of one 8-bit RGB file of 2,223 pixels in width (known issue 25). `convert` refused it, because the `nd2` package read other planes; now all 132 planes are equal in both. | 9.0.0 |
 | `.czi` | The OME-XML of two files is valid; `convert` refused them (known issue 26). | 9.0.0 |
-| `.czi` | The exposure time of the planes of three files has the unit `ms`, where it had `s` with the same number. | 9.0.0: one of the files states 112 ms, for example. In one of the three the number itself is wrong in both releases (known issue 93) |
+| `.czi` | The exposure time of the planes of three files has the unit `ms`, where it had `s` with the same number (known issue 104). | 9.0.0: one of the files states 112 ms, for example. In one of the three the number itself is wrong in both releases (known issue 93) |
 | `.czi` | Lasers with their power, and for some the model, in 14 files; they were missing. | 9.0.0 |
 | `.czi` | In one file two filter sets no longer name their dichroic mirror, although the file does, and the identifier of a mirror is `Dichroic:Dichroic:1`. | 8.0.0; a small loss of 9.0.0 |
-| `.oir` | The time of each plane of one time series: 20, 40 and 60 s, where it was 10, 20 and 30 s. | 9.0.0: the frames of the file were recorded 20 s apart |
-| `.vsi` | The time of each plane of the main image, in all six files; it was missing (the small overview image has none). | 9.0.0 |
+| `.oir` | The time of each plane of one time series: 20, 40 and 60 s, where it was 10, 20 and 30 s (known issue 105). | 9.0.0: the frames of the file were recorded 20 s apart |
+| `.vsi` | The time of each plane of the main image, in all six files; it was missing (known issue 106; the small overview image has none). | 9.0.0 |
 | `.ims` | Five files can be read that could not (entry 60). | 9.0.0 |
 | `.vsi` | Other names in the original metadata: the time stamps are `Timestamp Value #N` and `Timestamp Units #N`. They stood among `Value #N` and `Units #N`, whose numbers have moved, so the same name can hold another setting. | 9.0.0 |
 | `.nd2`, `.oir` | More entries in the original metadata, and for `.oir` other names of numbered ones (`#01`, where it was `#1`). | |
@@ -135,9 +135,10 @@ unreadable with both releases (one `.lif`, one `.oir`), with another text of the
 `spectral_windows.csv`, **check its unit:** `ExposureTimeUnit="s"` with a number such as 112 means milliseconds. Correct the column
 `exposure_s` of your input table of `lmproc.qc` where you filled it from there, and run that step again. **For a time series from an
 `.oir`** the unit is right, but `DeltaT` and `time_s` can be too small: in one of the two time series that were tried they were half
-of the true time. Compare them with the times in the acquisition software. To have both right, convert these images again (`--steps
+of the true time. Known issue 105 says where the interval is that was set. To have both right, convert these images again (`--steps
 catalog,convert --force --match "<regex>"`), then run `analyse` again. That corrects the unit of an exposure time, not a number that
-Bio-Formats takes from another track (known issue 93). A program of yours that reads numbered entries from
+Bio-Formats takes from the settings instead of the recorded one (known issue 93, which stays open; 104 says where the recorded times
+are). A program of yours that reads numbered entries from
 `meta/<base>.original_metadata.json` of a `.vsi` or an `.oir` needs a look too. Images that failed before because of known issues 25
 and 26 are converted by the next run, without `--force`.
 
@@ -189,6 +190,8 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
+| 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
+| 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -435,7 +438,9 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
 - When Bio-Formats cannot open a file and the file itself shows that it was cut short, the reason in `catalog_files.csv` begins
   with `the source file is incomplete`, and `run.log` has a line `INCOMPLETE` (known issue 54). It was only the message of
   Bio-Formats. The class `unreadable` and exit code 1 are as before. A script that searches this column for the
-  message of Bio-Formats still finds it, behind the new text.
+  message of Bio-Formats still finds it, behind the new text. The same holds for a `.lif` in which whole blocks of pixel data
+  are missing. There it is the package liffile that cannot read the file (`KeyError('MemBlock_...')`), although the
+  text names Bio-Formats.
 - The images of a `.lif` that could not be compared with a copy in another `.lif` have a row in `<work_dir>/duplicates.csv`
   (`duplicate-check-not-done (kept)`) and a reason in the new column `duplicate_check` of `catalog_series.csv` (known issue 22).
   They are kept and converted, as before. Of a LAS X tile scan only tile 1 is compared; the rows of
@@ -787,6 +792,99 @@ every run. The steps after it did not, when they ran without `convert` (known is
 - SEmProc: when `render` or `analyse` of 1.3.1 or earlier ran without `convert`, run all steps once.
 - When an image was converted again, or table 01 or 03 changed, after the thumbnails had been made, run `avg-thumbnails`,
   `avg-build` and `avg-summary` again.
+
+### 70. Bits, dyes and laser lines that the source file states
+
+**What changed.** Three values that Bio-Formats or LmProc did not read right are taken from what the source file itself states. Up to
+1.3.1 they were wrong in some files, without a message (known issues 100 to 102). The pixels and every other number of the tables were
+right. So were the names, roles and colours that LmProc gives the channels in its PNGs, figures and tables, but for confocal `.lif`
+images that LmProc could not match with their entry in the file, mostly because of a letter beyond Latin-1 in their name, such as a Greek
+one or a typographic apostrophe: these could be those of another channel too.
+- **Saturation** (`.lif`, `.czi`, `.vsi`, and a TIFF file of NIS-Elements with the ending `.nd2`). For images of 12 or 14 bits,
+  `analyse` takes 4095 or 16383 as the saturation value, not 65535, unless the image holds a higher value or the file states different
+  bits for its channels.
+- **Dye names and excitation wavelengths inside the OME-TIFF** (`.lif`), which Fiji, napari or QuPath show. Bio-Formats gives them to
+  the wrong channels in many confocal images, mostly in sequential scans. `convert` replaces them by those of the file. It
+  leaves both out where the file does not show which channel is which, and a wavelength also where more than one laser line was
+  on, as in many STED images. The link to a laser with its attenuation (`LightSourceSettings`) is taken out with a wrong wavelength.
+- **Laser lines** in `<base>__spectral_windows.*` (`.lif`): each channel of a sequential scan has those of its own sequence. Files that
+  name no sequence beside a channel, as most of LAS X 3 and older, had the lines of the first sequence for every channel. Some
+  older files have no lines in this table, as before (known issue 103).
+
+**What you see.**
+- `saturation_value` 4095 or 16383 in `<base>__intensity_stats.csv` and in the intensity figures of such images, with the reason in
+  `saturation_rule`; `saturated_n` and `saturated_fraction` are higher when the image has saturated voxels.
+- `WARNING analyse <folder>/<image>: the bits that the source file states are not known ...` when
+  `<base>.original_metadata.json` is gone or damaged and Bio-Formats gives no smaller number. The saturation value is then that of the
+  storage type, and `saturation_rule` says why.
+- In `run.log`, `note <folder>/<image>: channel names or excitation wavelengths of Bio-Formats were replaced ...` or `... left out ...`;
+  each change is in `metadata_corrections.csv` and under `enriched` in the conversion record.
+- Once, for an image that 1.3.1 or earlier analysed with one of these wrong values, and for a `.lif`, `.czi` or `.nd2` image with the
+  saturation value of the storage type whose `<base>.original_metadata.json` is gone or damaged: `analyse <folder>/<image>: version 1.3.1 or
+  earlier did not read the bits or the laser lines that its source file states (known issues 100 and 102): analysed again`. Until
+  then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When a `.lif` is not there, is
+  damaged or is not the file that was converted, or when the saved metadata of a `.vsi` cannot be read, the tables stay as they are. `--steps
+  analyse` then has a line `WARNING analyse: N series keep a saturation value or laser lines ...`, and `--combine` one of the same kind;
+  it names the images and says what to do. A run of all steps leaves an image whose source file is gone or cannot be opened out of the catalogue, and has no such line for it.
+- In an archive that 1.3.1 or earlier converted, `convert` leaves the OME-TIFFs as they are and says so: `WARNING convert: N .lif
+  file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
+  `METHODS_batch_conversion.md` has a line `TODO` for these files. A second line, `WARNING convert: the PNGs, figures and tables of N
+  .lif image(s) too can show the names, roles and colours of other channels ...`, names the images that `catalog` of the earlier version
+  could not match with their entry in the `.lif`, mostly those with such a letter in their name. Run `catalog`
+  once after the update for this: with the catalogue of the earlier version, `convert` names them only when it makes their OME-TIFF again.
+- `python -m lmproc verify` compares the channel names of an OME-TIFF with the corrected ones. A file with other names, written by
+  1.3.1 or by another converter, gives `NOT VERIFIED` and exit code 1, although its pixels are right. Where the setting in the `.lif`
+  does not confirm the names of Bio-Formats, or states no dye, or where Bio-Formats gives no name, they are not compared: the file can be
+  `VERIFIED` with names of other channels, and a line below the result says `channel names: channels [...] not compared` and why. Where
+  Bio-Formats gives no name, this line lists the dyes that the file states. The wavelengths are never compared.
+
+**What to do.**
+- To have the right names inside the OME-TIFFs of an earlier archive, run `--steps catalog,convert --match "[.]lif$" --force` once, then
+  the other steps. This is needed if you use these names or wavelengths outside ImProc, and for the images that the second `WARNING convert`
+  names: their PNGs, figures and tables are made again with the names that the file states, and without names and colours where it does not
+  confirm them.
+- If you excluded or compared images by their saturated fraction, look at 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images again.
+- After `analyse`, run `lmproc.qc intensity-metrics` and the steps after it again for these images.
+
+### 71. A `.czi` that Bio-Formats confuses with another file because of its name is refused
+
+**What changed.** Bio-Formats opens `Exp.czi` when `Exp (control).czi` is asked for and both are in one folder. It reads `Exp.czi`,
+`Exp (1).czi`, `Exp(2).czi`, `Exp (3) 63x.czi` ... as one image: every file whose name begins with `Exp (` or `Exp(` and whose last
+brackets hold a number. LmProc now compares the file that was asked for with those that Bio-Formats opened. Parts of one recording
+are accepted: their metadata state no other time or size, and no two of them hold the same tile. An exact copy beside a single file is
+accepted too, but not where Bio-Formats can put the tiles together wrongly with it (PALM images, line scans, and mosaics without
+smaller copies in which some scenes or planes have fewer tiles). An exact copy that Bio-Formats reads beside several parts, or in the
+place of another part, is refused.
+
+**What you see.**
+- `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `because of its
+  name, Bio-Formats reads Exp.czi instead of this file` or `because of the names, Bio-Formats reads this file and Exp (1).czi as one
+  image`, and then says what is wrong and what to do. No image is converted from the file. An output that an earlier version made
+  of it stays where it is, and nothing marks it.
+- `WARNING convert: N .czi image(s) were made from other files too, or from another file, because Bio-Formats goes by the names ...` names
+  the images of an earlier version that are in the catalogue, with their output folders. A new `catalog` leaves out the images of a file
+  that it refuses, so only `--steps convert` with the earlier catalogue names all of them. The exit code does not change for them. Where
+  the source file or one of the others is not there, or has another name now, the parts of one recording are named too.
+
+**What to do.**
+1. Before anything else, run `--steps convert` and keep the names that the `WARNING` gives. If you have run `catalog` already, look for
+   the images of the refused files, and of the files that the reasons name, in `tif/`.
+2. Give the files names without brackets (`Exp control.czi`), or put each into a folder of its own. Take an exact copy out of the folder.
+   When a file is damaged, copy it again. Leave the names of the parts of one recording as they are, and keep all parts together.
+   A folder of its own is best made inside the folder of the session: the output folder of a session can change with its files and
+   their names.
+3. Run all steps. Then run `--steps catalog,convert --match "[.]czi$" --force`, or `--force` with `--match-base` for each image that the
+   `WARNING` names (without the folder; a regular expression: write `+` as `[+]`), and the other steps after it. This is needed for the
+   file without brackets: its name is the same as before, so `convert` takes its earlier output, which can hold both images, as done.
+4. Move away every image of step 1 whose output folder and name are not together in a row of `catalog_series.csv` now (columns
+   `out_folder` and `out_base`), with its files in `tif/`, `meta/`, `png/`, `analysis/` and `analysis_ALL/` of that folder. These are the
+   outputs under the earlier names (`Exp_1`) or in an earlier output folder, and scenes that only the other file has: they can stand
+   under the name of the file without brackets (`Exp__s02_...`). `python -m improc verify` then reports them as MISSING, and tables such
+   as `analysis_index.csv` keep their rows. The earlier output of an image that is still in the same folder of the catalogue was moved to
+   `_superseded/` by `convert`.
+
+1.3.1 and earlier called many such files a `duplicate` with identical pixels (`catalog_files.csv`, `duplicates.csv`) and did not convert
+them. They are no copies: do not delete a `.czi` with brackets in its name because of these tables.
 
 # From 1.3.0 to 1.3.1
 

@@ -714,7 +714,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts
+        from .convert import (CATALOGUE_OUTPUTS, czi_of_other_files, ims_not_compared, lif_not_compared,
+                              lif_other_names_shown, path_key, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -805,6 +806,29 @@ def run_steps(a, cfg, wd, steps, versions, log):
                                               else "Install both (pip install h5py hdf5plugin). ")
                 + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
                   "then the other steps")
+        lif = [path for path, records in files if path.lower().endswith(".lif") and any(map(lif_not_compared, records))]
+        if lif:
+            log(f"WARNING convert: {len(lif)} .lif file(s) were converted by an earlier version: the dye names and excitation "
+                "wavelengths inside their OME-TIFFs can be those of another channel, mostly in sequential scans (known issue "
+                '101). To write them again, run --steps catalog,convert --match "[.]lif$" --force, then the other steps')
+        shown = [r["out_base"] for path, records in files if path.lower().endswith(".lif") for r in records
+                 if lif_other_names_shown(r)]
+        if shown:
+            log(f"WARNING convert: the PNGs, figures and tables of {len(shown)} .lif image(s) too can show the names, roles and "
+                "colours of other channels, because an earlier version could not match the image with its entry in the .lif, "
+                "mostly for a letter beyond Latin-1 in its name (known issue 101): "
+                + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
+                + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
+                  "file states, and none where it does not confirm them")
+        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi") for r in records
+               if czi_of_other_files(r)]
+        if czi:
+            log(f"WARNING convert: {len(czi)} .czi image(s) were made from other files too, or from another file, because "
+                "Bio-Formats goes by the names (known issue 107): " + ", ".join(czi)
+                + ". Such an image is wrong or can be wrong. Only where a file is gone or renamed since then, it is right if the "
+                  "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
+                  "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
+                  '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
@@ -912,9 +936,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .combine import COMBINE_OK, run_combine
         from .naming import vocabulary
         set_aside_changed(["reports/qa_combined_pdfs.csv"], wd, log, ROWS_AWAY.format("analyse"))
-        rows_ = run_combine(todo, wd, an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                            versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
+        acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        rows_ = run_combine(todo, wd, acfg, versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
                             organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
+        if getattr(a, "combine", False):          # else run_analyse says it
+            early = [r for r in todo.to_dict("records") if isinstance(r.get("out_tif"), str)
+                     for st, rec, _ in [an.analysis_status(r, acfg)] if st == "ok" and an.of_an_earlier_reading(r, acfg, rec)]
+            for n, text in an.kept_texts(early):
+                log(f"WARNING combine: the figures of {n} item(s) show {text}")
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -1024,6 +1053,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             indexed.setdefault(next(iter(o)), []).append(x)
     in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
     n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
+    early = []                                    # rows that keep the tables of an earlier version
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1074,6 +1104,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
+                if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY
+                    early.append(r)
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1164,6 +1196,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_blind_proj:
         log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
+    for n, text in an.kept_texts(early):
+        log(f"WARNING analyse: {n} series keep {text}")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail

@@ -1,0 +1,274 @@
+"""lmproc/czi_names.py: .czi files that Bio-Formats confuses because of their names.
+
+Run:     python -m unittest tests.lmproc.test_czi_names          (from the root of the repository)
+Needs:   numpy; the last test also Bio-Formats (the lmproc environment), else it is skipped
+The files are written here byte by byte (tiles of 24 x 20 pixels, uint16). Credit: Reilly Perovich,
+https://orcid.org/0009-0002-2767-9060
+"""
+import hashlib
+import itertools
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+from lmproc.catalog import why_not_opened                               # noqa: E402
+from lmproc.convert import czi_of_other_files                           # noqa: E402
+from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, other_recording, read_heads      # noqa: E402
+
+
+def segment(name: str, body: bytes) -> bytes:
+    room = -(-len(body) // 32) * 32
+    return name.encode().ljust(16, b"\0") + struct.pack("<qq", room, len(body)) + body.ljust(room, b"\0")
+
+
+def write_czi(path, tiles, info="", part=0, recording=b"\1", before=""):
+    """tiles: [(array of uint16, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
+    part, recording: see read_heads. The stored size of a tile is that of its array."""
+    out, entries = bytearray(32 + 512), []
+    for a, at, *smaller in tiles:
+        axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
+        stored = {k: n for k, (_, n) in axes.items()}
+        axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
+        entry = b"DV" + struct.pack("<iqii", 1, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
+        entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
+        data = a.astype("<u2").tobytes()
+        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, len(data)) + entry).ljust(256, b"\0") + data)
+        entries.append(entry)
+    directory = len(out)
+    out += segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
+    metadata, xml = len(out), f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>".encode()
+    out += segment("ZISRAWMETADATA", struct.pack("<ii", len(xml), 0).ljust(256, b"\0") + xml)
+    head = struct.pack("<iiii", 1, 0, 0, 0) + (recording * 16)[:16] + b"\2" * 16 + struct.pack("<iqqiq", part, directory, metadata, 0, 0)
+    out[: 32 + 512] = segment("ZISRAWFILE", head.ljust(512, b"\0"))
+    with open(path, "wb") as fh:
+        fh.write(out)
+
+
+def picture(seed, shape=(24, 20)):
+    return np.random.default_rng(seed).integers(1, 60000, shape).astype("uint16")
+
+
+class Names(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.clock = itertools.count(1_700_000_000)
+
+    def dated(self, path):
+        """Every file that a test writes has a time of its own: what was found of a file is kept by its size and time."""
+        t = next(self.clock)
+        os.utime(path, (t, t))
+        return path
+
+    def put(self, name, *args, **kw):
+        write_czi(os.path.join(self.tmp, name), *args, **kw)
+        return self.dated(os.path.join(self.tmp, name))
+
+    def copy(self, path, name):
+        return self.dated(shutil.copy(path, os.path.join(self.tmp, name)))
+
+    def test_a_file_that_is_read_alone(self):
+        p = self.put("Exp.czi", [(picture(1), {})])
+        for used in ([p], [], [os.path.join(self.tmp, ".", "Exp.czi")], [p, os.path.join(self.tmp, "Exp(1).tif")]):
+            self.assertEqual(other_recording(p, used), "")
+
+    def test_another_file_instead_of_the_one_that_was_asked_for(self):
+        exp, control = self.put("Exp.czi", [(picture(1), {})]), self.put("Exp (control).czi", [(picture(2), {})])
+        self.assertEqual(other_recording(control, [exp]), f"because of its name, Bio-Formats reads Exp.czi instead of this file. {WHAT_TO_DO}")
+        self.assertEqual(other_recording(exp, [exp]), "")
+        self.copy(exp, "Exp (control).czi")                       # an exact copy: the image is right
+        self.assertEqual(other_recording(control, [exp]), "")
+
+    def test_a_drive_that_gives_every_file_the_same_number(self):
+        exp, control, real = self.put("Exp.czi", [(picture(1), {})]), self.put("Exp (control).czi", [(picture(2), {})]), os.stat
+
+        def stat(*args, **kw):
+            got = real(*args, **kw)
+            return os.stat_result((got.st_mode, 0, 0, *got[3:]), {"st_mtime_ns": got.st_mtime_ns})
+        with mock.patch("os.stat", stat):
+            self.assertTrue(os.path.samefile(exp, control))
+            self.assertIn("reads Exp.czi instead of this file", other_recording(control, [exp]))
+
+    def test_different_recordings_that_are_read_as_one(self):
+        a = [(picture(1), {})]
+        for text, b, more in (("the same place", [(picture(2), {})], {}), ("a smaller frame", [(picture(2, (12, 10)), {})], {}),
+                              ("moved a little", [(picture(2), {"X": 3, "Y": -2})], {}), ("a scene number", [(picture(2), {"S": 0})], {}),
+                              ("a block of several planes", [(picture(2, (72, 20)).reshape(72, 20)[:24], {"Z": (0, 3)})], {}),
+                              ("the same number at another place", [(picture(2), {"X": 900})], {}),
+                              ("another number at the same place", [(picture(2), {"X": 9, "M": 1})], {}),
+                              ("another size, after an empty image", [(picture(2), {"X": 900, "M": 1})],
+                               {"info": "<Image><SizeX>30</SizeX></Image>", "before": "<Setup><Image></Image></Setup>"}),
+                              ("another time", [(picture(2), {"X": 900, "M": 1})], {"info": "<Document><CreationDate>2</CreationDate></Document>"}),
+                              ("another size", [(picture(2), {"X": 900, "M": 1})], {"info": "<Image><SizeX>30</SizeX></Image>"})):
+            with self.subTest(text):
+                one = self.put("Exp.czi", a, info="<Image><SizeX>20</SizeX></Image><Document><CreationDate>1</CreationDate></Document>",
+                               before="<Setup><Image></Image></Setup>")
+                two = self.put("Exp (1).czi", b, **more)
+                for path, other in ((one, two), (two, one)):
+                    why = other_recording(path, [two, one])
+                    self.assertIn(f"reads this file and {os.path.basename(other)} as one image, but they are different recordings", why)
+
+    def test_the_parts_of_one_recording(self):
+        info = "<Image><SizeX>38</SizeX><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
+        for text, places, more in (("four tiles that overlap", [{"X": 18 * (k % 2), "Y": 22 * (k // 2), "M": k} for k in range(4)], {"info": info}),
+                                   ("time points", [{"T": k} for k in range(4)], {"info": info}), ("scenes, no metadata", [{"S": k} for k in range(4)], {})):
+            with self.subTest(text):
+                files = [self.put(n, [(picture(k), places[k])], **more) for k, n in enumerate(("Exp.czi", "Exp(1).czi", "Exp(2).czi", "Exp(3).czi"))]
+                for p in files:
+                    self.assertEqual(other_recording(p, files), "")
+        numbered = [self.put(f"Exp({k}).czi", [(picture(k), {"X": 100 * k, "M": k})], part=k, info=f"<Image><SizeX>{k}</SizeX></Image>") for k in range(2)]
+        self.assertEqual(other_recording(numbered[0], numbered), "")      # one identifier and numbers of their own
+        own = [self.put(f"Exp({k}).czi", [(picture(k), {"X": 18 * k, "M": k})], info=info.replace("SizeM>4", f"SizeM>{k}")) for k in range(2)]
+        self.assertEqual(other_recording(own[0], own), "")                # one time; each states its own number of tiles
+        copies = [self.put("Copy.czi", [(picture(1), {})])]
+        copies.append(self.copy(copies[0], "Copy (1).czi"))
+        self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])
+
+    def test_an_exact_copy_beside_the_parts_of_one_recording(self):
+        """Bio-Formats reads one file for each number in brackets: the copy "Exp (1).czi" of the first part can take the place of "Exp(1).czi"."""
+        parts = [self.put(n, [(picture(k), {"X": 18 * k, "M": k})]) for k, n in enumerate(("Exp.czi", "Exp(1).czi", "Exp(2).czi"))]
+        copy = self.copy(parts[0], "Exp (1).czi")
+        for used in ([copy, *parts], [parts[0], copy, parts[2]]):                    # the overlap of two tiles changes; a tile is missing
+            self.assertIn(f"with an exact copy among them it can put the tiles together wrongly. {ONE_COPY}", other_recording(parts[0], used))
+        self.assertEqual(other_recording(parts[1], [parts[0], copy, parts[2]]), "because of its name, Bio-Formats reads Exp.czi, Exp (1).czi, "
+                         f"Exp(2).czi instead of this file. Two files have one number in brackets. {ONE_COPY}")
+        again = self.copy(parts[1], "Exp(1) (1).czi")                                # a copy of that part in its place: the image is right
+        self.assertEqual([other_recording(p, [parts[0], again, parts[2]]) for p in parts], ["", "because of its name, Bio-Formats reads Exp.czi, "
+                         f"Exp(1) (1).czi, Exp(2).czi instead of this file. {ONE_COPY}", ""])
+        os.remove(again)
+        os.remove(parts[2])
+        self.assertIn(f"as one image without Exp(1).czi, another part of it, because two files have one number in brackets. {ONE_COPY}",
+                      other_recording(parts[0], [parts[0], copy]))
+        self.put("Exp(1).czi", [(picture(5), {})])                                   # another recording has that number: the image is right
+        self.assertEqual(other_recording(parts[0], [parts[0], copy]), "")
+        self.assertIn(WHAT_TO_DO, other_recording(parts[1], [parts[0], copy]))
+
+    def test_a_part_that_cannot_be_read(self):
+        exp, other = self.put("Exp.czi", [(picture(1), {})]), self.put("Exp (1).czi", [(picture(2), {"X": 500, "M": 1})])
+        with mock.patch("lmproc.czi_names.read_heads", side_effect=OSError(5, "drive")):
+            self.assertIn("damaged or could not be read", other_recording(exp, [exp, other]))
+        self.assertEqual(other_recording(exp, [exp, other]), "")                # the error of the drive is not remembered
+        whole = os.path.getsize(other)
+        with open(other, "r+b") as fh:                                          # the directory of blocks is lost
+            fh.truncate(whole // 2)
+        self.dated(other)
+        why = other_recording(exp, [exp, other])
+        self.assertIn("one of them is damaged or could not be read (Exp (1).czi: ", why)
+        self.assertIn("Copy that file again", why)
+        self.put("Exp (1).czi", [(picture(2), {"M": 1, "C": (0, 2 ** 31 - 1)})])                 # a damaged number: no list of 2 ** 31 planes
+        self.assertIn("more planes than an image has", other_recording(exp, [exp, other]))
+
+    def test_a_name_that_goes_on_after_czi(self):
+        exp, part, text = self.put("Exp.czi", [(picture(1), {})]), self.put("Exp (1).czi.part", [(picture(2), {})]), os.path.join(self.tmp, "Exp (2).txt")
+        with open(text, "w") as fh:
+            fh.write("notes")
+        self.assertIn("this file and Exp (1).czi.part as one image", other_recording(exp, [exp, part]))
+        self.assertEqual(other_recording(exp, [exp, text]), "")
+
+    def test_an_exact_copy_that_changes_the_image(self):
+        mosaic = [{"M": m, "X": 18 * m, "S": s} for s in range(2) for m in range(2)]
+        for text, tiles, why in (("whole mosaic", [(picture(k), at) for k, at in enumerate(mosaic)], ""),
+                                 ("a tile fewer in one scene", [(picture(k), at) for k, at in enumerate(mosaic[:3])], "tiles together wrongly"),
+                                 ("a tile fewer in one scene, with a smaller copy of the image",
+                                  [*((picture(k), at) for k, at in enumerate(mosaic[:3])), (picture(9, (12, 10)), {"X": (0, 20), "Y": (0, 24)}, 2)], ""),
+                                 ("a time series that was stopped", [(picture(k), {"T": k // 2, "C": k % 2}) for k in range(3)], ""),
+                                 ("a gap in the numbers of the tiles", [(picture(k), {"M": 2 * k, "X": 18 * k}) for k in range(2)], "tiles together wrongly"),
+                                 ("one tile with the number 1", [(picture(1), {"M": 1})], "tiles together wrongly"),
+                                 ("a block of two planes", [(picture(1, (48, 20))[:24], {"Z": (0, 2)})], "tiles together wrongly"),
+                                 ("a tile stored in another size", [(picture(1), {"X": (0, 10), "Y": (0, 12)})], "tiles together wrongly")):
+            with self.subTest(text):
+                copies = [self.put("Exp.czi", tiles)]
+                self.assertEqual(other_recording(copies[0], copies), "")
+                copies.append(self.copy(copies[0], "Exp (1).czi"))
+                for p in copies:
+                    (self.assertIn if why else self.assertEqual)(why, other_recording(p, copies))
+
+    def test_a_group_is_compared_once(self):
+        files = [self.put(n, [(picture(k), {"T": k})]) for k, n in enumerate(("Exp.czi", "Exp (1).czi", "Exp (2).czi"))]
+        _look.cache_clear()
+        self.assertEqual({other_recording(p, used) for p in files for used in (files, files[::-1])}, {""})
+        self.assertEqual(_look.cache_info().misses, 1)
+
+    def test_the_whole_reason_is_in_the_catalogue(self):
+        try:
+            from lmproc.bf import OtherRecording
+        except ImportError as e:
+            self.skipTest(str(e))
+        names = [f"A long name of a slide with many stains and the date 2030-01-01{n}.czi" for n in ("", " (1)", " (2)")]
+        files = [self.put(n, [(picture(k), {})]) for k, n in enumerate(names)]
+        why = other_recording(files[0], files)
+        self.assertGreater(len(why), 300)
+        self.assertEqual(why_not_opened(files[0], OtherRecording(why), print), why)
+
+    def test_an_image_of_an_earlier_version_is_named(self):
+        """czi_of_other_files looks at the files that the conversion record lists."""
+        exp, other, tif = self.put("Exp.czi", [(picture(1), {})]), self.put("Exp (1).czi", [(picture(2), {})]), os.path.join(self.tmp, "tif", "Exp.ome.tif")
+        os.makedirs(os.path.join(self.tmp, "meta"))
+        row = {"path": exp, "series": 0, "out_tif": tif, "out_base": "Exp"}
+
+        def named(*files, status="ok"):
+            sha = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest() if os.path.exists(p) else "gone" for p in files}
+            with open(os.path.join(self.tmp, "meta", "Exp.conversion.json"), "w") as fh:
+                json.dump({"status": status, "source": exp, "source_series": 0, "source_used_files_sha256": sha}, fh)
+            return czi_of_other_files(row)
+        self.assertFalse(czi_of_other_files(row))                               # not converted
+        self.assertFalse(named(exp))
+        self.assertTrue(named(exp, other))
+        self.assertTrue(named(other))                                           # that file instead of this one
+        self.assertFalse(named(exp, other, status="FAILED_VERIFICATION"))
+        self.assertTrue(named(exp, os.path.join(self.tmp, "renamed (1).czi")))
+        self.put("Exp (1).czi", [(picture(2), {"T": 1})])
+        self.assertFalse(named(exp, other))                                     # two parts of one recording
+        self.copy(exp, "Exp (1).czi")
+        self.assertFalse(named(exp, other))
+        with mock.patch("lmproc.convert.recorded_sources", return_value={exp: (exp, "1"), other + "x": (other + "x", "1")}):
+            self.assertFalse(czi_of_other_files(row))                           # an exact copy that is gone
+        os.rename(exp, exp + "x")                                               # the file itself is not there: only its record says it
+        self.assertFalse(czi_of_other_files(row))                               # the record names an exact copy
+        self.assertTrue(named(exp, exp + "x"))
+        self.assertTrue(named(exp + "x"))
+        self.assertFalse(named(exp))
+
+    def test_the_heads(self):
+        p = self.put("a.czi", [(picture(1), {"C": 1, "T": (2, 2), "X": 5})], part=3, info="<Image><Dimensions><SizeX>9</SizeX></Dimensions><SizeX>20</SizeX>"
+                     "<AcquisitionDateAndTime> 7 </AcquisitionDateAndTime></Image>")
+        got = read_heads(p)
+        self.assertEqual((got["part"], got["sizes"], got["times"]), (3, {"X": "20"}, {"AcquisitionDateAndTime": "7"}))
+        self.assertEqual(got["tiles"], {((b"C", 1), (b"T", t)): [(5, 0, 20, 24)] for t in (2, 3)})
+
+    def test_bio_formats_does_not_give_the_other_file(self):
+        """Source refuses, for the names of which Bio-Formats is known to take another file, and reads the others."""
+        try:
+            import jpype                                          # noqa: F401
+            from lmproc import bf
+            bf.find_bioformats_jar()
+        except Exception as e:
+            self.skipTest(f"no Bio-Formats here: {e}")
+        names = {"Exp.czi": 1, "Exp (control).czi": 2, "Two.czi": 3, "Two (1).czi": 4, "Only (1).czi": 5}
+        for n, seed in names.items():
+            self.put(n, [(picture(seed), {})])
+        code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom lmproc import bf\nimport numpy as np\nfor p in sys.argv[2:]:\n"
+                "    try:\n        with bf.Source(p) as s: print('READ', int(np.asarray(s.read_plane(0, 0)).sum()))\n"
+                "    except bf.OtherRecording as e: print('REFUSED', e)\n")
+        r = subprocess.run([sys.executable, "-c", code, ROOT, *(os.path.join(self.tmp, n) for n in names)], capture_output=True, text=True)
+        said = [x for x in r.stdout.splitlines() if x.startswith(("READ", "REFUSED"))]
+        self.assertEqual(len(said), 5, r.stdout + r.stderr[-2000:])
+        self.assertEqual([said[0], said[4]], [f"READ {int(picture(k).sum())}" for k in (1, 5)])
+        self.assertIn("reads Exp.czi instead of this file", said[1])
+        self.assertIn("this file and Two (1).czi as one image", said[2])
+        self.assertIn("this file and Two.czi as one image", said[3])
+
+
+if __name__ == "__main__":
+    unittest.main()
