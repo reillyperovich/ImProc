@@ -764,10 +764,10 @@ entry given.
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
   For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
   `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
-  column `saturation_rule` says so; tables of an earlier version stay as they are while the source file that was converted is not there or
-  is damaged, and a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
-  damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for an image
-  that 1.3.1 or earlier analysed. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
+  column `saturation_rule` says so; tables that an earlier version made of a `.lif` stay as they are while the `.lif` that was converted is
+  not there or is damaged, and those of a `.vsi` while its saved metadata cannot be read; a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
+  damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for a `.lif`, `.czi` or `.nd2`
+  image that 1.3.1 or earlier analysed. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
   TIFF file of NIS-Elements with the ending `.nd2` (`uiBpcSignificant` 12, given as 16), which is now treated in the same way. For an
   `.ims` no number is read: most state none, and one that Imaris made from a `.lif` can hold that of the `.lif`. For `.vsi` only
   the reading was tested, on two public files without a saturated voxel.
@@ -783,7 +783,7 @@ entry given.
   Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
   and a wavelength also where more than one laser line was on (entry 70). In an older LAS AF file without sequences, only the
   detectors inside the scan head have a dye. An archive of an earlier version is not converted again
-  by itself; a `WARNING` gives the command, and a second one names the images whose PNGs, figures and tables show the names of other
+  by itself; a `WARNING` gives the command, and a second one names the images whose PNGs, figures and tables can show the names of other
   channels too. For 1.3.1 and earlier: look up the dyes and laser lines in LAS X, not in the OME-TIFF.
   The column `dye` of `channel_table.csv` is empty for such files, and stays so. Not compared with the file: other
   values of a channel that Bio-Formats gives from the same settings, such as detector gain and offset or filter names.
@@ -922,7 +922,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
-  typographic apostrophe) is not found by its name, because Bio-Formats gives it other characters: its second decode is
+  typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
   `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
   `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
@@ -931,6 +931,9 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
   them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
+- Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
+  detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif`
+  was replaced by another one, run all steps.
 - Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the

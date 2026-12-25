@@ -247,6 +247,28 @@ class TestSaturation(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(content)
 
+    def test_what_has_to_be_there_to_analyse_an_image_again(self):
+        """The detection bands of a .vsi are in the saved metadata: without these its table would lose them. A .lif has to be
+        there itself, and for a .czi the archive holds everything."""
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        for d in ("meta", "analysis"):
+            os.makedirs(os.path.join(folder, d))
+        saved = os.path.join(folder, "meta", "a.original_metadata.json")
+        pd.DataFrame(dict(channel=[0], saturation_value=[65535], max=[4000])).to_csv(
+            os.path.join(folder, "analysis", "a__intensity_stats.csv"), index=False)
+        for content, possible in ((b'{"global": {}, "series": {"Camera Actual Bit Depth": "12"}}', [".vsi", ".czi", ".nd2"]),
+                                  (b'{"global": {"cut', [".czi", ".nd2"]), (None, [".czi", ".nd2"])):
+            os.remove(saved) if content is None else self.put(saved, content)
+            rows = {ext: dict(path=os.path.join(folder, "gone" + ext), out_tif=os.path.join(folder, "tif", "a.ome.tif"),
+                              out_base="a", channels="[]") for ext in an.STATES_BITS}
+            self.assertEqual([ext for ext in (".vsi", ".czi", ".nd2", ".lif") if an.inputs_can_be_read(rows[ext], {})], possible)
+            # and the .vsi that keeps its table is named
+            self.assertTrue(an.of_an_earlier_reading(rows[".vsi"], {}, dict(inputs=dict(channel_names=["one"]))))
+        said = an.kept_texts([rows[".vsi"], dict(rows[".lif"], out_base="b"), dict(rows[".lif"], out_base="c")])
+        self.assertEqual([n for n, _ in said], [2, 1])
+        self.assertIn("is not the file that was converted: b, c. Put the .lif", said[0][1])
+        self.assertIn('cannot be read: a. Run --steps catalog,convert --match "[.]vsi$" --force', said[1][1])
+
     def test_what_the_table_says_when_there_is_not_one_number(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         os.makedirs(os.path.join(folder, "meta"))
@@ -501,7 +523,7 @@ class WithBioFormats(unittest.TestCase):
             self.edit(k, ".conversion.json", as_131)
         for _ in range(2):
             logs = self.run_steps("catalog", "convert", "render", "analyse", "report")
-            said = [x for x in logs if x.startswith("WARNING convert: the PNGs, figures and tables of 1 .lif image(s) too show")]
+            said = [x for x in logs if x.startswith("WARNING convert: the PNGs, figures and tables of 1 .lif image(s) too can show")]
             self.assertEqual(len(said), 1, logs)
             self.assertIn("a__s00_one. Run", said[0])
         self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), shifted)
@@ -511,6 +533,32 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.table("one", "intensity_stats")["name"].unique().tolist(), DYES)
         self.assertEqual(pngs(), right)
         self.assertFalse([x for x in self.run_steps("catalog", "convert") if "WARNING convert" in x])
+
+    def test_a_catalogue_of_an_earlier_version(self):
+        """`convert` run without `catalog` after the update: the names that it puts right or takes out are not filled in again from
+        the catalogue, and the images whose pictures will have the names of the catalogue are named."""
+        lif.write_lif(os.path.join(self.src, "a.lif"), [lif.sequential("\u03b2 one"), lif.sequential(
+            "\u03b2 colours", luts=("Blue", "Red", "Green")), lif.sequential("scan")])
+        self.run_steps("catalog")
+        path = os.path.join(self.cfg["work_dir"], "catalog_series.csv")
+        t = pd.read_csv(path)
+        for i, name in t["name"].items():
+            if name != "scan":
+                channels = json.loads(t.loc[i, "channels"])
+                self.assertTrue(all("lif-xml-mismatch" in c["rule"] for c in channels), channels)
+                t.loc[i, "channels"] = json.dumps([dict(c, name=n) for c, n in zip(channels, (DYES[2], *DYES[:2]))])
+        t.to_csv(path, index=False)
+        said = [x for x in self.run_steps("convert") if x.startswith("WARNING convert")]
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("2 .lif image(s) too can show the names", said[0])
+        self.assertIn("a__s00_one, a__s01_colours. Run", said[0])
+        self.assertEqual([n for n, _ in self.ome("one")], DYES)
+        self.assertEqual(self.ome("colours"), [(None, None)] * 3)
+        for name in ("one", "colours"):
+            self.assertFalse([k for k in self.json_of(name, ".conversion.json")["enriched"] if k.endswith("].Name")])
+        self.assertFalse([x for x in self.run_steps("catalog") if "WARNING" in x])
+        self.run_steps("catalog", "convert", match="[.]lif$", force=True)
+        self.assertFalse([x for x in self.run_steps("render", "convert") if "WARNING convert" in x])
 
     def test_lmproc_verify_says_which_names_it_did_not_compare(self):
         from lmproc import verify_cli

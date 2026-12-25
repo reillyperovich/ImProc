@@ -154,7 +154,7 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
         with open(p, encoding="utf8") as fh:
             a = _deep_merge(a, (yaml.safe_load(fh) or {}).get("analysis") or {})
         a["_block_file"] = p
-    if cfg.get("work_dir"):                       # the table of `convert`, for source_can_be_read
+    if cfg.get("work_dir"):                       # the table of `convert`, for inputs_can_be_read
         a["_source_hashes"] = os.path.join(cfg["work_dir"], "source_hashes.csv")
     return _deep_merge(a, cfg.get("analysis") or {})
 
@@ -589,7 +589,12 @@ def meta_dir_of(row: dict) -> str:
 # what the run says of figures that stay although of_an_earlier_reading (cli.py, tools/qa_full_run.py)
 KEPT = ("a saturation value or laser lines that are not, or may not be, those that the source file states (made by version 1.3.1 or "
         "earlier, or while the saved metadata could not be read; known issues 100 and 102)")
-KEPT_WHY = "the source file is not there, cannot be opened, is damaged or is not the file that was converted"
+# why such an image is not analysed again (inputs_can_be_read), and what to do
+KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted",
+                     "Put the .lif that was converted back and run the step analyse again, or, when another one replaced it on "
+                     "purpose, run all steps"),
+            ".vsi": ("the metadata that convert saved (<base>.original_metadata.json) cannot be read",
+                     'Run --steps catalog,convert --match "[.]vsi$" --force, then the other steps')}
 STATED_BITS = "stated_bits"     # key of "inputs" in <base>__analysis.json: bits_of_the_file, None when none are stated
 BITS_NOT_KNOWN = "the bits that the source file states are not known: its saved metadata could not be read"
 # formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100), and the field
@@ -697,11 +702,32 @@ def _known_hashes(table: str, size: int, changed: int) -> dict:
     return hash_rows(table, ("mtime", float))
 
 
-def source_can_be_read(row: dict, acfg: dict) -> bool:
-    """Whether the source file, from which analyse reads the laser lines (.lif, .vsi), is there and is the one that was
-    converted: another file can lie under its path, with images of the same names. For a .lif also whether it is whole and
-    can be opened. As in `convert`, a file is read for this only when source_hashes.csv does not know it."""
+def kept_texts(rows: list) -> list:
+    """For the images that keep the tables of an earlier version, (number, text for run.log) for each type of file."""
+    out = []
+    for ext, (why, what) in KEPT_WHY.items():
+        names = [str(r["out_base"]) for r in rows if file_type(r) == ext]
+        if names:
+            out.append((len(names), f"{KEPT}, because {why}: {', '.join(names[:20])}{', ...' if len(names) > 20 else ''}. {what}"))
+    return out
+
+
+def inputs_can_be_read(row: dict, acfg: dict) -> bool:
+    """Whether an image that of_an_earlier_reading names can be analysed again without a loss.
+    .lif: analyse reads the laser lines from the source file. It has to be there, whole, and the one that was converted:
+    another file can lie under its path, with images of the same names. As in `convert`, a file is read for this only when
+    source_hashes.csv does not know it.
+    .vsi: the detection bands are in the metadata that `convert` saved, so these have to be there.
+    Other formats: always; everything is in the OME-TIFF and beside it."""
     from .convert import source_state
+    ext = file_type(row)
+    if ext == ".vsi":
+        try:
+            bits_of_the_file(row, 1)
+        except (OSError, ValueError):
+            return False
+    if ext != ".lif":
+        return True
 
     def stamp(path):
         st = os.stat(path)
@@ -714,7 +740,7 @@ def source_can_be_read(row: dict, acfg: dict) -> bool:
     try:
         with open(path, "rb"):
             pass
-        if path.lower().endswith(".lif") and not _lif_can_be_read(*stamp(path)):
+        if not _lif_can_be_read(*stamp(path)):
             return False
     except OSError:
         return False
@@ -850,8 +876,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
         if status == "ok" and can_show_a_changed_file(row, rec):
             return STATUS_OF_A_CHANGED_FILE, rec, ""
-        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and source_can_be_read(row, acfg):
-            return STATUS_OF_AN_EARLIER_READING, rec, ""     # not without the source: its laser lines are read from it
+        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
+            return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
@@ -1200,7 +1226,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                                          STATES_BITS.get(file_type(row)))
         if unread and sat in STORAGE_LIMITS:
             log(f"WARNING analyse {row['out_folder']}/{base}: {BITS_NOT_KNOWN} ({unread}). An image of 12 or 14 bits can show too "
-                "few saturated voxels. Run --steps convert --force for it, then all steps")
+                f"few saturated voxels. Run --steps catalog,convert --match \"[.]{file_type(row)[1:]}$\" --force, then the other steps")
 
         # ---------------- RGB images: histograms only -------------------------
         if st.is_rgb or (chans and chans[0].get("role") == "RGB"):

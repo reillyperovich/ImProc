@@ -260,8 +260,16 @@ def single_image_metadata(src: Source, s: int):
     return service, meta
 
 
-def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict) -> dict:
-    """Fill EMPTY OME fields from vendor values; return what was filled."""
+def has_the_name_before(channel: dict, c: int, corrected) -> bool:
+    """Whether a channel of the catalogue has the name that lmproc.bf replaced or took out as that of another channel."""
+    name = channel.get("name")
+    return bool(name) and str((corrected or {}).get(f"Channel[{c}].Name(corrected)", "")).startswith(f"{name} -> ")
+
+
+def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corrected=None) -> dict:
+    """Fill EMPTY OME fields from vendor values; return what was filled. corrected: what lmproc.bf has put right in the
+    metadata of a .lif ("Channel[c].Name(corrected)": "before -> after"). A catalogue of an earlier version can still hold the
+    name before: the name and the colour of that row are then of another channel, and are not used."""
     from ome.units import UNITS
     from ome.units.quantity import Length
     from ome.xml.model.primitives import Color, Timestamp
@@ -270,6 +278,8 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict) -> d
     nC = int(meta.getChannelCount(0))
     for c in range(nC):
         info = chans[c] if c < len(chans) else {}
+        if has_the_name_before(info, c, corrected):
+            info = {}
         cur = meta.getChannelName(0, c)
         if (cur is None or str(cur).strip() in ("", "None")) and info.get("name"):
             meta.setChannelName(str(info["name"]), 0, c)
@@ -813,10 +823,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     if name_rec is not None:                 # recorded in the OME provenance CommentAnnotation
         provenance["channel_name_inheritance"] = name_rec
     service, meta = single_image_metadata(src, s)
-    filled = enrich_metadata(meta, row, chans, enrich, provenance)
+    lif_check = (getattr(src, "lif_channels", None) or {}).get(s)     # a .lif: dyes and excitation wavelengths (lmproc/bf.py)
+    filled = enrich_metadata(meta, row, chans, enrich, provenance, lif_check and lif_check["changes"])
     if getattr(src, "pixel_size_removed", ""):                       # an .ims in the unit "Pixel" (lmproc/bf.py)
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
-    lif_check = (getattr(src, "lif_channels", None) or {}).get(s)     # a .lif: dyes and excitation wavelengths (lmproc/bf.py)
     if lif_check:
         filled.update(lif_check["changes"])
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
@@ -1328,14 +1338,16 @@ def lif_not_compared(row: dict) -> bool:
 
 
 def lif_other_names_shown(row: dict) -> bool:
-    """True for a converted series of a .lif whose names, roles and colours in the PNGs, figures and tables too are those of
-    other channels. The catalogue of 1.3.1 or before did not find its image by name (a letter beyond Latin-1) and took the names
-    that Bio-Formats gave; in the catalogue of this version, row, they are those of the file."""
+    """True for a converted series of a .lif whose names, roles and colours in the PNGs, figures and tables too can be those of
+    other channels. The catalogue of 1.3.1 or before did not find its image by name (mostly a letter beyond Latin-1) and took the
+    names that Bio-Formats gave. In the catalogue of this version, row, they are those of the file, or none; when row is still of
+    that catalogue, the conversion record shows the names that were put right."""
     try:
         status, rec = recorded_conversion(row)
         now, then = json.loads(row["channels"]), rec["channels"]
         return (status == "ok" and any("lif-xml-mismatch" in str(c.get("rule")) for c in now)
-                and [c.get("name") or None for c in now] != [c.get("name") or None for c in then])
+                and ([c.get("name") or None for c in now] != [c.get("name") or None for c in then]
+                     or any(has_the_name_before(x, c, rec.get("enriched")) for c, x in enumerate(then))))
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
 

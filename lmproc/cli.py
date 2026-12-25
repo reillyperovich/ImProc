@@ -810,10 +810,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         shown = [r["out_base"] for path, records in files if path.lower().endswith(".lif") for r in records
                  if lif_other_names_shown(r)]
         if shown:
-            log(f"WARNING convert: the PNGs, figures and tables of {len(shown)} .lif image(s) too show the names, roles and colours "
-                "of other channels, because the image name has a letter that Bio-Formats does not know (known issue 101): "
+            log(f"WARNING convert: the PNGs, figures and tables of {len(shown)} .lif image(s) too can show the names, roles and "
+                "colours of other channels, because an earlier version could not match the image with its entry in the .lif, "
+                "mostly for a letter beyond Latin-1 in its name (known issue 101): "
                 + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
-                + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps')
+                + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
+                  "file states, and none where it does not confirm them")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
@@ -925,10 +927,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         rows_ = run_combine(todo, wd, acfg, versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
                             organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
         if getattr(a, "combine", False):          # else run_analyse says it
-            early = sum(st == "ok" and an.of_an_earlier_reading(r, acfg, rec) for r in todo.to_dict("records")
-                        if isinstance(r.get("out_tif"), str) for st, rec, _ in [an.analysis_status(r, acfg)])
-            if early:
-                log(f"WARNING combine: the figures of {early} item(s) show {an.KEPT}, because {an.KEPT_WHY}")
+            early = [r for r in todo.to_dict("records") if isinstance(r.get("out_tif"), str)
+                     for st, rec, _ in [an.analysis_status(r, acfg)] if st == "ok" and an.of_an_earlier_reading(r, acfg, rec)]
+            for n, text in an.kept_texts(early):
+                log(f"WARNING combine: the figures of {n} item(s) show {text}")
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -1037,7 +1039,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if len(o) == 1:
             indexed.setdefault(next(iter(o)), []).append(x)
     in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
-    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = n_early = 0
+    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
+    early = []                                    # rows that keep the tables of an earlier version
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1088,7 +1091,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
-                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: an.KEPT_WHY
+                if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY
+                    early.append(r)
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1179,9 +1183,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_blind_proj:
         log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
-    if n_early:
-        log(f"WARNING analyse: {n_early} series keep {an.KEPT}, because {an.KEPT_WHY}. Connect it, or put a whole copy in its "
-            "place, and run the step analyse again")
+    for n, text in an.kept_texts(early):
+        log(f"WARNING analyse: {n} series keep {text}")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail
