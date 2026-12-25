@@ -127,7 +127,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    of `deconvolved_suffixes`), `cs_projection` (cellSens projection saved as its own `.vsi`, stem matching
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
    thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
-   by a person; classified by extension only), `unreadable` (Bio-Formats could not open it; message recorded, behind
+   by a person; classified by extension only), `unreadable` (Bio-Formats could not open it, or reads
+   another `.czi` with it or instead of it because of the names; message recorded, behind
    `the source file is incomplete: ...` when the file itself shows that it was cut short, after 1.3.1), `sidecar`
    (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.

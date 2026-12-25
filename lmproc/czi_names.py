@@ -1,0 +1,228 @@
+"""Zeiss .czi files that Bio-Formats confuses because of their names.
+
+Bio-Formats (8.0.0 to 9.0.0, ZeissCZIReader.initFile) goes by the names of the files in the folder and not by what they hold:
+  "Exp (control).czi", "Exp (1).czi": when "Exp.czi" is in the same folder, that file is opened instead;
+  "Exp.czi" is read as one image with every file whose name begins with "Exp (" or "Exp(" and whose last brackets hold a whole
+  number: "Exp (1).czi", "Exp(2).czi", also "Exp (3) 63x.czi" and "Exp (1).czi.part".
+The second rule is right for a recording that ZEN divided into several files. For different recordings the output holds the pixels
+of another file, or of both, and every later check compares with this reading. So Source refuses such a file.
+
+Of two files with one number, such as "Exp (1).czi" and "Exp(1).czi", Bio-Formats reads the one that the folder lists last.
+
+Usage:   reason = other_recording(path, used)      used: the files that Bio-Formats read, Source.used_files()
+Returns: "" when the image is that of `path`: it was read alone, or with all the parts of its own recording that are there, or with
+         exact copies that do not change it; else what is wrong and what to do.
+
+The files are taken as parts of one recording unless
+  - their metadata state another time or another size of the image, or
+  - two of them hold a tile of the same plane (Z, C, T, scene ...) with the same number, or at the same place. ZEN numbers the tiles of a
+    plane through all the parts; the tiles of a mosaic overlap, but by much less than half. Or
+  - one of them cannot be read here.
+An exact copy adds nothing, but Bio-Formats decides by the number of blocks how the tiles belong together, and draws a tile over the earlier
+ones. So a copy that it reads beside several parts is refused, and beside a single file in these cases, in some of which the image would
+have been right:
+  - a tile is stored in another size than it has (PALM), or
+  - the file holds no smaller copies of its image (pyramid), and some scenes or planes have fewer tiles than others, or a block holds
+    several planes, or the numbers of an axis have gaps or do not begin at 0.
+A part whose number an exact copy has taken is found by its name in the folder, unless it cannot be read; then it alone is refused.
+Not seen: two files that hold nothing but smaller copies are compared by time and size alone; and beside an exact copy the times of the
+planes can change places when the blocks of a time series do not state them.
+
+Format: segments ZISRAWFILE, ZISRAWDIRECTORY and ZISRAWMETADATA as in lmproc/complete.py; an entry of the directory is 32 bytes and 20
+bytes for each axis (name, start, size, a number, stored size). Only the heads are read, no pixels, except to find copies.
+"""
+from __future__ import annotations
+
+import filecmp
+import functools
+import itertools
+import math
+import os
+import re
+import struct
+
+TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
+PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
+NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
+WHAT_TO_DO = "Give the files names without brackets, or put each into a folder of its own"
+ONE_COPY = "Take the exact copy out of the folder and leave the other names as they are"
+
+
+def read_heads(path: str) -> dict:
+    """What a .czi says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
+    recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
+    each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
+    it has, "stacked": whether a block holds several planes}."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        head = f.read(32 + 80)
+        if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
+            raise ValueError("not a whole .czi file")
+        part, directory, metadata = struct.unpack_from("<iqq", head, 32 + 48)
+        out = {"part": part, "recording": head[32 + 16: 32 + 32], "times": {}, "sizes": {}, "tiles": {}, "numbers": {},
+               "pyramid": False, "resampled": False, "stacked": False}
+        if 0 < metadata < size:
+            f.seek(metadata + 32)
+            n = struct.unpack("<i", f.read(4))[0]
+            f.seek(metadata + 32 + 256)
+            xml = f.read(max(0, n)).decode("utf-8", "replace")
+            image = re.search(r"<Information>.*?<Image>(.*?)</Image>", xml, re.DOTALL)      # another, empty <Image> can come before
+            text = re.sub(r"<Dimensions>.*?</Dimensions>", "", image[1], flags=re.DOTALL) if image else ""
+            out["sizes"] = dict(re.findall(r"<Size([A-Z])>(\d+)</Size", text))
+            out["times"] = {k: v.strip() for k, v in reversed(re.findall(rf"<({'|'.join(TIMES)})>([^<]+)</", xml))}
+        f.seek(directory + 32)
+        count = struct.unpack("<i", f.read(4))[0]
+        f.seek(directory + 32 + 128)
+        for _ in range(count):
+            entry = f.read(32)
+            if len(entry) < 32 or entry[:2] != b"DV":
+                raise ValueError("the list of its blocks is not whole")
+            axes, stored = {}, {}
+            for _ in range(struct.unpack_from("<i", entry, 28)[0]):
+                b = f.read(20)
+                start, n, _, stored_size = struct.unpack("<iifi", b[4:])
+                axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
+            out["pyramid"] |= entry[22] != 0
+            if entry[22] == 0:                                   # not a smaller copy (pyramid)
+                (x, w), (y, h) = axes.get(b"X", (0, 1)), axes.get(b"Y", (0, 1))
+                out["resampled"] |= any(stored.get(a, 0) not in (0, n) for a, n in ((b"X", w), (b"Y", h)))
+                others = sorted((a, v) for a, v in axes.items() if a not in PLACE and v != (0, 1))
+                planes = math.prod(max(1, n) for _, (_, n) in others)
+                out["stacked"] |= planes > 1
+                if planes > 10 ** 6:                                                             # each plane takes memory here
+                    raise ValueError("a block states more planes than an image has")
+                for at in itertools.product(*(range(start, start + max(1, n)) for _, (start, n) in others)):       # a block can hold several planes
+                    plane = tuple((a, k) for (a, _), k in zip(others, at) if k)
+                    out["tiles"].setdefault(plane, []).append((x, y, w, h))
+                    out["numbers"].setdefault(plane, set()).add(axes.get(b"M", (0, 1))[0])
+    return out
+
+
+def one_recording(a: dict, b: dict):
+    """Whether two files are parts of one recording by their heads: True, False, or None when they do not say it."""
+    if a["part"] != b["part"] and a["recording"] == b["recording"] and any(a["recording"]):
+        return True
+    one = next((a["times"][k] == b["times"][k] for k in TIMES if k in a["times"] and k in b["times"]), None)
+    sizes = {k for k in a["sizes"].keys() & b["sizes"].keys() if not one or k in "XY"}      # with one time, each part may count its own tiles
+    return False if any(a["sizes"][k] != b["sizes"][k] for k in sizes) else one
+
+
+def same_tile(a: dict, b: dict) -> bool:
+    """Whether a tile of one file and one of the other show the same plane and have one number, or have more than half of the smaller area
+    in common."""
+    import numpy as np
+    for plane in a["tiles"].keys() & b["tiles"].keys():
+        if a["numbers"][plane] & b["numbers"][plane]:
+            return True
+        p = np.array(a["tiles"][plane], np.int64)
+        for x, y, w, h in b["tiles"][plane]:
+            across = np.minimum(p[:, 0] + p[:, 2], x + w) - np.maximum(p[:, 0], x)
+            down = np.minimum(p[:, 1] + p[:, 3], y + h) - np.maximum(p[:, 1], y)
+            if (2 * across.clip(0) * down.clip(0) > np.minimum(p[:, 2] * p[:, 3], w * h)).any():
+                return True
+    return False
+
+
+def changed_by_a_copy(h: dict) -> bool:
+    """Whether Bio-Formats can put the tiles of a file together wrongly when it reads an exact copy with it (see the head of this module)."""
+    if h["resampled"] or h["pyramid"]:
+        return h["resampled"]
+    planes = [dict(plane) for plane in h["numbers"]]
+    axes = [{p.get(a, 0) for p in planes} for a in {a for p in planes for a in p}] + [set().union(*h["numbers"].values())]
+    uneven = len(axes[-1]) > 1 and sum(map(len, h["tiles"].values())) != math.prod(map(len, axes))
+    return h["stacked"] or uneven or any(v != set(range(len(v))) for v in axes)
+
+
+def is_czi(path: str) -> bool:
+    """By the name or by the first bytes: Bio-Formats reads "Exp (1).czi.part" with "Exp.czi" too."""
+    if str(path).lower().endswith(".czi"):
+        return True
+    try:
+        with open(path, "rb") as f:
+            return f.read(10) == b"ZISRAWFILE"
+    except OSError:
+        return False
+
+
+def _same_file(a: str, b: str) -> bool:
+    if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)):
+        return True
+    try:
+        return os.stat(a).st_ino != 0 and os.path.samefile(a, b)  # one file by two names (a link); some network drives number every file 0
+    except OSError:
+        return False
+
+
+def _asked(files) -> tuple:
+    """((path, size, time of the last change), ...), sorted: a run looks once at each group of files, not once for each file of it."""
+    return tuple(sorted((p, at.st_size, at.st_mtime_ns) for p, at in ((p, os.stat(p)) for p in files)))
+
+
+@functools.lru_cache(maxsize=8)
+def _look(files: tuple) -> tuple:
+    """files: see _asked. (how many there are without exact copies, whether these are different recordings, whether a copy among them can
+    change the image). ValueError (not kept) names a file that cannot be read."""
+    heads, alike = [], {}
+    for p, size, _ in files:
+        try:
+            with open(p, "rb") as f:
+                same = alike.setdefault((size, f.read(4096)), [])           # only these are compared as a whole
+            if not any(_same_file(p, q) or filecmp.cmp(p, q, shallow=False) for q in same):
+                same.append(p)
+                heads.append(read_heads(p))
+        except (OSError, ValueError, struct.error) as e:
+            raise ValueError(f"{os.path.basename(p)}: {e}") from e
+    different = any(one_recording(a, b) is False or same_tile(a, b) for k, b in enumerate(heads) for a in heads[:k])
+    return len(heads), different, len(heads) < len(files) and (len(heads) > 1 or changed_by_a_copy(heads[0]))
+
+
+def _another_part(path: str, files: tuple) -> bool:
+    """Whether a file that Bio-Formats did not read is one more part of the recording of `files`."""
+    try:
+        parts, different, _ = _look(_asked([path, *(p for p, _, _ in files)]))
+    except (OSError, ValueError):
+        return False
+    return parts > _look(files)[0] and not different
+
+
+def _passed_over(used: list) -> list:
+    """The .czi files in the folder that belong to the used ones by their names and were not read, because another one has their number."""
+    first = min(used, key=lambda p: len(os.path.basename(p)))
+    folder, name = os.path.split(os.path.abspath(first))
+    begin, read = os.path.splitext(name)[0], {os.path.normcase(os.path.basename(p)) for p in used}
+    return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.startswith((begin + "(", begin + " ("))
+            and NUMBER.search(n) and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
+
+
+def other_recording(path: str, used: list) -> str:
+    """See the head of this module."""
+    used = [p for p in used if is_czi(p)]
+    name = os.path.normcase(os.path.abspath(path))
+    itself = not used or any(os.path.normcase(os.path.abspath(p)) == name for p in used) or any(_same_file(path, p) for p in used)
+    if itself and len(used) < 2:
+        return ""
+    names = [os.path.basename(p) for p in used if os.path.basename(p) != os.path.basename(path)]
+    names = ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
+    as_one = f"because of the names, Bio-Formats reads this file and {names} as one image"
+    try:
+        files = _asked(used)
+        alike = [] if itself else [filecmp.cmp(path, p, shallow=False) for p in used]
+        if not all(alike):
+            part = NUMBER.search(os.path.basename(path)) and _another_part(path, files)
+            return (f"because of its name, Bio-Formats reads {names} instead of this file. "
+                    + (ONE_COPY if any(alike) else f"Two files have one number in brackets. {ONE_COPY}" if part else WHAT_TO_DO))
+        if len(used) < 2:
+            return ""                                                                            # an exact copy instead of this file
+        _, different, changed = _look(files)
+        if different:
+            return (f"{as_one}, but they are different recordings, by their metadata or by the places and numbers of their tiles. "
+                    f"{WHAT_TO_DO}")
+        if changed:
+            return f"{as_one}, but with an exact copy among them it can put the tiles together wrongly. {ONE_COPY}"
+        for p in _passed_over(used):
+            if _another_part(p, files):
+                return f"{as_one} without {os.path.basename(p)}, another part of it, because two files have one number in brackets. {ONE_COPY}"
+    except (OSError, ValueError) as e:
+        return (f"{as_one}, and one of them is damaged or could not be read ({e}). Copy that file again. If they are different recordings: "
+                f"{WHAT_TO_DO}")
+    return ""

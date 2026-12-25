@@ -711,8 +711,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, ims_not_compared, lif_not_compared, lif_other_names_shown, path_key,
-                              second_decode_counts)
+        from .convert import (CATALOGUE_OUTPUTS, czi_of_other_files, ims_not_compared, lif_not_compared,
+                              lif_other_names_shown, path_key, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -816,6 +816,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
                 + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
                   "file states, and none where it does not confirm them")
+        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi") for r in records
+               if czi_of_other_files(r)]
+        if czi:
+            log(f"WARNING convert: {len(czi)} .czi image(s) were made from other files too, or from another file, because "
+                "Bio-Formats goes by the names (known issue 107): " + ", ".join(czi)
+                + ". Such an image is wrong or can be wrong. Only where a file is gone or renamed since then, it is right if the "
+                  "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
+                  "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
+                  '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

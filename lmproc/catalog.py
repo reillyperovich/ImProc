@@ -426,7 +426,9 @@ def why_not_opened(path: str, error: Exception, log) -> str:
     """The reason for a file that Bio-Formats could not open: when the file itself shows that it is incomplete, or can be
     (lmproc/complete.py), that comes first, with a line in the log; then the message of Bio-Formats."""
     from . import complete
+    from .bf import OtherRecording
     from .jobs import check_source
+    said = str(error) if isinstance(error, OtherRecording) else ""        # what is wrong and what to do: not cut
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
         why = f"the source file is incomplete: {found['reason']}"
@@ -436,8 +438,8 @@ def why_not_opened(path: str, error: Exception, log) -> str:
         why = f"the source file may be incomplete: {found['warning']}"
         log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
     else:
-        return repr(error)[:300]
-    return f"{why}; Bio-Formats: {repr(error)[:200]}"
+        return said or repr(error)[:300]
+    return f"{why}; Bio-Formats: {said or repr(error)[:200]}"
 
 
 def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:

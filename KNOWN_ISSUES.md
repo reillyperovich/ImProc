@@ -796,6 +796,17 @@ entry given.
   channel, and where the file does not show it (10 of the 369), no line is given and the reason is in `spectral_missing.csv` (entry 70). Such
   images are analysed again once, when the source file is there and whole. For 1.3.1 and earlier: when the channels of a sequential scan
   all have the same laser lines, look them up in LAS X.
+- **107.** LmProc, Zeiss `.czi`, also in 1.3.1 and earlier: **the output could be the image of another file.** Bio-Formats goes by the
+  names of the files in a folder. For `Exp (control).czi` it opens `Exp.czi` when that is there too. It reads `Exp.czi` as one image
+  with every file whose name begins with `Exp (` or `Exp(` and whose last brackets hold a number: `Exp (1).czi`, `Exp(2).czi`,
+  `Exp (3) 63x.czi`, also `Exp (1).czi.part`. That is right only for a recording that ZEN divided into several files. The output was
+  `ok` with the pixels of the other file, or of both. Or `catalog` called the file with brackets a `duplicate` with identical pixels
+  and did not convert it; it is no copy, so do not delete it for that reason. Now such files are refused: `catalog` gives them the
+  class `unreadable` with the reason, and the exit code is 1 (entry 71). Parts of one recording are read as before. An exact copy is
+  refused, with the files beside it, where Bio-Formats can put the tiles together wrongly or read the copy in the place of a part.
+  A `WARNING` of `convert` names the images that an earlier version made in this way; they are converted again only with
+  `--force`, and some have to be moved away: entry 71 gives the steps. Not found: beside an exact copy, the times of the planes can
+  change places in a time series whose file states no time for each plane.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

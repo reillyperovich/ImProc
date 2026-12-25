@@ -431,6 +431,10 @@ def length_um(length):
     return None if v is None else float(v.doubleValue())
 
 
+class OtherRecording(Exception):
+    """Bio-Formats reads another file than the one that was asked for (lmproc/czi_names.py)."""
+
+
 class Source:
     """
     One vendor file opened read-only with Bio-Formats.
@@ -452,6 +456,12 @@ class Source:
         self.reader.setMetadataStore(self.meta)
         self.reader.setFlattenedResolutions(False)       # pyramids -> 1 series
         self.reader.setId(path)
+        if str(path).lower().endswith(".czi"):
+            from .czi_names import other_recording
+            other = other_recording(str(path), self.used_files())
+            if other:
+                self.close()
+                raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
         self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
         self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}

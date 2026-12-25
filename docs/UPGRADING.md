@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56, 70 and 71). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -45,6 +45,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
 | 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
+| 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -698,6 +699,46 @@ one or a typographic apostrophe: these could be those of another channel too.
   confirm them.
 - If you excluded or compared images by their saturated fraction, look at 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images again.
 - After `analyse`, run `lmproc.qc intensity-metrics` and the steps after it again for these images.
+
+### 71. A `.czi` that Bio-Formats confuses with another file because of its name is refused
+
+**What changed.** Bio-Formats opens `Exp.czi` when `Exp (control).czi` is asked for and both are in one folder. It reads `Exp.czi`,
+`Exp (1).czi`, `Exp(2).czi`, `Exp (3) 63x.czi` ... as one image: every file whose name begins with `Exp (` or `Exp(` and whose last
+brackets hold a number. LmProc now compares the file that was asked for with those that Bio-Formats opened. Parts of one recording
+are accepted: their metadata state no other time or size, and no two of them hold the same tile. An exact copy beside a single file is
+accepted too, but not where Bio-Formats can put the tiles together wrongly with it (PALM images, line scans, and mosaics without
+smaller copies in which some scenes or planes have fewer tiles). An exact copy that Bio-Formats reads beside several parts, or in the
+place of another part, is refused.
+
+**What you see.**
+- `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `because of its
+  name, Bio-Formats reads Exp.czi instead of this file` or `because of the names, Bio-Formats reads this file and Exp (1).czi as one
+  image`, and then says what is wrong and what to do. No image is converted from the file. An output that an earlier version made
+  of it stays where it is, and nothing marks it.
+- `WARNING convert: N .czi image(s) were made from other files too, or from another file, because Bio-Formats goes by the names ...` names
+  the images of an earlier version that are in the catalogue, with their output folders. A new `catalog` leaves out the images of a file
+  that it refuses, so only `--steps convert` with the earlier catalogue names all of them. The exit code does not change for them. Where
+  the source file or one of the others is not there, or has another name now, the parts of one recording are named too.
+
+**What to do.**
+1. Before anything else, run `--steps convert` and keep the names that the `WARNING` gives. If you have run `catalog` already, look for
+   the images of the refused files, and of the files that the reasons name, in `tif/`.
+2. Give the files names without brackets (`Exp control.czi`), or put each into a folder of its own. Take an exact copy out of the folder.
+   When a file is damaged, copy it again. Leave the names of the parts of one recording as they are, and keep all parts together.
+   A folder of its own is best made inside the folder of the session: the output folder of a session can change with its files and
+   their names.
+3. Run all steps. Then run `--steps catalog,convert --match "[.]czi$" --force`, or `--force` with `--match-base` for each image that the
+   `WARNING` names (without the folder; a regular expression: write `+` as `[+]`), and the other steps after it. This is needed for the
+   file without brackets: its name is the same as before, so `convert` takes its earlier output, which can hold both images, as done.
+4. Move away every image of step 1 whose output folder and name are not together in a row of `catalog_series.csv` now (columns
+   `out_folder` and `out_base`), with its files in `tif/`, `meta/`, `png/`, `analysis/` and `analysis_ALL/` of that folder. These are the
+   outputs under the earlier names (`Exp_1`) or in an earlier output folder, and scenes that only the other file has: they can stand
+   under the name of the file without brackets (`Exp__s02_...`). `python -m improc verify` then reports them as MISSING, and tables such
+   as `analysis_index.csv` keep their rows. The earlier output of an image that is still in the same folder of the catalogue was moved to
+   `_superseded/` by `convert`.
+
+1.3.1 and earlier called many such files a `duplicate` with identical pixels (`catalog_files.csv`, `duplicates.csv`) and did not convert
+them. They are no copies: do not delete a `.czi` with brackets in its name because of these tables.
 
 # From 1.3.0 to 1.3.1
 

@@ -1352,6 +1352,23 @@ def lif_other_names_shown(row: dict) -> bool:
         return False
 
 
+def czi_of_other_files(row: dict) -> bool:
+    """True for a converted series of a .czi for which Bio-Formats read other files too, or another one instead, because of the names
+    (KNOWN_ISSUES 107), and which are no parts of one recording, or are not there now under these names, so that nothing can be compared.
+    `convert` takes such an image of 1.3.1 or before as done, because its source file is still the same, or is not there."""
+    if recorded_conversion(row)[0] != "ok":
+        return False
+    from .czi_names import is_czi, other_recording
+    path = os.path.normpath(str(row["path"]))
+    files = {os.path.normcase(p): (p, sha) for p, (_, sha) in recorded_sources(row).items()}
+    own = files.get(os.path.normcase(path), ("", None))[1]
+    if not os.path.exists(path):                                       # the file is not there, or has another name now: its record says it
+        return any(sha != own and ".czi" in p.lower() for p, sha in files.values())
+    now = [p if os.path.exists(p) else path if sha == own else None for p, sha in files.values()]      # an exact copy that is gone
+    return any(p is None and ".czi" in q.lower() for p, (q, _) in zip(now, files.values())) or bool(
+        other_recording(path, [p for p in now if p and is_czi(p)]))
+
+
 def lif_channel_note(rep: dict) -> str:
     """The line for run.log when names or excitation wavelengths that Bio-Formats gave a .lif were not those of the file."""
     now = [str(v).rsplit(" -> ", 1)[-1] for k, v in (rep.get("enriched") or {}).items()
