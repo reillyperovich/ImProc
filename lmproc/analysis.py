@@ -594,7 +594,8 @@ KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is 
                      "Put the .lif that was converted back and run the step analyse again, or, when another one replaced it on "
                      "purpose, run all steps"),
             ".vsi": ("the metadata that convert saved (<base>.original_metadata.json) cannot be read",
-                     'Run --steps catalog,convert --match "[.]vsi$" --force, then the other steps')}
+                     'With the source file in its place, run --steps catalog,convert --match "[.]vsi$" --force, then the other '
+                     "steps")}
 STATED_BITS = "stated_bits"     # key of "inputs" in <base>__analysis.json: bits_of_the_file, None when none are stated
 BITS_NOT_KNOWN = "the bits that the source file states are not known: its saved metadata could not be read"
 # formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100), and the field
@@ -1120,12 +1121,16 @@ def write_failure(row: dict, acfg: dict, error: str, versions: dict) -> None:
 def load_projection(row: dict, st: OmeStack, mode: str):
     """(P [C,y,x(,s)], bin, source text). The projection lmproc render used
     (proj.npz: t0 = MIP over Z at t=0, tmax = over Z and T) so display ranges
-    are identical to the PNGs; recomputed from the OME-TIFF if absent."""
+    are identical to the PNGs; recomputed from the OME-TIFF if absent or damaged (a file whose SHA-256 convert recorded, since
+    after 1.3.1, is compared before, and refused when it was changed)."""
     p = os.path.join(meta_dir_of(row), row["out_base"] + ".proj.npz")
     if os.path.exists(p):
-        d = np.load(p)
-        key = "tmax" if (mode == "z_and_t" and "tmax" in d.files) else "t0"
-        return d[key], int(d["bin"]), f"{os.path.basename(p)}[{key}]"
+        try:
+            with np.load(p) as d:
+                key = "tmax" if (mode == "z_and_t" and "tmax" in d.files) else "t0"
+                return d[key], int(d["bin"]), f"{os.path.basename(p)}[{key}]"
+        except Exception as e:                    # damaged: whatever its reader raises
+            return None, 1, f"recomputed from OME-TIFF (proj.npz cannot be read: {type(e).__name__})"
     return None, 1, "recomputed from OME-TIFF (no proj.npz)"
 
 
@@ -1226,7 +1231,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                                          STATES_BITS.get(file_type(row)))
         if unread and sat in STORAGE_LIMITS:
             log(f"WARNING analyse {row['out_folder']}/{base}: {BITS_NOT_KNOWN} ({unread}). An image of 12 or 14 bits can show too "
-                f"few saturated voxels. Run --steps catalog,convert --match \"[.]{file_type(row)[1:]}$\" --force, then the other steps")
+                f"few saturated voxels. With the source file in its place, run --steps catalog,convert --match "
+                f"\"[.]{file_type(row)[1:]}$\" --force, then the other steps")
 
         # ---------------- RGB images: histograms only -------------------------
         if st.is_rgb or (chans and chans[0].get("role") == "RGB"):

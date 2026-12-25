@@ -264,10 +264,21 @@ class TestSaturation(unittest.TestCase):
             self.assertEqual([ext for ext in (".vsi", ".czi", ".nd2", ".lif") if an.inputs_can_be_read(rows[ext], {})], possible)
             # and the .vsi that keeps its table is named
             self.assertTrue(an.of_an_earlier_reading(rows[".vsi"], {}, dict(inputs=dict(channel_names=["one"]))))
+        # a projection of 1.3.1 that is damaged is made again from the OME-TIFF: its tables are not lost for it
+        proj = os.path.join(folder, "meta", "a.proj.npz")
+        np.savez(proj, t0=np.ones((1, 2, 2)), bin=1)
+        self.assertEqual(an.load_projection(rows[".czi"], None, "z_and_t")[2], "a.proj.npz[t0]")
+        with open(proj, "rb") as fh:
+            whole = fh.read()
+        for content in (b"", whole[:100], whole[:60] + b"\0" * 60 + whole[120:]):
+            self.put(proj, content)
+            P, _, text = an.load_projection(rows[".czi"], None, "z_and_t")
+            self.assertIsNone(P)
+            self.assertIn("recomputed from OME-TIFF (proj.npz cannot be read: ", text)
         said = an.kept_texts([rows[".vsi"], dict(rows[".lif"], out_base="b"), dict(rows[".lif"], out_base="c")])
         self.assertEqual([n for n, _ in said], [2, 1])
         self.assertIn("is not the file that was converted: b, c. Put the .lif", said[0][1])
-        self.assertIn('cannot be read: a. Run --steps catalog,convert --match "[.]vsi$" --force', said[1][1])
+        self.assertIn('cannot be read: a. With the source file in its place, run --steps catalog,convert --match "[.]vsi$" --force', said[1][1])
 
     def test_what_the_table_says_when_there_is_not_one_number(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())

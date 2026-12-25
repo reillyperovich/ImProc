@@ -1340,8 +1340,8 @@ def lif_not_compared(row: dict) -> bool:
 def lif_other_names_shown(row: dict) -> bool:
     """True for a converted series of a .lif whose names, roles and colours in the PNGs, figures and tables too can be those of
     other channels. The catalogue of 1.3.1 or before did not find its image by name (mostly a letter beyond Latin-1) and took the
-    names that Bio-Formats gave. In the catalogue of this version, row, they are those of the file, or none; when row is still of
-    that catalogue, the conversion record shows the names that were put right."""
+    names that Bio-Formats gave. In the catalogue of this version, row, they are those of the file, or none. When row is still of
+    that catalogue, only the record of a conversion by this version shows the names that were put right."""
     try:
         status, rec = recorded_conversion(row)
         now, then = json.loads(row["channels"]), rec["channels"]

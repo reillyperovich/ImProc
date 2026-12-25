@@ -775,10 +775,9 @@ entry given.
   confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
   status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
   open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
-  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for one
-  case: when the name of the image has a letter beyond Latin-1 (a Greek one, a typographic apostrophe) or a line break, LmProc 1.3.1 and earlier took
-  them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such names are in 1 of 95 public `.lif` files, whose
-  images have no dyes. In one
+  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for images that LmProc could not
+  match with their entry there: those whose name has a letter beyond Latin-1 (a Greek one, a typographic apostrophe), a tab or a line
+  break, and the second of two images of one name. For these, LmProc 1.3.1 and earlier took them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such images are in 1 of 95 public `.lif` files, and have no dyes. In one
   `.lif` of each of 92 public records, names were wrong in 18 files and wavelengths in 38, most of them sequential scans.
   Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
   and a wavelength also where more than one laser line was on (entry 70). In an older LAS AF file without sequences, only the
@@ -932,8 +931,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
   them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
-  detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif`
-  was replaced by another one, run all steps.
+  detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
+  by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.
 - Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the

@@ -649,8 +649,8 @@ every run. The steps after it did not, when they ran without `convert` (known is
 **What changed.** Three values that Bio-Formats or LmProc did not read right are taken from what the source file itself states. Up to
 1.3.1 they were wrong in some files, without a message (known issues 100 to 102). The pixels and every other number of the tables were
 right. So were the names, roles and colours that LmProc gives the channels in its PNGs, figures and tables, but for confocal `.lif`
-images whose name has a letter beyond Latin-1, such as a Greek one or a typographic apostrophe, or a line break: these could be those of
-another channel too.
+images that LmProc could not match with their entry in the file, mostly because of a letter beyond Latin-1 in their name, such as a Greek
+one or a typographic apostrophe: these could be those of another channel too.
 - **Saturation** (`.lif`, `.czi`, `.vsi`, and a TIFF file of NIS-Elements with the ending `.nd2`). For images of 12 or 14 bits,
   `analyse` takes 4095 or 16383 as the saturation value, not 65535, unless the image holds a higher value or the file states different
   bits for its channels.
@@ -681,8 +681,8 @@ another channel too.
   file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
   `METHODS_batch_conversion.md` has a line `TODO` for these files. A second line, `WARNING convert: the PNGs, figures and tables of N
   .lif image(s) too can show the names, roles and colours of other channels ...`, names the images that `catalog` of the earlier version
-  could not match with their entry in the `.lif`, mostly those with such a letter in their name. It also comes when you run `convert`
-  without `catalog` after the update.
+  could not match with their entry in the `.lif`, mostly those with such a letter in their name. Run `catalog`
+  once after the update for this: with the catalogue of the earlier version, `convert` names them only when it makes their OME-TIFF again.
 - `python -m lmproc verify` compares the channel names of an OME-TIFF with the corrected ones. A file with other names, written by
   1.3.1 or by another converter, gives `NOT VERIFIED` and exit code 1, although its pixels are right. Where the setting in the `.lif`
   does not confirm the names of Bio-Formats, or states no dye, or where Bio-Formats gives no name, they are not compared: the file can be
