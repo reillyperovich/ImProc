@@ -27,6 +27,7 @@ import os
 import shutil
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -95,6 +96,10 @@ class Changed(tn.Case):
             if base + "__analysis.json" in names and "_superseded" not in d:
                 return os.path.join(d, base + "__analysis.json")
         return None
+
+    def record_of(self, base):
+        with open(self.analysis_json(base), encoding="utf8") as fh:
+            return json.load(fh)
 
     def analysis_files(self, base):
         """name -> bytes of every file of the analysis of one series (not the combined PDF, which --force makes again of them)."""
@@ -199,6 +204,18 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
         """`analyse` said that they can be wrong. It does not forget that when `convert` has nothing to find any more."""
         self.assertEqual(self.run_steps("analyse")[0]["analyse"], 0)
         self.as_1_3_1_wrote_them("a_01", "b_01")
+        real = cv.file_sha256_now
+
+        def not_read(path):
+            if path == self.a["out_tif"]:
+                raise PermissionError(13, "not now")
+            return real(path)
+        with mock.patch.object(cv, "file_sha256_now", not_read):             # nothing was compared: it is no changed file
+            failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 1, logs)
+        self.assertIn(f"{cv.OUTPUT_NOT_READ} (PermissionError(13, 'not now')): not analysed, run convert. Figures and tables that "
+                      "it has stay", [x for x in logs if x.startswith(f"analyse ERROR {FOLDER}/a_01")][0])
+        self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
         with open(self.a["out_tif"], "rb") as fh:
             right = fh.read()
         self.change_pixels(self.a)
@@ -215,6 +232,12 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
                                             "(version 1.3.1 or earlier): analysed again" in x], logs)
         self.assertTrue([x for x in logs if "ok 1, failed 0, already analysed 1" in x], logs)
         self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
+        figure = next(f for f in an.listed_outputs(self.record_of("a_01")) if f.endswith(".png"))
+        os.remove(os.path.join(os.path.dirname(self.analysis_json("a_01")), figure))
+        with mock.patch.object(cv, "converted_again", side_effect=PermissionError(13, "folder")):    # not asked for another reason
+            logs = self.run_steps("analyse")[1]
+        self.assertTrue([x for x in logs if "files that its record lists are gone" in x], logs)
+        self.assertTrue([x for x in logs if "ok 1, failed 0, already analysed 1" in x], logs)
 
     def test_figures_of_1_3_1_are_made_again_when_the_image_was_converted_a_second_time(self):
         """With --force, or because its OME-TIFF or its record was gone: then no message has named a changed file."""
@@ -260,6 +283,26 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
         with open(self.analysis_json("b_01"), encoding="utf8") as fh:
             self.assertFalse(json.load(fh)["inputs"]["ome_tiff_compared"])
         self.assertTrue([x for x in logs if x.startswith("analyse: 1 OME-TIFF(s) could not be compared")], logs)
+        # an analysis record that is not the file that the last manifest lists is not written again, and so not listed as right
+        before = pv.snapshot_roots([self.root])
+        pv.start_run(None)
+        self.as_1_3_1_wrote_them("a_01")
+        self.assertEqual(pv.write_run_manifests([self.root], before, "lmproc", "analyse").failed, [])
+        with open(self.analysis_json("a_01"), encoding="utf8") as fh:
+            edited = dict(json.load(fh), n_outputs=999)
+        with open(self.analysis_json("a_01"), "w", encoding="utf8") as fh:
+            json.dump(edited, fh)
+        self.change_pixels(self.a)
+        failed, logs = self.run_steps("analyse")
+        self.assertEqual(failed["analyse"], 1, logs)
+        self.assertTrue([x for x in logs if x.startswith(f"WARNING analyse {FOLDER}/a_01: its __analysis.json was changed after an "
+                                                         "earlier run had written it: moved to _superseded/")], logs)
+        self.assertIsNone(self.analysis_json("a_01"))
+        self.assertTrue([x for x in logs if "combine a_01: not-verified" in x], logs)
+        self.assertEqual(self.convert_again()[0]["convert"], 0)              # b_01 too: its record held no whole SHA-256
+        logs = self.run_steps("analyse")[1]
+        self.assertTrue([x for x in logs if "ok 2, failed 0, already analysed 0" in x], logs)
+        self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])
 
     def test_a_record_without_a_sha256_is_used_and_said(self):
         self.edit_record(self.a, lambda rec: rec.pop("output_sha256"))

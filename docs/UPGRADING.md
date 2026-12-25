@@ -622,7 +622,8 @@ every run. The steps after it did not, when they ran without `convert` (known is
   `ok`. Nothing tells whether the file had been changed, so this comes for an unchanged one too, as for every image of an archive
   of 1.2.0 that a later version converted again. Until `analyse` has run, `qa_full_run` gives exit code 1 with
   `ANALYSIS_OF_A_CHANGED_FILE`, and `--combine` makes no combined PDF of them. The same holds for such figures after `analyse`
-  found the changed file beside them (`... that was replaced since`).
+  found the changed file beside them (`... that was replaced since`). For an archive of 1.2.0 all this holds from the first run with
+  `convert` on, which writes the SHA-256 into the record.
 - In an archive that 1.3.1 or earlier converted, `render` and `analyse` say for how many images the projection could not be
   compared, because the record has no SHA-256 of it. For a record of 1.2.0 or earlier without a SHA-256 of the OME-TIFF,
   `analyse` says the same of the image. Nothing is refused or made again for that.

@@ -653,7 +653,8 @@ entry given.
   it, nothing is made, and the exit code is 1. Figures that 1.3.1 or earlier made are made again once when `analyse` found a
   changed file beside them, or when `convert` of any version made the image more than once: because the file was changed or
   gone, or with `--force`. Until then the combined PDF and `qa_full_run` do not take them as `ok`
-  (`ANALYSIS_OF_A_CHANGED_FILE`; entry 56). **Nothing can show it** when a good copy was put back before this version ran:
+  (`ANALYSIS_OF_A_CHANGED_FILE`; entry 56). For an archive of 1.2.0 this holds from the first run with `convert` on, which
+  writes the SHA-256 into the record. **Nothing can show it** when a good copy was put back before this version ran:
   then run `--steps analyse --force` for the image. `improc verify` finds
   a changed OME-TIFF in every version, but not figures that were made of it earlier. Not compared: figures of this version
   whose OME-TIFF was changed after they were made (they show the right image), by `qa_full_run` any OME-TIFF, and by
@@ -669,9 +670,10 @@ entry given.
   also when the image had been converted again from another source file, or when its channels, their classes or the pixel size
   had been changed in the tables. `avg-build` then put the earlier picture or scale bar beside the new numbers. Now a thumbnail
   holds what it was made from and is made again when that differs; those of 1.3.1 and earlier are made again once (entry
-  56). While the OME-TIFF that table 04 names is not there, a thumbnail is kept, and the step says how many. When it is not the
-  file that `convert` verified, the step ends with exit code 1, and the earlier thumbnail stays and is used. For 1.3.1 and
-  earlier: delete the folder `averages/_thumbs/` before the step.
+  56). While the OME-TIFF that table 04 names is not there, a thumbnail is kept, and the step says how many. When a thumbnail has
+  to be made and the OME-TIFF is not the file that `convert` verified, or its conversion record cannot be used, the step ends
+  with exit code 1, and the earlier thumbnail stays and is used. For 1.3.1 and earlier: delete the folder `averages/_thumbs/`
+  before the step.
 - **89.** SEmProc `render` and `analyse`, run by themselves, also in 1.3.1 and earlier: as 86, an OME-TIFF that was changed
   after `convert` gave a PNG and measures with status `ok`. Now both compare it with `out_sha256` of
   `convert/conversion.csv`; a micrograph that differs has the status `failed` with the reason, and the exit code is 1 (entry

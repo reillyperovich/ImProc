@@ -664,7 +664,7 @@ def output_changed(row: dict, record: dict, projection: bool = True) -> str:
         why = projection_changed(record, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         return f"{RESUME_PROJECTION} ({why})" if why else ""
     except OSError as e:
-        return f"the OME-TIFF or its projection cannot be read ({e!r})"[:300]
+        return f"{OUTPUT_NOT_READ} ({e!r})"[:300]
 
 
 def converted_again(row: dict) -> bool:
@@ -1263,6 +1263,7 @@ def source_state(row: dict, known, digest) -> tuple:
 
 
 # reasons of resume_state that the command line reports: an output with an "ok" record that is not accepted
+OUTPUT_NOT_READ = "the OME-TIFF or its projection cannot be read"      # output_changed: nothing was compared
 RESUME_CHANGED = "the output is not the file that was verified"
 RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"

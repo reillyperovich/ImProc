@@ -700,6 +700,7 @@ def why_again(row: dict, acfg: dict) -> str:
     """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
     from .convert import converted_again
     status, _, detail = analysis_status(row, acfg)
+    since = "convert has made again" if status == STATUS_OF_A_CHANGED_FILE and converted_again(row) else "was replaced"
     if status is None:
         try:
             left = product_files(row, acfg)
@@ -708,9 +709,8 @@ def why_again(row: dict, acfg: dict) -> str:
         return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
-            STATUS_OF_A_CHANGED_FILE: "its figures can be those of a changed OME-TIFF that "
-                                      f"{'convert has made again' if converted_again(row) else 'was replaced'} since "
-                                      "(version 1.3.1 or earlier)",
+            STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
+                                      "earlier)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -743,16 +743,22 @@ def made_without_comparison(row: dict, acfg: dict) -> bool:
         return False
 
 
-def note_changed_file(row: dict, acfg: dict) -> None:
+def note_changed_file(row: dict, acfg: dict, *roots) -> bool:
     """Write into <base>__analysis.json that `analyse` found a changed OME-TIFF beside figures that were made without a
     comparison ("ome_tiff_changed"): the combined PDF and qa_full_run then do not take them as "ok", and the figures are
-    made again once the right file is there, however it came back."""
+    made again once the right file is there, however it came back. A record that is itself not the file that the last run
+    manifest in `roots` (the output folders) lists is moved to _superseded/ instead, with the same effect: written again, it
+    would be listed as right (False)."""
     path = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
+    if _prov.changed_since_listed([path], *(r for r in roots if r)):
+        _aside(path)
+        return False
     with open(path, encoding="utf8") as fh:
         rec = json.load(fh)
     if not rec["inputs"].get("ome_tiff_changed"):
         rec["inputs"]["ome_tiff_changed"] = True
-        write_json(rec, path)
+        write_json(rec, path, finished=[])
+    return True
 
 
 def already_analysed(row: dict, acfg: dict) -> bool:

@@ -999,7 +999,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     1.3.1 or before does not hold them, and they come from the tables. Returns the number of series that failed: an
     exception, or a status other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
-    from .convert import STATUS_RECORD_UNREADABLE, output_changed, projection_unproven, recorded_conversion, recorded_sha256
+    from .convert import (OUTPUT_NOT_READ, STATUS_RECORD_UNREADABLE, output_changed, projection_unproven, recorded_conversion,
+                          recorded_sha256)
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     acfg = an.settings(cfg, repo)
     rep = os.path.join(wd, "reports")
@@ -1082,6 +1083,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         why = changed or (output_changed(r, conv) if finished else "")      # finished: its rows are not in the tables
         if why:
             n_fail += 1
+            unproven = unproven and not why.startswith(OUTPUT_NOT_READ)
             why = f"{why}: not analysed, run convert"
             log(f"analyse ERROR {r['out_folder']}/{base}: {why}. " + (
                 "Its figures and tables were made by a version that did not compare the file (1.3.1 or earlier) and can be those of "
@@ -1090,7 +1092,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             noted.add(key)                        # the figures of an earlier analysis stay, with their rows
             if unproven:
                 try:
-                    an.note_changed_file(r, acfg)
+                    if not an.note_changed_file(r, acfg, cfg.get("output_root"), acfg.get("output_root")):
+                        log(f"WARNING analyse {r['out_folder']}/{base}: its __analysis.json was changed after an earlier run had "
+                            "written it: moved to _superseded/")
                 except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
                     log(f"WARNING analyse {r['out_folder']}/{base}: its __analysis.json could not be marked: {e!r}. When the right "
                         "file is there again, run --steps analyse --force for this image")
