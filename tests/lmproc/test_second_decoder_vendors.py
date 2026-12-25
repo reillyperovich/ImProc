@@ -733,6 +733,19 @@ class CziWithStandIn(Case):
                               warning="have a gap: for a number that the file does not hold, Bio-Formats gives an empty image")
             self.same(path, a[1:], series=2, facts={"n_series": 3})
 
+    def test_scenes_that_bio_formats_puts_into_the_first_image(self):
+        """Their number is as large as the count from the first to the last scene, as when they were saved out of a larger file."""
+        a, black = vf.image((2, 1, 1, 24, 20)), np.zeros((1, 1, 1, 24, 20), "uint16")
+        path = self.write([vf.czi_block(a[k, 0, 0], S=5 + k, X=1000 * k) for k in range(2)])
+        both = np.zeros((1, 1, 1, 24, 1020), "uint16")
+        both[..., :20], both[..., 1000:] = a[0], a[1]
+        why = "its scenes are numbered from 5, and Bio-Formats puts those from number 2 on into the first image"
+        self.fails(f"series 0 holds the scenes 5, 6 of the file in one image: {why}", path, both, facts={"n_series": 2})
+        self.fails(f"Bio-Formats gives an empty image for scene 6, which the file holds: {why}", path, black, series=1, facts={"n_series": 2})
+        path = self.write([vf.czi_block(a[k, 0, 0], S=1 + 2 * k, X=1000 * k) for k in range(2)])            # 1 and 3
+        self.fails("series 0 holds scene 3 of the file, whose scenes are numbered from 1", path, a[1:], facts={"n_series": 3})
+        self.fails("Bio-Formats gives an empty image for scene 3, which the file holds", path, black, series=2, facts={"n_series": 3})
+
     def test_one_scene_of_several(self):
         a = self.a[:1, :1, :1]
         rec = self.same(self.write([vf.czi_block(a[0, 0, 0], S=3)], stated=dict(SizeS=4)), a, facts={"n_series": 1},
@@ -922,6 +935,8 @@ class CziWithStandIn(Case):
         named = ["a/Image_1 (2) b.czi", "a/Image_1(3).czi", "a/Image_1 (10).czi"]
         self.assertEqual(sd.czi_file_order(["a/Image_1 (10).czi", "a/Image_1.czi", "a/Image_1(3).czi", "a/Image_1 (2) b.czi"]),
                          ["a/Image_1.czi", *named])
+        signs = ["s (-5).czi", "s (0).czi", "s (+1).czi", "s (2).czi"]                # Bio-Formats reads these numbers too
+        self.assertEqual(sd.czi_file_order(["s (+1).czi", "s (2).czi", "s.czi", "s (0).czi", "s (-5).czi"]), ["s.czi", *signs])
         self.same(paths[1], a, facts={"used_files": sorted(paths)}, warning="Bio-Formats puts 4 files together into one image")
 
     def test_a_copy_and_another_recording_with_a_number_in_brackets(self):
@@ -1012,7 +1027,7 @@ class CziWithStandIn(Case):
         """By the metadata, by the numbers of the tiles, and by their places."""
         four, foreign = self.tiles(self.a[0, 0, 0]), self.tiles(vf.image((24, 20), seed=8))
         whole, half = self.a[:1, :1, :1], self.a[:1, :1, :1, :12]
-        for b in four[2:]:                                         # each file counts its tiles from 0
+        for b in four[2:]:                                         # each file counts its tiles from 0; convert refuses these two: czi_names.py
             b["axes"]["M"] = (b["axes"]["M"][0] - 2, 1)
         paths = [self.path("s.czi"), self.path("s (1).czi")]
         for name, a, b, together, same in (
@@ -1311,18 +1326,20 @@ class WithBioFormats(Case):
         self.assertIn("gives pixels for 2 plane(s) that the file does not hold", reason)
 
     def test_czi_with_several_scenes(self):
-        """Three kinds of files with several scenes that Bio-Formats 8.0.0 and 9.0.0 draw wrongly without a message, and one that they draw
-        rightly (KNOWN_ISSUES 95). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile."""
+        """Four kinds of files with several scenes that Bio-Formats 8.0.0 and 9.0.0 draw wrongly without a message, and one that they draw
+        rightly (KNOWN_ISSUES 95). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile. The
+        scenes are numbered from 0, in one file from 5."""
         why = heavy_deps_missing()
         if why:
             self.skipTest(why)
         files = {"one_tile_kept": (((2, 1, False), (2, 1, False)), ((24, 20), (24, 20))),          # as many scenes as tiles in a scene
                  "narrow_scene": (((4, 1, True), (1, 3, True)), ((24, 20), (24, 20))),
                  "sizes_differ": (((1, 1, False), (1, 1, False)), ((24, 40), (24, 20))),
+                 "from_5": (((4, 1, True), (3, 1, True)), ((24, 20), (24, 20))),
                  "right": (((4, 1, True), (3, 1, True)), ((24, 20), (24, 20)))}
         for name, (scenes, tiles) in files.items():
             blocks = []
-            for s, ((across, down, smaller), (h, w)) in enumerate(zip(scenes, tiles)):
+            for s, ((across, down, smaller), (h, w)) in enumerate(zip(scenes, tiles), 5 if name == "from_5" else 0):
                 a = vf.image((down * h, across * w), seed=s)
                 blocks += [vf.czi_block(a[j * h: (j + 1) * h, i * w: (i + 1) * w], S=s, M=j * across + i, X=1000 * s + i * w, Y=j * h)
                            for j in range(down) for i in range(across)]
@@ -1334,6 +1351,8 @@ class WithBioFormats(Case):
         for key, cause in {"one_tile_kept.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "one_tile_kept.czi 1": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "narrow_scene.czi 1": "Bio-Formats gives an empty plane for Z 0 C 0 T 0, and the file holds its pixels",
+                           "from_5.czi 0": "series 0 holds the scenes 5, 6 of the file in one image",
+                           "from_5.czi 1": "Bio-Formats gives an empty image for scene 6, which the file holds",
                            "sizes_differ.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24"}.items():
             status, second, _, reason, _, kept = got.pop(key)
             self.assertEqual((second, kept), ("MISMATCH", False), (key, reason))

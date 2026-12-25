@@ -157,15 +157,19 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
   - **an empty image**: a slide of which the file holds only the smaller copies and not the full size (public: a white image of
     77,952 × 47,744 pixels);
   - **a scene that is black, or moved and cut**, in a file with several scenes and smaller copies of them (pyramid): a scene of several
-    tiles that is narrower than the smallest copy of the scene before it, or than that scene when it has no copies (9.0.0 reads some
-    of the second kind rightly);
-  - **one tile in the place of the image**, and black images for the other scenes: a file without smaller copies that has as
-    many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4);
-  - **a first image that is cut, or has a black border**: the scenes have one tile each, the tiles are not all of one size, and the last scene has no smaller
-    copies; the first image gets the size of the last scene;
+    tiles that is narrower than the smallest copy of the scene before it, or than that scene when it has no copies (9.0.0: only when it is
+    at most two thirds as wide);
+  - **one tile in the place of the image**: a file without smaller copies that has as many scenes as tiles in a scene (2 scenes of
+    2 tiles, 4 of 4; the other scenes are black); a mosaic whose tiles have no number (axis M); and some files without smaller copies whose
+    channels or Z planes are not numbered from 0;
+  - **a first image that is cut, or has a black border**: it can get the size of the tile that is stored last in the file. This was seen
+    with scenes of one tile each that are not all of one size, with scenes that are not stored in their order, and with a first scene whose
+    only tile has no number before a mosaic whose tiles have one. It does not happen when a smaller copy is stored last;
+  - **scenes that are exchanged or put together**, in a file whose scenes are not numbered from 0, as when some scenes were saved out of a
+    larger file: with the numbers 1 and 2 each scene gets the name and the stage position of the other one; with 5 and 6 both are in the first image and
+    the second is black, or Bio-Formats cannot open the file;
   - **an image at the wrong place**: a plane of a mosaic whose left column or upper row of tiles is missing is moved to
-    the corner; and in a file whose scenes are numbered from 1 or more, as when some scenes were saved out of a larger file, the
-    scenes can get the name and the stage position of one another;
+    the corner;
   - **empty places in a mosaic, or an empty or scrambled plane**, where the file stores a tile or a plane in another size than it has in
     the image;
   - wrong or black channels in a file with channels of different data types;
@@ -174,8 +178,9 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
     about the others.
 - The image of another file, because its name ends with brackets, is a fault of its own (entry 107 below): since 1.4.0 `catalog` and
   `convert` refuse such a file before any decoding.
-- How often the three faults with several scenes occur: in none of 805 public `.czi` whose lists of blocks were read. 104 of them have several
-  scenes of several tiles, all with smaller copies, and 19 have several scenes of one tile, all of one size.
+- How often the four faults with several scenes occur (black or moved, one tile, the size of the first image, exchanged or put together): in
+  none of 805 public `.czi` whose lists of blocks were read. 123 of them have several scenes: 104 with several tiles, all with smaller
+  copies, and 19 with one tile each, all of one size. None of the 805 has a mosaic whose tiles have no number.
 - What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
   cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
   raw data of an ApoTome cannot be decoded by czifile: `not compared` with a `WARNING`. Parts of one image in several files
@@ -883,7 +888,8 @@ entry given.
   refused, with the files beside it, where Bio-Formats can put the tiles together wrongly or read the copy in the place of a part.
   A `WARNING` of `convert` names the images that an earlier version made in this way; they are converted again only with
   `--force`, and some have to be moved away: entry 71 gives the steps. Not found: beside an exact copy, the times of the planes can
-  change places in a time series whose file states no time for each plane.
+  change places in a time series whose file states no time for each plane. 1.4.0 also refuses the parts of one recording when the first
+  file lists the blocks of the others too (made files only; no public file of this kind was found); the version after it reads them.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
@@ -1020,7 +1026,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
-  series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
+  series, but it cannot decode the file correctly in its place. So are entries 95 to 97, which the second decoders find after 1.4.0, and
+  entries 93 and 103 to 106 on the metadata: no check finds
   them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced

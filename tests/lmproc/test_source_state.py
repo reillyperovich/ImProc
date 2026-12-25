@@ -438,6 +438,18 @@ class TestSecondDecoderThatCannotRead(SourceCase):
                     self.assertTrue(not start or said[0].startswith(start) and run in said[0], said)
                 self.assertFalse([x for x in self.run_convert(name=name)[1] if "without the second decode" in x])     # switched off
 
+    def test_an_image_made_from_another_file_is_not_said_to_lack_the_second_decode(self):
+        """Its source file is refused now (known issue 107), so the advice to convert it again would never help."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="named", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 1), ({"a_01", "b_01", "b_02"}, 0)):
+            with self.subTest(named), mock.patch.object(cv, "czi_of_other_files", lambda r: r["out_base"] in named):
+                _, logs, _ = self.run_convert(name="named", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) were made from other files too")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
+
 
 class TestReplacedSource(SourceCase):
     """Issue 55: up to 1.3.0 a re-run compared only the output with its record."""

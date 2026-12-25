@@ -15,7 +15,7 @@ read.
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 1,000 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 1,172 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 114 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/HANDOVER.md)) |
@@ -37,9 +37,9 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR both use the
   same codec library). For every other format, and for a file that the second reader cannot decode, the check compares with
   Bio-Formats' own decoding of the source, and the record says so. Faults
-  of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 25 to 27 of
+  of Bio-Formats itself are outside ImProc's control. Those on the pixels that are known for the pinned version are entries 25 to 27 and 95 to 97 of
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/KNOWN_ISSUES.md), and `convert` refuses
-  or reports each of them.
+  or reports each of them; for those on the metadata see "Limits of the checks" there.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be

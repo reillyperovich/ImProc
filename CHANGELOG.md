@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased, after 1.4.0
 
-What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), from entry 63 on.
+What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 63 and 64.
 
 ### Added
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
@@ -15,12 +15,17 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
   where it is known; what the file does not hold is named in a `WARNING`; what cannot be decoded is `not compared`, never passed.
   No reader has code in common with Bio-Formats; JPEG and JPEG XR in a `.czi` are decoded by the same libraries in both, and the
   record says so. On 644 public files, 35,464 of 37,385 planes were equal; the others are faults of Bio-Formats that are now
-  found (known issue 95; so are two faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that
-  were not compared because a package was missing or an earlier version converted them, and says what to install.
+  found (known issue 95; so are four faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile
+  (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that were not compared because a package was missing or an
+  earlier version converted them, and says what to install.
 - **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also
   in the files in which a long recording goes on; and an `.lsm` of 4 GiB or more whose pixels are longer than the file.
-- `tests/lmproc/test_second_decoder_vendors.py`: 161 tests on small files with known pixels, which `vendor_files.py` writes in these
+- `tests/lmproc/test_second_decoder_vendors.py`: 163 tests on small files with known pixels, which `vendor_files.py` writes in these
   formats; with Java they are converted with Bio-Formats too.
+
+### Fixed
+- LmProc: a recording in several `.czi` files is no longer refused as "different recordings" when its first file also lists the blocks of
+  the others (known issue 107). Only files made for the test are of this kind.
 
 ### Changed
 - The `WARNING` of a second decoder is written into `run.log` for a series that fails too, and `second_decoder_reason` holds the reason and

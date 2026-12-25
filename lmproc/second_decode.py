@@ -1377,8 +1377,8 @@ def czi_file_order(paths: list) -> list:
     master = min(paths, key=lambda p: len(os.path.basename(p)))
 
     def number(p):
-        m = re.search(r"\((\d+)\)[^()]*$", os.path.basename(p))
-        return int(m[1]) if m and p != master else -1
+        m = p != master and re.search(r"\(([+-]?\d+)\)[^()]*$", os.path.basename(p))
+        return (1, int(m[1])) if m else (0, 0)
     return sorted(paths, key=lambda p: (number(p), p))
 
 
@@ -1508,7 +1508,9 @@ def _czi_layout(files: tuple) -> dict:
 
 def _one_recording(a: dict, b: dict):
     """Whether two files are parts of one recording, by what they say of themselves (_czi_layout: "says"): True, False, or None when
-    they do not say it. ZEN gives the parts of a mosaic the same metadata, or the same identifier and numbers of their own."""
+    they do not say it. ZEN gives the parts of a mosaic the same metadata, or the same identifier and numbers of their own.
+    The same rule as in lmproc/czi_names.py, which looks at the files before the conversion and is stricter in one point: parts that each
+    count their tiles from 0 are refused there, and no such file reaches this reader through `convert`."""
     if a["part"] != b["part"] and a["recording"] == b["recording"] and a["recording"].strip("0-"):
         return True
     one = next((a["times"][k] == b["times"][k] for k in CZI_TIMES if k in a["times"] and k in b["times"]), None)
@@ -1722,14 +1724,22 @@ class CziReader(SecondReader):
             mine = [b for b in whole if self._series_of(b) == s]
         here = [b for b in blocks if self._series_of(b) == s and (b.file, b.at) not in self.skip]
         placed, mine = mine, mine or [b for b in here if not b.level]      # else all its blocks are stored in another size: see rows()
+        # Bio-Formats counts the scenes from the first to the last number, and puts one whose number is as large as this count into the first image
+        misplaced = {b.start("S") for b in blocks if 1 < self.layout["length"]["S"] <= b.start("S")}
+        why = f"its scenes are numbered from {self.layout['first_scene']}, and Bio-Formats puts those from number {self.layout['length']['S']} on into the first image"
         if not mine:
             if here:
                 self.elsewhere = "the file holds this image only as smaller copies (a pyramid), not in its full size"
+            elif not self.mixed and self._scene_of(s) in misplaced:
+                raise Disagrees(f"Bio-Formats gives an empty image for scene {self._scene_of(s)}, which the file holds: {why}")
             elif not self.mixed:
                 self.warnings.append("the numbers of the scenes, views or acquisition blocks in the file have a gap: for a number that the file does "
                                      "not hold, Bio-Formats gives an empty image")
             self.dtype, self.keys, self.parts, self.resized = np.dtype(blocks[0].kind.dtype), [None] * len(self.zct), {}, {}
             return
+        together = sorted({b.start("S") for b in mine})
+        if len(together) > 1 and misplaced.intersection(together):
+            raise Disagrees(f"series {s} holds the scenes {', '.join(map(str, together))} of the file in one image: {why}")
         if len({b.scene() for b in mine}) > 1:
             raise NotCompared("Bio-Formats puts several scenes, views or acquisition blocks into one series",
                               ["look at the image: pixels of several scenes, views or acquisition blocks are in it"])

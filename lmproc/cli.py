@@ -828,7 +828,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
                   "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
                   "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
                   '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
-        lacks = [(path, {w for w in map(second_reader_missing, records) if w}) for path, records in files]
+        # a .czi image that the warning above names cannot be compared: such a file is refused now
+        lacks = [(path, {w for w in map(second_reader_missing, (r for r in records if f"{r['out_folder']}/{r['out_base']}" not in czi)) if w})
+                 for path, records in files]
         lacks = [(path, why) for path, why in lacks if why]
         if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
             need = sorted({w for _, why in lacks for w in why} - {"earlier"})
