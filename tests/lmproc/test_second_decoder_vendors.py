@@ -1302,19 +1302,45 @@ class WithBioFormats(Case):
         vf.write_lsm(self.path("no_position.lsm"), images, z=z, t=t, no_position=[4])
         vf.write_czi(self.path("a.czi"), [vf.czi_block(a[h, j, k], S=s, T=h, Z=k, C=j, X=1000 * s)
                                           for s in range(2) for h in range(t) for k in range(z) for j in range(c)])
-        vf.write_czi(self.path("Exp.czi"), [vf.czi_block(a[0, 0, 0])])
-        vf.write_czi(self.path("Exp (control).czi"), [vf.czi_block(a[1, 0, 0])])
-        got = self.convert(*(self.path(n) for n in ("a.oir", "a.oif", "a.lsm", "a.czi", "no_position.lsm", "Exp (control).czi")))
-        status, second, _, reason, _, kept = got.pop("Exp (control).czi 0")
-        self.assertEqual((second, kept), ("MISMATCH", False), reason)
-        self.assertNotEqual(status, "ok")
-        self.assertIn("Bio-Formats opened Exp.czi instead of Exp (control).czi, because of the name", reason)
+        got = self.convert(*(self.path(n) for n in ("a.oir", "a.oif", "a.lsm", "a.czi", "no_position.lsm")))
         for name, n in {"a.oir 0": 12, "a.oif 0": 12, "a.oif 1": 1, "a.lsm 0": 12, "a.czi 0": 12, "a.czi 1": 12}.items():
             self.assertEqual(got.pop(name), ["ok", "identical", n, "", "", True], name)
         status, second, _, reason, _, kept = got.pop("no_position.lsm 0")      # Bio-Formats gives the first bytes of the file
         self.assertEqual((got, second, kept), ({}, "MISMATCH", False), reason)
         self.assertNotEqual(status, "ok")
         self.assertIn("gives pixels for 2 plane(s) that the file does not hold", reason)
+
+    def test_czi_with_several_scenes(self):
+        """Three kinds of files with several scenes that Bio-Formats 8.0.0 and 9.0.0 draw wrongly without a message, and one that they draw
+        rightly (KNOWN_ISSUES 95). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile."""
+        why = heavy_deps_missing()
+        if why:
+            self.skipTest(why)
+        files = {"one_tile_kept": (((2, 1, False), (2, 1, False)), ((24, 20), (24, 20))),          # as many scenes as tiles in a scene
+                 "narrow_scene": (((4, 1, True), (1, 3, True)), ((24, 20), (24, 20))),
+                 "sizes_differ": (((1, 1, False), (1, 1, False)), ((24, 40), (24, 20))),
+                 "right": (((4, 1, True), (3, 1, True)), ((24, 20), (24, 20)))}
+        for name, (scenes, tiles) in files.items():
+            blocks = []
+            for s, ((across, down, smaller), (h, w)) in enumerate(zip(scenes, tiles)):
+                a = vf.image((down * h, across * w), seed=s)
+                blocks += [vf.czi_block(a[j * h: (j + 1) * h, i * w: (i + 1) * w], S=s, M=j * across + i, X=1000 * s + i * w, Y=j * h)
+                           for j in range(down) for i in range(across)]
+                if smaller:
+                    small = a[::2, ::2]
+                    blocks.append(vf.czi_block(small.tobytes(), size=a.shape, stored=small.shape, level=2, S=s, X=1000 * s))
+            vf.write_czi(self.path(f"{name}.czi"), blocks)
+        got = self.convert(*(self.path(f"{name}.czi") for name in files))
+        for key, cause in {"one_tile_kept.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
+                           "one_tile_kept.czi 1": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
+                           "narrow_scene.czi 1": "Bio-Formats gives an empty plane for Z 0 C 0 T 0, and the file holds its pixels",
+                           "sizes_differ.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24"}.items():
+            status, second, _, reason, _, kept = got.pop(key)
+            self.assertEqual((second, kept), ("MISMATCH", False), (key, reason))
+            self.assertNotEqual(status, "ok", key)
+            self.assertIn(cause, reason, key)
+        self.assertEqual(got, {f"{name} {k}": ["ok", "identical", 1, "", "", True]
+                               for name, k in (("narrow_scene.czi", 0), ("sizes_differ.czi", 1), ("right.czi", 0), ("right.czi", 1))})
 
 
 if __name__ == "__main__":

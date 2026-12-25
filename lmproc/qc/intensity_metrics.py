@@ -58,7 +58,7 @@ Definitions (full text: INTENSITY_METHODS.md written by intensity-report)
                  max(MIP_c - background_c, 0); S is smoothed with a Gaussian (sigma = 1 px); the mask is
                  log1p(S_smooth) > Otsu threshold of log1p(S_smooth) (256 bins). For the all-voxel
                  population the 2-D mask is applied to every plane (footprint).
-    saturation   value >= saturation value (dtype maximum or 2^SignificantBits - 1), as lmproc.
+    saturation   value >= the saturation value of the lmproc table (its rule: column saturation_rule).
     The OME-TIFF plane map, the exact-histogram percentile rule and the Otsu implementation follow
     lmproc.analysis so that numbers are comparable.
 How to run
@@ -216,6 +216,15 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     return float(centres[:-1][int(np.argmax(var))])
 
 
+def recorded_saturation(table):
+    """The saturation value that lmproc states in <base>__intensity_stats.csv, one for the image; None without one. Taken from
+    there because the OME-TIFF does not hold what it can rest on (the bits that a .lif states; KNOWN_ISSUES 100)."""
+    if "saturation_value" not in table:
+        return None
+    values = pd.to_numeric(table["saturation_value"], errors="coerce").dropna()
+    return float(values.iloc[0]) if len(values) else None
+
+
 def saturation_value(dtype, sig_bits):
     full = int(np.iinfo(dtype).max)
     if sig_bits and 0 < sig_bits < np.dtype(dtype).itemsize * 8:
@@ -312,7 +321,7 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
     try:
         res.update(size_z=st.sz, size_t=st.st, size_c=st.nc, size_y=st.sy, size_x=st.sx, dtype=str(st.dtype),
                    is_rgb=bool(st.is_rgb), n_planes=st.sz * st.st)
-        sat = saturation_value(st.dtype, st.sig_bits)
+        sat = recorded_saturation(lm) or saturation_value(st.dtype, st.sig_bits)
         nbin = int(np.iinfo(st.dtype).max) + 1
         npl = st.sz * st.st
         em = {int(r.channel): r for r in acq_item.itertuples()}        # classified fluorescence channels

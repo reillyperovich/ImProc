@@ -15,11 +15,11 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
   where it is known; what the file does not hold is named in a `WARNING`; what cannot be decoded is `not compared`, never passed.
   No reader has code in common with Bio-Formats; JPEG and JPEG XR in a `.czi` are decoded by the same libraries in both, and the
   record says so. On 644 public files, 35,464 of 37,385 planes were equal; the others are faults of Bio-Formats that are now
-  found (known issue 95). czifile and oiffile (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that
+  found (known issue 95; so are two faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that
   were not compared because a package was missing or an earlier version converted them, and says what to install.
 - **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also
   in the files in which a long recording goes on; and an `.lsm` of 4 GiB or more whose pixels are longer than the file.
-- `tests/lmproc/test_second_decoder_vendors.py`: 160 tests on small files with known pixels, which `vendor_files.py` writes in these
+- `tests/lmproc/test_second_decoder_vendors.py`: 161 tests on small files with known pixels, which `vendor_files.py` writes in these
   formats; with Java they are converted with Bio-Formats too.
 
 ### Changed
@@ -30,7 +30,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56, 70 and 71. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -61,6 +61,13 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
 ### Fixed
+- **LmProc: a Zeiss `.czi` is no longer converted from another file because of its name** (known issue 107; UPGRADING, entry 71). For
+  `Exp (control).czi` Bio-Formats opens `Exp.czi` when both are in one folder, and it reads `Exp.czi`, `Exp (1).czi` ... as one image.
+  The output had the status `ok` and the pixels of the other file, or of both, or the file was called a `duplicate`. The new module
+  `lmproc/czi_names.py` compares the file that was asked for with those that Bio-Formats opened. A file that was exchanged, or
+  mixed with another recording, is `unreadable` with the whole reason, and the exit code is 1. Parts of one recording are read as before,
+  and so is a single file with an exact copy that does not change its image. A `WARNING` of `convert` names the images that an earlier version
+  made in this way.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
   UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
@@ -75,6 +82,25 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `qa_full_run` and for the combined PDF. The projection file from which `render` draws has its SHA-256 in the conversion
   record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF with
   `out_sha256` of `conversion.csv`.
+- **LmProc: saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted** (known issue 100; UPGRADING, entry
+  70). Bio-Formats gives 16 bits, not the number that the file states, so the saturation value was 65535 and the saturated
+  fraction 0. `analyse` reads the bits from the original metadata that `convert` saves; when the image holds a higher value,
+  they are not used. When these metadata are gone or damaged, a `WARNING` and the table say that the bits are not known.
+  `lmproc.qc intensity-metrics` uses the saturation value of the table.
+- **LmProc: dye names and excitation wavelengths in the OME-TIFF of a confocal `.lif` are those of the channel** (known issue 101;
+  UPGRADING, entry 70). Bio-Formats gives them to other channels in many sequential scans. The new module
+  `lmproc/lif_channels.py` reads the setting of each channel from the file. It was compared with the headers of 95 public files:
+  where the file states the sequence of a channel twice, both readings agreed for all 347 channels. Values that cannot be
+  confirmed are left out, each change is in the conversion record, and a `WARNING` counts the `.lif` files of an archive that an
+  earlier version converted.
+- **LmProc: the laser lines in `spectral_windows` are those of the sequence of the channel, also when a `.lif` names no sequence
+  beside a channel** (known issue 102; UPGRADING, entry 70), as most files of LAS X 3 and older. Every channel had those of the
+  first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
+  have the status `ANALYSIS_OF_AN_EARLIER_READING`.
+- **Found and not changed:** the saved vendor metadata lack entries of lists, such as detector gains and laser lines (known issue
+  103). Bio-Formats 8.0.0 gives wrong times for some files, without a message: exposure times of a camera `.czi` are 1000 times too long
+  (known issue 104) and can be those of another track (93), and the times of an `.oir` time series are too short when an
+  interval was set (105). A `.vsi` gets no times (106). Each entry says where the right ones are.
 - **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
   issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
   the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.
@@ -203,7 +229,8 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).
 - **LmProc `catalog`: a file that Bio-Formats cannot open because it was cut short is called incomplete** (known issue 54;
   UPGRADING, entry 47): in the reason in `catalog_files.csv` and in a line `INCOMPLETE` of `run.log`, by the check that `convert`
-  makes. The file class stays `unreadable`, and the exit code 1.
+  makes. The same for a `.lif` that liffile cannot read because whole blocks of its pixel data are missing. The file class
+  stays `unreadable`, and the exit code 1.
 - **LmProc `catalog`: session folders whose names are only numbers do not share one output folder** (known issue 28;
   UPGRADING, entry 48).
 - **LmProc `catalog`: an `.oif` without its folder `.oif.files` is `header_only`** and listed in `missing_pixel_data.csv`, like a
@@ -255,10 +282,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   the check refused none. 12 of these `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the
   `.lif` and 3 of the `.lsm` are marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last
   plane or the last time point begins, as after a recording that was stopped; in the others nothing points to that. Five
-  more public files are not whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are
-  whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the
-  end of the file. An `.nd2` that the recording program never finished is converted and marked `not closed`, and all its
-  141 planes are right.
+  more public files are not whole. The check calls four of them incomplete: two `.lif` that are cut short (5 of 47 and 18
+  of 71 images are whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data
+  stand behind the end of the file. A run converts none of the four: `convert` refuses the two `.czi`, and the two `.lif`
+  are already `unreadable` in `catalog`. The fifth, an `.nd2` that the recording program never finished, is converted and
+  marked `not closed`, and all its 141 planes are right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only). `--out`
   writes a table; its name must end in `.csv`, so that it can never be that of a source file.

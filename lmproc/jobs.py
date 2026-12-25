@@ -348,6 +348,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         log(f"note: {r['out_folder']}/{r['out_base']}: not compared by the second decoder: {second.get('reason')}")
                     if second.get("warning"):                      # also of a series that failed: it can tell why
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")
+                    note = cv.lif_channel_note(rep) if ok else ""
+                    if note:
+                        log(f"note {r['out_folder']}/{r['out_base']}: {note}")
                 except _Stop:
                     raise
                 except Exception as e:

@@ -85,7 +85,10 @@ data use `intensity.float_bins` (256) bins for the histogram and the Otsu thresh
 
 **Saturation.** Saturation value = 2^b − 1, with b the OME `SignificantBits` when it is present and smaller than the
 storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
-fraction = fraction of voxels at or above the saturation value.
+fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi`, `.vsi` and `.nd2` files, b is the number of bits that the
+file states (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth` and `uiBpcSignificant`), because Bio-Formats gives 16 for
+12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; after 1.3.1). When Bio-Formats gives 16 bits and the image holds a higher value than the
+stated bits allow, as some images do that LAS X computed, or when its channels have different bits, the maximum of the storage type is used. The column `saturation_rule` says which rule was used.
 
 **Background.** One rule per detector class (`intensity.background`):
 
@@ -109,7 +112,7 @@ capture the threshold. Flagged statistics are reported, not hidden.
 **Z and T profiles.** Z-stacks: mean and the `intensity.z_profile_percentile` (99th) percentile of each plane at the
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
 against the OME `Plane DeltaT` of its first plane; bleaching ratio = last mean / first mean, raw and
-background-subtracted.
+background-subtracted. For some `.oir` files these times are too short ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 105).
 
 **Channels that are not intensities.** Channels whose type is listed in `intensity.skip_channel_types`
 (`MeanArrivalTime`: Leica mean arrival time, unit s) are not analysed here; they are listed in `analysis_skipped.csv`
@@ -143,7 +146,11 @@ occurrence and how many images of that name the file holds. For each channel:
 | excitation | `AotfList/Aotf/LaserLineSetting` with `IntensityDev` > `spectral.laser_min_intensity_percent` (0 %), per sequence |
 
 LAS X stores the band settings only in the master setting. For a sequence s > 0 of an acquisition with more than one
-sequential setting, the master band is used and flagged `band_confidence = master_setting_only`. Laser lines outside
+sequential setting, the master band is used and flagged `band_confidence = master_setting_only`. Most files of LAS X 3 and
+older, and a few images of LAS X 4, have no `DetectorName` and no `SequentialSettingIndex` beside a channel: s is then the sequence of the k-th active detector
+(`lmproc/lif_channels.py`, with the conditions of [WORKFLOW.md](WORKFLOW.md), section 3.2, step 1), and detector and band are listed
+as missing. When the file does not show the sequence, no laser line is given and the reason is listed (after 1.3.1; known issue
+102: earlier versions gave each channel the laser lines of the first sequence). Laser lines outside
 the wavelength axis `spectral.axis_nm` (350–800 nm), such as multiphoton lines, are listed in the figure as text and
 not drawn.
 
@@ -154,7 +161,8 @@ centre ± width/2; dichroic names match `spectral.cellsens_dichroic_regex`. A ba
 distinct band-pass of the channel's group contains that channel's OME `EmissionWavelength` (after the correction made
 by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `band_confidence = inferred_validated`,
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
-`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`.
+`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is wrong
+([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 93 and 104).
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).
@@ -200,7 +208,8 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
   than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or can be those of a changed OME-TIFF that
-  `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, after 1.3.1), or which has figures and no
+  `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, after 1.3.1), or are of a source file whose
+  bits or laser lines 1.3.1 or earlier did not read (`ANALYSIS_OF_AN_EARLIER_READING`, after 1.3.1), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
   because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). When the conversion
   or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (after 1.3.1). Rows:
@@ -214,7 +223,8 @@ Replace the bracketed parts with the values of the run (`<work_dir>/run_config.u
 reading planes with tifffile independently of Bio-Formats. For each channel, an exact histogram of all voxels (all
 z-planes and time points, full resolution; one bin per grey value for integer data of up to 16 bits) gave n, minimum,
 maximum, mean, SD and percentiles (inverted empirical CDF). The saturation value was 2^b − 1, with b the recorded bit
-depth (OME SignificantBits) or the storage type; the saturated fraction is the fraction of voxels at or above it.
+depth (the bits stated by the Leica, Zeiss or cellSens file, else OME SignificantBits) or the storage type; the saturated
+fraction is the fraction of voxels at or above it.
 Per-channel maximum-intensity projections (MIP) over z (and t for time series) were computed at full resolution. The
 background was estimated as the 1st percentile of the MIP for camera, analogue-integration and unclassified channels
 and taken as 0 for photon-counting channels; the 1st percentile of the MIP is reported for every channel. A foreground
@@ -230,7 +240,8 @@ physical pixel size; images without a calibration have no bar and are listed wit
 
 **Detection windows.** Excitation and detection settings were read from vendor metadata only. For Leica LAS X files
 (liffile, XML), each channel's detector, dye, channel type and sequential-setting index were taken from the image's own
-ChannelDescription; the detector (type, scan type, gain and acquisition mode) from the hardware setting; the
+ChannelDescription (where it names no sequence, as in most files of LAS X 3 and older, the sequence from the order of the
+active detectors); the detector (type, scan type, gain and acquisition mode) from the hardware setting; the
 detection band from the MultiBand entry with the detector's channel number (`Spectro` for internal, `Spectro_RLD` for
 non-descanned detectors); laser lines with an AOTF intensity above 0 %. LAS X stores band settings only in the master
 setting, so bands of later sequential settings are flagged `master_setting_only`. For Evident cellSens files, the

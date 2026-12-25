@@ -7,12 +7,15 @@ For every series with action == 'convert' in catalog_series.csv:
 
  1. METADATA. The OME-XML that Bio-Formats builds from the vendor file
     (with original-metadata population ON) is reduced to this one Image.
-    Every vendor key/value is kept as an OME OriginalMetadata annotation.
+    Every vendor key/value that Bio-Formats returns is kept as an OME OriginalMetadata
+    annotation.
     OME fields Bio-Formats left EMPTY are filled from vendor keys that the
     catalogue parsed (channel names, display colour, pixel size, acquisition
     date, a meaningful Image name). Non-empty fields are never overwritten,
     except a pixel size that the check of item 3 f. found to differ from the
-    vendor value when convert.on_pixel_size_mismatch is "vendor".
+    vendor value when convert.on_pixel_size_mismatch is "vendor", and the
+    dye names and excitation wavelengths of a .lif, which Bio-Formats can
+    give to the wrong channels (lmproc.lif_channels).
     Each filled or replaced field is listed in the sidecar under "enriched".
  2. PIXELS. Planes are streamed from Bio-Formats in full-width row bands,
     hashed (SHA-256 over the plane's bytes in C order; streaming over row
@@ -260,8 +263,16 @@ def single_image_metadata(src: Source, s: int):
     return service, meta
 
 
-def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict) -> dict:
-    """Fill EMPTY OME fields from vendor values; return what was filled."""
+def has_the_name_before(channel: dict, c: int, corrected) -> bool:
+    """Whether a channel of the catalogue has the name that lmproc.bf replaced or took out as that of another channel."""
+    name = channel.get("name")
+    return bool(name) and str((corrected or {}).get(f"Channel[{c}].Name(corrected)", "")).startswith(f"{name} -> ")
+
+
+def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corrected=None) -> dict:
+    """Fill EMPTY OME fields from vendor values; return what was filled. corrected: what lmproc.bf has put right in the
+    metadata of a .lif ("Channel[c].Name(corrected)": "before -> after"). A catalogue of an earlier version can still hold the
+    name before: the name and the colour of that row are then of another channel, and are not used."""
     from ome.units import UNITS
     from ome.units.quantity import Length
     from ome.xml.model.primitives import Color, Timestamp
@@ -270,6 +281,8 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict) -> d
     nC = int(meta.getChannelCount(0))
     for c in range(nC):
         info = chans[c] if c < len(chans) else {}
+        if has_the_name_before(info, c, corrected):
+            info = {}
         cur = meta.getChannelName(0, c)
         if (cur is None or str(cur).strip() in ("", "None")) and info.get("name"):
             meta.setChannelName(str(info["name"]), 0, c)
@@ -814,9 +827,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     if name_rec is not None:                 # recorded in the OME provenance CommentAnnotation
         provenance["channel_name_inheritance"] = name_rec
     service, meta = single_image_metadata(src, s)
-    filled = enrich_metadata(meta, row, chans, enrich, provenance)
+    lif_check = (getattr(src, "lif_channels", None) or {}).get(s)     # a .lif: dyes and excitation wavelengths (lmproc/bf.py)
+    filled = enrich_metadata(meta, row, chans, enrich, provenance, lif_check and lif_check["changes"])
     if getattr(src, "pixel_size_removed", ""):                       # an .ims in the unit "Pixel" (lmproc/bf.py)
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
+    if lif_check:
+        filled.update(lif_check["changes"])
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1003,6 +1019,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # source as Bio-Formats gives it), "vendor" (a vendor value that filled an empty field) or "none"
         "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,
+        # a .lif: whether its setting shows the dye and the laser line of each channel (lmproc/lif_channels.py); the
+        # values of Bio-Formats that were replaced or left out are under "enriched"
+        **({LIF_CHECK: {k: lif_check[k] for k in ("status", "reason")}} if lif_check else {}),
         "writer": {"library": f"tifffile {tifffile.__version__}", "ome_xml": "Bio-Formats OMEXMLService",
                    "compression": f"zlib/Deflate level {level} (lossless)", "bigtiff": bool(big),
                    "tiled": bool(tiled), "tile": [tile, tile] if tiled else None},
@@ -1313,6 +1332,65 @@ def second_decode_counts(statuses) -> str:
             f"not compared {statuses.count('not compared')}")
     n = statuses.count(SECOND_DECODE_NOT_RECORDED)
     return text + (f", not recorded {n}" if n else "")
+
+
+LIF_CHECK = "lif_channel_check"                  # key of the conversion record, since after 1.3.1
+
+
+def lif_not_compared(row: dict) -> bool:
+    """True for a series of a .lif that an earlier version (1.3.1 or before) converted with status "ok": it wrote the dye
+    names and the excitation wavelengths into the OME-TIFF as Bio-Formats gives them (KNOWN_ISSUES 101)."""
+    status, rec = recorded_conversion(row)
+    return status == "ok" and LIF_CHECK not in rec
+
+
+def lif_other_names_shown(row: dict) -> bool:
+    """True for a converted series of a .lif whose names, roles and colours in the PNGs, figures and tables too can be those of
+    other channels. The catalogue of 1.3.1 or before did not find its image by name (mostly a letter beyond Latin-1) and took the
+    names that Bio-Formats gave. In the catalogue of this version, row, they are those of the file, or none. When row is still of
+    that catalogue, only the record of a conversion by this version shows the names that were put right."""
+    try:
+        status, rec = recorded_conversion(row)
+        now, then = json.loads(row["channels"]), rec["channels"]
+        return (status == "ok" and any("lif-xml-mismatch" in str(c.get("rule")) for c in now)
+                and ([c.get("name") or None for c in now] != [c.get("name") or None for c in then]
+                     or any(has_the_name_before(x, c, rec.get("enriched")) for c, x in enumerate(then))))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def czi_of_other_files(row: dict) -> bool:
+    """True for a converted series of a .czi for which Bio-Formats read other files too, or another one instead, because of the names
+    (KNOWN_ISSUES 107), and which are no parts of one recording, or are not there now under these names, so that nothing can be compared.
+    `convert` takes such an image of 1.3.1 or before as done, because its source file is still the same, or is not there."""
+    if recorded_conversion(row)[0] != "ok":
+        return False
+    from .czi_names import is_czi, other_recording
+    path = os.path.normpath(str(row["path"]))
+    files = {os.path.normcase(p): (p, sha) for p, (_, sha) in recorded_sources(row).items()}
+    own = files.get(os.path.normcase(path), ("", None))[1]
+    if not os.path.exists(path):                                       # the file is not there, or has another name now: its record says it
+        return any(sha != own and ".czi" in p.lower() for p, sha in files.values())
+    now = [p if os.path.exists(p) else path if sha == own else None for p, sha in files.values()]      # an exact copy that is gone
+    return any(p is None and ".czi" in q.lower() for p, (q, _) in zip(now, files.values())) or bool(
+        other_recording(path, [p for p in now if p and is_czi(p)]))
+
+
+def lif_channel_note(rep: dict) -> str:
+    """The line for run.log when names or excitation wavelengths that Bio-Formats gave a .lif were not those of the file."""
+    now = [str(v).rsplit(" -> ", 1)[-1] for k, v in (rep.get("enriched") or {}).items()
+           if k.startswith("Channel[") and k.endswith("(corrected)")]
+    if not now or LIF_CHECK not in rep:
+        return ""
+    reason, out = rep[LIF_CHECK]["reason"], sum(v.startswith("none") for v in now)
+    if reason:
+        said = f"left out, because the setting in the file does not confirm them ({reason})"
+    elif out == len(now):
+        said = "left out, because the file states no dye or more than one laser line for the channel"
+    else:
+        said = "replaced by those that the file states for each channel" + (
+            ", or left out where it states no dye or more than one laser line" if out else "")
+    return f"channel names or excitation wavelengths of Bio-Formats were {said}; see 'enriched' in its conversion.json"
 
 
 def ims_not_compared(row: dict) -> bool:

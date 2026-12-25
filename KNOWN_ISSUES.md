@@ -155,37 +155,36 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
     line scans (public: 1,920 of 2,000 planes of one file are black), and when the time points in the file do not begin at 0
     or have gaps, as in a part that was saved out of a longer recording;
   - **an empty image**: a slide of which the file holds only the smaller copies and not the full size (public: a white image of
-    77,952 × 47,744 pixels); with 8.0.0, not 9.0.0, a scene that is much smaller than the scene before it in the file, when
-    both have smaller copies;
+    77,952 × 47,744 pixels);
+  - **a scene that is black, or moved and cut**, in a file with several scenes and smaller copies of them (pyramid): a scene of several
+    tiles that is narrower than the smallest copy of the scene before it, or than that scene when it has no copies (9.0.0 reads some
+    of the second kind rightly);
+  - **one tile in the place of the image**, and black images for the other scenes: a file without smaller copies that has as
+    many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4);
+  - **a first image that is cut, or has a black border**: the scenes have one tile each, the tiles are not all of one size, and the last scene has no smaller
+    copies; the first image gets the size of the last scene;
   - **an image at the wrong place**: a plane of a mosaic whose left column or upper row of tiles is missing is moved to
     the corner; and in a file whose scenes are numbered from 1 or more, as when some scenes were saved out of a larger file, the
     scenes can get the name and the stage position of one another;
   - **empty places in a mosaic, or an empty or scrambled plane**, where the file stores a tile or a plane in another size than it has in
     the image;
-  - **the image of another file, because of its name**. When the name of a `.czi` ends with something in brackets, as
-    `Exp (control).czi`, and `Exp.czi` is in the same folder, Bio-Formats opens `Exp.czi` instead: the output with the name
-    `Exp (control)` holds the pixels and the metadata of `Exp`. This concerns ordinary file names (public: 8 images of one
-    deposit, `<name> (high resolution).czi` beside `<name>.czi`; the output of each was the image of the other file). Also,
-    `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the parts of one
-    image. That is right for a recording that ZEN divided (public: four tiles in four files), does no harm for the second
-    download of the same file, and gives mixed pixels, or those of the other file, when they are different recordings
-    (public: 3 pairs, both outputs of each pair were mixed);
   - wrong or black channels in a file with channels of different data types;
   - an empty image for a scene that the file does not hold, when the numbers of its scenes have a gap;
   - for the **raw data of an ApoTome** (compression number 121; public), the first of the raw images of each plane and nothing
     about the others.
+- The image of another file, because its name ends with brackets, is a fault of its own (entry 107 below): since 1.4.0 `catalog` and
+  `convert` refuse such a file before any decoding.
+- How often the three faults with several scenes occur: in none of 805 public `.czi` whose lists of blocks were read. 104 of them have several
+  scenes of several tiles, all with smaller copies, and 19 have several scenes of one tile, all of one size.
 - What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
   cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
   raw data of an ApoTome cannot be decoded by czifile: `not compared` with a `WARNING`. Parts of one image in several files
-  are compared together and named in a `WARNING`, and so is a copy; different recordings (by the time and the size in their metadata, or by their
-  pixels) are not taken together, and the output must be the image of the file itself. A file that holds one scene of several can have the name and
+  are compared together and named in a `WARNING`, and so is a copy. A file that holds one scene of several can have the name and
   the stage position of the first scene: a `WARNING`, because the pixels are right.
 - A damaged `.czi` can also keep Bio-Formats busy until its memory is full, without an end (3 of 1,600 files that were changed at
   random places): `convert` and `catalog` stand still at this file. Stop the run with Ctrl+C and copy the file again.
 - What to do (advice that was not tried): open the file in ZEN, or ZEN lite, which costs nothing, and save the image again: the whole image at full size,
-  one data type, time points from the first one, ApoTome images after processing. Then convert the new file. Before `catalog`, look for `.czi`
-  files whose names end with brackets and that lie beside the file without them. Unless they are the parts of one recording, give them names without
-  brackets, or put each into a folder of its own; for output that exists already, do so and convert them again.
+  one data type, time points from the first one, ApoTome images after processing. Then convert the new file.
 
 #### 96. Zeiss `.lsm`: rare files that Bio-Formats 8.0.0 and 9.0.0 decode wrongly
 
@@ -320,6 +319,82 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
   (`intensity-metrics` with `--force`).
 
+#### 93. Zeiss `.czi`: the exposure time can be another one than the file records for the channel
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- A fault of Bio-Formats (8.0.0, and also 9.0.0), outside ImProc's control.
+- What happens: Bio-Formats takes the exposure times from the settings of the experiment, not those that the file records for each
+  channel. The settings list every track, also those that were switched off, so the times are shifted when a track before was off.
+  In one public file the channels were recorded with 40, 50 and 40 ms, and Bio-Formats gives 320, 15 and 40. The setting can
+  also differ from the time that was used. 101 of 314 public `.czi` files have both the settings and the recorded times; in 18
+  of them the numbers differ. The images are right.
+- What the user sees: wrong values, with no message, in `ExposureTime` of the OME-XML and in the column `exposure_s` of the tables of
+  `analyse`. The unit is wrong too (entry 104).
+- What to do: as in entry 104.
+
+#### 103. LmProc `convert`: the saved vendor metadata lack entries of lists, such as detector gains and laser lines
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- What happens: `<base>.original_metadata.json` and the `OriginalMetadata` annotations in the OME-TIFF hold the vendor metadata as
+  Bio-Formats returns them. In some lists, Bio-Formats (8.0.0, and also 9.0.0) gives every entry the same name, for example
+  `DetectorList #0|Detector #0|Gain` or `Aotf #2|LaserLineSetting #0|LaserLine`, and the last one replaces the others.
+- Where: in 92 of 93 public `.lif` files (detectors, laser lines, filter wheels). In 59 of them the gain of only one detector of a list is
+  left, and in 57 a detector that was on is replaced by one that was off, such as a transmitted-light detector. In 66 the
+  intensity of laser lines is lost: only the last line of each laser or AOTF is left, often one that was off. Also in the
+  public `.ims` and `.nd2` files that were looked at (names, colours, wavelengths and exposure times of the channels: only the
+  last one), and in `.czi` files for the display settings only. Not in `.lsm`, `.oib`, `.oir` and `.vsi` files.
+- What the user sees: nothing says that entries are missing. The pixels, the PNGs, the figures and the tables do not depend on
+  them.
+- What to do: keep the source files, and do not compare detector gains or laser powers by the saved metadata. For a `.lif`, the laser
+  lines that were on, with their intensity in percent, are in `<base>__spectral_windows.csv`, which `analyse` reads from the
+  file itself (up to 1.3.1 with the fault of entry 102 below), and so is the gain of the detector where the file names it beside the
+  channel, as most files of LAS X 4. Some older files (112 images of 15 of the 95 public `.lif` files) store the setting as a
+  `HardwareSettingList`, which `analyse` does not read: `spectral_missing.csv` says so. Read other settings in the program of the vendor.
+
+#### 104. Zeiss `.czi`: the exposure time is given in seconds, but the number is in milliseconds
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.3.0.
+- What happens: Bio-Formats 8.0.0 names the unit second for exposure times that the settings of the experiment hold in
+  milliseconds. They are 1000 times too long. This concerns every `.czi` of a camera whose settings hold exposure times: 104 of
+  314 public files. The images are right.
+- What the user sees: an exposure time of 100 ms as `ExposureTime="100.0" ExposureTimeUnit="s"` in the OME-XML and as 100 in
+  `exposure_s` of `<base>__spectral_windows.csv` (`analyse`), with no message. If you copied such a time into an input table of
+  `lmproc.qc`, its values per second are 1000 times too small.
+- What to do: do not use the exposure times of a `.czi` from these places. The recorded ones are in
+  `meta/<base>.original_metadata.json`, under `global`: `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in the order of
+  the channels, and without a number when the image has one channel. They are in nanoseconds, so 100 ms is 100000000. Correct the
+  input table of `lmproc.qc` where needed, and run its steps again. Where the entry is missing, read the time in ZEN. Converting
+  again changes nothing in this release. A newer Bio-Formats is planned for a later one.
+
+#### 105. Olympus `.oir`: the time between two time points is too short when an interval was set
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.1.0.
+- What happens: Bio-Formats 8.0.0 takes the time that one scan needs for the time from one time point to the next. When the
+  microscope waited between the scans, the times are too short, by any factor. In one of the two public `.oir` time series that
+  were tried, a scan took 10 s and one was made every 20 s: the times are 0, 10, 20 and 30 s, and 0, 20, 40 and 60 s are right. In the
+  other one no interval was set, and the times are right. The images are right.
+- What the user sees: wrong values, with no message, in `DeltaT` of the OME-XML, in `time_s` of `<base>__t_profile.csv` and on the
+  time axis of that figure (`analyse`). The bleaching ratios do not depend on them.
+- What to do: compare the times with the interval that was set. It is in `meta/<base>.original_metadata.json`, under `series`: find the
+  number N for which `axis axis #N` is `TIMELAPSE`; `axis step #N` is the interval in seconds, and `0.0` means that none was set.
+  Time point t (from 0) was recorded t times this interval after the first. Converting again changes nothing in this release.
+  A newer Bio-Formats is planned for a later one.
+
+#### 106. Olympus `.vsi`: the time points have no times
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier.
+
+- What happens: Bio-Formats 8.0.0 does not read the time of a plane from a `.vsi` (it does from 8.4.0), so `DeltaT` is missing in the
+  OME-XML. All six public `.vsi` files that were tried are of this kind; one of them is a time series.
+- What the user sees: `time_s` of `<base>__t_profile.csv` is empty, and the axis of that figure is "Time point index (uncalibrated)".
+- Until fixed: read the times in the acquisition software. A newer Bio-Formats is planned for a later release.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -380,11 +455,13 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 
 - **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a `.lif`, `.lsm`, `.czi` or `.nd2` that is
   shorter than its own tables say is refused, and a `.vsi` when Bio-Formats can still open it. What stays open:
-  - a file that was cut short so that Bio-Formats cannot open it is refused by `catalog`, not by `convert`: it is
-    `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason there, and a line `INCOMPLETE` in
-    `run.log`, say that the file was cut short; in 1.3.1 only `python -m lmproc.tools.check_sources` does. This is the usual
-    case for a `.vsi` with a cut `.ets` file: in the `.ets` files that were looked at, the table of the tiles is at the end,
-    so a copy that stopped early has lost it;
+  - a file that was cut short so that Bio-Formats, or for a `.lif` the package liffile, cannot open it is refused by
+    `catalog`, not by `convert`: it is `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason
+    there, and a line `INCOMPLETE` in `run.log`, say that the file was cut short; in 1.3.1 only
+    `python -m lmproc.tools.check_sources` does. This is the usual case for a `.vsi` with a cut `.ets` file: in the `.ets`
+    files that were looked at, the table of the tiles is at the end, so a copy that stopped early has lost it. It is also
+    what happens to a `.lif` in which whole blocks of pixel data are missing: liffile stops at the first of them, and the
+    message of 1.3.1 is only `KeyError('MemBlock_...')`;
   - a file of full size with an unfilled end is still converted with status `ok` and exit code 0, because a complete file
     with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When 4096 or more bytes at
     the end of a file of any format are zero, the last lines of `convert`, the column `source_check` of
@@ -418,10 +495,11 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the `.lif` and 3 of the `.lsm` are
     marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last plane or the last time point
     begins, as after a recording that was stopped; in the others nothing points to that. Five more public files are not
-    whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are whole), and two `.czi` of
-    11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the end of the file. An
-    `.nd2` that the recording program never finished is converted and marked `not closed`, and all its 141 planes are
-    right.
+    whole. The check calls four of them incomplete: two `.lif` that are cut short (5 of 47 and 18 of 71 images are
+    whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind
+    the end of the file. A run converts none of the four: `convert` refuses the two `.czi`, and the two `.lif` are
+    already `unreadable` in `catalog` (first point above). The fifth, an `.nd2` that the recording program never
+    finished, is converted and marked `not closed`, and all its 141 planes are right.
   - The check of `.vsi` was tried on complete public `.ets` files, on small files built by the tests, and on a Windows
     workstation: it called none of 1,582 real files incomplete, 1,238 of them `.vsi` (240 of these have no `.ets` file and are
     `not checked`, entry 57), and it found the two `.vsi` of which an `.ets` file was cut for the test. The check of a compressed
@@ -757,6 +835,55 @@ entry given.
   `convert/conversion.csv`; a micrograph that differs has the status `failed` with the reason, and the exit code is 1 (entry
   56). A PNG and a histogram that an earlier run made stay in place until `render` and `analyse` run again. In a folder in
   which 1.3.1 or earlier ran one of them without `convert`, run all steps once: `improc verify` does not find such a PNG.
+- **100.** LmProc `analyse`, also in 1.3.1 and earlier: a Leica `.lif`, Zeiss `.czi` or Evident/Olympus `.vsi` can hold values of
+  12 or 14 bits in 16 bits. The file states this (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth`), but Bio-Formats
+  (8.0.0, and also 9.0.0) gives 16 bits. The saturation value was therefore 65535 instead of 4095 or 16383, and
+  `<base>__intensity_stats.csv` and the figures showed no saturated voxel in an image that had some. No message said so. The pixels and all other numbers were
+  right. Such images are in 13 of 95 public `.lif` files and in 37 of 314 public `.czi` files, from cameras and from confocal
+  detectors; of 15 of these `.czi` files, 8 had saturated voxels that were not counted. Now the stated bits are used, unless
+  the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
+  For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
+  `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
+  column `saturation_rule` says so; tables that an earlier version made of a `.lif` stay as they are while the `.lif` that was converted is
+  not there or is damaged, and those of a `.vsi` while its saved metadata cannot be read; a `WARNING` counts them. `analyse` reads the bits from `<base>.original_metadata.json`: when that file is gone or
+  damaged and Bio-Formats gives no smaller number, a `WARNING` and `saturation_rule` say that they are not known, also once for a `.lif`, `.czi` or `.nd2`
+  image that 1.3.1 or earlier analysed. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
+  TIFF file of NIS-Elements with the ending `.nd2` (`uiBpcSignificant` 12, given as 16), which is now treated in the same way. For an
+  `.ims` no number is read: most state none, and one that Imaris made from a `.lif` can hold that of the `.lif`. For `.vsi` only
+  the reading was tested, on two public files without a saturated voxel.
+- **101.** LmProc `convert`, also in 1.3.1 and earlier: the dye names (`Name`) and excitation wavelengths inside the OME-TIFF of a
+  confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
+  status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
+  open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
+  colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for images that LmProc could not
+  match with their entry there: those whose name has a letter beyond Latin-1 (a Greek one, a typographic apostrophe), a tab or a line
+  break, and the second of two images of one name. For these, LmProc 1.3.1 and earlier took them from Bio-Formats too, so a PNG named `DAPI` can show another channel. Such images are in 1 of 95 public `.lif` files, and have no dyes. In one
+  `.lif` of each of 92 public records, names were wrong in 18 files and wavelengths in 38, most of them sequential scans.
+  Now both are read from the setting of each channel. A name is left out where the file does not show which channel is which,
+  and a wavelength also where more than one laser line was on (entry 70). In an older LAS AF file without sequences, only the
+  detectors inside the scan head have a dye. An archive of an earlier version is not converted again
+  by itself; a `WARNING` gives the command, and a second one names the images whose PNGs, figures and tables can show the names of other
+  channels too. For 1.3.1 and earlier: look up the dyes and laser lines in LAS X, not in the OME-TIFF.
+  The column `dye` of `channel_table.csv` is empty for such files, and stays so. Not compared with the file: other
+  values of a channel that Bio-Formats gives from the same settings, such as detector gain and offset or filter names.
+- **102.** LmProc `analyse`, also in 1.3.1 and earlier: `<base>__spectral_windows.*` of a sequential scan gave every channel the laser
+  lines of the first sequence, for example 405 nm for a red dye, without a message, when the `.lif` names no sequence beside a
+  channel. This is so in most files of LAS X 3 and older, and in a few images of LAS X 4. In 95 public `.lif` files it
+  was so for 369 images of 28 files; 8 of these images, all in one file, are of LAS X 4. Now the sequence is that of the detector of the
+  channel, and where the file does not show it (10 of the 369), no line is given and the reason is in `spectral_missing.csv` (entry 70). Such
+  images are analysed again once, when the source file is there and whole. For 1.3.1 and earlier: when the channels of a sequential scan
+  all have the same laser lines, look them up in LAS X.
+- **107.** LmProc, Zeiss `.czi`, also in 1.3.1 and earlier: **the output could be the image of another file.** Bio-Formats goes by the
+  names of the files in a folder. For `Exp (control).czi` it opens `Exp.czi` when that is there too. It reads `Exp.czi` as one image
+  with every file whose name begins with `Exp (` or `Exp(` and whose last brackets hold a number: `Exp (1).czi`, `Exp(2).czi`,
+  `Exp (3) 63x.czi`, also `Exp (1).czi.part`. That is right only for a recording that ZEN divided into several files. The output was
+  `ok` with the pixels of the other file, or of both. Or `catalog` called the file with brackets a `duplicate` with identical pixels
+  and did not convert it; it is no copy, so do not delete it for that reason. Now such files are refused: `catalog` gives them the
+  class `unreadable` with the reason, and the exit code is 1 (entry 71). Parts of one recording are read as before. An exact copy is
+  refused, with the files beside it, where Bio-Formats can put the tiles together wrongly or read the copy in the place of a part.
+  A `WARNING` of `convert` names the images that an earlier version made in this way; they are converted again only with
+  `--force`, and some have to be moved away: entry 71 gives the steps. Not found: beside an exact copy, the times of the planes can
+  change places in a time series whose file states no time for each plane.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
@@ -885,10 +1012,19 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`, and for the version after
   it Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`, by `czifile`, `tifffile` and `oiffile`, and for `.oir` by ImProc's own code); for every
-  other format the pixels rest on Bio-Formats alone.
-- Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
-  control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
-  series, but it cannot decode the file correctly in its place.
+  other format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
+  typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
+  `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
+  colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
+  `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
+  `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
+- Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
+  can find such a fault (by the second decoder, the schema check or a read error) and refuse the
+  series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
+  them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
+- Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
+  detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
+  by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.
 - Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`, for the version after it `.oir`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
