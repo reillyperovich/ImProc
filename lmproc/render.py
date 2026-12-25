@@ -249,7 +249,7 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
                 d, pm = _projection(rows[ref])
             except (OSError, ValueError, KeyError) as e:
                 d, pm = None, None
-                why = f"the projection of the reference {ref} cannot be read ({type(e).__name__})"
+                why = f"the projection of the reference {ref} cannot be used ({e})"
         if why is None and ref:
             if any(c.get("role") == "RGB" for c in pm["channels"]):
                 why = f"the reference {ref} is a colour-camera image (native values, no display range)"

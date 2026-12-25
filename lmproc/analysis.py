@@ -591,6 +591,7 @@ def input_identity(row: dict) -> dict:
 # what analysis_status, and so lmproc.combine and lmproc.tools.qa_full_run, say of figures that were made from an earlier
 # conversion; of a record with "ok" of which a figure or table is gone; and of a record that is no JSON
 STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
+STATUS_OF_A_CHANGED_FILE = "ANALYSIS_OF_A_CHANGED_FILE"
 STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
 STATUS_UNREADABLE = "UNREADABLE"
 
@@ -677,8 +678,8 @@ def missing_files(row: dict, acfg: dict, record: dict) -> list:
 def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
-    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion) or STATUS_FILES_MISSING (missing_files; `detail` names
-    them). A record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
+    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file) or
+    STATUS_FILES_MISSING (missing_files; `detail` names them). A record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
     try:
@@ -686,6 +687,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
         status = rec.get("status")
         if status == "ok" and of_another_conversion(row, rec):
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
+        if status == "ok" and can_show_a_changed_file(row, rec):
+            return STATUS_OF_A_CHANGED_FILE, rec, ""
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
@@ -694,9 +697,7 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
 
 def why_again(row: dict, acfg: dict) -> str:
     """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
-    status, j, detail = analysis_status(row, acfg)
-    if status == "ok" and can_show_a_changed_file(row, j.get("inputs") or {}):
-        return "its figures can be those of a changed OME-TIFF that convert has made again since (version 1.3.1 or earlier)"
+    status, _, detail = analysis_status(row, acfg)
     if status is None:
         try:
             left = product_files(row, acfg)
@@ -705,18 +706,25 @@ def why_again(row: dict, acfg: dict) -> str:
         return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
+            STATUS_OF_A_CHANGED_FILE: "its figures can be those of a changed OME-TIFF that convert has made again since "
+                                      "(version 1.3.1 or earlier)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
 
 
-def can_show_a_changed_file(row: dict, inputs: dict) -> bool:
+def was_compared(record: dict) -> bool:
+    """Whether `analyse` compared the OME-TIFF with its conversion record before it made these figures (since 1.3.1).
+    record: <base>__analysis.json."""
+    return bool((record.get("inputs") or {}).get("ome_tiff_compared"))
+
+
+def can_show_a_changed_file(row: dict, record: dict) -> bool:
     """Whether figures that are "ok" can be those of an OME-TIFF that was changed after `convert` and that `convert` has made
     again since: 1.3.1 and earlier did not compare the file before they analysed it, and kept its figures when the right
-    file was there again (KNOWN_ISSUES 86). inputs: those of the analysis record."""
-    from .convert import changed_output_replaced, recorded_conversion
-    return (not inputs.get("ome_tiff_compared") and bool(recorded_conversion(row)[1].get("output_sha256"))
-            and changed_output_replaced(row))
+    file was there again (KNOWN_ISSUES 86). record: <base>__analysis.json."""
+    from .convert import changed_output_replaced, recorded_conversion, recorded_sha256
+    return not was_compared(record) and bool(recorded_sha256(recorded_conversion(row)[1])) and changed_output_replaced(row)
 
 
 def already_analysed(row: dict, acfg: dict) -> bool:
@@ -727,7 +735,7 @@ def already_analysed(row: dict, acfg: dict) -> bool:
         if status != "ok":
             return False
         was, now = j.get("inputs", {}), input_identity(row)
-        return not can_show_a_changed_file(row, was) and all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
+        return all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
     except Exception:
         return False
 

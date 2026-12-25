@@ -58,7 +58,7 @@ def read_converted(cfg, row: dict) -> np.ndarray:
     want, got = row.get("out_sha256"), file_sha256(path)
     if want and got != want:
         raise ValueError(f"the OME-TIFF is not the file that convert verified (SHA-256 {got}, conversion.csv has {want}): "
-                         "run convert again")
+                         "run convert, render and analyse again")
     return read_frame(path)
 
 

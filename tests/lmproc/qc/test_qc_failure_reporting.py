@@ -355,7 +355,9 @@ class TestThumbnailsOfAnotherImage(Base):
         self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-01": "ok"}))
         self.assertEqual(self.thumbnails()[2], kept)
         os.rename(tif, tif + ".away")                                        # the image is not there: nothing says it is another
-        self.assertEqual(self.thumbnails()[2], kept)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log), (0, kept), out)
+        self.assertIn("1 thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there", out)
 
     def test_an_image_that_is_not_the_verified_one_is_an_error(self):
         for step in (("intensity-metrics", "--qc", self.qc, "--workers", "2"), ("intensity-flags", "--qc", self.qc, "--config", self.cfg),
@@ -378,6 +380,31 @@ class TestThumbnailsOfAnotherImage(Base):
             json.dump(rec, fh)
         rc, out, log = self.thumbnails()
         self.assertEqual((rc, log["IT-04"], log["IT-01"]), (0, "ok", "cached"), out)
+        self.assertNotIn("could not be compared", out)
+
+        thumb, right = os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz"), rec["output_sha256"]
+        # the thumbnail is made of the OME-TIFF alone: a projection that was changed is no reason to refuse it
+        with open(os.path.join(meta, "img_IT-04.proj.npz"), "wb") as fh:
+            fh.write(b"another file")
+        os.unlink(thumb)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, projection=dict(sha256="0" * 64)), fh)
+        self.assertEqual(self.thumbnails()[2]["IT-04"], "ok")
+        # an earlier thumbnail that cannot be made again stays, and the message says so
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256="0" * 64, plane_sha256=["2" * 64]), fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, os.path.exists(thumb)), (1, True), out)
+        self.assertIn("An earlier thumbnail stays, and avg-build and avg-summary use it", log["IT-04"])
+        # a record without a SHA-256 shows nothing: said, and the thumbnail is made again once there is one
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump({k: v for k, v in rec.items() if k != "output_sha256"}, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log["IT-04"]), (0, "ok"), out)
+        self.assertIn("1 OME-TIFF(s) could not be compared with what convert verified", out)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256=right), fh)
+        self.assertEqual([self.thumbnails()[2]["IT-04"] for _ in range(2)], ["ok", "cached"])
 
 
 # ------------------------------------------------------------------------------------------------------------------

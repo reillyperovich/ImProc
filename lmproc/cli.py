@@ -815,7 +815,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         failed["convert"] = n_fail
 
     if "render" in steps:
-        from .convert import recorded_conversion
+        from .convert import projection_unproven, recorded_conversion
         from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, plan_display_groups,
                              render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
@@ -845,7 +845,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     alls += s_
                     n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
                     n_gskip += sum(1 for x in s_ if x.get("variant") == GROUP_SKIP_VARIANT)
-                    n_blind += bool(made) and not (recorded_conversion(r)[1].get("projection") or {}).get("sha256")
+                    n_blind += bool(made) and projection_unproven(r, recorded_conversion(r)[1])
                 except FileNotFoundError as e:
                     from .render import conversion_status
                     cst = conversion_status(r)
@@ -999,7 +999,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     1.3.1 or before does not hold them, and they come from the tables. Returns the number of series that failed: an
     exception, or a status other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
-    from .convert import STATUS_RECORD_UNREADABLE, output_changed, recorded_conversion
+    from .convert import STATUS_RECORD_UNREADABLE, output_changed, projection_unproven, recorded_conversion, recorded_sha256
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     acfg = an.settings(cfg, repo)
     rep = os.path.join(wd, "reports")
@@ -1018,7 +1018,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         if len(o) == 1:
             indexed.setdefault(next(iter(o)), []).append(x)
     in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
-    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = 0
+    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1047,7 +1047,13 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                         "_superseded/ (is it open in another program?); do not use it")
                 an.note_absent_products(r, acfg, combined=True, aside=aside)
             continue
-        if not a.force and an.already_analysed(r, acfg):
+        # KNOWN_ISSUES 86, 87: no figure and no table of a file that was not verified. Figures that are there already were
+        # made after this comparison, or by 1.3.1 or earlier, which made none: then the file is compared now
+        finished = not a.force and an.already_analysed(r, acfg)
+        unproven = finished and not an.was_compared(an.analysis_record(r, acfg))
+        changed = output_changed(r, conv) if unproven or not finished else ""
+        if finished and not changed:
+            n_blind += unproven and not recorded_sha256(conv)
             rec, folder = an.analysis_record(r, acfg), an.analysis_dir(r, acfg)
             rows_ = an.recorded_rows(rec, folder)
             of_131 = rows_ is None                # a record of 1.3.1 or before
@@ -1068,20 +1074,23 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 continue
             log(f"analyse {r['out_folder']}/{base}: the tables in reports/ do not hold its rows (a run was stopped, a table was "
                 "set aside, or two folders hold the name): analysed again")
-        elif not a.force:
+        elif not (finished or a.force):
             why = an.why_again(r, acfg)
             if why:
                 log(f"analyse {r['out_folder']}/{base}: {why[:800]}: analysed again")
-        why = output_changed(r, conv)             # KNOWN_ISSUES 86, 87: no figure and no table of a file that was not verified
+        why = changed or (output_changed(r, conv) if finished else "")      # finished: its rows are not in the tables
         if why:
             n_fail += 1
             why = f"{why}: not analysed, run convert"
-            log(f"analyse ERROR {r['out_folder']}/{base}: {why}. Figures and tables that it has stay as they are")
+            log(f"analyse ERROR {r['out_folder']}/{base}: {why}. " + (
+                "Its figures and tables were made by a version that did not compare the file (1.3.1 or earlier) and can be those of "
+                "the changed one" if unproven else "Figures and tables that it has stay as they are"))
             skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
             noted.add(key)                        # the figures of an earlier analysis stay, with their rows
             continue
-        compared = bool(conv.get("output_sha256"))
+        compared = bool(recorded_sha256(conv))
         n_blind += not compared
+        n_blind_proj += projection_unproven(r, conv)
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
             if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
@@ -1137,6 +1146,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_blind:
         log(f"analyse: {n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no "
             "SHA-256 (written by 1.2.0 or earlier). `improc verify` compares them with the run manifests")
+    if n_blind_proj:
+        log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
+            "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail

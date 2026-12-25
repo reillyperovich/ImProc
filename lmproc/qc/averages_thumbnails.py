@@ -55,10 +55,13 @@ def area_mean(a, p=P):
 def made_from(tif, channels, um):
     """What a thumbnail is made from, as text: an image with other planes, another channel table or another pixel size gives
     another text (KNOWN_ISSUES 88). The planes are those of the conversion record, so that the image is not read for a
-    thumbnail that is kept, and two runs give the same text; without a record, the file itself. None when the OME-TIFF is
-    not there: then nothing shows that a thumbnail is old."""
+    thumbnail that is kept, and two runs give the same text; without a record, or with one that has no SHA-256 to compare
+    the image with (refuse_changed), the file itself. None when the OME-TIFF is not there: then nothing shows that a
+    thumbnail is old."""
     if not (isinstance(tif, str) and os.path.exists(tif)): return None
-    planes = conversion(tif)[1].get("plane_sha256")
+    from lmproc.convert import recorded_sha256
+    record = conversion(tif)[1]
+    planes = record.get("plane_sha256") if recorded_sha256(record) else None
     sha = hashlib.sha256("".join(planes).encode()).hexdigest() if planes else file_sha256(tif)
     return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um)))
 
@@ -70,11 +73,13 @@ def conversion(tif):
     return row, record if status == "ok" else {}
 
 def refuse_changed(tif):
-    """ValueError for an OME-TIFF that is not the file of its conversion record."""
-    from lmproc.convert import output_changed
+    """ValueError for an OME-TIFF that is not the file of its conversion record. Returns whether it could be compared: a
+    record of 1.2.0 or earlier holds no SHA-256."""
+    from lmproc.convert import output_changed, recorded_sha256
     row, record = conversion(tif)
-    why = output_changed(row, record) if record else ""
+    why = output_changed(row, record, projection=False) if record else ""
     if why: raise ValueError(why + ": run convert")
+    return not record or bool(recorded_sha256(record))
 
 def thumbnail_source(path):
     """The text made_from of an existing thumbnail; None for one of 1.3.1 or earlier, or one that cannot be read."""
@@ -93,14 +98,14 @@ def run(QC):
     px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz.astype(str).str.split(";").str[0]
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()
-    log = []
+    log = []; n_gone = n_blind = 0
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
         try:
             source = made_from(ca.tif_path.get(it), chs[it], px.get(it))
             if os.path.exists(dst) and (source is None or source == thumbnail_source(dst)):
-                rec["status"] = "cached"; log.append(rec); note_kept(dst); continue
-            refuse_changed(ca.loc[it, "tif_path"])
+                rec["status"] = "cached"; log.append(rec); note_kept(dst); n_gone += source is None; continue
+            n_blind += not refuse_changed(ca.loc[it, "tif_path"])
             a = cyx_mip(ca.loc[it, "tif_path"]); ks = [int(float(c)) for c, _ in chs[it]]; cl = [k for _, k in chs[it]]
             small = []; f = 1
             for c in ks:
@@ -110,10 +115,16 @@ def run(QC):
             savez(dst, compressed=True, finished=[], chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]), made_from=np.array(source or ""))
         except Exception as e:
             rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:300]
+            if os.path.exists(dst): rec["status"] += ". An earlier thumbnail stays, and avg-build and avg-summary use it"
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)
         pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     print(len(items), "items;", pd.Series([x["status"][:20] for x in log]).value_counts().to_dict())
+    if n_gone:
+        print(f"{n_gone} thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there")
+    if n_blind:
+        print(f"{n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no SHA-256 "
+              "(written by 1.2.0 or earlier)")
     return log
 
 def main(argv=None) -> int:

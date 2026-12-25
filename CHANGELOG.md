@@ -45,10 +45,12 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - **LmProc and SEmProc: no figure, no table and no PNG is made of a file that was changed after `convert` verified it** (known
   issues 86, 87 and 89; UPGRADING, entry 56). `convert` compared an OME-TIFF with its record on every run, but `analyse`, run by
   itself, read what was there: figures and tables of a changed image had the status `ok`, and they stayed when `convert`
-  had made the right file again. Now `analyse` compares the size and the SHA-256 first, and the image is an error of the run. Figures that
-  1.3.1 or earlier can have made of a changed file are made again once. The projection file from which `render` draws has
-  its SHA-256 in the conversion record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF
-  with `out_sha256` of `conversion.csv`.
+  had made the right file again. Now `analyse` compares the size and the SHA-256 first, also before it keeps figures of 1.3.1
+  or earlier, and the image is an error of the run. When `convert` found a changed file and made it again, the figures that
+  1.3.1 or earlier made of the image are made again once; until then they have the status `ANALYSIS_OF_A_CHANGED_FILE` in
+  `qa_full_run` and for the combined PDF. The projection file from which `render` draws has its SHA-256 in the conversion
+  record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF with
+  `out_sha256` of `conversion.csv`.
 - **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
   issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
   the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.

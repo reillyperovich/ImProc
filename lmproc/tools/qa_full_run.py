@@ -45,6 +45,8 @@ Writes
                                  RECORD_OF_ANOTHER_SOURCE = the record under the name is that of another source
                                  file or series; UNREADABLE), analysis status (NOT_ANALYSED; UNREADABLE;
                                  ANALYSIS_OF_ANOTHER_CONVERSION = the figures show an earlier image;
+                                 ANALYSIS_OF_A_CHANGED_FILE = 1.3.1 or earlier can have made them of an OME-TIFF that
+                                 was changed, and convert has made it again since;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
                                  reason for anything not 'ok', with the names of those files.

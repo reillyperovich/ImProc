@@ -640,18 +640,26 @@ def recorded_conversion(row: dict) -> tuple:
         return STATUS_RECORD_UNREADABLE, {}
 
 
-def output_changed(row: dict, record: dict) -> str:
+def recorded_sha256(record: dict) -> str:
+    """The SHA-256 of the OME-TIFF that a conversion record holds, "" when it holds none (1.2.0 or earlier) or no whole one."""
+    sha = record.get("output_sha256")
+    return sha.lower() if isinstance(sha, str) and len(sha) == 64 else ""
+
+
+def output_changed(row: dict, record: dict, projection: bool = True) -> str:
     """Why the OME-TIFF of a series, or its projection, is not the file that `convert` verified, or "" when they are: the
     size and the SHA-256 of the record (KNOWN_ISSUES 86, 87). A record of 1.2.0 or earlier without a SHA-256 can show the
-    size only; a projection that is not there shows nothing."""
+    size only; a projection that is not there shows nothing. projection=False: for a step that reads the OME-TIFF only."""
     what = "the OME-TIFF is not the file that convert verified"
     try:
-        size, want = os.path.getsize(lp(row["out_tif"])), record.get("output_sha256")
+        size, want = os.path.getsize(lp(row["out_tif"])), recorded_sha256(record)
         if record.get("output_bytes") not in (None, size):
             return f"{what} ({size} bytes, the record has {record['output_bytes']})"
-        got = file_sha256_now(row["out_tif"]) if isinstance(want, str) and len(want) == 64 else None
-        if got and got != want.lower():
+        got = file_sha256_now(row["out_tif"]) if want else ""
+        if got != want:
             return f"{what} (SHA-256 {got}, the record has {want})"
+        if not projection:
+            return ""
         proj = series_records(os.path.dirname(record_path(row)), row["out_base"])[2]
         why = projection_changed(record, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         return f"{RESUME_PROJECTION} ({why})" if why else ""
@@ -660,24 +668,37 @@ def output_changed(row: dict, record: dict) -> str:
 
 
 def changed_output_replaced(row: dict) -> bool:
-    """Whether `convert` found once that the OME-TIFF of this series was not the file that was verified, and made it again:
-    the record that it wrote then (write_not_accepted_record; 1.3.1 too) lies in meta/_superseded/."""
+    """Whether `convert` found once that the OME-TIFF of this series was not the file that was verified, or had no SHA-256 to
+    compare it with (RESUME_NO_HASH), and made it again: the record that it wrote then (write_not_accepted_record; 1.3.1
+    too) lies in meta/_superseded/. A file that was made again with --force or put back from a copy leaves no such record."""
     name, folder = row["out_base"] + ".conversion.json", os.path.join(os.path.dirname(record_path(row)), "_superseded")
     for f in os.listdir(lp(folder)) if os.path.isdir(lp(folder)) else []:
         if f.partition("__")[2] == name:
             try:
                 with open(lp(os.path.join(folder, f)), encoding="utf8") as fh:
-                    if str(json.load(fh).get("reason")).startswith(RESUME_CHANGED):
+                    if str(json.load(fh).get("reason")).startswith((RESUME_CHANGED, RESUME_NO_HASH)):
                         return True
             except (OSError, ValueError, AttributeError):
                 continue
     return False
 
 
+def projection_sha256(record: dict) -> str:
+    """The SHA-256 of the projection that a conversion record holds, "" when it holds none (1.3.1 or earlier)."""
+    made = record.get("projection")
+    return str((made.get("sha256") if isinstance(made, dict) else "") or "").lower()
+
+
+def projection_unproven(row: dict, record: dict) -> bool:
+    """Whether the projection of a series is there and its conversion record holds no SHA-256 to compare it with."""
+    return not projection_sha256(record) and os.path.exists(
+        lp(series_records(os.path.dirname(record_path(row)), row["out_base"])[2]))
+
+
 def projection_changed(record: dict, sha256: str) -> str:
     """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
     (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
-    want = (record.get("projection") or {}).get("sha256")
+    want = projection_sha256(record)
     return f"SHA-256 {sha256}, the record has {want}" if want and want != sha256 else ""
 
 

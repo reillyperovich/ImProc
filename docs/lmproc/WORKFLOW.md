@@ -701,14 +701,14 @@ quantification: outside a display group, brightness is not comparable between im
 ### 3.4 `analyse` (`lmproc/analysis.py`, `spectral.py`, `flim.py`, `combine.py`)
 
 Reads the verified OME-TIFF, its `conversion.json` and `proj.npz`, the catalogue row and the vendor metadata. An OME-TIFF or
-a `proj.npz` that is not the file of the conversion record (size, SHA-256) is an error of the series and is not analysed (after 1.3.1).
-Writes
-per series, into `<folder>/analysis/` (or under `analysis.output_root`): intensity figures and statistics, z- and
+a `proj.npz` that is not the file of the conversion record (size, SHA-256) is an error of the series and is not analysed (after
+1.3.1). For figures that this version made it is not compared again. Writes per series, into `<folder>/analysis/` (or under `analysis.output_root`): intensity figures and statistics, z- and
 t-profiles, RGB histograms, detection windows and the coarse emission profile, and, for Leica acquisitions with a raw
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
-`ANALYSIS_OF_ANOTHER_CONVERSION`), of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+`ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed and that `convert` has made again since
+(`ANALYSIS_OF_A_CHANGED_FILE`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all after 1.3.1). When the conversion or the analysis of the series failed, the combined PDF of an
 earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
@@ -752,7 +752,8 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   these counts. Exit code 0 when every series in the scope is
   converted and analysed with status `ok`; 1 when at least one is not (listed in `qa_series_status.csv`; not ok are also a
   record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
-  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
+  figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that 1.3.1 or earlier can have made of a changed
+  OME-TIFF, `ANALYSIS_OF_A_CHANGED_FILE`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
   have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
