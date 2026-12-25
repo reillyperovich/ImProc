@@ -415,7 +415,8 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             bases_cache[adir] = [*item_bases(adir), *an.bases_beside(r)]
         ast, aj, gone = an.analysis_status(r, acfg)
         cst = _conversion_status(r)
-        again = ast in (an.STATUS_OF_ANOTHER_CONVERSION, an.STATUS_OF_A_CHANGED_FILE, an.STATUS_FILES_MISSING)  # recorded: "ok"
+        again = ast in (an.STATUS_OF_ANOTHER_CONVERSION, an.STATUS_OF_A_CHANGED_FILE, an.STATUS_OF_AN_EARLIER_READING,
+                        an.STATUS_FILES_MISSING)  # recorded: "ok"
         why = [f"{k} status {v}" for k, v in (("conversion", cst), ("analysis", None if again else ast))
                if v is not None and v != "ok"]
         if not why and again:

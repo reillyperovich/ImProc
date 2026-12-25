@@ -725,8 +725,12 @@ def _open_lif(path: str):
 
 def lif_tiles(image) -> int:
     """Number of Bio-Formats series that one liffile image gives: the size of its tile dimension 'M' (a tile
-    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure)."""
-    dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure). Also 1 for an image whose sizes liffile refuses: then
+    the other images of the file are still found."""
+    try:
+        dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    except ValueError:
+        return 1
     if "M" in dims and len(shape) == len(dims):
         return max(1, int(shape[dims.index("M")]))
     return 1
@@ -747,7 +751,7 @@ def lif_series_occurrence(src, series: int) -> tuple:
 
 
 def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0,
-                         n_series: int | None = None) -> tuple:
+                         n_series: int | None = None, spelling=None) -> tuple:
     """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
 
     By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else by the
@@ -759,13 +763,16 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     the tiles (up to 1.2.0 every image took one occurrence, so the second tile was paired with the later
     image: KNOWN_ISSUES 32). `n_series`: the number of series of the file with that name
     (lif_series_occurrence); when given and the tile counts do not add up to it, every image takes one
-    occurrence. (None, "none", reason) when neither finds an image."""
+    occurrence. `spelling`: a function that gives the path of an image as `info` spells it (naming.as_bioformats_spells).
+    (None, "none", reason) when neither finds an image."""
     from . import naming as nm
     if isinstance(uid, str) and uid.strip():
         by_uid = [im for im in images if str(getattr(im, "uuid", "") or "") == uid]
         if len(by_uid) == 1:
             return by_uid[0], "uuid", ""
     paths = [getattr(im, "path", None) for im in images]
+    if spelling is not None:
+        paths = [spelling(p) for p in paths]
     hit = nm.resolve_image(paths, info.get("name"), occurrence, [lif_tiles(im) for im in images], n_series)
     if hit is not None:
         return images[hit[0]], "name+occurrence", ""

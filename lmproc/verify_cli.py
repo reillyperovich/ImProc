@@ -39,8 +39,11 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    One exception: Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65). Where it differs
-    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes).
+    Two exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
+    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
+    the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
+    file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
+    are not compared, and a line says so.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -204,8 +207,9 @@ def _fmt(v):
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
 
 
-def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict) -> list:
-    """One row per check of a read-back record."""
+def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict,
+             no_name: str = "the source has no name for them") -> list:
+    """One row per check of a read-back record. no_name: why a channel has no name to compare."""
     c, rows = rec.get("checks", {}), []
 
     def row(fact, src_v, file_v, outcome):
@@ -240,7 +244,7 @@ def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict) -> 
     if "channel_names" in c:
         gaps = c.get("channel_names_not_compared") or []
         row("channel names", names, c["channel_names"], pf(c.get("channel_names_same")) +
-            ("" if not gaps else f"; channels {gaps} not compared: the source has no name for them"))
+            ("" if not gaps else f"; channels {gaps} not compared: {no_name}"))
     for ax, x in (c.get("physical_size_um") or {}).items():
         row(f"pixel size {ax.upper()} (um)", x.get("expected_um"), x.get("read_back_um"),
             pf(x.get("same")) if x.get("expected_um") is not None else
@@ -370,7 +374,14 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+        lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
     names = list(info["ome_channel_names"])
+    no_name = "the source has no name for them"
+    if lif.get("reason"):
+        no_name = f"the setting in the source does not confirm the names that Bio-Formats gives ({lif['reason']})"
+    elif any(lif.get("dyes") or []) and not any(names):
+        no_name = "Bio-Formats gives no name for them; the setting in the source states " + ", ".join(
+            f"{c}: {dye or 'no dye'}" for c, dye in enumerate(lif["dyes"]))
     t_src = time.time() - t0
     broken = []                                            # readers that cannot decode the pixel data of the file
     try:
@@ -411,7 +422,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + size_rows + _rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
+            + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
+            + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
@@ -546,6 +558,9 @@ def main(argv=None) -> int:
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:
             print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+        gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
+        for text in sorted(gaps):
+            print(f"  channel names: {text}")
     if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
         # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
         print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",

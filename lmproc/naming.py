@@ -343,6 +343,16 @@ def name_key(name) -> str:
     return "/".join(part.strip() for part in str("" if name is None else name).split("/"))
 
 
+def as_bioformats_spells(name) -> str:
+    """A LAS X image path as Bio-Formats (8.0.0 and 9.0.0) gives it as a series name. It reads the two bytes of each character
+    of the header as two characters and drops the zeros, so a name with a character above U+00FF is another text there
+    ("\u03b2 1" gives "\u00b2  1"). A tab or a line break in a name (in the header "&#9;", "&#10;") is not a space there: such a
+    name is spelled as no series name is, so that its image is never taken for another one."""
+    text = re.sub(r"[\t\n\r]", "&#;", str("" if name is None else name))
+    text = text.encode("utf-16-le", "surrogatepass").decode("latin-1").replace("\0", "")
+    return "".join(" " if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
+
+
 def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | None = None):
     """(index into `paths`, tile number) of the image to which the `occurrence`-th Bio-Formats series named
     `name` belongs, or None when that image does not exist.
