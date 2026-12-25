@@ -388,6 +388,35 @@ class TestSecondDecoderThatCannotRead(SourceCase):
         self.assertEqual((failed, self.lines(logs, "WARNING ")[0]), (3, f"WARNING {FOLDER}/a_01: a block of pixels is missing"), logs)
         self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), "1 of 2 differ; a block of pixels is missing")
 
+    def test_the_reason_why_a_series_was_not_compared_is_a_note(self):
+        """For the formats of Zeiss and Olympus. A package that is missing is said once, at the end."""
+        for reason, n in (("a picture of the label", 3), ("czifile is not installed", 0), ("switched off by the configuration", 0)):
+            got = {"status": "not compared", "passed": None, "reason": reason}
+            with mock.patch.object(cv, "second_decoder_check", return_value=got):
+                failed, logs, _ = self.run_convert(name=f"note{n}{len(reason)}")
+            said = self.lines(logs, "note: ")
+            self.assertEqual((failed, len(said)), (0, n), logs)
+            self.assertTrue(not n or said[0] == f"note: {FOLDER}/a_01: not compared by the second decoder: {reason}", said)
+
+    def test_a_package_that_cannot_be_loaded_does_not_end_the_run(self):
+        import sys
+        from lmproc import cli
+
+        class Broken:
+            def find_spec(self, name, path=None, target=None):
+                if name == "oiffile":
+                    raise ValueError("numpy.dtype size changed")
+        kept, finder = sys.modules.pop("oiffile", None), Broken()
+        sys.meta_path.insert(0, finder)
+        try:
+            with mock.patch.object(cli, "git_tree_sha", return_value="a"), \
+                    mock.patch.object(cli, "git_commit_state", return_value=dict(git_commit=None, git_check="", log="")):
+                self.assertEqual(cli.collect_versions(self.tmp)["oiffile"], "cannot be loaded (ValueError)")
+        finally:
+            sys.meta_path.remove(finder)
+            if kept:
+                sys.modules["oiffile"] = kept
+
     def test_a_package_that_is_missing_is_said_at_the_end(self):
         """Also on later runs, whose series are already done; and an output of an earlier version is told apart."""
         old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}

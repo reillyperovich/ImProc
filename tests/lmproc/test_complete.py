@@ -218,6 +218,11 @@ class TestCompleteFiles(unittest.TestCase):
             ends += r["outcome"] == "not closed"
         self.assertLess(ends, 30)                                # only where a block ends
         self.assertEqual(look(data + b"\1" * 50, ".oir")["outcome"], "not checked")
+        with self.assertRaises(co.NotClosed) as zeros:           # a place that was never filled is no row of blocks of 8 bytes
+            co.check_oir(io.BytesIO(data + bytes(8000)), len(data) + 8000)
+        with self.assertRaises(co.NotClosed) as none:
+            co.check_oir(io.BytesIO(data), len(data))
+        self.assertEqual(str(zeros.exception), str(none.exception))
 
     def test_black_pixels_at_the_end_are_a_warning_and_no_refusal(self):
         n = co.ZERO_RUN + 5                                                  # and the last byte of the block's name

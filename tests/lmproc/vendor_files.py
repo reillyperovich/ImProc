@@ -38,11 +38,11 @@ def oir_blocks(planes: list, rows: int) -> list:
     return out
 
 
-def write_oir(path, blocks, shape, channels=(0,), axes=(), dtype="uint16", name="recording", part=False, in_frame=None, closed=True):
+def write_oir(path, blocks, shape, channels=(0,), axes=(), dtype="uint16", name="recording", part=False, in_frame=None, closed=True, texts=0):
     """blocks: see oir_blocks; shape: (rows, columns); channels: their numbers, in the order of the file; axes: the
     settings [("ZSTACK" | "TIMELAPSE" | "LAMBDA", number of planes)]. part: a further file without settings. in_frame: the
     channels that the settings of the frame name, those of `channels` when None. closed: False for a recording that broke off, without an
-    index, whose head was not completed."""
+    index, whose head was not completed. texts: the settings of the frame stand again before every `texts` blocks, as in real files."""
     depth = np.dtype(dtype).itemsize
     frame = (XML + '<lsmframe:frameProperties xmlns:lsmframe="a" xmlns:commonframe="b" xmlns:base="c"><commonframe:general>'
              f'<base:name>{name}</base:name></commonframe:general><commonframe:imageDefinition><base:width>{shape[1]}</base:width>'
@@ -67,7 +67,8 @@ def write_oir(path, blocks, shape, channels=(0,), axes=(), dtype="uint16", name=
         body = struct.pack("<9I", 1, 2, 1, 4, 3400, 1, 1, 1, 1) + struct.pack("<I", len(xml)) + xml
         return struct.pack("<II", len(body), kind) + body
     parts = [] if part else [text(frame, 1)]
-    for uid, offset, data in blocks:
+    for k, (uid, offset, data) in enumerate(blocks):
+        parts += [text(frame, 1)] if texts and k and k % texts == 0 else []
         uid = uid.encode("ascii")
         parts += [struct.pack("<IIIII", len(uid) + 12, 3, offset, len(data), len(uid)) + uid,
                   struct.pack("<II", len(data), 4) + data]
@@ -171,7 +172,7 @@ def write_lsm(path, planes, z=1, t=1, m=1, p=1, scan=0, bits=None, compress=None
 
     def directory(small, h, w, depth, samples, strips, lengths, layout, comp):
         e = [entry(254, 4, [int(small)]), entry(256, 4, [w]), entry(257, 4, [h]), entry(258, 3, depth), entry(259, 3, [comp]),
-             entry(262, 3, [photometric or (2 if samples > 1 else 1)]), entry(273, 4, strips), entry(277, 3, [samples]), entry(279, 4, lengths),
+             entry(262, 3, [(2 if samples > 1 else 1) if photometric is None else photometric]), entry(273, 4, strips), entry(277, 3, [samples]), entry(279, 4, lengths),
              entry(284, 3, [layout])] + ([entry(339, 3, [sample_format] * samples)] if sample_format and not small else [])
         if not heads:
             e.append((34412, 1, 464, struct.pack("<I", put(bytes(info)))))

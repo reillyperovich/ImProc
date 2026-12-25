@@ -144,6 +144,75 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   converted with status `ok` and a part of the image missing, or with added pixels (tried on files built for the test; not
   seen in a real file). For the next version the sizes are compared too, and such a series fails its verification.
 
+#### 95. Zeiss `.czi`: files that Bio-Formats 8.0.0 decodes wrongly, or not at all
+
+Found on 2026-12-25 with the second decoder of `.czi` (for the version after 1.4.0; UPGRADING, entry 63), in public files where
+"public" is written, else in small files made for the test. In every version up to 1.4.0 such a series is `ok`, because every
+check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same, unless it is said below.
+
+- What Bio-Formats gives:
+  - **planes that are black although the file holds them**: when one block holds several Z planes or time points, as in some
+    line scans (public: 1,920 of 2,000 planes of one file are black), and when the time points in the file do not begin at 0
+    or have gaps, as in a part that was saved out of a longer recording;
+  - **an empty image**: a slide of which the file holds only the smaller copies and not the full size (public: a white image of
+    77,952 × 47,744 pixels); with 8.0.0, not 9.0.0, a scene that is much smaller than the scene before it in the file, when
+    both have smaller copies;
+  - **an image at the wrong place**: a plane of a mosaic whose left column or upper row of tiles is missing is moved to
+    the corner; and in a file whose scenes are numbered from 1 or more, as when some scenes were saved out of a larger file, the
+    scenes can get the name and the stage position of one another;
+  - **empty places in a mosaic, or an empty or scrambled plane**, where the file stores a tile or a plane in another size than it has in
+    the image;
+  - **pixels of another file**: `name.czi`, `name (1).czi` or `name(1).czi`, `name(2).czi` ... in one folder are taken for the
+    parts of one image. That is right for a recording that ZEN divided (public: four tiles in four files), does no harm for the
+    second download of the same file, and mixes the pixels when the other file is another mosaic, or has more planes;
+  - wrong or black channels in a file with channels of different data types;
+  - an empty image for a scene that the file does not hold, when the numbers of its scenes have a gap;
+  - for the **raw data of an ApoTome** (compression number 121; public), the first of the raw images of each plane and nothing
+    about the others.
+- What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
+  cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
+  raw data of an ApoTome cannot be decoded by czifile: `not compared` with a `WARNING`. Parts of one image in several files
+  are compared together and named in a `WARNING`, and so is a copy. A file that holds one scene of several can have the name and
+  the stage position of the first scene: a `WARNING`, because the pixels are right.
+- A damaged `.czi` can also keep Bio-Formats busy until its memory is full, without an end (3 of 1,600 files that were changed at
+  random places): `convert` and `catalog` stand still at this file. Stop the run with Ctrl+C and copy the file again.
+- What to do (advice that was not tried): open the file in ZEN, or ZEN lite, which costs nothing, and save the image again: the whole image at full size,
+  one data type, time points from the first one, ApoTome images after processing. Then convert the new file. For a file that is mixed
+  up with another one because of its name, put it into a folder of its own, or give it another name.
+
+#### 96. Zeiss `.lsm`: rare files that Bio-Formats 8.0.0 and 9.0.0 decode wrongly
+
+Found in the same way as entry 95, in files made for the test. None of 325 public `.lsm` files is concerned.
+
+- Channels with 8 and with 16 bits in one file: Bio-Formats reads every channel with the depth of the first one, and the others are
+  noise. A plane whose place in the file is given as 0, because the recording was not completed: Bio-Formats gives the first bytes
+  of the file as pixels. A recording of several positions that was stopped: Bio-Formats gives every position the same
+  number of images, so images are lost or belong to another position.
+- What the user sees with the second decoder: `FAILED_VERIFICATION` with the cause, or `not compared` when the position of an image is
+  not known.
+- Z and T can be exchanged in the numbers that Bio-Formats gives, with the pixels right. A `WARNING` says so.
+- What to do (not tried): save the image again with ZEN, one channel depth for all.
+- An `.lsm` of 4 GiB or more: the format gives only 32 bits of the position of each strip, and Bio-Formats completes them by a rule of its
+  own. The second decoder completes them by another rule (every strip lies in the file, and none lies on another) and compares, or
+  says `not compared` with a `WARNING`. No public file of this size was found.
+
+#### 97. Olympus `.oib` and `.oif`: a recording with "GST" in its name stops `catalog` or ends it with an error
+
+Found in the same way as entry 95, by changing the name inside a public file. Bio-Formats 8.0.0 and 9.0.0.
+
+- What happens: every plane inside the file has the name that the recording had when it was saved. When it contains the capital
+  letters `GST`, Bio-Formats looks for a part to remove and does not end: `catalog` stands still at this file (a name that
+  begins with `GST`) or fails with `OutOfMemoryError`. The name of the file or of its folder does not matter.
+- What to do: stop the run with Ctrl+C, take the file out of the source folder and run again. Open the file in FluoView, save it under a
+  name without `GST`, and convert the new file (not tried).
+- Also in Bio-Formats: planes of a lambda scan that also has Z or T can get the wrong Z, T and channel numbers, and so can
+  planes of a recording that was stopped. The second decoder finds both (`FAILED_VERIFICATION`, with the name of the plane that
+  stands in the wrong place). No public file of this kind was found.
+- An `.oif` and its folder `<name>.oif.files` belong together. When both were renamed, Bio-Formats finds the planes and leaves out the
+  reference images; when only the `.oif` was renamed or copied, it reads the folder that is named inside the file, which can
+  meanwhile belong to another recording. The second decoder gives a `WARNING` in both cases. What to do: give both their old name
+  again.
+
 #### 42. LmProc `convert`: limits of worker processes (`--jobs`)
 
 - What happens: `--jobs N` (or `convert.jobs: N`) above 1 converts N source files at a time in worker processes
@@ -329,8 +398,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;
-  - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif` and the other formats have no such
-    check. An `.ims` has one for the next version (UPGRADING, entry 41).
+  - damage in the middle of a file is not looked for, and `.oib`, `.oif` and the other formats have no such
+    check. An `.ims` has one for the next version (UPGRADING, entry 41), and an `.oir` for the version after it (entry 64).
   - For the next version, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
     closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
@@ -378,7 +447,9 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   FLIM `.lif` only the intensity planes were compared, not the photon data that `analyse` reads.
 - The second decoder does not stop it. For a `.lif` or `.nd2` that was cut short it cannot read the damaged image, which
   is recorded as `not compared`, with the reason only in `meta/<base>.conversion.json` (`verification.second_decoder`). For a
-  `.lif` of full size whose end holds zeros it reads the same zeros and reports `identical`. The other formats have none.
+  `.lif` of full size whose end holds zeros it reads the same zeros and reports `identical`. The other formats have none; those
+  of Zeiss and Olympus get one in the version after 1.4.0 (UPGRADING, entry 63), which names the planes and rows that a file
+  does not hold.
 - Until fixed: compare each source file with the original, on the microscope computer or wherever it was first saved,
   before you delete the original. The size in bytes finds a file that was cut short; only a checksum also finds a file
   of full size with an unfilled end. For a series that is already converted, `source_used_files_sha256` in
@@ -805,12 +876,13 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   after the run that alters none of the compared facts is still found only by the manifest.
 - Both read-backs compare the output with the source as Bio-Formats 8.0.0 decodes it, so a fault of that decoding
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
-  decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
-  format the pixels rest on Bio-Formats alone.
+  decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`, and for the version after
+  it Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`, by `czifile`, `tifffile` and `oiffile`, and for `.oir` by ImProc's own code); for every
+  other format the pixels rest on Bio-Formats alone.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's
   control: ImProc can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place.
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`), and the answer rests on
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`, for the version after it `.oir`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.

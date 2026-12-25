@@ -33,8 +33,10 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files and, by default, does not verify a
   conversion whose two values differ.
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
-  Nikon `.nd2` and Imaris `.ims` sources, a second decoder independent of Bio-Formats (liffile, nd2, h5py) must also
-  give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
+  Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir` sources, a second reader that
+  shares no code with Bio-Formats must also give every source plane unchanged (for a `.czi` with JPEG or JPEG XR both use the
+  same codec library). For every other format, and for a file that the second reader cannot decode, the check compares with
+  Bio-Formats' own decoding of the source, and the record says so. Faults
   of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 25 to 27 of
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/KNOWN_ISSUES.md), and `convert` refuses
   or reports each of them.
@@ -73,7 +75,8 @@ The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04
 Python 3.11 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 8.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
-Nikon `.nd2` and Imaris `.ims` files are decoded a second time, by `liffile`, `nd2` and `h5py`); SEmProc reads Zeiss SmartSEM and Hitachi
+Nikon `.nd2`, Imaris `.ims`, Zeiss `.czi` and `.lsm`, and Olympus `.oib`, `.oif` and `.oir` files are decoded a second time, by
+`liffile`, `nd2`, `h5py`, `czifile`, `tifffile`, `oiffile` and, for `.oir`, by ImProc's own code); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
 [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were

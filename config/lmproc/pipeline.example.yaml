@@ -76,10 +76,11 @@ tiff:
   tile_above: 2048
   bigtiff_above_gb: 3.5 # BigTIFF when the uncompressed series exceeds this
 
-# Second decode of the source during convert: for a Leica .lif, liffile, for a Nikon .nd2, nd2, and for an Imaris .ims,
-# h5py (none has code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
-# gave; a difference fails the conversion. Other formats are recorded as "not compared". false switches it off;
-# every conversion record then says so.
+# Second decode of the source during convert: another reader than Bio-Formats decodes every plane again, and each must give
+# the SHA-256 that Bio-Formats gave; a difference fails the conversion. Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims:
+# h5py; after 1.4.0 also Zeiss .czi: czifile, .lsm: tifffile, Olympus .oib and .oif: oiffile, .oir: ImProc itself (what each
+# has in common with Bio-Formats: docs/lmproc/WORKFLOW.md, section 3.2). Other formats, and files that the second reader
+# cannot decode, are recorded as "not compared". false switches it off; every conversion record then says so.
 second_decoder:
   enabled: true
 
@@ -97,7 +98,7 @@ second_decoder:
 convert:
   on_pixel_size_mismatch: refuse
   # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
-  # .ims and the .ets files of a .vsi are checked, lmproc/complete.py):
+  # .ims, after 1.4.0 .oir, and the .ets files of a .vsi are checked, lmproc/complete.py):
   #   refuse   none of its series is converted and the run ends with exit code 1 (default)
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists

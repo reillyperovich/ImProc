@@ -237,7 +237,7 @@ def _lsm_directories(f, size: int, large: bool) -> tuple:
                     packed.append((p, n + 1))
         at = struct.unpack("<I", b[-4:])[0]
         n += 1
-    for p, image in packed:
+    for p, image in () if large else packed:             # large: these are not the positions
         if size - p >= ZERO_START and not any(_read(f, p, ZERO_START, size, f"the pixel data of image {image}")):
             raise Incomplete(f"the compressed pixel data of image {image} at byte {p:,} begin with {ZERO_START} zero bytes: "
                              "this place of the file was not filled")
@@ -422,6 +422,8 @@ def check_oir(f, size: int) -> tuple:
             length, kind = struct.unpack("<II", _read(f, at, 8, size, f"block {k + 1}"))
             if kind > 5:
                 raise Unknown(f"no block stands at byte {at:,}, in a file whose head was not completed")
+            if not length and kind != 5:                 # only type 5 is empty: these are zeros, as of a file that was not filled
+                break
             at, k = at + 8 + length, k + 1
         if at > size:
             raise Incomplete(f"block {k} ends at byte {at:,}, the file has {size:,} bytes, and its head was not completed", at - size)

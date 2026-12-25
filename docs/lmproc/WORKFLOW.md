@@ -26,11 +26,11 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Guarantee | How it is enforced |
 |---|---|
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
-| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2` or an Imaris `.ims` source, a second decoder (liffile, nd2, h5py) decodes every plane again and must give the same hash |
+| A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2`, an Imaris `.ims`, a Zeiss `.czi` or `.lsm` or an Olympus `.oib`, `.oif` or `.oir` source, a second decoder (section 3.2, step 3 (e)) decodes every plane again and must give the same hash |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json` |
 | Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; the one correction of a non-empty field (cellSens emission wavelengths, section 3.2) is applied only when the channel counts match; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
-| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi` or `.ims`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
+| An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims` or (after 1.4.0) `.oir`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
@@ -295,7 +295,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    found by the LAS X UniqueID that the catalogue recorded, else by its LAS X path and occurrence, as the catalogue
    pairs them. A difference fails the conversion; the record lists each differing plane (index, Z, C, T) with both
    digests (`status` `MISMATCH`). Recorded as `not compared`, with the reason, and neither passed nor failed: every
-   other format; an image that liffile does not give as the same planes (a FLIM histogram, a dimension such as M,
+   format without a second decoder; an image that liffile does not give as the same planes (a FLIM histogram, a dimension such as M,
    the tiles of a tile scan); an image found only by its path whose sizes differ (the pairing may be wrong); and a
    file or image that liffile cannot decode. For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
    Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. Bio-Formats
@@ -324,7 +324,9 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
    holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
-   `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false`
+   `run.log` and the column `second_decoder_reason` say so: look at the image. For a Zeiss `.czi` or `.lsm` and an Olympus
+   `.oib`, `.oif` or `.oir` (after 1.4.0), the readers, the pairing of the planes and what is not compared are described at the
+   end of this section. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
    the second decode switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
@@ -413,8 +415,13 @@ itself, without Java and by reading a few small parts of it:
   with an `.ets` file that was cut short**, because the tile table was at the end of every `.ets` file looked
   at. Such a `.vsi` is refused by `convert` when Bio-Formats can still open it, or when it was cut short after the
   catalogue was made and `convert` runs alone.
-* A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oir`, `.oif` and every other
-  format.
+* An `.oir` (after 1.4.0) is checked by the size of the file and the place of its block index, which its head gives. A long
+  recording goes on in the files `<name>_00001`, `<name>_00002` ... beside it: each is checked, and a gap in their
+  numbers is a `WARNING`. A file whose head was not completed, because the program stopped, is *not closed*.
+* An `.lsm` of 4 GiB or more gives only 32 bits of each position. After 1.4.0 it is refused when its pixels, not
+  compressed, are longer than the file, and *not checked* otherwise.
+* A structure that the check does not know is *not checked*, never refused. So are `.oib`, `.oif` and every other
+  format. The second decode of an `.oib` or `.oif` names planes and rows that the file does not hold.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
   or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
@@ -612,6 +619,78 @@ two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib wou
 the datasets and cuts the image out of the chunks. On 17 public `.ims` files 3,599 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin for them, which is optional and not pinned, because Bio-Formats
 8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27).
+
+**The second decoders of the Zeiss and Olympus formats** (after 1.4.0; `lmproc/second_decode.py`). Read in the sources of
+Bio-Formats 8.0.0 and 9.0.0 and of the Python libraries, and in the installed files, on 2026-12-25 (Linux x86-64; Windows and
+macOS: TODO). czifile, oiffile and tifffile are by Christoph Gohlke (BSD-3-Clause), as liffile is, and decode compressed data with
+imagecodecs (C, same author). None holds code of Bio-Formats. An `.oir` is read by ImProc's own code.
+
+| Source | Second reader | Pixels in the file | What it shares with Bio-Formats |
+|---|---|---|---|
+| `.oir` | `lmproc/second_decode.py` | not compressed | no code and no codec. There is no public description of the format: both rest on files that were examined. Which block belongs to which channel is taken from the channel identifiers in the metadata that Bio-Formats read |
+| `.oib`, `.oif` | oiffile 2026.10.15 (container and settings), tifffile (planes) | TIFF, not compressed or LZW | no code and no codec. Bio-Formats: Apache POI, its own TIFF and LZW code, in Java; second reader: a compound file parser in Python and the LZW decoder of imagecodecs, in C |
+| `.lsm` | tifffile 2026.12.12 (2026.3.3 on Python 3.11) | TIFF, not compressed (LZW and Deflate are read too) | no code. tifffile also writes the OME-TIFF and is read-back (a), so a fault in its reading of TIFF directories could touch both checks; read-back (b) does not use it |
+| `.czi`, not compressed, LZW, Zstandard | czifile 2026.12.12 | blocks (tiles) | no code and no codec (Zstandard: aircompressor in Java, zstd in C) |
+| `.czi`, JPEG | czifile | blocks (tiles) | **the codec, in the environment of this repository:** imagecodecs uses libjpeg-turbo, and so does the Java of conda-forge. Another Java has the older libjpeg 6b |
+| `.czi`, JPEG XR | czifile | blocks (tiles) | **the codec: both decode with jxrlib of Microsoft** |
+
+Where the codec is shared, an error of that library is not found. What is compared then is the reading of the file and the place of
+every tile, and the record says so (`codec_shared_with_bioformats`).
+
+*Pairing.* The planes are paired by their place in the file, never by their content, because a search for an equal plane
+would not notice planes in the wrong order. `.oir`: each block of pixels is named by its Z, T and lambda and the identifier of
+its channel. `.oib`, `.oif`: the file name of each plane, compared with its settings file, along the axes that the main file
+states. `.lsm`: the number of the TIFF directory, position by position. `.czi`: the coordinates of each block (scene, Z, C, T, X,
+Y), time points counted from the first that occurs. Where this does not give the sizes that Bio-Formats gives, the series is
+`not compared`, or `MISMATCH` when the file states the other size without doubt.
+
+*Putting planes together.* ImProc puts each plane together from its blocks, strips or tiles, in bands of rows, and not with the
+functions of the libraries for whole images: those put zeros where data are missing and say nothing, or paint
+overlapping tiles in another order. Overlapping tiles of a `.czi` are painted in the order of the file, as Bio-Formats does;
+neither reader blends them. Pixels that no tile covers are zeros (white for colour images), and the record counts them
+(`pixels_in_no_block`).
+
+*What fails* (`MISMATCH`, no output with status `ok`): a plane with another SHA-256; a plane that Bio-Formats gives pixels for
+and that the file does not hold; a whole plane that the file holds and Bio-Formats leaves out; an image of another size than the
+file states; an image that the file holds only as smaller copies, which Bio-Formats gives as an empty one; scenes that get the
+name and the place of another scene; tiles and planes that Bio-Formats leaves empty or cuts wrongly because the file stores them
+in another size than they have; an image with pixels of another file whose name is similar. The reason names the cause where
+it is known.
+
+*What passes with a* `WARNING`: planes, rows and tiles that the file does not hold and that are zeros in the output, named by their Z,
+C and T or their place; a recording that was stopped, or a file that the program did not finish; fewer planes than the settings
+or the metadata of the file state; two tiles at the same place, of which the output has one; planes that were recorded at several places and that the
+output lays on each other; time points whose numbers have gaps; parts of one image in several files, and a copy (`name (1).czi`)
+that lies beside its original; reference images that Bio-Formats leaves out; an `.oif` whose planes come from the folder of another one.
+
+*What is* `not compared`: a file that the second reader cannot open; planes whose compressed data are damaged, or that the
+reader does not know (the others are compared, and a difference among them fails); another data type; labels and previews of a
+`.czi`; the raw images of a Zeiss ApoTome (compression number 121); a `.czi` whose directory and blocks contradict each other; an
+`.lsm` of 4 GiB or more whose 32-bit positions cannot be completed without doubt; an installation without the library, which a
+`WARNING` at the end of `convert` names. The reason is in `second_decoder_reason` and in `run.log`, as a `WARNING` when the output
+can be wrong.
+
+*Tried on* 644 public files with Bio-Formats 8.0.0 and 9.0.0, which gave the same planes for all of them:
+
+| Source | Files | Series compared | Planes compared | Planes equal | Differ, or not compared |
+|---|---|---|---|---|---|
+| `.oir` | 54 | 54 | 2,334 | 2,334 | none |
+| `.oib` | 176 | 181 | 15,360 | 15,360 | none |
+| `.oif` | 12 | 14 | 1,630 | 1,630 | none |
+| `.lsm` | 325 | 332 | 3,781 | 3,781 | none |
+| `.czi` | 77 | 114 | 14,280 | 12,359 | 1,921 planes of 2 files differ; 11 series of 8 files are not compared |
+
+The two `.czi` that differ are faults of Bio-Formats ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 95): a line scan over Z and
+time, of which 1,920 of 2,000 planes are black, and a slide that is stored only as smaller copies. Not compared are nine pictures of
+labels and previews, one image with a fourth sample (alpha), which czifile replaces, and one image of raw ApoTome data. In the
+planes compared, 114 planes of `.czi` are not in the file (a channel that was not recorded at every time point, for example) and are zeros in
+the output. Two more files could not be opened by Bio-Formats: an `.oir` without an image, and a file with the extension
+`.oif` that is none.
+
+On 990 damaged or unusual files made for the test (cut short, blocks missing, zeroed or exchanged, planes left out, wrong
+sizes, mixed data types) and on 1,600 `.czi` changed at random places (Bio-Formats opened 1,052 of them), no series in which Bio-Formats gave other pixels than the file
+holds was `identical` without a `WARNING`. What cannot be found: changed bytes inside the pixels that can still be decoded. None of
+these formats has a checksum of its pixels, so both readers then give the changed values.
 
 What follows from this:
 
@@ -903,10 +982,10 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
 - PNGs and MIP panels are auto-scaled per image and are not comparable in brightness between images; for
   side-by-side figures use fixed ranges or the OME-TIFFs. Maximum projections hide depth; the OME-TIFF has every plane.
 - Bio-Formats is the only open decoder of cellSens `.vsi`/`.ets`; its decode of those files cannot be checked by a
-  second decoder. For `.lif`, `.nd2` and `.ims`, `convert` compares Bio-Formats with liffile, nd2 and h5py plane by plane
-  (section 3.2, step 3 (e)); each pair shares no code but interprets the same format, so a misreading that both
-  make is not found (section 3.2, "What the three readers share"); every other format is recorded as
-  `not compared`. The second
+  second decoder. For `.lif`, `.nd2`, `.ims`, `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, `convert` compares Bio-Formats with
+  another reader plane by plane (section 3.2, step 3 (e)); each pair shares no code (but the codecs of JPEG and JPEG XR in a `.czi`) and
+  interprets the same format, so a misreading that both make is not found (section 3.2, "What the three readers share" and
+  below it); every other format is recorded as `not compared`. The second
   decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not

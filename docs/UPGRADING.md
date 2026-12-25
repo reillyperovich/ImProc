@@ -5,6 +5,8 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
+- From 1.4.0: read [From 1.4.0 to the version after it](#from-140-to-the-version-after-it) (entries 63 and 64 so far). These changes are
+  not released yet.
 - From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
@@ -12,6 +14,54 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.4.0 to the version after it
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 63 | LmProc `convert` | [Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`](#63-second-decoders-for-zeiss-czi-and-lsm-and-olympus-oib-oif-and-oir) | 0 → 1 for a series with a wrong, missing or empty plane | the image of such a series is in `tif/_failed/` | a failed series where the image was wrong |
+| 64 | LmProc `convert`, `catalog`, `check_sources` | [Olympus `.oir` files that were cut short are refused](#64-olympus-oir-files-that-were-cut-short-are-refused) | 0 → 1 for such a file | no output of such a file | `REFUSED_INCOMPLETE_SOURCE` where the tables said `ok` |
+
+### 63. Second decoders for Zeiss `.czi` and `.lsm` and Olympus `.oib`, `.oif` and `.oir`
+
+**What changed.** `convert` decodes every plane of these files a second time with another reader than Bio-Formats, and both must
+be equal, as for `.lif`, `.nd2` and `.ims`: czifile for `.czi`, tifffile for `.lsm`, oiffile for `.oib` and `.oif`, and
+ImProc's own code for `.oir`. They share no code with Bio-Formats; the codecs of JPEG and JPEG XR, in some `.czi`, are the same
+libraries in both ([WORKFLOW.md](lmproc/WORKFLOW.md), section 3.2). czifile and oiffile need Python 3.12; the versions that
+were tested are 2026.12.12 and 2026.10.15.
+
+**What you see.**
+- `second_decoder` = `identical` in `conversion_log.csv` for these files, where it was `not compared`.
+- A series that Bio-Formats reads wrongly fails: status `FAILED_VERIFICATION`, the image in `tif/_failed/`, exit code 1, the planes
+  with both digests in the record, and the cause, where it is known, in `second_decoder_reason`. Up to 1.4.0 such a series was
+  `ok`. Known issues 95 to 97 list what was found.
+- A `WARNING` in `run.log` and a text in `second_decoder_reason`, with the status `ok`, for planes, rows or tiles that the file does
+  not hold and that are zeros in the output, for a recording that was stopped or that holds fewer planes than its settings state,
+  for planes that were recorded at several places, for a `.czi` that Bio-Formats puts together with other files of a similar
+  name, and for an `.oif` whose planes are in the folder of another one. The `WARNING` is now also given for a series that fails, where it was left out.
+- `not compared` with the reason, also in a line `note:` or `WARNING` of `run.log`, for a file that the second reader cannot decode and
+  for the label and the preview of a slide; and in an environment without these packages (`czifile is not installed ...`). A line at the end of `convert` counts the files
+  that were not compared for this reason, or because an earlier version converted them, and gives the command that does it.
+- `convert` takes longer: the source is decoded twice.
+
+**What to do.** Nothing for new conversions. **To check images that an earlier version converted, convert them again:**
+`--steps convert --force` with `--match` for these files. For a series that fails, see known issues 95 to 97. To convert it
+nevertheless, set `second_decoder.enabled: false` for this run; the record then says that the image was not compared.
+
+### 64. Olympus `.oir` files that were cut short are refused
+
+**What changed.** The head of an `.oir` gives the size of the file and the place of the index of its blocks. A file that is
+shorter than that, or that has no index there, is refused like the files of entry 27. A file whose head was not completed,
+because the program stopped during the recording, is marked `not closed`. The files in which a long recording goes
+on (`<name>_00001`, `<name>_00002` ...) are checked too. Bio-Formats reads a cut `.oir` without an error: the lost planes are
+missing or black. An `.lsm` of 4 GiB or more, which was not checked, is refused when its uncompressed pixels are longer than
+the file.
+
+**What you see.** Status `REFUSED_INCOMPLETE_SOURCE`, no output, exit code 1, and the reason in `source_checks.csv`; `incomplete`
+from `python -m lmproc.tools.check_sources`. When the numbers of the further files have a gap, a `WARNING`. Of 252
+public `.oir` files whose heads were read, all agree with their head but one, which was not closed.
+
+**What to do.** Copy the file again from the microscope computer, with all its further files, and run `convert`.
 
 # From 1.3.1 to the next version
 

@@ -72,7 +72,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
-import importlib.util
 import json
 import os
 import re
@@ -174,6 +173,8 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
             v[name] = getattr(m, "__version__", "?")
         except ImportError:
             v[name] = None
+        except Exception as e:                    # installed for another version of a package that it needs, for example
+            v[name] = f"cannot be loaded ({type(e).__name__})"
     try:
         from jpype import java
         v["java"] = str(java.lang.System.getProperty("java.version"))
@@ -713,6 +714,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import CATALOGUE_OUTPUTS, ims_not_compared, path_key, second_decode_counts, second_reader_missing
+        from .second_decode import how_to_install
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -806,12 +808,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         lacks = [(path, why) for path, why in lacks if why]
         if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
             need = sorted({w for _, why in lacks for w in why} - {"earlier"})
-            missing = [n for n in need if importlib.util.find_spec(n) is None]
+            missing = [text for text in map(how_to_install, need) if text]
             kinds = sorted({os.path.splitext(path)[1].lower()[1:] for path, _ in lacks})
             log(f"{'WARNING ' if need else ''}convert: {'' if need else 'note: '}{len(lacks)} file(s) ({', '.join('.' + k for k in kinds)}) are ok "
                 "without the second decode, because "
-                + (f"{' and '.join(need)} was not installed or too old" if need else "an earlier version converted them") + ". "
-                + (f"Install what is missing (pip install {' '.join(missing)}). " if missing else "")
+                + (f"{' and '.join(need)} {'were' if len(need) > 1 else 'was'} not installed or too old" if need else
+                   "an earlier version converted them") + ". " + (f"First: {', '.join(missing)}. " if missing else "")
                 + f'To compare them, run --steps convert --match "[.]({"|".join(kinds)})$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"

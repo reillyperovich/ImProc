@@ -15,6 +15,8 @@ FUNCTIONS (inputs, outputs)
         One series. info: the series description of lmproc.bf.Source.series_info; zct: (z, c, t) of each plane, in the
         order of Bio-Formats; bf_hashes: SHA-256 (hex) of each plane, C order, native byte order, RGB samples
         interleaved. The record is described at the function. Called by lmproc.verify.second_decoder_check.
+    how_to_install(library) -> str
+        The command for a package that is missing or too old, "" when it can be used (for the end of `convert`).
     source_facts(src, ext) -> dict
         What the pairing needs beside that from the open source (.oir, .czi), as keywords for second_decode.
     SecondReader and its subclasses OirReader, OifReader, LsmReader, CziReader; READERS: extension -> class
@@ -90,11 +92,12 @@ NOT_THE_FILE = (MemoryError, ImportError, OSError)       # while a block is deco
 
 class NotCompared(Exception):
     """The planes of this series, or one of them, cannot be compared; the text is the reason that the record gives. warnings:
-    what the user should look at, because the output can be wrong."""
+    what the user should look at, because the output can be wrong. wrong: {SHA-256 of a plane: cause}, what Bio-Formats is known
+    to give in such a case and what is not the recorded plane; with one of these digests the plane has failed."""
 
-    def __init__(self, reason: str, warnings=()):
+    def __init__(self, reason: str, warnings=(), wrong=None):
         super().__init__(reason)
-        self.warnings = list(warnings)
+        self.warnings, self.wrong = list(warnings), dict(wrong or {})
 
 
 class Disagrees(Exception):
@@ -143,6 +146,7 @@ class SecondReader:
     library = ""                       # the Python package that decodes, which is also the name of its logger
     loggers = ()                       # further packages whose messages the record keeps
     needs = ""                         # how to install it, for the reason when it is missing
+    must_have = "__name__"             # what the package has when it is not too old
     dtype = None                       # data type of the planes, native byte order
     fill_byte = 0                      # what Bio-Formats gives where the file holds nothing
     elsewhere = ""                     # the file holds the image, but not the pixels of this series: in words, how
@@ -248,18 +252,20 @@ def second_decode(path: str, ext: str, info: dict, zct: list, bf_hashes: list, m
     any data is not among "planes"; as a rule it is zeros with both readers."""
     t0 = time.time()
     reader = READERS[ext](path, info, zct)
-    lib = reader.library
+    lib, broken = reader.library, None
     try:
         version = getattr(importlib.import_module(lib), "__version__", "unknown version")
     except ImportError:
         version = "not installed"
     except Exception as err:                       # installed, but a package that it needs is too old, for example
-        version = f"cannot be loaded ({type(err).__name__})"
+        version, broken = f"cannot be loaded ({type(err).__name__})", err
     rec = {"decoder": f"{lib} {version}", "status": "not compared", "passed": None, "reason": "",
            "match": "none", "planes": 0, "n_mismatched": 0, "mismatched_planes": []}
     doing = "open the file"
     with _messages_of(lib, *reader.loggers) as messages:
         try:
+            if broken:
+                raise ImportError(_said(broken), name=lib)
             reader.open(**pairing)
             doing = "decode this series"
             result = _compare(reader, rec, bf_hashes, max_listed)
@@ -300,7 +306,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
     samples = int(info.get("rgb_channel_count") or 1)
     plane_bytes = int(info["size_y"]) * int(info["size_x"]) * samples * want.itemsize
     # by the index of a plane. bad: (its digest or None, cause); undecided: why it cannot be compared
-    bad, absent, gaps, damaged, undecided, n, error = {}, [], {}, {}, {}, 0, ""
+    bad, absent, gaps, damaged, undecided, n, error, other = {}, [], {}, {}, {}, 0, "", ""
     blank = _plane_sha256(plane_bytes, reader.fill_byte)
 
     def digest(i):
@@ -313,11 +319,13 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
             a = np.ascontiguousarray(a)
             a = a.astype(a.dtype.newbyteorder("="), copy=False)
             if a.dtype != want:
-                raise NotCompared(f"{lib} gives {a.dtype} for {_name(zct[i])}, Bio-Formats {want}")
+                raise NotCompared(f"{lib} gives {a.dtype} for {_name(zct[i])}, Bio-Formats {want}",
+                                  [f"look at the image: the file holds {_name(zct[i])} as {a.dtype}, and Bio-Formats gives every plane as {want}"])
             h.update(a.data if a.size else b"")
             size += a.nbytes
         if size != plane_bytes:
-            raise NotCompared(f"{lib} gives {size:,} bytes for {_name(zct[i])}, Bio-Formats {plane_bytes:,}")
+            raise NotCompared(f"{lib} gives {size:,} bytes for {_name(zct[i])}, Bio-Formats {plane_bytes:,}",
+                              [f"look at the image: {_name(zct[i])} has another size in the file than Bio-Formats gives it"])
         return h.hexdigest()
 
     def cause(i, got):
@@ -350,11 +358,14 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
             except Unreadable as why:
                 damaged[i] = str(why)
             except NotCompared as why:
+                if bf_hashes[i] in why.wrong:
+                    bad[i] = (None, why.wrong[bf_hashes[i]])
+                    n += 1
+                    continue
                 undecided[i] = str(why)
                 reader.warnings += [w for w in why.warnings if w not in reader.warnings]
-    except Disagrees:
-        rec["planes"] = n
-        raise
+    except Disagrees as why:                       # what was found before stays in the record
+        other = f"the output is not the recorded image: {why}"
     except Exception as err:
         rec["exception"] = _said(err)
         error = f"{lib} cannot decode this series: {_said(err)}"[:TEXT]
@@ -389,8 +400,8 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
     rec.update(planes=n, n_mismatched=len(bad), mismatched_planes=[
         dict({"plane": i, "zct": list(zct[i]), "bioformats_sha256": bf_hashes[i], f"{lib}_sha256": bad[i][0]},
              **({"cause": bad[i][1]} if bad[i][1] else {})) for i in sorted(bad)[:max_listed]])
-    made_up = [i for i in bad if bad[i][0] is None]
-    why = []
+    made_up = [i for i in bad if i in absent]
+    why = [other] if other else []
     if len(bad) > len(made_up):
         why.append(f"{len(bad) - len(made_up)} of {n} plane(s) decode differently in Bio-Formats and {lib}")
     if made_up:
@@ -399,7 +410,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
         rec["planes_left_out_by_bioformats"] = len(out)
         why.append(f"Bio-Formats leaves out {len(out)} whole plane(s) that the file holds: {_some(out)}")
     if why:                                        # a disagreement stands, also when other planes cannot be compared
-        causes = sorted({bad[i][1] for i in bad if bad[i][1]})
+        causes = list(dict.fromkeys(bad[i][1] for i in sorted(bad) if bad[i][1]))
         return {"status": "MISMATCH", "passed": False, "reason": "; ".join(why + causes[:1] + ([f"then: {not_done}"] if not_done else []))}
     if not_done:
         return {"reason": not_done}
@@ -426,6 +437,7 @@ def _compare(reader, rec: dict, bf_hashes: list, max_listed: int) -> dict:
 #   index    FF FF FF FF, then the position of every block (u64)
 OIR_HEAD, OIR_SETTINGS, OIR_FRAME, OIR_NAME, OIR_PIXELS, OIR_EMPTY = 96, 0, 1, 3, 4, 5
 OIR_NOT_CLOSED = 2 ** 64 - 1
+OIR_TEXT = 48                          # bytes from the begin of a block of type 0 or 1 to its text
 OIR_UID = re.compile(r"^((?:[lzt]\d+)*)(?:_(\d+)_(\d+))?_([0-9A-Za-z-]+)_(\d+)$")
 OIR_AXES = {"TIMELAPSE": 0, "LAMBDA": 1, "ZSTACK": 2}      # axis of the settings -> place in the name of a plane
 OIR_DTYPE = {1: "uint8", 2: "uint16"}                      # bytes per pixel; no public file has 4, whose type is not known
@@ -458,8 +470,8 @@ def oir_channel_ids(global_metadata: dict, names: list) -> list:
 
 def oir_blocks(f, size: int, facts: dict):
     """The blocks of one open file of an .oir: yields (type, position, length) in file order, each found from the end of the one
-    before; behind a damaged place the next one that the block index names. Fills facts: "size", "stated" (the size that the
-    head gives), "holes" (places where no block stands)."""
+    before; behind a damaged place the next one that the block index names or, in a file without an index, the next text (XML).
+    Fills facts: "size", "stated" (the size that the head gives), "holes" (places where no block stands)."""
     head = f.read(OIR_HEAD)
     if len(head) < OIR_HEAD or not head.startswith(b"OLYMPUSRAWFORMAT"):
         raise NotCompared(f"{os.path.basename(f.name)} does not begin as an .oir file")
@@ -472,14 +484,28 @@ def oir_blocks(f, size: int, facts: dict):
         if b[:4] == b"\xff" * 4:
             listed = sorted(k for k, in struct.iter_unpack("<Q", b[4: 4 + (len(b) - 4) // 8 * 8]) if OIR_HEAD <= k < index)
     end = index if OIR_HEAD <= index <= size else size
+    last = end if stated == OIR_NOT_CLOSED else max(end, stated)   # a file that was cut can end inside a block
 
     def block(at):
         if at + 8 > end:
             return None
         f.seek(at)
         length, kind = struct.unpack("<II", f.read(8))
-        ok = kind <= OIR_EMPTY and (length or kind == OIR_EMPTY) and at + 8 + length <= max(end, stated)
+        ok = kind <= OIR_EMPTY and (length or kind == OIR_EMPTY) and at + 8 + length <= last
         return (kind, at, length) if ok else None
+
+    def next_text(at):
+        """The first block behind byte `at` that holds a text: "<?xml" stands 40 bytes behind its length and type."""
+        while at < end:
+            f.seek(at)
+            chunk = f.read(2 ** 20)
+            k = chunk.find(b"<?xml")
+            if k >= 0 and (block(at + k - OIR_TEXT) or (OIR_PIXELS,))[0] in (OIR_SETTINGS, OIR_FRAME):
+                return at + k - OIR_TEXT
+            if k < 0 and len(chunk) < 2 ** 20:
+                break
+            at += k + 5 if k >= 0 else len(chunk) - 4
+        return end
     at, k = OIR_HEAD, 0
     while at < end:
         b = block(at)
@@ -489,7 +515,7 @@ def oir_blocks(f, size: int, facts: dict):
             continue
         while k < len(listed) and (listed[k] <= at or not block(listed[k])):
             k += 1
-        after = listed[k] if k < len(listed) else end
+        after = listed[k] if k < len(listed) else end if listed else next_text(at + OIR_TEXT + 1)
         facts["holes"].append((at, after))
         at = after
 
@@ -531,7 +557,9 @@ def oir_planes(paths: list) -> tuple:
                     fact["settings"].append((at + 8, length))
                 named = None
     if len(areas) > 1:
-        raise NotCompared(f"the names of its planes have {len(areas)} different area numbers, which Bio-Formats puts together")
+        raise NotCompared(f"the names of its planes have {len(areas)} different area numbers, which Bio-Formats puts together",
+                          [f"look at the image: the file holds planes of {len(areas)} areas, and Bio-Formats gives them as one image, in which "
+                           "planes are missing"])
     for v in planes.values():
         v.sort()
     return planes, facts
@@ -557,7 +585,7 @@ class OirReader(SecondReader):
                 self.warnings.append(f"{name} was not closed by the program that recorded it: its last planes can be missing")
             elif fact["stated"] > fact["size"]:
                 self.warnings.append(f"{name} is cut short: it should have {fact['stated']:,} bytes and has {fact['size']:,}")
-            if fact["holes"] and fact["stated"] <= fact["size"]:
+            if fact["holes"] and (fact["stated"] == OIR_NOT_CLOSED or fact["stated"] <= fact["size"]):
                 self.warnings.append(f"{name} is damaged: no block stands at byte {fact['holes'][0][0]:,}")
         if not self.planes:
             raise NotCompared("the file holds no blocks of pixels")
@@ -585,7 +613,7 @@ class OirReader(SecondReader):
         """self.keys: for each plane of Bio-Formats the key of the plane in the file."""
         in_file = {k[3] for k in self.planes}
         lam, has_z, has_t = (any(k[a] for k in self.planes) for a in (1, 2, 0))
-        if len(in_file) == 1:
+        if len(in_file) == 1 and not in_file <= set(ids):
             ids = list(in_file)                                    # one channel: nothing to choose
         if lam and len(in_file) > 1:
             n = len({k[1] for k in self.planes})
@@ -740,6 +768,7 @@ class _OifFolder:
             raise NotCompared(f"the folder {own} with the planes is not beside the .oif")
         self.other = folders.get(self.stated.lower(), self.folder)     # what Bio-Formats reads, when it is another folder
         self.folder, self.name = os.path.join(here, self.folder), self.folder
+        self.owner = self.name[:-6] if self.name.lower() != own.lower() and os.path.exists(os.path.join(here, self.name[:-6])) else ""
         self.names = [f for f in os.listdir(self.folder) if not f.startswith(".")]
 
     def open_file(self, name):
@@ -752,7 +781,7 @@ class _OifFolder:
 class OifReader(SecondReader):
     """oiffile opens the container and reads the settings; each TIFF is read strip by strip with tifffile, so that a strip
     that the file does not hold is known. Series 0 is the image, series 1 the reference images."""
-    library, loggers, needs = "oiffile", ("tifffile",), "pip install oiffile"
+    library, loggers, needs, must_have = "oiffile", ("tifffile",), "pip install oiffile", "SettingsFile"
 
     def open(self):
         import oiffile
@@ -767,6 +796,9 @@ class OifReader(SecondReader):
             self.file = oiffile.OifFile(self.path)
             names = self.file.filesystem.files()
         self.main = self.file.mainfile
+        if getattr(self.file, "owner", ""):
+            self.warnings.append(f"look at the image: the .oif has no folder of its own, and the pixels are those of the folder {self.file.name}, which "
+                                 f"belongs to {self.file.owner} beside it")
         self.files = {_last(f).lower(): f for f in names}
         self.frame = None                                          # (rows, columns) of every TIFF, where the main file states it
         if int(info["series"]) == 0:
@@ -795,13 +827,20 @@ class OifReader(SecondReader):
 
     def _references(self) -> list:
         """The names (.pty) of the reference images that Bio-Formats gives, in its order: it knows such a file by the first "-R"
-        of its path, and does not find the images of a recording that has "-R" in its own name."""
+        of its path, and does not find the images of a recording that has "-R" in its own name. For an .oif it looks for them only in
+        the folder that the main file names, so not in one that was renamed."""
         named = {}
         for key, value in self._saved().items():
             for p in ("PtyFileNameReference", "IniFileName"):
                 if key.startswith(p) and key[len(p):].isdigit() and OIF_REFERENCE.search(str(value)):
                     named[int(key[len(p):])] = str(value)
-        return [named[k] for k in sorted(named) if named[k].find("-R") == len(named[k]) - 9]
+        here = os.path.dirname(os.path.abspath(self.path))
+
+        def there(value):
+            if isinstance(self.file, _OifFolder):
+                return os.path.exists(os.path.join(here, *re.split(r"[\\/]", value)))
+            return _last(value).lower() in self.files
+        return [named[k] for k in sorted(named) if named[k].find("-R") == len(named[k]) - 9 and there(named[k])]
 
     def _pair_references(self, info):
         given = self._references()
@@ -879,7 +918,8 @@ class OifReader(SecondReader):
             self.warnings.append(f"{len(others)} .tif file(s) of the folder that the main file does not name are in no image: {_some(others)}")
         if lost:
             self.warnings.append(f"{len(lost)} reference image(s) that the file holds are in no image of the output: {_some(lost)}. Bio-Formats does "
-                                 'not give them (it does not find them when the name of the recording holds "-R", or when their .pty is missing)')
+                                 'not give them (it does not find them when the name of the recording holds "-R", when the .oif and its folder were '
+                                 "renamed, or when their .pty is missing)")
         return out
 
     def _pair(self, info):
@@ -1041,6 +1081,7 @@ def lsm_positions(raw: list, lengths: list, size: int, m: int, p: int, t: int) -
 
 class LsmReader(SecondReader):
     library, needs = "tifffile", "pip install tifffile"
+    completed = (None, None)           # the positions of the strips of the last large file, for its next series
 
     def open(self):
         import tifffile
@@ -1085,7 +1126,8 @@ class LsmReader(SecondReader):
         if self.codec not in LSM_COMPRESSION:
             raise NotCompared(f"the TIFF compression {self.codec}, which .lsm files are not known to have")
         if kind[6] not in (1, 2, 3):
-            raise NotCompared(f"the file states the TIFF photometric interpretation {kind[6]}, with which Bio-Formats inverts the values")
+            raise NotCompared(f"the file states the TIFF photometric interpretation {kind[6]}, which .lsm files are not known to have",
+                              ["look at the image: Bio-Formats inverts the values of such a file"] if kind[6] == 0 else [])
         self.strip_rows = self.height if not 0 < kind[7] <= self.height else kind[7]
         self.n_strips = -(-self.height // self.strip_rows)
         self.facts.update(compression=[LSM_COMPRESSION[self.codec]], images=images, positions=positions)
@@ -1099,13 +1141,16 @@ class LsmReader(SecondReader):
         for k in range(self.first, self.first + 2 * self.per, 2):
             image, small = pages[k], pages[k + 1]
             if image.is_reduced:
-                raise NotCompared(f"TIFF directory {k} is a thumbnail, and an image is expected there")
+                raise NotCompared(f"TIFF directory {k} is a thumbnail, and an image is expected there",
+                                  ["look at the images: Bio-Formats takes every second directory of the file, and one is missing, so thumbnails can "
+                                   "stand among the images"])
             if self._kind(image) != kind:
                 raise NotCompared(f"TIFF directory {k} has another size or kind than the first one",
                                   ["look at the images: Bio-Formats gives every image the size and the kind of the first one"])
             if not small.is_reduced:
                 if self._kind(small) != kind:
-                    raise NotCompared(f"TIFF directory {k + 1} is not marked as a thumbnail")
+                    raise NotCompared(f"TIFF directory {k + 1} is not marked as a thumbnail",
+                                      ["look at the images: Bio-Formats takes every second directory of the file, and images can be missing"])
                 self._leave(k + 1, kind)
         self._types(first, info)
         sizes = {a: int(info["size_" + a.lower()]) for a in "XYZCT"}
@@ -1114,7 +1159,9 @@ class LsmReader(SecondReader):
         n_c = self.samples if self.samples > 1 else 1
         if self.samples > 1 and sizes["C"] != n_c or self.per * n_c != sizes["Z"] * sizes["C"] * sizes["T"] or len(self.zct) != self.per * n_c:
             raise NotCompared(f"{self.per} image(s) with {self.samples} channel(s) in the file do not make the Z {sizes['Z']} C {sizes['C']} "
-                              f"T {sizes['T']} of Bio-Formats")
+                              f"T {sizes['T']} of Bio-Formats",
+                              ["look at the images: the file holds another number of images than Bio-Formats gives, so images can be missing or stand "
+                               "at a wrong place"])
         if positions > 1 and images != positions * z * t and not self.dropped:
             text = (f"the file holds {images:,} images and tells of {positions} positions with Z {z} and T {t}: Bio-Formats gives every "
                     "position the same number of images, so the position of an image is not known")
@@ -1163,8 +1210,11 @@ class LsmReader(SecondReader):
         look = ["look at the images: Bio-Formats completes the positions by a rule of its own, and planes can be black or wrong"]
         if self.codec != 1:
             raise NotCompared("a compressed file of 4 GiB or more: the positions of its strips cannot be checked", look)
-        raw = [[int(a) % 2 ** 32 for a in q.dataoffsets] for q in pages]
-        self.table = lsm_positions(raw, [[int(n) for n in q.databytecounts] for q in pages], self.size, m, p, t)
+        key = (os.path.abspath(self.path), self.size, os.stat(self.path).st_mtime_ns, m, p, t)
+        if self.completed[0] != key:                               # for hundreds of positions this takes longer than their pixels
+            raw = [[int(a) % 2 ** 32 for a in q.dataoffsets] for q in pages]
+            LsmReader.completed = (key, lsm_positions(raw, [[int(n) for n in q.databytecounts] for q in pages], self.size, m, p, t))
+        self.table = self.completed[1]
         if self.table is None:
             raise NotCompared("a file of 4 GiB or more, which gives only 32 bits of the position of each strip: however they are completed, strips "
                               "overlap or lie behind the end. The file is cut short, or its order is not known", look)
@@ -1276,6 +1326,7 @@ CZI_SHARED = {1: "JPEG: in the conda environment both readers decode it with lib
 CZI_STATED = {"Z": "planes along Z", "T": "time points", "S": "scenes", "M": "tiles"}
 CZI_BAND_BYTES = 64 * 2 ** 20          # a plane is put together in bands of rows of at most this size
 CZI_HELD_BYTES = 2 ** 30               # decoded blocks that are kept for the next band
+CZI_MAX_AXES = 100                     # an entry has about ten; czifile needs gigabytes for a damaged number
 
 
 class _CziBlock:
@@ -1328,6 +1379,19 @@ def czi_file_order(paths: list) -> list:
     return sorted(paths, key=lambda p: (number(p), p))
 
 
+def _czi_entry(f, at: int):
+    """The entry of a block, as the directory has it and as the block itself carries it 48 bytes behind its begin: (type of the
+    pixels, compression, pyramid type, number of axes, {axis: (start, size, stored size)}). None when no entry stands there."""
+    f.seek(at)
+    head = f.read(32)
+    if len(head) < 32 or head[:2] != b"DV":
+        return None
+    n = max(0, struct.unpack_from("<i", head, 28)[0])
+    raw = f.read(20 * min(n, 100))
+    return (*struct.unpack_from("<i12xiB", head, 2), n,
+            {raw[k: k + 4]: struct.unpack_from("<ii4xi", raw, k + 4) for k in range(0, len(raw) - 19, 20)})
+
+
 def _czi_segments(f, size: int):
     """The position of every block of pixels in an open .czi, going from the head of a segment to the next as Bio-Formats does,
     which does not read the directory."""
@@ -1342,33 +1406,63 @@ def _czi_segments(f, size: int):
         at += 32 + -(-length // 32) * 32
 
 
+def _czi_directory(f, size: int):
+    """The entries of the directory in an open .czi (see _czi_entry), up to the first that is none."""
+    f.seek(32 + 52)                                                # in the head of the file, behind its two identifiers and its number
+    at, = struct.unpack("<q", f.read(8).ljust(8, b"\0"))
+    if not 0 < at < size:
+        return
+    f.seek(at + 32)
+    n, at = struct.unpack("<i", f.read(4).ljust(4, b"\0"))[0], at + 32 + 128
+    for _ in range(n):
+        e = _czi_entry(f, at)
+        if e is None:
+            return
+        yield e
+        at += 32 + 20 * e[3]
+
+
 @functools.lru_cache(maxsize=1)
 def _czi_layout(files: tuple) -> dict:
     """What the directories of the files say, kept for the next series of the same source. files: (path, size, time of the
     last change) of each. {"blocks", "notes", "stale": blocks that no directory lists, "length", "order": see _series_of,
     "stated": sizes that the metadata of the first file give}"""
     import czifile
-    if not hasattr(czifile, "CziSegment"):
+    if not hasattr(czifile, CziReader.must_have):
         raise NotCompared(f"czifile {getattr(czifile, '__version__', '')} is too old: {CziReader.needs}")
     blocks, notes, stale, names, stated, further = [], [], 0, [], {}, []
     for k, (path, size, _) in enumerate(files):
+        with open(path, "rb") as f:                                # by its position: what each block says of itself
+            carried = {at: _czi_entry(f, at + 48) for at in _czi_segments(f, size)}
+            if any(e and not 0 < e[3] <= CZI_MAX_AXES for e in (*carried.values(), *_czi_directory(f, size))):
+                text = f"{os.path.basename(path)} is damaged: the entry of a block has a number of axes that cannot be"
+                raise NotCompared(text, [f"look at the image: {text}"])
         with czifile.CziFile(path) as czi, open(path, "rb") as f:
             part = int(czi.header.file_part)
-            entries = list(czi.subblock_directory)
+            entries, elsewhere = list(czi.subblock_directory), []
             if czi.header.directory_position:                      # czifile leaves out the blocks of the other files of a recording
                 every = getattr(czifile.CziSegment(czi, czi.header.directory_position).data(), "entries", ())
-                further += [e for e in every if int(e.file_part) not in (0, part)]
-            here, gone = [], 0
-            for b in (_CziBlock(e, k) for e in entries):
+                elsewhere = [e for e in every if int(e.file_part) not in (0, part)]
+                further += elsewhere
+            here, gone, other = [], [], 0
+            for b, listed in zip([_CziBlock(e, k) for e in entries], [_czi_entry(f, int(e.offset)) for e in entries]):
                 f.seek(b.at if b.at >= 0 else size)
                 if f.read(16).rstrip(b"\0") == b"ZISRAWSUBBLOCK":
                     here.append(b)
+                    other += _czi_entry(f, b.at + 48) != listed
                 else:
-                    gone += 1
+                    gone.append(listed)
+            unlisted = set(carried) - {b.at for b in here}
+            if unlisted and (gone or elsewhere):                   # entries with a wrong position, or a wrong number of the file
+                lost = [*gone, *(_czi_entry(f, int(e.offset)) for e in elsewhere)]
+                other += sum(carried[at] in lost for at in unlisted)
+            if other:                                          # Bio-Formats goes by the blocks, czifile by the directory
+                text = f"{os.path.basename(path)} is damaged: its directory and {other:,} of its {len(entries) + len(elsewhere):,} blocks contradict each other"
+                raise NotCompared(text, [f"look at the image: {text}"])
             if gone:
-                notes.append(f"{gone:,} of the {len(entries):,} blocks that the directory of {os.path.basename(path)} lists are not in "
+                notes.append(f"{len(gone):,} of the {len(entries):,} blocks that the directory of {os.path.basename(path)} lists are not in "
                              "the file, or were deleted from it")
-            stale += len(set(_czi_segments(f, size)) - {b.at for b in here})
+            stale += len(unlisted)
             here.sort(key=lambda b: b.at)
             if sum(any(b.start(a) for b in here) for a in CZI_SERIES) > 1:       # the order of the axes in the entries matters
                 names += [[str(a) for a in b.entry.read_dimension_entries(czi) if str(a) in CZI_SERIES] for b in here]
@@ -1407,41 +1501,83 @@ def _czi_layout(files: tuple) -> dict:
 
 
 class CziReader(SecondReader):
-    library, loggers = "czifile", ("imagecodecs",)
-    needs = "pip install czifile; version 2026.12.12 was tested, and it needs Python 3.12 or later"
+    library, loggers, must_have = "czifile", ("imagecodecs",), "CziSegment"
+    needs = "pip install czifile (version 2026.12.12 was tested; it needs Python 3.12 or later)"
 
     def open(self, used_files=(), n_series=None, thumbnails=(), pyramid=None):
         import czifile
-        self.czi, self.held, self.lacks, self.kept = [], {}, {}, (None, None)
+        self.czi, self.held, self.lacks, self.kept, self.skip, self.mixed = [], {}, {}, (None, None), set(), ""
         info, s = self.info, int(self.info["series"])
         if s in set(thumbnails):
             raise NotCompared("a picture of the label or an overview that is stored as an attachment: it is not among the recorded planes")
         files = czi_file_order(list(used_files or [self.path]))
+        strange = [p for p in files if not self._own(p) and not self._is_czi(p)]
+        if strange:                                                # "name(1).tif" beside "name.czi"
+            self.warnings.append(f"Bio-Formats also opened {_some(map(os.path.basename, strange))}, because of the name; that is not a .czi file")
+            files = [p for p in files if p not in strange]
         self.layout = _czi_layout(tuple((p, os.path.getsize(p), os.stat(p).st_mtime_ns) for p in files))
         self.warnings += self.layout["notes"]
+        self.files = files
+        for p in files:
+            self.czi.append(czifile.CziFile(p))
         if len(files) > 1:
             self._together(files)
         n = int(info.get("rgb_channel_count") or 1)
         many = int(info.get("resolution_count") or 1) > 1 if pyramid is None else pyramid
         self.fill_byte = 255 if n > 1 and many else 0              # ZeissCZIReader.getFillColor
-        self._pair(info, n, n_series)
+        stale = self.layout["stale"]
+        if stale:
+            self.facts["blocks_not_in_directory"] = stale
+        try:
+            self._pair(info, n, n_series)
+        except NotCompared as why:
+            if stale:
+                why.warnings.append(f"look at the image: the file holds {stale:,} block(s) that its directory does not list any more (replaced or "
+                                    "deleted), and Bio-Formats uses them")
+            raise
         self._stated()
-        for p in files:
-            self.czi.append(czifile.CziFile(p))
         self._codecs()
 
+    def _own(self, path) -> bool:
+        return os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(self.path))
+
+    @staticmethod
+    def _is_czi(path) -> bool:
+        with open(path, "rb") as f:
+            return f.read(10) == b"ZISRAWFILE"
+
+    def _stored_sha256(self, b) -> tuple:
+        """What tells whether two blocks hold the same pixels: compression, type, and the SHA-256 of the data as they are stored."""
+        data = b.entry.read_segment_data(self.czi[b.file])
+        with open(self.files[b.file], "rb") as f:
+            f.seek(data.data_offset)
+            return b.code, int(b.kind), hashlib.sha256(f.read(data.data_size)).hexdigest()
+
     def _together(self, files):
-        """Bio-Formats reads "name.czi", "name(1).czi" ... of one folder as one image, whatever they are. When no two of them
-        hold the same tile of a plane, they can be parts of one mosaic; else pixels of one file cover those of another."""
-        names, seen = [os.path.basename(p) for p in files], {}
+        """Bio-Formats reads "name.czi", "name(1).czi" ... of one folder as one image, whatever they are. When no two of them hold
+        the same tile of a plane, they can be parts of one mosaic. When they do, and the pixels are the same, one is a copy. When the
+        pixels differ, the files are different recordings, and the output must be the image of the opened file alone."""
+        names, seen, copies, differ = [os.path.basename(p) for p in files], {}, set(), False
         for b in self.layout["blocks"]:
-            if b.whole:
+            if b.whole and not differ:
                 for key, _ in b.planes():
-                    if seen.setdefault((b.scene(), key, b.tile if b.tile >= 0 else b.place()), b.file) != b.file:
-                        raise Disagrees(f"Bio-Formats puts the pixels of {len(files)} files into one image, because of their names: "
-                                        f"{_some(names)}. They hold the same planes. Convert each from a folder of its own")
-        self.warnings.append(f"Bio-Formats puts {len(files)} files together into one image, because of their names: {_some(names)}. "
-                             "They hold different tiles or planes. If they do not belong together, convert each from a folder of its own")
+                    a = seen.setdefault((b.scene(), key, b.tile if b.tile >= 0 else b.place()), b)
+                    if a.file != b.file and (b.file, b.at) not in copies:
+                        if self._stored_sha256(a) != self._stored_sha256(b):
+                            differ = True
+                            break
+                        copies.add((b.file, b.at))
+        text = f"Bio-Formats puts {len(files)} files together into one image, because of their names: {_some(names)}. "
+        if differ:
+            own = next((k for k, p in enumerate(files) if self._own(p)), 0)
+            self.skip = {(b.file, b.at) for b in self.layout["blocks"] if b.file != own}
+            self.mixed = text + "They hold different pixels of the same planes. Convert each from a folder of its own"
+            self.warnings.append(self.mixed)
+        elif copies:
+            self.skip = copies
+            self.warnings.append(text + "They hold the same planes with the same pixels: one is a copy")
+        else:
+            self.warnings.append(text + "They hold different tiles or planes. If they do not belong together, convert each from a folder of its own")
 
     def _series_of(self, b) -> int:
         """The series number that Bio-Formats gives a block."""
@@ -1462,7 +1598,7 @@ class CziReader(SecondReader):
 
     def _pair(self, info, samples, n_series):
         blocks, s = self.layout["blocks"], int(info["series"])
-        whole = [b for b in blocks if b.whole]
+        whole = [b for b in blocks if b.whole and (b.file, b.at) not in self.skip]
         kinds = list(dict.fromkeys(b.kind for b in whole or blocks))
         n = int(np.prod(list(self.layout["length"].values())))
         first_c, stored = 0, self._stored_size(info)
@@ -1478,11 +1614,14 @@ class CziReader(SecondReader):
                 raise NotCompared(f"the numbers of the scenes, views and acquisition blocks in the file make {n} series, and Bio-Formats gives "
                                   f"{n_series}", [f"look at the images: they are not cut into {n} as the numbers in the file say"])
             mine = [b for b in whole if self._series_of(b) == s]
+        here = [b for b in blocks if self._series_of(b) == s and (b.file, b.at) not in self.skip]
+        placed, mine = mine, mine or [b for b in here if not b.level]      # else all its blocks are stored in another size: see rows()
         if not mine:
-            if not any(b.level for b in blocks) or any(not b.whole and not b.level for b in blocks):
-                raise NotCompared("no block of this series is stored in the size that the file gives it (Zeiss' software enlarges or reduces it)",
-                                  ["look at the image: Bio-Formats can leave parts of such an image empty"])
-            self.elsewhere = "the file holds this image only as smaller copies (a pyramid), not in its full size"
+            if here:
+                self.elsewhere = "the file holds this image only as smaller copies (a pyramid), not in its full size"
+            elif not self.mixed:
+                self.warnings.append("the numbers of the scenes, views or acquisition blocks in the file have a gap: for a number that the file does "
+                                     "not hold, Bio-Formats gives an empty image")
             self.dtype, self.keys, self.parts, self.resized = np.dtype(blocks[0].kind.dtype), [None] * len(self.zct), {}, {}
             return
         if len({b.scene() for b in mine}) > 1:
@@ -1515,24 +1654,26 @@ class CziReader(SecondReader):
             first_c = stored.start("C")
         self.keys = [(z % n_z, c % n_c + first_c, times[t % n_t], z // n_z + r0, c // n_c + i0, t // n_t + h0) for z, c, t in self.zct]
         self.parts = {}
-        for b in mine:
+        for b in placed:
             for key, at in b.planes():
                 self.parts.setdefault(key, []).append((b, at))
         self.resized = {}                                          # blocks that are stored in another size and are no smaller copy
-        for b in blocks:
-            if not b.whole and not b.level and self._series_of(b) == s:
-                for key, _ in b.planes():
-                    self.resized.setdefault(key, []).append(b)
+        for b in () if stored else here:
+            if not b.whole and not b.level:
+                for key, at in b.planes():
+                    self.resized.setdefault(key, []).append((b, at))
         self.origin = min(b.x for b in mine), min(b.y for b in mine)
         axes = {a: len({key[k] for key in self.parts}) for k, a in enumerate(CZI_AXES)}
         self.facts["czi_blocks"] = {a: k for a, k in {**axes, "M": len({b.tile for b in mine}), "S": len({b.start("S") for b in blocks})}.items()
                                     if k > 1 or a in "ZCT"}
-        if any(self.layout["length"][a] > 1 for a in CZI_SERIES):
-            self.facts["czi_scene"] = {a: mine[0].start(a) for a in CZI_SERIES if self.layout["length"][a] > 1}
-        if self.layout["stale"]:
-            self.facts["blocks_not_in_directory"] = self.layout["stale"]
-        if not stored:
-            self._places(mine, times)
+        numbers = {a: mine[0].start(a) for a in CZI_SERIES if self.layout["length"][a] > 1 or mine[0].start(a)}
+        if numbers:
+            self.facts["czi_scene"] = numbers
+        if self.layout["length"]["S"] == 1 and numbers.get("S") and self.layout["stated"].get("S", 1) > 1:
+            self.warnings.append(f"the file holds scene {numbers['S']} (counted from 0) of the {self.layout['stated']['S']} that its metadata state: "
+                                 "Bio-Formats can give it the name and the stage position of the first one")
+        if placed and not stored:
+            self._places(placed, times)
 
     def _folded(self, axis, outer, size, inner):
         """Bio-Formats counts a second axis in Z, C and T: R in Z, I in C, H in T. -> (number of planes along `axis` for one number
@@ -1606,7 +1747,7 @@ class CziReader(SecondReader):
     def _codecs(self):
         """What compresses the blocks; a compression that czifile does not decode ends the comparison."""
         blocks = {}
-        for b in (b for parts in self.parts.values() for b, _ in parts):
+        for b in (b for parts in (*self.parts.values(), *self.resized.values()) for b, _ in parts):
             blocks.setdefault(b.code, b)
         self.facts["compression"] = sorted({CZI_COMPRESSION.get(c, f"number {c}") for c in blocks})
         shared = [text for code, text in CZI_SHARED.items() if code in blocks]
@@ -1616,13 +1757,15 @@ class CziReader(SecondReader):
             if code in CZI_COMPRESSION:
                 continue
             data, notes = b.entry.read_segment_data(self.czi[b.file]), []
-            n = data.data_size / max(1, b.w * b.h * self.samples * self.dtype.itemsize)
+            n = data.data_size / max(1, b.stored_w * b.stored_h * self.samples * self.dtype.itemsize)
             text = data.metadata() or ""
             name = re.search(r"<DecoderId>([^<]+)</DecoderId>", text)
             if n == int(n) and n > 1:
                 notes.append(f"look at the image: each block holds {int(n)} images of the size of a plane, and Bio-Formats gives one of them"
                              + (" (raw images of a Zeiss ApoTome, from which Zeiss' software computes the optical section; what Bio-Formats "
                                 "gives shows the grid)" if name and name[1] == "ApoTomeRaw" else ""))
+            elif code in (104, 504):
+                notes.append(f"compression {code}: 12-bit pixels as a camera packs them. Bio-Formats unpacks them, czifile does not")
             else:
                 notes.append(f"look at the image: Bio-Formats does not know the compression {code} either and gives the bytes as they are")
             raise NotCompared(f"czifile cannot decode the compression {code}" + (f" ({name[1]})" if name else ""), notes)
@@ -1651,7 +1794,7 @@ class CziReader(SecondReader):
             self.kept = (b, a)
         a, dims = self.kept[1], [str(d) for d in b.entry.dims]
         a = a[tuple(at[CZI_AXES.index(d)] if d in CZI_AXES else slice(None) if d in "XYS" else 0 for d in dims)]
-        return a.reshape(b.h, b.w, self.samples)
+        return a.reshape(b.stored_h, b.stored_w, self.samples)
 
     def _place(self, parts):
         """Where the plane begins, as the file counts pixels: a plane of one block that has the size of the image is taken as it is
@@ -1704,14 +1847,27 @@ class CziReader(SecondReader):
         return [(x, y, w, h) for x, y, w, h in places
                 if not ((x0 <= x + w // 2) & (x + w // 2 < x1) & (y0 <= y + h // 2) & (y + h // 2 < y1)).any()]
 
+    def _other_size(self, i, b, at) -> NotCompared:
+        """For a plane that is stored in another size than the file gives it (Zeiss' software enlarges or reduces it). Bio-Formats does
+        not: it gives an empty plane when there are too few pixels, else it cuts the stored rows into rows of another length."""
+        text = f"{_name(self.zct[i])} has {b.w} x {b.h} pixels in the image and is stored as {b.stored_w} x {b.stored_h}"
+        n, wrong = self.width * self.height * self.samples * self.dtype.itemsize, {}
+        with contextlib.suppress(Unreadable):
+            pixels = self._block(b, at)
+            if pixels.any():
+                wrong[_plane_sha256(n, self.fill_byte)] = f"{text}: Bio-Formats does not resize it and gives an empty plane"
+            if pixels.nbytes >= n:
+                wrong[hashlib.sha256(pixels.tobytes()[:n]).hexdigest()] = f"{text}: Bio-Formats does not resize it and cuts its rows wrongly"
+        return NotCompared(text, [f"look at the image: {text}, and Bio-Formats is not known to resize it"], wrong)
+
     def rows(self, i):
         key = self.keys[i]
         parts, resized = self.parts.get(key), self.resized.get(key, ())
         if not parts:
             if resized:
-                raise NotCompared(f"{_name(self.zct[i])} is stored in another size than it has (Zeiss' software enlarges or reduces it)")
+                raise self._other_size(i, *resized[0])
             return None
-        lost = self._uncovered([b for b, _ in parts], [b.place() for b in resized]) if resized else []
+        lost = self._uncovered([b for b, _ in parts], [b.place() for b, _ in resized]) if resized else []
         if lost:
             raise Disagrees(f"{len(lost)} tile(s) of {_name(self.zct[i])} are stored in another size than they have, and Bio-Formats leaves their "
                             f"place empty, the first at pixel ({lost[0][0] - self.origin[0]}, {lost[0][1] - self.origin[1]})")
@@ -1740,6 +1896,8 @@ class CziReader(SecondReader):
             for band in self._bands(i, parts, x0, y0):
                 h.update(np.ascontiguousarray(band).data)
             return h.hexdigest()
+        if self.mixed:
+            return self.mixed
         parts, facts = self.parts.get(self.keys[i], []), dict(self.facts)
         try:
             if parts:
@@ -1779,6 +1937,16 @@ class CziReader(SecondReader):
 
 # file extension -> reader
 READERS = {".czi": CziReader, ".lsm": LsmReader, ".oib": OifReader, ".oif": OifReader, ".oir": OirReader}
+
+
+def how_to_install(library: str) -> str:
+    """How to get a package that reads a format a second time, when it is missing, too old or cannot be loaded; "" when it can be
+    used."""
+    reader = next(r for r in READERS.values() if r.library == library)
+    with contextlib.suppress(Exception):
+        if hasattr(importlib.import_module(library), reader.must_have):
+            return ""
+    return reader.needs
 
 
 def source_facts(src, ext: str) -> dict:

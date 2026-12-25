@@ -1328,6 +1328,15 @@ def ims_not_compared(row: dict) -> bool:
     return not size.get("vendor_source") or any("h5py is not installed" in str(w) for w in why)
 
 
+def second_decode_not_possible(row: dict, second: dict) -> bool:
+    """True when the second reader for the format of a .czi, .lsm, .oib, .oif or .oir was there and switched on, and the series was
+    not compared all the same (an attached picture of the label, for example): run.log then has the reason. second:
+    verification.second_decoder of its record."""
+    ext, why = os.path.splitext(str(row.get("path")))[1].lower(), str(second.get("reason") or "")
+    return ext in READERS and second.get("status") == "not compared" and not any(
+        x in why for x in ("is not installed", "is too old", "switched off"))
+
+
 def second_reader_missing(row: dict) -> str:
     """For a series of a .czi, .lsm, .oib, .oif or .oir whose conversion is "ok" and could be compared: why it was not. The package
     that reads the format a second time ("czifile", "oiffile") when it was not installed or too old, "earlier" when a version

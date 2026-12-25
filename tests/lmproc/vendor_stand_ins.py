@@ -76,6 +76,7 @@ class _Entry:
     def __init__(self, d, at):
         kind, self.file_position, self.file_part, self.compression, self.pyramid_type = struct.unpack_from("<iqiiB", d, at + 2)
         n, = struct.unpack_from("<i", d, at + 28)
+        self.offset = at
         self.end, self.pixel_type = at + 32 + 20 * n, _Kind(kind)
         self._raw = {d[k: k + 4].rstrip(b"\0").decode(): struct.unpack_from("<iifi", d, k + 4) for k in range(at + 32, self.end, 20)}
         place = lambda a: self._raw.get(a, (-1,))[0]

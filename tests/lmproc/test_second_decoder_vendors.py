@@ -18,6 +18,7 @@ How to run (repository root, environment lmproc)
     python -m unittest discover -s tests/lmproc -p test_second_decoder_vendors.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import hashlib
 import importlib
 import json
@@ -51,6 +52,20 @@ def installed(*names):
         return False
 
 
+@contextlib.contextmanager
+def replaced(modules: dict):
+    """The modules in place of the installed ones (None: not installed). mock.patch.dict(sys.modules) would also forget what is
+    imported meanwhile, and JPype cannot be imported twice."""
+    before = {name: sys.modules[name] for name in modules if name in sys.modules}
+    sys.modules.update(modules)
+    try:
+        yield
+    finally:
+        for name in modules:
+            sys.modules.pop(name, None)
+        sys.modules.update(before)
+
+
 class Case(unittest.TestCase):
     """One temporary folder per test; the packages of REPLACED are stand-ins."""
     REPLACED = {}
@@ -61,9 +76,9 @@ class Case(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.tmp = os.path.realpath(d.name)
         self.addCleanup(sd._czi_layout.cache_clear)
-        p = mock.patch.dict(sys.modules, self.REPLACED)
-        p.start()
-        self.addCleanup(p.stop)
+        p = replaced(self.REPLACED)
+        p.__enter__()
+        self.addCleanup(p.__exit__, None, None, None)
 
     def path(self, name):
         return os.path.join(self.tmp, name)
@@ -180,6 +195,31 @@ class Oir(Case):
                   warning="ask for 9 planes of TIMELAPSE, and it holds 1")
         blocks = self.blocks(a)                                  # the program broke off: no index, and no numbers in the head
         self.same(self.write(blocks, closed=False), a, facts=self.facts, warning="was not closed by the program that recorded it")
+
+    def test_a_damaged_place_in_a_file_that_was_not_closed(self):
+        path = self.write(self.blocks(self.a), closed=False, texts=6)
+        self.same(path, self.a, facts=self.facts, warning="was not closed")
+        with open(path, "rb") as fh:
+            data = bytearray(fh.read())
+        at = data.index(b"z002t001") - 20                        # the block that names the first pixels of the second plane
+        for damage in (bytes(8), b"\0\0\0\x70\3\0\0\0"):          # nothing, and a block that would end far behind the file
+            data[at: at + 8] = damage
+            with open(path, "wb") as fh:
+                fh.write(data)
+            self.same(path, self.a, facts=self.facts, edit=lambda a: a.__setitem__((0, slice(None), 1), 0),
+                      warning=f"a.oir is damaged: no block stands at byte {at:,}")          # the planes behind it are compared
+
+    def test_planes_of_two_areas(self):
+        a = self.a[:1, :1, :1]
+        blocks = vf.oir_blocks([("", 0, a[0, 0, 0])], 24)
+        blocks.append((blocks[0][0].replace("_0_1_", "_0_2_"), *blocks[0][1:]))
+        self.not_compared("have 2 different area numbers", self.write(blocks, axes=(), channels=(0,)), a, warning="look at the image: the file holds "
+                          "planes of 2 areas")
+
+    def test_the_pixels_of_one_channel_for_two_of_bio_formats(self):
+        path = self.write(self.blocks(self.a[:, :1]), channels=(0, 1))
+        self.same(path, self.a, facts=self.facts, edit=lambda a: a.__setitem__((slice(None), 1), 0), warning="6 of the 12 planes are not in the file")
+        self.fails("gives an empty plane for Z 0 C 0 T 0", path, self.a, facts=self.facts, edit=lambda a: a.fill(0))
 
     def test_a_channel_without_pixels(self):
         a = self.a[:, :1]
@@ -302,7 +342,22 @@ class OifWithStandIn(Case):
     def test_reference_images_that_bio_formats_does_not_find(self):
         path = self.path("WT-Rep1.oif")
         vf.write_oif(path, self.planes(), dict(X=20, Y=24, C=2, Z=3, T=2), "XYCZT", references=[self.a[0, 0, 0]])
-        self.same(path, self.a, warning="1 reference image(s) that the file holds are in no image of the output: s_C001-R001.tif")
+        lost = "1 reference image(s) that the file holds are in no image of the output: s_C001-R001.tif"
+        self.same(path, self.a, warning=lost)
+        path = self.write(references=[self.a[0, 0, 0]])
+        self.same(path, self.a)
+        os.rename(os.path.join(path + ".files", "s_C001-R001.pty"), self.path("lost.pty"))
+        self.same(path, self.a, warning=lost)
+        path = self.write(references=[self.a[0, 0, 0]])
+        for end in ("", ".files"):                               # renamed together: Bio-Formats finds the planes, not the references
+            os.rename(path + end, self.path("b.oif") + end)
+        self.same(self.path("b.oif"), self.a, warning=lost)
+
+    def test_the_folder_of_another_oif(self):
+        path = self.write()
+        shutil.copy(path, self.path("b.oif"))
+        self.same(self.path("b.oif"), self.a, warning="the .oif has no folder of its own, and the pixels are those of the folder a.oif.files, which "
+                                                      "belongs to a.oif beside it")
 
     def test_the_folder_of_an_oif(self):
         path = self.write()
@@ -504,6 +559,28 @@ class Lsm(Case):
     def test_a_large_file(self):
         with mock.patch.object(sd, "lsm_positions", return_value=None), mock.patch("lmproc.second_decode.os.path.getsize", return_value=2 ** 32):
             self.not_compared("gives only 32 bits of the position of each strip", self.write(), self.a, warning="look at the images")
+        path = self.write(t=1, m=2)                              # two series: the positions are completed once
+        with mock.patch.object(sd, "lsm_positions", side_effect=lambda raw, *_: raw) as made, \
+                mock.patch("lmproc.second_decode.os.path.getsize", return_value=2 ** 32):
+            for s in (0, 1):
+                self.same(path, self.a[s: s + 1], series=s)
+        self.assertEqual(made.call_count, 1)
+        self.addCleanup(setattr, sd.LsmReader, "completed", (None, None))
+
+    def test_a_thumbnail_that_is_missing(self):
+        with open(self.write(), "rb") as fh:
+            data = bytearray(fh.read())
+        links, at = [4], int.from_bytes(data[4:8], "little")     # where each directory is named
+        while at:
+            links.append(at + 2 + 12 * int.from_bytes(data[at: at + 2], "little"))
+            at = int.from_bytes(data[links[-1]: links[-1] + 4], "little")
+        for k in (1, 2):                                         # the first thumbnail, the second image
+            cut = data.copy()
+            cut[links[k]: links[k] + 4] = data[links[k + 1]: links[k + 1] + 4]
+            with open(self.path("a.lsm"), "wb") as fh:
+                fh.write(cut)
+            self.not_compared("is a thumbnail, and an image is expected there", self.path("a.lsm"), self.a[:1],
+                              warning="look at the images: Bio-Formats takes every second directory of the file, and one is missing")
 
     def test_channels_of_different_depth(self):
         a = vf.image((1, 2, 1, 24, 20), "uint8")
@@ -517,7 +594,7 @@ class Lsm(Case):
         self.same(self.write(t=7), self.a, warning="planned with Z 3 and T 7, 21 images, and the file holds 6")
         self.assertIn("Bio-Formats gives Z 1, T 6", self.decode(self.write(t=7), np.moveaxis(self.a, 1, 2).reshape(6, 2, 1, 24, 20))["warning"])
         self.not_compared("so the position of an image is not known", self.write(m=2, z=2, t=2), self.a[0][None, :, :], warning="look at the positions")
-        rec = self.not_compared("do not make the Z 3", self.write(t=2), self.a[:1])
+        rec = self.not_compared("do not make the Z 3", self.write(t=2), self.a[:1], warning="images can be missing or stand at a wrong place")
         self.assertEqual(rec["planes"], 0)
 
     def test_z_and_t_that_bio_formats_exchanges(self):
@@ -537,6 +614,7 @@ class Lsm(Case):
         self.not_compared("give other data types", self.write(whole, sample_format=1), a)  # whole numbers, which Bio-Formats takes for floats
         self.same(self.write(whole), a)
         self.not_compared("photometric interpretation 5", self.write(photometric=5), self.a)
+        self.not_compared("photometric interpretation 0", self.write(photometric=0), self.a, warning="look at the image: Bio-Formats inverts the values")
 
     def test_what_is_not_an_lsm_file(self):
         import tifffile
@@ -644,6 +722,45 @@ class CziWithStandIn(Case):
         self.same(path, a, edit=hole, warning="Z 0 C 1 T 0 (2 tile(s) missing, at pixel (0, 0), (0, 12))")
         self.fails("puts Z 0 C 1 T 0 at the upper left corner of the image, and the file 10 pixels to the right and 0 down", path, a, edit=moved)
 
+    def test_numbers_of_scenes_with_a_gap(self):
+        a, black = vf.image((2, 1, 1, 24, 20)), np.zeros((1, 1, 1, 24, 20), "uint16")
+        small = vf.czi_block(a[0, 0, 0, ::2, ::2], level=2, stored=(12, 10), S=0)
+        small["axes"].update(X=(0, 20), Y=(0, 24))
+        for more in ([], [small]):
+            path = self.write([vf.czi_block(a[0, 0, 0], S=0), vf.czi_block(a[1, 0, 0], S=2, X=1000), *more])
+            self.same(path, a[:1], facts={"n_series": 3})
+            self.not_compared("the file holds no pixels of this series", path, black, series=1, facts={"n_series": 3},
+                              warning="have a gap: for a number that the file does not hold, Bio-Formats gives an empty image")
+            self.same(path, a[1:], series=2, facts={"n_series": 3})
+
+    def test_one_scene_of_several(self):
+        a = self.a[:1, :1, :1]
+        rec = self.same(self.write([vf.czi_block(a[0, 0, 0], S=3)], stated=dict(SizeS=4)), a, facts={"n_series": 1},
+                        warning="the file holds scene 3 (counted from 0) of the 4 that its metadata state: Bio-Formats can give it the name")
+        self.assertEqual(rec["czi_scene"], {"S": 3})
+
+    def test_a_directory_that_contradicts_the_blocks(self):
+        with open(self.write(self.blocks()), "rb") as fh:
+            data = bytearray(fh.read())
+        entry = data.index(b"DV", data.index(b"ZISRAWDIRECTORY"))
+        size_z = data.index(b"Z\0\0\0", entry) + 8              # one plane of 3,276,801 would need gigabytes
+        for at, value in ((size_z + 2, 50), (size_z - 4, 1), (entry + 2, 0), (entry + 18, 6), (entry + 22, 2), (entry + 6, 7), (entry + 14, 1)):
+            wrong = data.copy()
+            wrong[at] = value
+            with open(self.path("b.czi"), "wb") as fh:
+                fh.write(wrong)
+            with self.subTest(at - entry):
+                rec = self.not_compared("b.czi is damaged: its directory and 1 of its 12 blocks contradict each other", self.path("b.czi"), self.a,
+                                        warning="look at the image")
+                self.assertLess(rec["seconds"], 5)
+        for place in (entry, data.index(b"DV")):                 # the number of axes, in the directory and in a block
+            wrong = data.copy()
+            wrong[place + 31] = 0x40
+            with open(self.path("b.czi"), "wb") as fh:
+                fh.write(wrong)
+            self.not_compared("b.czi is damaged: the entry of a block has a number of axes that cannot be", self.path("b.czi"), self.a,
+                              warning="look at the image")
+
     def test_a_mosaic_that_is_larger_than_the_image(self):
         a = self.a[:1, :1, :1]
         self.fails("the tiles of Z 0 C 0 T 0 span 20 x 24 pixels, and Bio-Formats gives an image of 15 x 24",
@@ -704,6 +821,10 @@ class CziWithStandIn(Case):
         path = self.write(old + self.blocks())
         self.same(path, self.a)
         self.fails("1 block(s) that its directory does not list any more", path, self.a, edit=lambda a: a.__setitem__((0, 0, 0), 7))
+        later = [vf.czi_block(np.full((24, 20), 7, "uint16"), Z=0, C=0, T=2, listed=False)]
+        rec = self.not_compared("3 planes along T cannot be paired", self.write(self.blocks() + later, "c.czi"), np.concatenate([self.a, self.a[:1]]),
+                                warning="1 block(s) that its directory does not list any more (replaced or deleted), and Bio-Formats uses them")
+        self.assertEqual(rec["blocks_not_in_directory"], 1)
         gone = self.blocks()
         gone[0]["deleted"] = True
         self.same(self.write(gone, "b.czi"), self.a, edit=lambda a: a.__setitem__((0, 0, 0), 0), warning="1 of the 12 blocks that the directory")
@@ -723,7 +844,26 @@ class CziWithStandIn(Case):
         fine = vf.czi_block(a[0, 0, 0], stored=(24, 20))
         fine["axes"].update(X=(0, 10), Y=(0, 12))
         self.assertEqual(self.same(self.write([fine]), a)["size_in_the_file"], [10, 12])
-        self.not_compared("in the size that the file gives it", self.write([fine] * 3), a, warning="look at the image")
+        self.not_compared("Z 0 C 0 T 0 has 10 x 12 pixels in the image and is stored as 20 x 24", self.write([fine] * 3), a[..., :12, :10],
+                          edit=lambda b: b.fill(7), warning="look at the image")
+
+    def test_a_plane_that_is_stored_in_another_size(self):
+        a, fine = self.a[:1, :, :1], vf.image((48, 40), seed=5)
+        for stored in (fine, fine[:6, :5]):                      # Zeiss' software makes it smaller, or larger; Bio-Formats does neither
+            block = vf.czi_block(stored, C=1, stored=stored.shape)
+            block["axes"].update(X=(0, 20), Y=(0, 24))
+            path = self.write([vf.czi_block(a[0, 0, 0], C=0), block])
+            text = f"Z 0 C 1 T 0 has 20 x 24 pixels in the image and is stored as {stored.shape[1]} x {stored.shape[0]}: Bio-Formats does not resize it "
+            rec = self.fails("1 of 2 plane(s) decode differently in Bio-Formats and czifile; " + text + "and gives an empty plane", path, a,
+                             edit=lambda b: b.__setitem__((0, 1), 0))
+            self.assertEqual((rec["n_mismatched"], rec["mismatched_planes"][0]["zct"]), (1, [0, 1, 0]))
+            rec = self.not_compared("1 of the 2 planes cannot be compared", path, a, warning="and Bio-Formats is not known to resize it")
+            self.assertEqual(rec["planes"], 1)
+        for stored in (fine, fine[:20, :24]):
+            block = vf.czi_block(stored, C=1, stored=stored.shape)
+            block["axes"].update(X=(0, 20), Y=(0, 24))
+            self.fails("and cuts its rows wrongly", self.write([vf.czi_block(a[0, 0, 0], C=0), block]), a,
+                       edit=lambda b: b.__setitem__((0, 1, 0), stored.ravel()[:480].reshape(24, 20)))
 
     def test_a_second_axis_in_z_c_and_t(self):
         a = self.a[:1, :1, :2]
@@ -745,6 +885,13 @@ class CziWithStandIn(Case):
         self.not_compared("cannot decode the compression 121 (ApoTomeRaw)", path, a[None, None, :1],
                           warning="each block holds 3 images of the size of a plane, and Bio-Formats gives one of them (raw images of a Zeiss ApoTome")
 
+    def test_a_compression_that_only_bio_formats_knows(self):
+        path = self.write([vf.czi_block(b"\1" * 720, size=(24, 20), compression=504)])
+        rec = self.not_compared("cannot decode the compression 504", path, self.a[:1, :1, :1], warning="Bio-Formats unpacks them, czifile does not")
+        self.assertNotIn("look at", rec["warning"])
+        self.write([vf.czi_block(b"\1" * 720, size=(24, 20), compression=99)])
+        self.not_compared("cannot decode the compression 99", path, self.a[:1, :1, :1], warning="Bio-Formats does not know the compression 99 either")
+
     def test_a_block_that_cannot_be_decoded(self):
         blocks = self.blocks()
         blocks[4] = vf.czi_block(b"\1" * 300, size=(24, 20), compression=5, Z=2, C=0, T=0)
@@ -762,10 +909,32 @@ class CziWithStandIn(Case):
         self.assertEqual(sd.czi_file_order(["a/Image_1 (10).czi", "a/Image_1.czi", "a/Image_1(3).czi", "a/Image_1 (2) b.czi"]),
                          ["a/Image_1.czi", *named])
         self.same(paths[1], a, facts={"used_files": sorted(paths)}, warning="Bio-Formats puts 4 files together into one image")
-        other = self.write([vf.czi_block(self.a[1, 0, 0])], "s(3).czi")
-        whole = self.write([vf.czi_block(a[0, 0, 0])], "s.czi")
-        self.fails("puts the pixels of 2 files into one image, because of their names: s.czi, s(3).czi", whole, a,
-                   facts={"used_files": [other, whole]})
+
+    def test_a_copy_and_another_recording_with_a_number_in_brackets(self):
+        text = "Bio-Formats puts 2 files together into one image, because of their names: s.czi, s (1).czi. They hold "
+        for make in (self.blocks, lambda a: self.tiles(a[0, 0, 0])):
+            a = self.a if make == self.blocks else self.a[:1, :1, :1]
+            path, other = self.write(make(a), "s.czi"), self.path("s (1).czi")
+            shutil.copy(path, other)
+            files = {"used_files": [other, path]}
+            for p in (path, other):
+                self.same(p, a, facts=files, warning=text + "the same planes with the same pixels: one is a copy")
+            foreign = vf.image(a.shape, seed=8)
+            self.write(make(foreign), "s (1).czi")
+            differ = "different pixels of the same planes. Convert each from a folder of its own"
+            self.same(path, a, facts=files, warning=text + differ)                         # the output is the image of the file itself
+            self.fails(text + differ, path, foreign, facts=files)                          # here it is the image of the other one
+            self.fails(text + differ, other, a, facts=files)
+        self.write(self.blocks(vf.image((2, 2, 4, 24, 20), seed=8)), "s (1).czi")          # it has more planes
+        path = self.write(self.blocks(), "s.czi")
+        mixed = np.concatenate([self.a, vf.image((2, 2, 1, 24, 20), seed=9)], axis=2)
+        self.fails("gives pixels for 4 plane(s) that the file does not hold", path, mixed, facts=files)
+
+    def test_a_neighbour_that_is_no_czi_file(self):
+        path = self.write(self.blocks(), "s.czi")
+        with open(self.path("s(1).tif"), "wb") as fh:
+            fh.write(b"II*\0" + bytes(300))
+        self.same(path, self.a, facts={"used_files": [path, self.path("s(1).tif")]}, warning="Bio-Formats also opened s(1).tif, because of the name")
 
     def test_channels_of_two_data_types_are_two_series(self):
         a, b = self.a[:1, :1, :1], vf.image((1, 1, 1, 24, 20), "uint8")
@@ -834,10 +1003,49 @@ class Engine(Case):
         for ext, lib in names.items():
             with open(self.path("x" + ext), "wb") as fh:
                 fh.write(b"\1" * 200)
-            with mock.patch.dict(sys.modules, {lib: None}):
+            with replaced({lib: None}):
                 rec = self.decode(self.path("x" + ext), self.a)
             self.assertEqual((rec["status"], rec["decoder"]), ("not compared", f"{lib} not installed"))
             self.assertIn(f"pip install {lib}", rec["reason"])
+
+    def test_a_library_that_cannot_be_loaded(self):
+        """Built for another version of a package that it needs, for example."""
+        with open(self.path("broken_reader.py"), "w", encoding="utf-8") as fh:
+            fh.write("raise ValueError('numpy.dtype size changed')\n")
+        sys.path.insert(0, self.tmp)
+        self.addCleanup(sys.path.remove, self.tmp)
+        with mock.patch.object(sd.LsmReader, "library", "broken_reader"):
+            rec = self.not_compared("broken_reader is not installed or cannot be loaded", self.path("a.lsm"), self.a)
+            self.assertEqual((rec["decoder"], "exception" in rec), ("broken_reader cannot be loaded (ValueError)", False))
+            self.assertIn("numpy.dtype size changed", rec["reason"])
+
+    def test_how_to_install_what_is_missing(self):
+        self.assertEqual(sd.how_to_install("tifffile"), "")
+        with replaced({"czifile": None, "oiffile": None}):
+            self.assertEqual(sd.how_to_install("oiffile"), "pip install oiffile")
+            self.assertIn("needs Python 3.12 or later", sd.how_to_install("czifile"))
+        with replaced({"czifile": si._module("czifile", CziFile=si.CziFile)}):             # an old version has no CziSegment
+            self.assertIn("pip install czifile", sd.how_to_install("czifile"))
+        with replaced({"czifile": si.MODULES["czifile"], "oiffile": si.MODULES["oiffile"]}):
+            self.assertEqual((sd.how_to_install("czifile"), sd.how_to_install("oiffile")), ("", ""))
+
+    def test_planes_of_another_type_or_size_among_the_others(self):
+        for odd, text in ((np.zeros((6, 5), "uint8"), "the file holds Z 2 C 0 T 0 as uint8"),
+                          (np.zeros((3, 5), "uint16"), "Z 2 C 0 T 0 has another size in the file")):
+            def rows(reader, i, real=sd.LsmReader.rows):
+                return [odd] if i == 2 else real(reader, i)
+            with mock.patch.object(sd.LsmReader, "rows", rows):
+                self.not_compared("1 of the 4 planes cannot be compared", self.path("a.lsm"), self.a, warning="look at the image: " + text)
+
+    def test_what_was_found_before_another_image_is_kept(self):
+        def rows(reader, i, real=sd.LsmReader.rows):
+            if i == 3:
+                raise sd.Disagrees("this plane has another size")
+            return real(reader, i)
+        with mock.patch.object(sd.LsmReader, "rows", rows):
+            rec = self.fails("the output is not the recorded image: this plane has another size; 1 of 3 plane(s) decode differently",
+                             self.path("a.lsm"), self.a, edit=lambda a: a.__setitem__((0, 0, 1), 9))
+        self.assertEqual((rec["planes"], rec["n_mismatched"], len(rec["mismatched_planes"])), (3, 1, 1))
 
     def test_every_format_is_named_where_the_others_are(self):
         self.assertEqual({e: V.SECOND_DECODERS[e] for e in sd.READERS},
@@ -892,9 +1100,8 @@ class Engine(Case):
             self.not_compared("tifffile cannot decode this series: RuntimeError: a fault", self.path("a.lsm"), self.a, warning="look at this")
 
     def test_only_the_first_planes_that_differ_are_listed(self):
-        with mock.patch.dict(sys.modules):
-            rec = sd.second_decode(self.path("a.lsm"), ".lsm", dict(series=0, size_z=4, size_c=1, size_t=1, size_y=6, size_x=5,
-                                   rgb_channel_count=1, pixel_type="uint16"), [(z, 0, 0) for z in range(4)], ["0" * 64] * 4, max_listed=2)
+        rec = sd.second_decode(self.path("a.lsm"), ".lsm", dict(series=0, size_z=4, size_c=1, size_t=1, size_y=6, size_x=5,
+                               rgb_channel_count=1, pixel_type="uint16"), [(z, 0, 0) for z in range(4)], ["0" * 64] * 4, max_listed=2)
         self.assertEqual((rec["n_mismatched"], len(rec["mismatched_planes"])), (4, 2))
 
     def test_numbers_in_words(self):
