@@ -202,12 +202,12 @@ clone on a short path: package extraction under deep folders exceeds the 260-cha
 How long an installation takes, measured on the continuous-integration runners (workflow
 [install time](https://github.com/reillyperovich/ImProc/blob/v1.3.1/.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
 environment file, without any cache, as on a computer that installs ImProc for the first time, and for lmproc fetches
-Bio-Formats; one run on 2026-12-23, with the environments of 1.3.1 (TODO: the first run with these environments), so a sample and not a guarantee, since download speed varies):
+Bio-Formats; one run on 2026-12-25, so a sample and not a guarantee, since download speed varies):
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc | 45 s | 148 s |
-| emproc | 20 s | 50 s |
+| lmproc | 48 s | 107 s |
+| emproc | 19 s | 62 s |
 
 Not counted: downloading the code (`git clone`) and installing conda or micromamba itself.
 
@@ -264,8 +264,8 @@ Time it took on the continuous-integration runners (the same run as the installa
 
 | Environment | Linux (Ubuntu 26.04.1) | Windows (Windows Server 2025) |
 |---|---|---|
-| lmproc (SEmProc and LmProc) | 1.9 s | 4.0 s |
-| emproc (SEmProc) | 0.6 s | 1.5 s |
+| lmproc (SEmProc and LmProc) | 1.6 s | 3.6 s |
+| emproc (SEmProc) | 1.2 s | 1.7 s |
 
 What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/RUNNING.md), "Quick start".
 
@@ -343,7 +343,7 @@ House rules for automated coding agents working in this repository: [agents/READ
 ├── macros/emproc/          export macro to run inside Dragonfly (used by vEmProc)
 ├── tests/emproc/           tests of `python -m emproc`; tests/emproc/vem/ and tests/emproc/sem/: tests and synthetic inputs of each sub-arm
 ├── tests/improc/           tests of the provenance record and the run manifest
-├── tools/, tests/tools/    repository checks (term scan before a pull request), the comparison of two Bio-Formats releases, and their tests
+├── tools/, tests/tools/    repository checks (term scan before a pull request), the comparisons of two Bio-Formats releases and of an environment with its lock file, and their tests
 ├── paper/                  scripts and results of the evaluation on public vendor files (manuscript); not imported by the packages
 ├── agents/                 house rules for automated coding agents
 ├── .github/workflows/      continuous integration, the installation-time measurement and publishing to PyPI

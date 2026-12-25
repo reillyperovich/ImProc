@@ -96,6 +96,11 @@ jobs:
           python --version
           micromamba list > "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
           wc -l "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
+          # what this fresh build has other than the lock file for this system, as a notice (no failure: a newer dependency)
+          if [ "$RUNNER_OS" = Windows ]; then LOCK=environment-${{ matrix.arm }}.lock.txt; else LOCK=environment-${{ matrix.arm }}.linux-64.lock.txt; fi
+          if [ -f tools/compare_lock.py ]; then
+            python tools/compare_lock.py "$LOCK" "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt" --ignore coverage --notice "environment ${{ matrix.arm }} on ${{ matrix.os }}"
+          fi
 
       - name: Unit tests of the arm
         if: steps.present.outputs.yes == 'true'

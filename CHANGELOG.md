@@ -15,6 +15,8 @@ to 62.
   is for an environment that cannot be written to. A file that is not the tested one is not installed.
 - `tools/compare_bioformats.py` (in the repository, not in the package) reads files with a release of Bio-Formats, without any code
   of ImProc, and lists every difference between two releases: planes, sizes, OME-XML and original metadata.
+- `tools/compare_lock.py` (in the repository) lists what an environment has other than its lock file. The workflow "tests" shows it for
+  the environments that it builds on Windows and Linux.
 - LmProc records the SHA-256 of the Bio-Formats file (`bioformats_jar_sha256` in `versions`), and `lmproc`, `lmproc verify`,
   `python -m improc quickstart` and `lmproc.tools.crosscheck_lif` print a `WARNING` when it is not the tested one.
 - **LmProc `convert`: planes of zeros of an `.ims` need a second reader that confirms them** (known issue 90; UPGRADING, entry
