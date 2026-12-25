@@ -247,6 +247,59 @@ class TestSaturation(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(content)
 
+    def test_the_lifetimes_of_an_earlier_version_are_fitted_again_once(self):
+        """The table of fits of 1.3.1 and earlier has no column other_solution (known issues 108 and 109)."""
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "analysis"))
+        row = dict(path=os.path.join(folder, "a.lif"), out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a", channels="[]")
+        stats = pd.DataFrame(dict(channel=[0], saturation_value=[255], max=[200]))
+        stats.to_csv(os.path.join(folder, "analysis", "a__intensity_stats.csv"), index=False)
+        record = dict(inputs=dict(channel_names=["one"]))
+        fits = os.path.join(folder, "analysis", "a__flim_fits.csv")
+        with mock.patch.object(an, "bits_of_the_file", return_value=8):
+            self.assertFalse(an.of_an_earlier_reading(row, {}, record))      # not a FLIM image
+            old = b"tau1_ns,quality\n1.0,ok\n"
+            for table, again in ((old, True), (old[:15], True), (old[:4], True), (b"", True), (bytes(40), True),      # also a damaged one
+                                 (b"tau1_ns,other_solution\n1.0,\n", False)):
+                self.put(fits, table)
+                for stated in ({}, {an.STATED_BITS: 8}):
+                    with self.subTest(table=table, stated=stated):
+                        of = dict(inputs=dict(record["inputs"], **stated))
+                        self.assertEqual(an.of_an_earlier_reading(row, {}, of), again)
+                        self.assertFalse(an.of_an_earlier_reading(dict(row, path="a.czi"), {}, of))
+
+    def test_lifetimes_from_a_ptu_export_stay_when_it_cannot_be_read(self):
+        """Fitted again without it, the image had the lifetimes of another decay and no phasor of each pixel, without a message."""
+        from lmproc import flim
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "analysis"))
+        source = os.path.join(folder, "a.lif")
+        lif.write_lif(source, [lif.image("one", ("Blue",), OPEN)])
+        row = dict(path=source, out_tif=os.path.join(folder, "tif", "a.ome.tif"), out_base="a", channels="[]", series=0)
+        exports = os.path.join(folder, "exports")
+        os.makedirs(exports)
+        acfg = dict(flim=dict(fit=dict(source="auto"), ptu=dict(search_dirs=[exports])))
+        name = flim.settings(acfg["flim"])["ptu"]["name_pattern"].format(image_path_safe="one", lif_stem="a")
+        self.put(os.path.join(folder, "analysis", "a__flim_summary.json"), json.dumps(dict(image_path="one")).encode())
+
+        def again(of, **cfg):
+            pd.DataFrame(dict(decay_source=[of])).to_csv(os.path.join(folder, "analysis", "a__flim_fits.csv"), index=False)
+            self.assertTrue(an.of_an_earlier_reading(row, acfg, {}))
+            return an.inputs_can_be_read(row, dict(flim=dict(acfg["flim"], **cfg)))
+        stored, of_ptu = "LAS X whole-image decay histogram", f"{flim.OF_A_PTU_EXPORT} (PTU export {name} (ptufile 1)); mask: none"
+        self.assertTrue(again(stored))
+        self.assertFalse(again(of_ptu))                                      # no export
+        self.assertTrue(again(of_ptu, fit=dict(source="lasx_stored_decay")))  # not wanted any more
+        self.put(os.path.join(exports, name), b"x")
+        with mock.patch.object(flim, "PtuHistogramSource", side_effect=ImportError("ptufile is required")):
+            self.assertFalse(again(of_ptu))
+        with mock.patch.object(flim, "PtuHistogramSource"):
+            self.assertTrue(again(of_ptu))
+            # a table that another program holds open is not a damaged one: nothing is known of it
+            with mock.patch.object(pd, "read_csv", side_effect=PermissionError(13, "in use")):
+                self.assertFalse(an.of_an_earlier_reading(row, acfg, {}))
+                self.assertFalse(an.inputs_can_be_read(row, acfg))
+
     def test_what_has_to_be_there_to_analyse_an_image_again(self):
         """The detection bands of a .vsi are in the saved metadata: without these its table would lose them. A .lif has to be
         there itself, and for a .czi the archive holds everything."""
@@ -277,7 +330,8 @@ class TestSaturation(unittest.TestCase):
             self.assertIn("recomputed from OME-TIFF (proj.npz cannot be read: ", text)
         said = an.kept_texts([rows[".vsi"], dict(rows[".lif"], out_base="b"), dict(rows[".lif"], out_base="c")])
         self.assertEqual([n for n, _ in said], [2, 1])
-        self.assertIn("is not the file that was converted: b, c. Put the .lif", said[0][1])
+        self.assertIn("is not the file that was converted; or its decays were fitted from a PTU export", said[0][1])
+        self.assertIn("in another program: b, c. Put the .lif", said[0][1])
         self.assertIn('cannot be read: a. With the source file in its place, run --steps catalog,convert --match "[.]vsi$" --force', said[1][1])
 
     def test_what_the_table_says_when_there_is_not_one_number(self):
@@ -661,11 +715,11 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(len(warned), 1, logs)
         self.assertNotIn(compared, self.methods())                          # a text for a paper says what is in the files
         self.assertIn(f"TODO: 5 of the 5 verified OME-TIFFs were made of `.lif` files by {early}", self.methods())
-        again = [x for x in logs if "known issues 100 and 102" in x]
+        again = [x for x in logs if "known issues 100, 102, 108 and 109" in x]
         self.assertEqual(len(again), 4, logs)
         self.assertEqual(self.table("twelve", "intensity_stats").saturated_n.tolist(), stats["twelve"].saturated_n.tolist())
         self.assertEqual(set(self.statuses().values()), {"ok"})
-        self.assertFalse([x for x in self.run_steps("analyse") if "known issues 100 and 102" in x])      # once
+        self.assertFalse([x for x in self.run_steps("analyse") if "known issues 100, 102, 108 and 109" in x])      # once
         # what the warning says to do
         command = re.search(r'--steps catalog,convert --match "(.*?)" --force', warned[0])
         self.run_steps("catalog", "convert", match=command.group(1), force=True)
@@ -694,7 +748,7 @@ class WithBioFormats(unittest.TestCase):
             table = self.table("scan", "spectral_windows").to_csv()
             for step, more in ((("analyse",), {}), (("analyse",), dict(combine=True))):
                 logs = self.run_steps(*step, **more)
-                said = [x for x in logs if x.startswith(("WARNING analyse: 1 series keep a saturation value or laser",
+                said = [x for x in logs if x.startswith(("WARNING analyse: 1 series keep a saturation value, laser lines or lifetimes",
                                                          "WARNING combine: the figures of 1 item(s) show a saturation value"))]
                 self.assertEqual(len(said), 1, logs)
             self.assertEqual(self.table("scan", "spectral_windows").to_csv(), table)
@@ -705,6 +759,16 @@ class WithBioFormats(unittest.TestCase):
         logs = self.run_steps("analyse")
         self.assertEqual(len([x for x in logs if "analysed again" in x]), 1, logs)
         self.assertFalse([x for x in logs if "WARNING analyse" in x])
+        # lifetimes from a PTU export that is gone: they stay, and where they cannot, a line says so
+        fits = self.files("__intensity_stats.csv")["scan"].replace("intensity_stats", "flim_fits")
+        self.put(fits, b"decay_source,tau1_ns\nraw per-pixel histograms (PTU export scan.ptu),1.0\n")
+        self.put(fits.replace("fits.csv", "summary.json"), b'{"image_path": "scan"}')
+        logs = self.run_steps("analyse")
+        self.assertEqual(len([x for x in logs if "the package ptufile reads it" in x and "keep a saturation value" in x]), 1, logs)
+        self.assertTrue(os.path.exists(fits))
+        logs = self.run_steps("analyse", force=True)
+        self.assertEqual(len([x for x in logs if "lifetimes were fitted from a PTU export, and now none could be found" in x]), 1, logs)
+        self.assertFalse(os.path.exists(fits))
 
 
 if __name__ == "__main__":

@@ -50,8 +50,10 @@ Writes
                                  analyse found the changed one;
                                  ANALYSIS_OF_AN_EARLIER_READING = the bits per value or the laser lines that the source file
                                  states were not read for them (by 1.3.1 or earlier, or because the saved metadata could
-                                 not be read; KNOWN_ISSUES 100, 102): run the step analyse; without the .lif that was
-                                 converted, or the saved metadata of a .vsi, this cannot be done: 'ok', and the reason says it;
+                                 not be read; KNOWN_ISSUES 100, 102), or 1.3.1 or earlier fitted the decays of a .lif
+                                 (KNOWN_ISSUES 108, 109): run the step analyse; without the .lif that was
+                                 converted, the PTU export from which its decays were fitted, or the saved metadata of a
+                                 .vsi, this cannot be done: 'ok', and the reason says it;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
                                  reason for anything not 'ok', with the names of those files.

@@ -807,6 +807,24 @@ entry given.
   A `WARNING` of `convert` names the images that an earlier version made in this way; they are converted again only with
   `--force`, and some have to be moved away: entry 71 gives the steps. Not found: beside an exact copy, the times of the planes can
   change places in a time series whose file states no time for each plane.
+- **108.** LmProc `analyse`, in every version up to 1.3.1: **the lifetimes of a FLIM decay could be either of two solutions.** The model
+  whose IRF has an exponential tail (`EMG IRF`) gives the same curve when the time of that tail and a neighbouring lifetime, as a rule the
+  shortest, are exchanged. The two have other amplitudes, so `tau_amp`, `tau_int`, the headline lifetime, the tail fit and the
+  calibrated phasor differ, and the quality flag can be `ok` for both. Which one was reported is a matter of rounding, so it could
+  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer. In
+  a random sample of 71 images of 10 public files, 22 have a second solution that changes the headline lifetime, in 17 of them to less than
+  a twentieth (about 2.4 and 0.08 ns); 1.3.1 gave the one with the shorter IRF tail for all 22 on the computer where this was tried.
+  Now it is always that one, and the column `other_solution` of `<base>__flim_fits.csv` gives the other (entry 72). For 1.3.1 and
+  earlier: where a row with the `irf_model` `emg`, selected or not, has a `tauirf_ns` above its `tau1_ns`, the table can have the
+  other one, and another model can have been selected for that reason: analyse the image again to see.
+- **109.** LmProc `analyse`, in every version up to 1.3.1: **with regions drawn in LAS X, the decay of the last region was fitted and
+  called that of the whole image.** LAS X stores a decay for each region after that of the whole image. In 10 public `.lif` files with
+  stored decays it was so for 68 of 241 images, in 6 files; the regions held a median of 27 % of the photons. The lifetimes, the tail
+  fit, the phasor and its calibration were those of the region, and the check of the LAS X phasor maps could fail for this reason. Now
+  the decay of the whole image is fitted, and `decay_source` gives the number of regions that are not (entry 72). `lmproc.qc
+  flim-flags` took the wrong lifetimes over, and kept them in its caches; now it fits again when the decay is another. For 1.3.1 and
+  earlier: the image is concerned when `<base>__flim_lasx_fitparams.csv` has a `region_index` other than -1. Lifetimes from a PTU export
+  are not concerned.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

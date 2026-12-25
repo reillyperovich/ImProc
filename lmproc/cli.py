@@ -1142,7 +1142,12 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 same = series[(series.path == r["path"]) & (series.name.astype(str) == str(r["name"]))]
                 occ = int((same.series < r["series"]).sum())
         try:
+            of_an_export = an.fitted_from_an_export(r, acfg)
             res = an.analyse_series(r, cfg, versions, acfg, lif_occurrence=occ, log=log, compared=compared)
+            if of_an_export and not an.fitted_from_an_export(r, acfg):
+                log(f"WARNING analyse {r['out_folder']}/{base}: its lifetimes were fitted from a PTU export, and now none could be found "
+                    "or read (the package ptufile reads it). Lifetimes in the new tables, if any, are of the decays that LAS X stored, "
+                    "without a phasor of each pixel; the earlier tables are in _superseded/")
             idx += res["index"]
             skipped += res["skipped"]
             missing += res["spectral_missing"]
