@@ -733,18 +733,23 @@ class CziWithStandIn(Case):
                               warning="have a gap: for a number that the file does not hold, Bio-Formats gives an empty image")
             self.same(path, a[1:], series=2, facts={"n_series": 3})
 
-    def test_scenes_that_bio_formats_puts_into_the_first_image(self):
-        """Their number is as large as the count from the first to the last scene, as when they were saved out of a larger file."""
+    def test_scenes_that_bio_formats_puts_into_another_image(self):
+        """Scenes that are not numbered from 0, as when they were saved out of a larger file."""
         a, black = vf.image((2, 1, 1, 24, 20)), np.zeros((1, 1, 1, 24, 20), "uint16")
         path = self.write([vf.czi_block(a[k, 0, 0], S=5 + k, X=1000 * k) for k in range(2)])
         both = np.zeros((1, 1, 1, 24, 1020), "uint16")
         both[..., :20], both[..., 1000:] = a[0], a[1]
-        why = "its scenes are numbered from 5, and Bio-Formats puts those from number 2 on into the first image"
+        why = "its scenes are numbered from 5, and Bio-Formats puts them into the images as if they were numbered from 0"
         self.fails(f"series 0 holds the scenes 5, 6 of the file in one image: {why}", path, both, facts={"n_series": 2})
         self.fails(f"Bio-Formats gives an empty image for scene 6, which the file holds: {why}", path, black, series=1, facts={"n_series": 2})
         path = self.write([vf.czi_block(a[k, 0, 0], S=1 + 2 * k, X=1000 * k) for k in range(2)])            # 1 and 3
         self.fails("series 0 holds scene 3 of the file, whose scenes are numbered from 1", path, a[1:], facts={"n_series": 3})
         self.fails("Bio-Formats gives an empty image for scene 3, which the file holds", path, black, series=2, facts={"n_series": 3})
+        self.fails("series 1 holds scene 1 of the file", path, a[:1], series=1, facts={"n_series": 3})
+        path = self.write([vf.czi_block(a[k % 2, 0, 0], S=n, X=1000 * k) for k, n in enumerate((1, 4, 5))])         # 4 is in the fifth image
+        self.fails("Bio-Formats gives an empty image for scene 4, which the file holds", path, black, series=3, facts={"n_series": 5})
+        self.fails("series 4 holds scene 4 of the file", path, a[1:], series=4, facts={"n_series": 5})
+        self.not_compared("the file holds no pixels of this series", path, black, series=2, facts={"n_series": 5}, warning="have a gap")
 
     def test_one_scene_of_several(self):
         a = self.a[:1, :1, :1]

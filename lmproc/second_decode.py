@@ -1685,12 +1685,14 @@ class CziReader(SecondReader):
             return ""
         return "This file holds {} planes along Z, {} channels, {:,} x {:,} pixels, and Bio-Formats gives {}, {}, {:,} x {:,}".format(*has, *gives)
 
-    def _series_of(self, b) -> int:
-        """The series number that Bio-Formats gives a block."""
+    def _series_of(self, b, first_scene=0) -> int:
+        """The series number that Bio-Formats gives a block. It counts as many scenes as there are numbers from the first to the last one, but
+        takes the number of a scene as if they began at 0, and 0 for a number that is too large. first_scene: the number that is counted from."""
         n, step = 0, 1
         for a in self.layout["order"]:
             size = self.layout["length"][a]
-            n += (b.start(a) if b.start(a) < size else 0) * step
+            k = b.start(a) - (first_scene if a == "S" else 0)
+            n += (k if 0 <= k < size else 0) * step
             step *= size
         return n
 
@@ -1724,13 +1726,12 @@ class CziReader(SecondReader):
             mine = [b for b in whole if self._series_of(b) == s]
         here = [b for b in blocks if self._series_of(b) == s and (b.file, b.at) not in self.skip]
         placed, mine = mine, mine or [b for b in here if not b.level]      # else all its blocks are stored in another size: see rows()
-        # Bio-Formats counts the scenes from the first to the last number, and puts one whose number is as large as this count into the first image
-        misplaced = {b.start("S") for b in blocks if 1 < self.layout["length"]["S"] <= b.start("S")}
-        why = f"its scenes are numbered from {self.layout['first_scene']}, and Bio-Formats puts those from number {self.layout['length']['S']} on into the first image"
+        first = self.layout["first_scene"]
+        why = f"its scenes are numbered from {first}, and Bio-Formats puts them into the images as if they were numbered from 0"
         if not mine:
             if here:
                 self.elsewhere = "the file holds this image only as smaller copies (a pyramid), not in its full size"
-            elif not self.mixed and self._scene_of(s) in misplaced:
+            elif not self.mixed and any(self._series_of(b, first) == s for b in blocks):
                 raise Disagrees(f"Bio-Formats gives an empty image for scene {self._scene_of(s)}, which the file holds: {why}")
             elif not self.mixed:
                 self.warnings.append("the numbers of the scenes, views or acquisition blocks in the file have a gap: for a number that the file does "
@@ -1738,7 +1739,7 @@ class CziReader(SecondReader):
             self.dtype, self.keys, self.parts, self.resized = np.dtype(blocks[0].kind.dtype), [None] * len(self.zct), {}, {}
             return
         together = sorted({b.start("S") for b in mine})
-        if len(together) > 1 and misplaced.intersection(together):
+        if len(together) > 1 and first:
             raise Disagrees(f"series {s} holds the scenes {', '.join(map(str, together))} of the file in one image: {why}")
         if len({b.scene() for b in mine}) > 1:
             raise NotCompared("Bio-Formats puts several scenes, views or acquisition blocks into one series",
