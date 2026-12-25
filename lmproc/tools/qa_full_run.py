@@ -87,7 +87,7 @@ PLOT_RX = re.compile(r"plot \(no scale bar\)|no image panel|line plot|histograms
 
 
 NOT_IN_TABLE = "ANALYSIS_NOT_IN_INDEX"
-EARLY = ("the source file is not there: saturation value or laser lines as version 1.3.1 or earlier gave them (known issues 100 "
+EARLY = ("the source file is not there or is damaged: saturation value or laser lines as version 1.3.1 or earlier gave them (known issues 100 "
          "and 102)")
 
 

@@ -657,7 +657,8 @@ colours that LmProc gives the channels, and every other number of the tables wer
   leaves both out where the file does not show which channel is which, and a wavelength also where more than one laser line was
   on, as in many STED images. The link to a laser with its attenuation (`LightSourceSettings`) is taken out with a wrong wavelength.
 - **Laser lines** in `<base>__spectral_windows.*` (`.lif`): each channel of a sequential scan has those of its own sequence. Files that
-  name no sequence beside a channel, as most of LAS X 3 and older, had the lines of the first sequence for every channel.
+  name no sequence beside a channel, as most of LAS X 3 and older, had the lines of the first sequence for every channel. Some
+  older files have no lines in this table, as before (known issue 103).
 
 **What you see.**
 - `saturation_value` 4095 or 16383 in `<base>__intensity_stats.csv` and in the intensity figures of such images, with the reason in
@@ -669,14 +670,15 @@ colours that LmProc gives the channels, and every other number of the tables wer
 - Once, for an image that 1.3.1 or earlier analysed with one of these wrong values: `analyse <folder>/<image>: version 1.3.1 or
   earlier did not read the bits or the laser lines that its source file states (known issues 100 and 102): analysed again`. Until
   then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When the
-  source file is not there, the tables stay as they are. `--steps analyse` then has a line `WARNING analyse: N series keep a
-  saturation value or laser lines ...`; a run of all steps leaves such an image out of the catalogue and has no such line.
+  source file is not there, or a `.lif` is damaged, the tables stay as they are. `--steps analyse` then has a line `WARNING analyse:
+  N series keep a saturation value or laser lines ...`, and `--combine` one of the same kind; a run of all steps leaves such an
+  image out of the catalogue and has no such line.
 - In an archive that 1.3.1 or earlier converted, `convert` leaves the OME-TIFFs as they are and says so: `WARNING convert: N .lif
   file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
   `METHODS_batch_conversion.md` has a line `TODO` for these files.
 - `python -m lmproc verify` compares the channel names of an OME-TIFF with the corrected ones. A file with other names, written by
   1.3.1 or by another converter, gives `NOT VERIFIED` and exit code 1, although its pixels are right. Where the setting in the `.lif`
-  does not confirm the names of Bio-Formats, they are not compared: the file can be `VERIFIED` with names of other channels, and a
+  does not confirm the names of Bio-Formats, or states no dye, they are not compared: the file can be `VERIFIED` with names of other channels, and a
   line below the result says `channel names: channels [...] not compared`. The wavelengths are never compared.
 
 **What to do.**

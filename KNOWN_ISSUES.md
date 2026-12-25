@@ -764,7 +764,7 @@ entry given.
   the image holds a higher value (entry 70). `lmproc.qc intensity-metrics` takes the value from the table of `analyse`.
   For 1.3.1 and earlier: a channel of such an image has saturated voxels when its `max` is exactly 4095 or 16383. What stays:
   `SignificantBits` in the OME-TIFF is 16, as Bio-Formats gives it; channels with different bits in one image keep 65535, and the
-  column `saturation_rule` says so; tables of an earlier version stay as they are while the source file is not there. `analyse` reads
+  column `saturation_rule` says so; tables of an earlier version stay as they are while the source file is not there or is damaged. `analyse` reads
   the bits from `<base>.original_metadata.json`: when that file is gone or damaged, a `WARNING` and `saturation_rule` say that they
   are not known. In public `.lsm`, `.oib`, `.oir` and `.nd2` files of 12 or 14 bits, Bio-Formats gave the right number, but for one: a
   TIFF file of NIS-Elements with the ending `.nd2` (`uiBpcSignificant` 12, given as 16), which is now treated in the same way. For an
@@ -787,7 +787,7 @@ entry given.
   channel. This is so in most files of LAS X 3 and older, and in a few images of LAS X 4. In 95 public `.lif` files it
   was so for 369 images of 28 files; 8 of these images, all in one file, are of LAS X 4. Now the sequence is that of the detector of the
   channel, and where the file does not show it (10 of the 369), no line is given and the reason is in `spectral_missing.csv` (entry 70). Such
-  images are analysed again once, when the source file is there. For 1.3.1 and earlier: when the channels of a sequential scan
+  images are analysed again once, when the source file is there and whole. For 1.3.1 and earlier: when the channels of a sequential scan
   all have the same laser lines, look them up in LAS X.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
@@ -916,7 +916,9 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Both read-backs compare the output with the source as Bio-Formats 8.0.0 decodes it, so a fault of that decoding
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
   decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
-  format the pixels rest on Bio-Formats alone.
+  format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
+  typographic apostrophe) is not found by its name, because Bio-Formats gives it other characters: its second decode is
+  `not compared`, and there is no `<base>__spectral_windows.csv` for it. The conversion record and `spectral_missing.csv` say so.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds

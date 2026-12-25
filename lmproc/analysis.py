@@ -62,6 +62,7 @@ Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -650,8 +651,33 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
         if (meta.get("n_sequences") or 1) > 1:
             return True
     stats = table("intensity_stats")
-    value, highest = (pd.to_numeric(stats[c], errors="coerce").max() if c in stats else 0 for c in ("saturation_value", "max"))
-    return isinstance(bits, int) and value > max(255, 2 ** bits - 1) and highest <= 2 ** bits - 1
+    value, highest = (pd.to_numeric(stats[c], errors="coerce").max() if c in stats else np.nan for c in ("saturation_value", "max"))
+    # "not": a table that has lost its values (NaN) shows nothing, and its figures have the wrong value too
+    return isinstance(bits, int) and bits < 16 and not value <= max(255, 2 ** bits - 1) and not highest > 2 ** bits - 1
+
+
+@functools.lru_cache(maxsize=256)
+def _lif_can_be_read(path: str, size: int, changed: int) -> bool:
+    from . import complete
+    from .verify import _open_lif
+    try:
+        if complete.check(path)["outcome"] == complete.INCOMPLETE:
+            return False
+        with _open_lif(path) as lif:
+            return len(lif.images) > 0
+    except Exception:                             # damaged: whatever its reader raises
+        return False
+
+
+def source_can_be_read(row: dict) -> bool:
+    """Whether the source file is there and, for a .lif, from which analyse reads laser lines, detectors and decays, whether it
+    is whole and can be opened."""
+    path = str(row["path"])
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    return not path.lower().endswith(".lif") or _lif_can_be_read(path, st.st_size, st.st_mtime_ns)
 
 
 def input_identity(row: dict) -> dict:
@@ -783,7 +809,7 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
         if status == "ok" and can_show_a_changed_file(row, rec):
             return STATUS_OF_A_CHANGED_FILE, rec, ""
-        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and os.path.exists(str(row["path"])):
+        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and source_can_be_read(row):
             return STATUS_OF_AN_EARLIER_READING, rec, ""     # not without the source: its laser lines are read from it
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):

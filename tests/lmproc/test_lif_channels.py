@@ -210,12 +210,12 @@ class TestSaturation(unittest.TestCase):
         record = dict(inputs=dict(channel_names=["one"]))
 
         saved = os.path.join(folder, "meta", "a.original_metadata.json")
+        table = os.path.join(folder, "analysis", "a__intensity_stats.csv")
 
         def early(value, bits, record=record, highest=4000, **changed):
             with open(saved, "w", encoding="utf8") as fh:
                 json.dump({"global": {"Information|Image|ComponentBitCount": bits}, "series": {}} if bits else [], fh)
-            pd.DataFrame(dict(channel=[0], saturation_value=[value], max=[highest])).to_csv(
-                os.path.join(folder, "analysis", "a__intensity_stats.csv"), index=False)
+            pd.DataFrame(dict(channel=[0], saturation_value=[value], max=[highest])).to_csv(table, index=False)
             return an.of_an_earlier_reading({**row, **changed}, {}, record)
         self.assertTrue(early(65535, "12"))
         self.assertTrue(early(65535, "14"))
@@ -224,6 +224,11 @@ class TestSaturation(unittest.TestCase):
         self.assertFalse(early(4095, "12"))
         self.assertFalse(early(65535, "12", path=os.path.join(folder, "a.nd2")))
         self.assertFalse(early(65535, "12", highest=4096))                  # right: the image holds more than 12 bits
+        self.assertTrue(early(None, "12", highest=None))                    # the table has lost its values
+        self.assertFalse(early(None, "16", highest=None))
+        early(4095, "12")
+        self.put(table, b"")
+        self.assertTrue(an.of_an_earlier_reading(row, {}, record))
         self.assertFalse(early(65535, ""))                                  # the saved metadata cannot be read
         unread = dict(inputs=dict(channel_names=["one"], stated_bits=an.BITS_NOT_KNOWN))
         self.assertFalse(early(65535, "", record=unread))
@@ -232,6 +237,11 @@ class TestSaturation(unittest.TestCase):
         self.assertEqual([an.of_an_earlier_reading(row, {}, r) for r in (record, unread)], [False, False])
         for stated in (12, None):                                           # as it is now
             self.assertFalse(early(65535, "12", record=dict(inputs=dict(channel_names=["one"], stated_bits=stated))))
+
+    @staticmethod
+    def put(path, content):
+        with open(path, "wb") as fh:
+            fh.write(content)
 
     def test_what_the_table_says_when_there_is_not_one_number(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -528,16 +538,29 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), rec)}, {"ok"})
 
     def test_without_the_source_the_tables_stay(self):
-        """The laser lines are read from the source: without it `analyse` cannot make them again, and says so."""
+        """The laser lines are read from the source: without a whole one `analyse` cannot make them again, and says so."""
         self.run_steps("catalog", "convert", "render", "analyse", "report")
         self.edit("scan", "__analysis.json", lambda j: j["inputs"].pop(an.STATED_BITS))
         self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)
-        os.rename(os.path.join(self.src, "a.lif"), os.path.join(self.src, "b.lif"))
-        self.assertEqual(self.statuses()["scan"], "ok")
-        said = [x for x in self.run_steps("analyse") if x.startswith("WARNING analyse: 1 series keep a saturation value or laser")]
-        self.assertEqual(len(said), 1)
-        os.rename(os.path.join(self.src, "b.lif"), os.path.join(self.src, "a.lif"))
-        self.assertFalse([x for x in self.run_steps("analyse") if "WARNING analyse" in x])
+        source = os.path.join(self.src, "a.lif")
+        with open(source, "rb") as fh:
+            whole = fh.read()
+        os.remove(source)
+        for state in (None, b"", whole[:5000], whole[:-100], whole[:200] + b"\xff\xdc" * 50 + whole[300:]):
+            if state is not None:
+                self.put(source, state)
+            self.assertEqual(self.statuses()["scan"], "ok")
+            table = self.table("scan", "spectral_windows").to_csv()
+            for step, more in ((("analyse",), {}), (("analyse",), dict(combine=True))):
+                logs = self.run_steps(*step, **more)
+                said = [x for x in logs if x.startswith(("WARNING analyse: 1 series keep a saturation value or laser",
+                                                         "WARNING combine: the figures of 1 item(s) show a saturation value"))]
+                self.assertEqual(len(said), 1, logs)
+            self.assertEqual(self.table("scan", "spectral_windows").to_csv(), table)
+        self.put(source, whole)
+        logs = self.run_steps("analyse")
+        self.assertEqual(len([x for x in logs if "analysed again" in x]), 1, logs)
+        self.assertFalse([x for x in logs if "WARNING analyse" in x])
 
 
 if __name__ == "__main__":

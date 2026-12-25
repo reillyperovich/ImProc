@@ -913,9 +913,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .combine import COMBINE_OK, run_combine
         from .naming import vocabulary
         set_aside_changed(["reports/qa_combined_pdfs.csv"], wd, log, ROWS_AWAY.format("analyse"))
-        rows_ = run_combine(todo, wd, an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                            versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
+        acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        rows_ = run_combine(todo, wd, acfg, versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
                             organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
+        if getattr(a, "combine", False):          # else run_analyse says it
+            early = sum(st == "ok" and an.of_an_earlier_reading(r, acfg, rec) for r in todo.to_dict("records")
+                        if isinstance(r.get("out_tif"), str) for st, rec, _ in [an.analysis_status(r, acfg)])
+            if early:
+                log(f"WARNING combine: the figures of {early} item(s) show a saturation value or laser lines that version 1.3.1 or "
+                    "earlier did not read right (known issues 100 and 102), because the source file is not there or is damaged")
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -1075,7 +1081,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
-                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: the source file is not there
+                n_early += an.of_an_earlier_reading(r, acfg, rec)       # and not made again: the source is gone or damaged
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
@@ -1168,7 +1174,8 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
     if n_early:
         log(f"WARNING analyse: {n_early} series keep a saturation value or laser lines that version 1.3.1 or earlier did not read "
-            "right (known issues 100 and 102), because the source file is not there. Connect it and run the step analyse again")
+            "right (known issues 100 and 102), because the source file is not there or is damaged. Connect it, or put a whole copy "
+            "in its place, and run the step analyse again")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
         f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail
