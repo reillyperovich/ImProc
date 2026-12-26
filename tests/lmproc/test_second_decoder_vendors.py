@@ -1341,7 +1341,8 @@ class WithBioFormats(Case):
         """Four kinds of files with several scenes that Bio-Formats 8.0.0 and 9.0.0 draw wrongly without a message, and one that they draw
         rightly (KNOWN_ISSUES 95, 110). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile. The
         scenes are numbered from 0, in one file from 5. The first file is refused by lmproc/czi_tiles.py (tests in test_czi_tiles); here it
-        is converted without that check, and the second decoder finds it too."""
+        is converted without that check, and the second decoder finds it too. Then a file with one scene whose last tile is lower than the
+        one beside it: its image is cut to the height of the last tile."""
         why = heavy_deps_missing()
         if why:
             self.skipTest(why)
@@ -1361,14 +1362,20 @@ class WithBioFormats(Case):
                     small = a[::2, ::2]
                     blocks.append(vf.czi_block(small.tobytes(), size=a.shape, stored=small.shape, level=2, S=s, X=1000 * s))
             vf.write_czi(self.path(f"{name}.czi"), blocks)
+        a = vf.image((24, 40), seed=9)
+        a[20:, 20:] = 0
+        small = a[::2, ::2]
+        vf.write_czi(self.path("last_tile_lower.czi"), [vf.czi_block(a[:, :20], S=0, M=0), vf.czi_block(a[:20, 20:], S=0, M=1, X=20),
+                                                        vf.czi_block(small.tobytes(), size=a.shape, stored=small.shape, level=2, S=0)])
         got = {**self.convert(self.path("one_tile_kept.czi"), tiles="not looked at"),
-               **self.convert(*(self.path(f"{name}.czi") for name in files if name != "one_tile_kept"))}
+               **self.convert(*(self.path(f"{name}.czi") for name in (*files, "last_tile_lower") if name != "one_tile_kept"))}
         for key, cause in {"one_tile_kept.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "one_tile_kept.czi 1": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "narrow_scene.czi 1": "Bio-Formats gives an empty plane for Z 0 C 0 T 0, and the file holds its pixels",
                            "from_5.czi 0": "series 0 holds the scenes 5, 6 of the file in one image",
                            "from_5.czi 1": "Bio-Formats gives an empty image for scene 6, which the file holds",
                            "sizes_differ.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
+                           "last_tile_lower.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 40 x 20",
                            "black_border.czi 0": "span 20 x 24 pixels, and Bio-Formats gives it 40 x 24, the size of a tile of another scene"}.items():
             status, second, _, reason, _, kept = got.pop(key)
             self.assertEqual((second, kept), ("MISMATCH", False), (key, reason))

@@ -162,10 +162,13 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
   - **a scene that is black, or moved and cut**, in a file with several scenes and smaller copies of them (pyramid): a scene of several
     tiles that is narrower than the smallest copy of the scene before it, or than that scene when it has no copies (9.0.0: only when it is
     at most two thirds as wide);
-  - **a first image that is cut, or has a black border**: it can get the size of the tile that is stored last in the file, or first when the tiles have no number
-    (axis M). This was seen
-    with scenes of one tile each that are not all of one size, with scenes that are not stored in their order, and with a first scene whose
-    only tile has no number before a mosaic whose tiles have one. It does not happen when a smaller copy is stored last;
+  - **an image that is cut on the right or below**, when its tiles are not all of one size, with one scene or several, with or without a
+    pyramid: its width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is
+    narrower or lower than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
+  - **a first image that is cut, or has a black border**: it can get the size of the tile that is stored last in the file, or first when the
+    tiles have no number (axis M). This was seen with scenes of one tile each that are not all of one size, with scenes that are not stored in
+    their order, and with a first scene whose only tile has no number before a mosaic whose tiles have one. It does not happen when a smaller
+    copy is stored last;
   - **scenes that are exchanged or put together**, in a file whose scenes are not numbered from 0, as when some scenes were saved out of a
     larger file: with the numbers 1 and 2 each scene gets the name and the stage position of the other one; with 5 and 6 both are in the first image and
     the second is black, or Bio-Formats cannot open the file;
@@ -179,9 +182,13 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
     about the others.
 - Two more faults have entries of their own: the image of another file, because its name ends with brackets (entry 107 below), and one tile
   in the place of a mosaic (entry 110). Since 1.4.0 `catalog` and `convert` refuse such a file before any decoding.
-- How often the three faults with several scenes occur (black or moved, the size of the first image, exchanged or put together): in none
-  of 805 public `.czi` whose lists of blocks were read. 123 of them have several scenes: 104 with several tiles, all with smaller
-  copies, and 19 with one tile each, all of one size.
+- How often a scene is black, moved, exchanged or put together with another one, or an image is cut: in one of 805 public `.czi` whose lists
+  of blocks were read. That file holds one scene of two tiles, of which Bio-Formats gives one, and it is refused since 1.4.0 (entry 110).
+  19 of the 805 have tiles of several sizes. 123 have several scenes: 104 with several tiles, all with smaller copies, and 19 with one
+  tile each, all of one size.
+- Not a loss: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a smaller copy: in 27 of
+  the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right or below is black, in a
+  colour image (RGB) white; every recorded pixel is there, and a `WARNING` gives both sizes.
 - What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
   cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
   raw data of an ApoTome, a file with channels of different data types, and the empty image of a scene that the file does not hold are
@@ -914,20 +921,29 @@ entry given.
   tiles in a plane holds no smaller copies of its image (pyramid), and has as many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4),
   Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the image of the first scene; the images of the other
   scenes are black. It also keeps one tile in some files without a pyramid whose channels or Z planes do not begin at 0 or have gaps in their
-  numbers, and in a mosaic whose tiles have no number (axis M). The status was `ok`. The same in Bio-Formats 9.0.0. Found in files made for the test and in a real file that was cut down to this
-  structure; none of 805 public files has it, and all 104 of them with several scenes of several tiles hold a pyramid.
+  numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are not all of one size and whose
+  first tile is stored last in the file. The status was `ok`. The same in Bio-Formats 9.0.0. Of 805 public files one is concerned, by the last
+  of these: a scene of two tiles, of which Bio-Formats gives 1002 x 856 of 1002 x 1106 pixels. Earlier versions did not accept that file either,
+  because of entry 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
+  public files with several scenes of several tiles hold a pyramid.
   Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
   `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place.
-  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and three more faults of Bio-Formats on
-  files with several scenes, which give a wrong image with the status `ok` in 1.4.0 and earlier; the version after it finds them (entry 95).
-  None of the 805 public files has one of them:
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and four more faults of Bio-Formats,
+  which give a wrong image with the status `ok` in 1.4.0 and earlier; the version after it finds them (entry 95). None of the 805 public files has
+  one of them:
   - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
-    has no copies, is black, or moved and cut;
+    has no copies, is black (in a colour image white), or moved and cut;
+  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
+    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
+    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
   - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
-    black border: seen with scenes of one
-    tile each that are not all of one size, and with scenes that are not stored in their order, both without a pyramid;
+    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
+    a pyramid;
   - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
     position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
+  Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
+  smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
+  or below is black, in a colour image (RGB) white, and every recorded pixel is there.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

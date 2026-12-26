@@ -4,8 +4,9 @@ Bio-Formats (8.0.0 to 9.0.0, ZeissCZIReader) gives some recordings with several 
 without a message. This happens in a mosaic whose tiles have no number (axis M), and when it finds no smaller copies of the image (pyramid) in the
 file and
   - there are as many scenes as tiles in a scene: 2 scenes of 2 tiles, 4 of 4, 9 of 9 (assignPlaneIndices takes the scenes for the tiles). The
-    image of the first scene is then the last tile of the last scene, and the other images are black; or
-  - the numbers of its Z planes or channels do not begin at 0 or have gaps, and there are as many tiles as Bio-Formats counts planes.
+    image of the first scene is then the last tile of the last scene, and the other images are black;
+  - the numbers of its Z planes or channels do not begin at 0 or have gaps, and there are as many tiles as Bio-Formats counts planes; or
+  - the tiles are not all of one size, and the first tile is stored last in the file (one of 805 public files).
 Every later check compares with this reading. So Source refuses such a file.
 
 Usage:   reason = tiles_left_out(path, used, sizes)      used: Source.used_files(); sizes: [(width, height)] of each image that Bio-Formats

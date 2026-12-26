@@ -15,7 +15,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
   where it is known; what the file does not hold is named in a `WARNING`; what cannot be decoded is `not compared`, never passed.
   No reader has code in common with Bio-Formats; JPEG and JPEG XR in a `.czi` are decoded by the same libraries in both, and the
   record says so. On 644 public files, 35,464 of 37,385 planes were equal; the others are faults of Bio-Formats that are now
-  found (known issue 95; so are three faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile
+  found (known issue 95; so are four more faults on mosaics and scenes, seen in made files). czifile and oiffile
   (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that were not compared because a package was missing or an
   earlier version converted them, and says what to install.
 - **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also

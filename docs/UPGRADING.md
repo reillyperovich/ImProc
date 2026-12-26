@@ -846,8 +846,9 @@ accepted, each with a `WARNING`: then look at every image.
 **What changed.** A `.czi` can hold several tiles in a plane and no smaller copies of its image (pyramid). When it has as many scenes as tiles
 in a scene, for example 4 regions of 2 × 2 tiles, Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the
 image of the first scene; the images of the other scenes are black. It also keeps one tile in some files without a pyramid whose channels or
-Z planes do not begin at 0 or have gaps in their numbers, and in a mosaic whose tiles have no number (axis M). LmProc now compares the size that Bio-Formats gives with the places of the tiles in
-the file. The structure is rare: none of 805 public files has it.
+Z planes do not begin at 0 or have gaps in their numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics whose tiles are
+not all of one size and whose first tile is stored last in the file. LmProc now compares the size that Bio-Formats gives with the places of
+the tiles in the file. This is rare: one of 805 public files is concerned.
 
 **What you see.**
 - `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `Bio-Formats gives an
