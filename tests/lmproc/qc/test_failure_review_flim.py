@@ -22,6 +22,7 @@ Run from the repository root:  python -m unittest discover -s tests/lmproc -p "t
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import glob
 import json
 import os
 import shutil
@@ -42,6 +43,7 @@ for _p in (str(ROOT), str(HERE)):
         sys.path.insert(0, _p)
 
 import qc_synth  # noqa: E402
+from improc import provenance  # noqa: E402
 from lmproc.qc import lifetime  # noqa: E402
 from test_qc_failure_reporting import flim_archive, run  # noqa: E402
 
@@ -133,6 +135,117 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
         ch1 = ev[ev.flim_channel == 1].iloc[0]
         self.assertIn("per-pixel spread not computed: 0 images named", ch1.ph_px_note)
         self.assertIn("per-pixel spread not computed", ch1.value_caveat)
+
+
+class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
+    """The step took its cached fits and spreads for the present ones after `analyse` had written another decay or another
+    IRF: the tables held the values of the earlier decay, with exit code 0 and no message."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="lmproc_flim_caches_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.cfg = qc_synth.write_config(self.d)
+        self.qc, self.out = flim_archive(self.d, EXCITATION_920, lif_summary=True)
+        self.fit = pd.read_csv(os.path.join(self.out, "_cache_two_pulse_fits.csv")).iloc[0].to_dict()
+        self.base = os.path.join(self.d, "analysis", "img_F-01")
+
+    def decay(self, photons):
+        pd.DataFrame({"t_ns": np.arange(100) * 0.125, "counts": np.full(100, photons / 100)}).to_csv(self.base + "__flim_fit_ch1.csv", index=False)
+
+    def fit_all_decays(self, decays):
+        """In place of the fits, which take most of a minute: the row of the archive with the photons of the decay."""
+        return [dict(self.fit, item_id=i, flim_channel=k, p2_photons_hist=d.sum(), pA_photons=d.sum()) for (i, k), (_, d, _) in decays.items()]
+
+    def irf(self, phase):
+        f = self.base + "__flim_phasor.csv"
+        pd.read_csv(f).assign(irf_phase_rad=phase).to_csv(f, index=False)
+
+    def evidence(self, *options):
+        """(were the decays fitted again, were maps read again), the row of detector 1, the text of the step"""
+        with mock.patch.dict(sys.modules, {"liffile": fake_liffile(maps("img"))}), \
+                mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", "evidence", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg, *options)
+        self.assertEqual(rc, 0, txt)
+        ev = pd.read_csv(os.path.join(self.out, "flim_evidence_per_channel.csv"), comment="#")
+        self.assertNotIn("ph_px_irf_phase_rad", ev.columns)                               # the tables have no new column
+        return ("stored decays with the pulse-resolved model" in txt, "reading per-pixel" in txt), ev.set_index(["item_id", "flim_channel"]).loc[("F-01", 1)], txt
+
+    def spread_of_131(self):
+        """The cached spread as 1.3.1 or earlier wrote it, without its IRF."""
+        f = os.path.join(self.out, "_cache_perpixel_phasor_spread.csv")
+        pd.read_csv(f, comment="#").drop(columns=["px_irf_phase_rad", "px_irf_modulation"]).to_csv(f, index=False)
+        os.remove(os.path.join(self.out, provenance.MANIFEST_NAME))             # else it is a changed cache
+
+    def second_acquisition(self):
+        for f, column in (("04_control_assignment", ["image_name"]), ("03_acquisition_settings_per_channel", [])):
+            t = pd.read_csv(os.path.join(self.qc, f + ".csv"))
+            pd.concat([t, t.assign(item_id="F-02", **{c: "img_F-02" for c in column})]).to_csv(os.path.join(self.qc, f + ".csv"), index=False)
+        for f in glob.glob(self.base + "__flim_*"):
+            shutil.copy(f, f.replace("img_F-01", "img_F-02"))
+
+    def assertCalibratedWith(self, phase, r):
+        self.assertAlmostEqual(np.arctan2(r.ph_px_S_recomputed, r.ph_px_G_recomputed), np.arctan2(0.3, 0.5) - phase, places=6)
+
+    def test_another_decay_or_irf_is_not_answered_from_the_cache(self):
+        made, r, _ = self.evidence()
+        self.assertEqual((made, r.xtun_photons), ((False, True), 1e5))                    # the archive has no spread yet
+        self.assertEqual(self.evidence()[0], (False, False))                              # nothing changed: the caches are used
+        self.decay(1e6)
+        made, r, _ = self.evidence()
+        self.assertEqual((made, r.p2_photons_hist, r.xtun_photons), ((True, False), 1e6, 1e6))
+        self.irf(0.4)
+        made, r, _ = self.evidence()
+        self.assertEqual(made, (False, True))
+        self.assertCalibratedWith(0.4, r)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_a_spread_of_an_earlier_version_is_computed_again_where_the_irf_can_be_another(self):
+        self.evidence()
+        self.spread_of_131()
+        self.irf(0.4)
+        fits = pd.DataFrame([dict(channel=1, fit_type="tail", selected=False)])
+        fits.to_csv(self.base + "__flim_fits.csv", index=False)                           # `analyse` has kept these tables:
+        self.assertEqual(self.evidence()[0], (False, False))                              # the IRF is that of the cache
+        fits.assign(other_solution=np.nan).to_csv(self.base + "__flim_fits.csv", index=False)
+        made, r, _ = self.evidence("--refit")                                             # whatever becomes of the other cache
+        self.assertEqual(made, (True, True))
+        self.assertCalibratedWith(0.4, r)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_a_decay_that_is_there_no_more_has_no_value_of_the_caches(self):
+        self.second_acquisition()
+        self.evidence()
+        for f in ("fit_ch1", "phasor"):
+            os.remove(f"{self.base}__flim_{f}.csv")
+        made, r, txt = self.evidence()
+        self.assertEqual(made, (False, False))
+        self.assertTrue(r[["p2_photons_hist", "ph_px_sd_G"]].isna().all())
+        self.assertIn("1 cached fit(s) have no stored decay any more: not used", txt)
+        self.assertIn("1 cached per-pixel spread(s) have no phasor any more: not used", txt)
+        lines = pd.read_csv(os.path.join(self.out, "flim_pulse_resolved_per_line.csv"), comment="#")
+        self.assertEqual(lines.item_id.unique().tolist(), ["F-02"])
+
+    def test_only_the_spread_that_can_be_another_is_read_again(self):
+        """The maps of the other acquisition cannot be read now: its spread stays."""
+        self.evidence()
+        self.second_acquisition()                                                         # it is in neither of the caches
+        self.assertEqual(self.evidence()[0], (True, True))
+        with open(self.base.replace("F-01", "F-02") + "__flim_summary.json", "w", encoding="utf-8") as f:
+            json.dump(dict(lif_path="not there", image_path="other", channels={}), f)
+        self.irf(0.4)
+        made, r, txt = self.evidence()
+        self.assertIn("of 1 acquisitions", txt)
+        self.assertCalibratedWith(0.4, r)
+        c = pd.read_csv(os.path.join(self.out, "_cache_perpixel_phasor_spread.csv"), comment="#").set_index("item_id")
+        self.assertTrue(c.loc["F-02", "px_G_recomputed"] > 0)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_the_picture_does_not_show_the_model_of_another_decay(self):
+        self.evidence()
+        self.decay(1e6)
+        rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual(rc, 0, txt)
+        self.assertIn("WARNING: F-01, HyD NDD 1: `analyse` has written another decay since the fit: run the step evidence", txt)
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):

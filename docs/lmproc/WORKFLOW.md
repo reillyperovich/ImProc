@@ -128,7 +128,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
    thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
    by a person; classified by extension only), `unreadable` (Bio-Formats could not open it, or reads
-   another `.czi` with it or instead of it because of the names; message recorded, behind
+   another `.czi` with it or instead of it because of the names, or one tile only of a `.czi` mosaic; message recorded, behind
    `the source file is incomplete: ...` when the file itself shows that it was cut short, after 1.3.1), `sidecar`
    (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.
@@ -340,7 +340,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    `.oib`, `.oif` or `.oir` (after 1.4.0), the readers, the pairing of the planes and what is not compared are described at the
    end of this section. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
-   the second decode switched off, or no pairing) is "not compared" and passes when every other check passes; `run.log`
+   the second decode switched off, or no pairing) is "not compared" and passes when every other check passes, except a series of
+   an `.ims` that another release of Bio-Formats than 8.0.0 read: it fails, unless the second decode is switched off; `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
    Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
@@ -630,7 +631,8 @@ which is written in Java, and inflates with `java.util.zip` (read in the bytecod
 two share no HDF5 code. Both inflate with a zlib library, so a fault of zlib would be in both. ImProc's own code names
 the datasets and cuts the image out of the chunks. On 17 public `.ims` files 3,599 planes were equal. Some `.ims` are
 compressed with LZ4: h5py needs the package hdf5plugin for them, which is optional and not pinned, because Bio-Formats
-8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27).
+8.0.0 cannot open these files at all ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 27). With another release of
+Bio-Formats, a series of an `.ims` that was not compared fails ([UPGRADING.md](../UPGRADING.md), entry 73).
 
 **The second decoders of the Zeiss and Olympus formats** (after 1.4.0; `lmproc/second_decode.py`). Read in the sources of
 Bio-Formats 8.0.0 and 9.0.0 and of the Python libraries, and in the installed files, on 2026-12-25 (Linux x86-64; Windows and
@@ -666,9 +668,9 @@ neither reader blends them. Pixels that no tile covers are zeros (white for colo
 and that the file does not hold; a whole plane that the file holds and Bio-Formats leaves out; an image of another size than the
 file states; an image that the file holds only as smaller copies, which Bio-Formats gives as an empty one; scenes that get the
 name and the place of another scene; tiles and planes that Bio-Formats leaves empty or cuts wrongly because the file stores them
-in another size than they have; a scene of a `.czi` that Bio-Formats leaves black, moves or cuts, or of which it keeps one tile. A `.czi` that
-Bio-Formats confuses with another file because of its name is refused before (`lmproc/czi_names.py`, known issue 107); the second decoder
-looks at the names too, as a second line. For a `.czi` the files that Bio-Formats put together are
+in another size than they have; a scene of a `.czi` that Bio-Formats leaves black, moves or cuts. A `.czi` that Bio-Formats confuses with
+another file because of its name, or of which it keeps one tile, is refused before (`lmproc/czi_names.py` and `lmproc/czi_tiles.py`, known
+issues 107 and 110); the second decoder looks at both too, as a second line. For a `.czi` the files that Bio-Formats put together are
 compared as one image only when they can be one recording: the same time and size in their metadata, where these are given, and no
 two tiles at one place with different pixels. Else the output must be the image of the file itself. The reason names the cause where it is known.
 
@@ -807,7 +809,7 @@ FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then on
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
 `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
 `analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
-did not read (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all after 1.3.1). When the conversion or the analysis of the series failed, the combined PDF of an
 earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
@@ -853,6 +855,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
   figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that 1.3.1 or earlier can have made of a changed
   OME-TIFF, because `convert` has made the image again since or `analyse` found the changed file, `ANALYSIS_OF_A_CHANGED_FILE`, figures of a source file whose bits or laser lines 1.3.1 or earlier did not read,
+  or of a `.lif` whose decays it fitted,
   `ANALYSIS_OF_AN_EARLIER_READING`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
   have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when

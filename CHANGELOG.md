@@ -15,7 +15,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
   where it is known; what the file does not hold is named in a `WARNING`; what cannot be decoded is `not compared`, never passed.
   No reader has code in common with Bio-Formats; JPEG and JPEG XR in a `.czi` are decoded by the same libraries in both, and the
   record says so. On 644 public files, 35,464 of 37,385 planes were equal; the others are faults of Bio-Formats that are now
-  found (known issue 95; so are four faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile
+  found (known issue 95; so are three faults with several scenes, which none of 805 public `.czi` has). czifile and oiffile
   (BSD-3-Clause) need Python 3.12. At its end `convert` names the files that were not compared because a package was missing or an
   earlier version converted them, and says what to install.
 - **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also
@@ -35,7 +35,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56, 70 and 71. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 74. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -50,6 +50,9 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   is opened without a lock, and only for reading. An image of another size than the file states fails its verification,
   and planes that a stopped acquisition never recorded are counted and named; a chunk layer that is larger than 256 MiB is
   read in bands.
+- **With another release of Bio-Formats than 8.0.0, `convert` refuses an `.ims` series that the second decoder did not compare**, and so
+  does `python -m lmproc verify` (known issue 27; UPGRADING, entry 73). From 8.1.0 to 9.0.0 Bio-Formats can give planes of zeros for an
+  `.ims`, without an error. Nothing changes with 8.0.0, which the environment files install.
 - **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
   of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). 7 public files are complete by this check, and
   every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
@@ -73,6 +76,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   mixed with another recording, is `unreadable` with the whole reason, and the exit code is 1. Parts of one recording are read as before,
   and so is a single file with an exact copy that does not change its image. A `WARNING` of `convert` names the images that an earlier version
   made in this way.
+- **LmProc: a Zeiss `.czi` of which Bio-Formats gives one tile only is refused** (known issue 110; UPGRADING, entry 74). With as many scenes
+  as tiles in a scene and without an image pyramid, the output had the status `ok`: one tile, that of another scene, as the image of the first
+  scene, and black images for the others. The new module `lmproc/czi_tiles.py` compares the size that Bio-Formats gives with the places of the
+  tiles in the file. The file is `unreadable` with the reason, and the exit code is 1. A `WARNING` of `convert` names the images of an earlier
+  version.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
   UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
@@ -102,6 +110,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   beside a channel** (known issue 102; UPGRADING, entry 70), as most files of LAS X 3 and older. Every channel had those of the
   first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
   have the status `ANALYSIS_OF_AN_EARLIER_READING`.
+- **LmProc: of two solutions for a FLIM decay, always the same one is reported** (known issue 108; UPGRADING, entry 72). The model with
+  an exponential IRF tail has two with the same curve, the time of the tail and a neighbouring lifetime exchanged, and the search
+  could end in either. Now it is the one with the shorter IRF tail, and the new column `other_solution` names the other.
+- **LmProc: the FLIM decay of the whole image is fitted when regions were drawn in LAS X** (known issue 109; UPGRADING, entry
+  72). It was that of the last region, under the name of the whole image. FLIM images of 1.3.1 or earlier are fitted again once.
 - **Found and not changed:** the saved vendor metadata lack entries of lists, such as detector gains and laser lines (known issue
   103). Bio-Formats 8.0.0 gives wrong times for some files, without a message: exposure times of a camera `.czi` are 1000 times too long
   (known issue 104) and can be those of another track (93), and the times of an `.oir` time series are too short when an

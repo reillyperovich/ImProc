@@ -1820,6 +1820,9 @@ class CziReader(SecondReader):
                                      f"{h - self.height:,} in Y{', also the channels of one image' if any(len(v) > 1 for v in by.values()) else ''}: the "
                                      "output lays them on each other")
         elif self.width > w or self.height > h:
+            if (self.width, self.height) in {(b.w, b.h) for b in self.layout["blocks"] if b.whole and b.scene() != mine[0].scene()}:
+                raise Disagrees(f"the tiles of this image span {w} x {h} pixels, and Bio-Formats gives it {self.width} x {self.height}, the size of a tile "
+                                "of another scene, view or acquisition block")
             self.warnings.append(f"the image has {self.width:,} x {self.height:,} pixels, and the tiles in the file span {w:,} x {h:,}: the rest was "
                                  "not recorded")
         covered = {(b.file, b.at): b for v in self.parts.values() for b in self._under(v)}

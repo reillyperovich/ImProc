@@ -786,6 +786,10 @@ class CziWithStandIn(Case):
         wide = np.zeros((1, 1, 1, 24, 30), a.dtype)
         wide[..., :20] = a
         self.same(self.path("a.czi"), wide, warning="the image has 30 x 24 pixels, and the tiles in the file span 20 x 24: the rest was not recorded")
+        # Bio-Formats can give the first image the size of a tile of another scene: the border was not recorded, and is not of this image
+        two = [vf.czi_block(a[0, 0, 0], S=0), vf.czi_block(vf.image((24, 30), seed=1), S=1, X=1000)]
+        self.fails("the tiles of this image span 20 x 24 pixels, and Bio-Formats gives it 30 x 24, the size of a tile of another scene",
+                   self.write(two), wide, n_series=2)
 
     def test_planes_that_were_recorded_at_several_places(self):
         a = self.a[:1, :, :1]
@@ -1263,7 +1267,7 @@ class Engine(Case):
 # --- the whole conversion, with Bio-Formats ------------------------------------------------------------------
 CONVERT = """
 import importlib, json, os, sys
-repo, tmp, *paths = sys.argv[1:]
+repo, tmp, tiles, *paths = sys.argv[1:]
 sys.path[:0] = [repo, os.path.join(repo, "tests", "lmproc")]
 import yaml
 import vendor_stand_ins as si
@@ -1275,6 +1279,9 @@ for name, module in si.MODULES.items():                    # a package that is n
 from lmproc import channels as ch
 from lmproc.bf import Source, start_jvm
 from lmproc.convert import convert_series
+if tiles == "not looked at":                               # what lmproc/czi_tiles.py refuses reaches the second decoder
+    import lmproc.czi_tiles
+    lmproc.czi_tiles.tiles_left_out = lambda *a: ""
 start_jvm("512m")
 with open(os.path.join(repo, "config", "lmproc", "pipeline.example.yaml"), encoding="utf-8") as fh:
     cfg = yaml.safe_load(fh)
@@ -1301,9 +1308,9 @@ print("RESULT " + json.dumps(said))
 class WithBioFormats(Case):
     """The files of vendor_files.py, converted. What Bio-Formats decodes from them is what the second reader decodes."""
 
-    def convert(self, *paths):
+    def convert(self, *paths, tiles="looked at"):
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        r = subprocess.run([sys.executable, "-c", CONVERT, repo, self.tmp, *paths], capture_output=True, text=True, cwd=self.tmp)
+        r = subprocess.run([sys.executable, "-c", CONVERT, repo, self.tmp, tiles, *paths], capture_output=True, text=True, cwd=self.tmp)
         self.assertIn("RESULT ", r.stdout, r.stdout[-2000:] + r.stderr[-3000:])
         return json.loads(r.stdout.split("RESULT ", 1)[1].splitlines()[0])
 
@@ -1332,14 +1339,16 @@ class WithBioFormats(Case):
 
     def test_czi_with_several_scenes(self):
         """Four kinds of files with several scenes that Bio-Formats 8.0.0 and 9.0.0 draw wrongly without a message, and one that they draw
-        rightly (KNOWN_ISSUES 95). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile. The
-        scenes are numbered from 0, in one file from 5."""
+        rightly (KNOWN_ISSUES 95, 110). Each scene: (columns, rows of tiles, whether it has a smaller copy), then the size of a tile. The
+        scenes are numbered from 0, in one file from 5. The first file is refused by lmproc/czi_tiles.py (tests in test_czi_tiles); here it
+        is converted without that check, and the second decoder finds it too."""
         why = heavy_deps_missing()
         if why:
             self.skipTest(why)
         files = {"one_tile_kept": (((2, 1, False), (2, 1, False)), ((24, 20), (24, 20))),          # as many scenes as tiles in a scene
                  "narrow_scene": (((4, 1, True), (1, 3, True)), ((24, 20), (24, 20))),
                  "sizes_differ": (((1, 1, False), (1, 1, False)), ((24, 40), (24, 20))),
+                 "black_border": (((1, 1, False), (1, 1, False)), ((24, 20), (24, 40))),
                  "from_5": (((4, 1, True), (3, 1, True)), ((24, 20), (24, 20))),
                  "right": (((4, 1, True), (3, 1, True)), ((24, 20), (24, 20)))}
         for name, (scenes, tiles) in files.items():
@@ -1352,19 +1361,21 @@ class WithBioFormats(Case):
                     small = a[::2, ::2]
                     blocks.append(vf.czi_block(small.tobytes(), size=a.shape, stored=small.shape, level=2, S=s, X=1000 * s))
             vf.write_czi(self.path(f"{name}.czi"), blocks)
-        got = self.convert(*(self.path(f"{name}.czi") for name in files))
+        got = {**self.convert(self.path("one_tile_kept.czi"), tiles="not looked at"),
+               **self.convert(*(self.path(f"{name}.czi") for name in files if name != "one_tile_kept"))}
         for key, cause in {"one_tile_kept.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "one_tile_kept.czi 1": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
                            "narrow_scene.czi 1": "Bio-Formats gives an empty plane for Z 0 C 0 T 0, and the file holds its pixels",
                            "from_5.czi 0": "series 0 holds the scenes 5, 6 of the file in one image",
                            "from_5.czi 1": "Bio-Formats gives an empty image for scene 6, which the file holds",
-                           "sizes_differ.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24"}.items():
+                           "sizes_differ.czi 0": "span 40 x 24 pixels, and Bio-Formats gives an image of 20 x 24",
+                           "black_border.czi 0": "span 20 x 24 pixels, and Bio-Formats gives it 40 x 24, the size of a tile of another scene"}.items():
             status, second, _, reason, _, kept = got.pop(key)
             self.assertEqual((second, kept), ("MISMATCH", False), (key, reason))
             self.assertNotEqual(status, "ok", key)
             self.assertIn(cause, reason, key)
         self.assertEqual(got, {f"{name} {k}": ["ok", "identical", 1, "", "", True]
-                               for name, k in (("narrow_scene.czi", 0), ("sizes_differ.czi", 1), ("right.czi", 0), ("right.czi", 1))})
+                               for name, k in (("narrow_scene.czi", 0), ("sizes_differ.czi", 1), ("black_border.czi", 1), ("right.czi", 0), ("right.czi", 1))})
 
 
 if __name__ == "__main__":

@@ -56,7 +56,8 @@ For every series with action == 'convert' in catalog_series.csv:
        which says what each reader shares with Bio-Formats. Other formats, an
        image or series the second decoder does not give as the same planes, or the key
        second_decoder.enabled: false are recorded as "not compared" with the
-       reason, which neither passes nor fails.
+       reason, which neither passes nor fails (but an .ims read by another
+       release of Bio-Formats than the tested one fails).
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
@@ -422,7 +423,8 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
+                     ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
+                     verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 from .second_decode import READERS  # noqa: E402
 
@@ -950,7 +952,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # second decode of the source (Leica .lif: liffile; Nikon .nd2: nd2; Imaris .ims: h5py; lmproc/verify.py. Zeiss .czi:
         # czifile, .lsm: tifffile; Olympus .oib, .oif: oiffile, .oir: read there; lmproc/second_decode.py): every plane must give
         # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded as
-        # "not compared" with the reason; that neither passes nor fails. A disagreement fails the conversion.
+        # "not compared" with the reason; that neither passes nor fails, but for an .ims with another release of Bio-Formats
+        # (ims_without_second_reader). A disagreement fails the conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
@@ -963,6 +966,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         facts = src.second_decode_facts() if second_on and hasattr(src, "second_decode_facts") else None
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named, source_facts=facts)
+        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".ims":
+            second = ims_without_second_reader(second, versions.get("bioformats"), second_on)
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
@@ -1374,6 +1379,23 @@ def czi_of_other_files(row: dict) -> bool:
     now = [p if os.path.exists(p) else path if sha == own else None for p, sha in files.values()]      # an exact copy that is gone
     return any(p is None and ".czi" in q.lower() for p, (q, _) in zip(now, files.values())) or bool(
         other_recording(path, [p for p in now if p and is_czi(p)]))
+
+
+def czi_of_one_tile(rows: list, of_the_file: list) -> list:
+    """Those of `rows`, converted series of one .czi, that hold one tile only of a mosaic (KNOWN_ISSUES 110). of_the_file: all rows of this
+    .czi in the catalogue, also those that a run with --match-base or --limit leaves out. `convert` takes such images of 1.3.1 or before as
+    done, because the source file is still the same. [] when the source file is not there now."""
+    from .czi_names import is_czi
+    from .czi_tiles import PICTURES, tiles_left_out
+    path = os.path.normpath(str(rows[0]["path"]))
+    records = {int(r["series"]): rec for r in of_the_file for status, rec in [recorded_conversion(r)] if status == "ok"}
+    done = [r for r in rows if int(r["series"]) in records and r.get("name") not in PICTURES]
+    if not done or not os.path.exists(path):
+        return []
+    sizes = [(int(i["size_x"]), int(i["size_y"])) for r in of_the_file if r.get("name") not in PICTURES
+             for i in [records.get(int(r["series"]), {}).get("series_info") or r]]       # the file can be another one since `catalog`
+    used = [p for p, _ in recorded_sources(done[0]).values() if os.path.exists(p) and is_czi(p)]
+    return done if tiles_left_out(path, used, sizes) else []
 
 
 def lif_channel_note(rep: dict) -> str:

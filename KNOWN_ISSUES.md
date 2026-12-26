@@ -123,7 +123,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Faults of Bio-Formats 8.0.0, outside ImProc's control. Two kinds are understood:
   - Datasets compressed with LZ4 (HDF5 filter 32004): `catalog` lists the file as `unreadable`, with
     `RuntimeException('Unknown filter type=32004')` or `IOException('... Invalid argument')`, and the run ends with exit
-    code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`).
+    code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`), but do not use a newer release with this
+    version of ImProc for that: from 8.1.0 to 9.0.0 it can give planes of zeros for an `.ims`, without an error. With
+    any release other than 8.0.0, an `.ims` series that the second decoder did not compare is `FAILED_VERIFICATION`, with exit code 1
+    (UPGRADING, entry 73). `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails
@@ -159,10 +162,8 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
   - **a scene that is black, or moved and cut**, in a file with several scenes and smaller copies of them (pyramid): a scene of several
     tiles that is narrower than the smallest copy of the scene before it, or than that scene when it has no copies (9.0.0: only when it is
     at most two thirds as wide);
-  - **one tile in the place of the image**: a file without smaller copies that has as many scenes as tiles in a scene (2 scenes of
-    2 tiles, 4 of 4; the other scenes are black); a mosaic whose tiles have no number (axis M); and some files without smaller copies whose
-    channels or Z planes are not numbered from 0;
-  - **a first image that is cut, or has a black border**: it can get the size of the tile that is stored last in the file. This was seen
+  - **a first image that is cut, or has a black border**: it can get the size of the tile that is stored last in the file, or first when the tiles have no number
+    (axis M). This was seen
     with scenes of one tile each that are not all of one size, with scenes that are not stored in their order, and with a first scene whose
     only tile has no number before a mosaic whose tiles have one. It does not happen when a smaller copy is stored last;
   - **scenes that are exchanged or put together**, in a file whose scenes are not numbered from 0, as when some scenes were saved out of a
@@ -176,14 +177,15 @@ check compares with the reading of Bio-Formats. Bio-Formats 9.0.0 gives the same
   - an empty image for a scene that the file does not hold, when the numbers of its scenes have a gap;
   - for the **raw data of an ApoTome** (compression number 121; public), the first of the raw images of each plane and nothing
     about the others.
-- The image of another file, because its name ends with brackets, is a fault of its own (entry 107 below): since 1.4.0 `catalog` and
-  `convert` refuse such a file before any decoding.
-- How often the four faults with several scenes occur (black or moved, one tile, the size of the first image, exchanged or put together): in
-  none of 805 public `.czi` whose lists of blocks were read. 123 of them have several scenes: 104 with several tiles, all with smaller
-  copies, and 19 with one tile each, all of one size. None of the 805 has a mosaic whose tiles have no number.
+- Two more faults have entries of their own: the image of another file, because its name ends with brackets (entry 107 below), and one tile
+  in the place of a mosaic (entry 110). Since 1.4.0 `catalog` and `convert` refuse such a file before any decoding.
+- How often the three faults with several scenes occur (black or moved, the size of the first image, exchanged or put together): in none
+  of 805 public `.czi` whose lists of blocks were read. 123 of them have several scenes: 104 with several tiles, all with smaller
+  copies, and 19 with one tile each, all of one size.
 - What the user sees with the second decoder: status `FAILED_VERIFICATION`, exit code 1, the image in `tif/_failed/`, and the
   cause in `second_decoder_reason`, for example `Bio-Formats gives an empty plane for ...`. The
-  raw data of an ApoTome cannot be decoded by czifile: `not compared` with a `WARNING`. Parts of one image in several files
+  raw data of an ApoTome, a file with channels of different data types, and the empty image of a scene that the file does not hold are
+  `not compared`, with the status `ok` and a `WARNING`: look at these images. Parts of one image in several files
   are compared together and named in a `WARNING`, and so is a copy. A file that holds one scene of several can have the name and
   the stage position of the first scene: a `WARNING`, because the pixels are right.
 - A damaged `.czi` can also keep Bio-Formats busy until its memory is full, without an end (3 of 1,600 files that were changed at
@@ -890,6 +892,42 @@ entry given.
   `--force`, and some have to be moved away: entry 71 gives the steps. Not found: beside an exact copy, the times of the planes can
   change places in a time series whose file states no time for each plane. 1.4.0 also refuses the parts of one recording when the first
   file lists the blocks of the others too (made files only; no public file of this kind was found); the version after it reads them.
+- **108.** LmProc `analyse`, in every version up to 1.3.1: **the lifetimes of a FLIM decay could be either of two solutions.** The model
+  whose IRF has an exponential tail (`EMG IRF`) gives the same curve when the time of that tail and a neighbouring lifetime, as a rule the
+  shortest, are exchanged. The two have other amplitudes, so `tau_amp`, `tau_int`, the headline lifetime, the tail fit and the
+  calibrated phasor differ, and the quality flag can be `ok` for both. Which one was reported is a matter of rounding, so it could
+  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer. In
+  a random sample of 71 images of 10 public files, 22 have a second solution that changes the headline lifetime, in 17 of them to less than
+  a twentieth (about 2.4 and 0.08 ns); 1.3.1 gave the one with the shorter IRF tail for all 22 on the computer where this was tried.
+  Now it is always that one, and the column `other_solution` of `<base>__flim_fits.csv` gives the other (entry 72). For 1.3.1 and
+  earlier: where a row with the `irf_model` `emg`, selected or not, has a `tauirf_ns` above its `tau1_ns`, the table can have the
+  other one, and another model can have been selected for that reason: analyse the image again to see.
+- **109.** LmProc `analyse`, in every version up to 1.3.1: **with regions drawn in LAS X, the decay of the last region was fitted and
+  called that of the whole image.** LAS X stores a decay for each region after that of the whole image. In 10 public `.lif` files with
+  stored decays it was so for 68 of 241 images, in 6 files; the regions held a median of 27 % of the photons. The lifetimes, the tail
+  fit, the phasor and its calibration were those of the region, and the check of the LAS X phasor maps could fail for this reason. Now
+  the decay of the whole image is fitted, and `decay_source` gives the number of regions that are not (entry 72). `lmproc.qc
+  flim-flags` took the wrong lifetimes over, and kept them in its caches; now it fits again when the decay is another. For 1.3.1 and
+  earlier: the image is concerned when `<base>__flim_lasx_fitparams.csv` has a `region_index` other than -1. Lifetimes from a PTU export
+  are not concerned.
+- **110.** LmProc, Zeiss `.czi`, also in 1.3.1 and earlier: **an image could hold one tile of a mosaic, or be black.** When a file with several
+  tiles in a plane holds no smaller copies of its image (pyramid), and has as many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4),
+  Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the image of the first scene; the images of the other
+  scenes are black. It also keeps one tile in some files without a pyramid whose channels or Z planes do not begin at 0 or have gaps in their
+  numbers, and in a mosaic whose tiles have no number (axis M). The status was `ok`. The same in Bio-Formats 9.0.0. Found in files made for the test and in a real file that was cut down to this
+  structure; none of 805 public files has it, and all 104 of them with several scenes of several tiles hold a pyramid.
+  Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
+  `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place.
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and three more faults of Bio-Formats on
+  files with several scenes, which give a wrong image with the status `ok` in 1.4.0 and earlier; the version after it finds them (entry 95).
+  None of the 805 public files has one of them:
+  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
+    has no copies, is black, or moved and cut;
+  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
+    black border: seen with scenes of one
+    tile each that are not all of one size, and with scenes that are not stored in their order, both without a pyramid;
+  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
+    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
@@ -1026,9 +1064,9 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
-  series, but it cannot decode the file correctly in its place. So are entries 95 to 97, which the second decoders find after 1.4.0, and
-  entries 93 and 103 to 106 on the metadata: no check finds
-  them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
+  series, but it cannot decode the file correctly in its place. So are entries 95 to 97, which the second decoders find after 1.4.0 (but a name
+  with `GST`, entry 97, stops `catalog` before that), entries 107 and 110, whose files `catalog` and `convert` refuse, and entries 93 and 103 to 106 on
+  the metadata: no check finds these last ones, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.

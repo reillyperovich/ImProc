@@ -7,7 +7,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 - From 1.4.0: read [From 1.4.0 to the version after it](#from-140-to-the-version-after-it) (entries 63 and 64 so far). These changes are
   not released yet.
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56, 70 and 71). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 74). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -96,6 +96,9 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
 | 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
 | 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
+| 72 | LmProc `analyse`, `lmproc.qc flim-flags` | [Lifetimes: one of two solutions with the same curve, and the decay of the whole image](#72-lifetimes-one-of-two-solutions-with-the-same-curve-and-the-decay-of-the-whole-image) | 0 → 1 with `--combine` alone or `qa_full_run` for FLIM images of a `.lif` until `analyse` has run once | | other lifetimes for some FLIM images; those of 1.3.1 or earlier are fitted again once |
+| 73 | LmProc `convert`, `verify` | [An `.ims` that was not compared is refused with another release of Bio-Formats](#73-an-ims-that-was-not-compared-is-refused-with-another-release-of-bio-formats) | only with another Bio-Formats than 8.0.0: 0 → 1 for such a file, 0 → 2 with `python -m lmproc verify` | | `FAILED_VERIFICATION` where it was `ok` without a second reading |
+| 74 | LmProc `catalog`, `convert` | [A `.czi` of which Bio-Formats gives one tile only is refused](#74-a-czi-of-which-bio-formats-gives-one-tile-only-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with one tile, or black |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -258,8 +261,9 @@ code 0, and only the column `decay_source` said so.
 
 **What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
 used `ptu` before, look at `decay_source` in the tables that you have: `LAS X whole-image decay histogram` is the stored
-decay. Such fits stay until `--steps analyse --force`, because a series that is analysed counts as done after a change of this
-setting too.
+decay. FLIM images of a `.lif` that 1.3.1 or earlier fitted are analysed again once (entry 72), so with `ptu` and without an export
+these fits are then gone: set `fit.source` before you run `analyse`. Later, fits stay after a change of this setting until
+`--steps analyse --force`, because a series that is analysed counts as done.
 
 ### 44. A series with too long output paths is held, the others are converted
 
@@ -725,10 +729,11 @@ one or a typographic apostrophe: these could be those of another channel too.
   each change is in `metadata_corrections.csv` and under `enriched` in the conversion record.
 - Once, for an image that 1.3.1 or earlier analysed with one of these wrong values, and for a `.lif`, `.czi` or `.nd2` image with the
   saturation value of the storage type whose `<base>.original_metadata.json` is gone or damaged: `analyse <folder>/<image>: version 1.3.1 or
-  earlier did not read the bits or the laser lines that its source file states (known issues 100 and 102): analysed again`. Until
+  earlier did not read the bits or the laser lines that its source file states, or fitted its FLIM decays (known issues 100, 102, 108 and
+  109), or its table of these fits is damaged: analysed again`. Until
   then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When a `.lif` is not there, is
   damaged or is not the file that was converted, or when the saved metadata of a `.vsi` cannot be read, the tables stay as they are. `--steps
-  analyse` then has a line `WARNING analyse: N series keep a saturation value or laser lines ...`, and `--combine` one of the same kind;
+  analyse` then has a line `WARNING analyse: N series keep a saturation value, laser lines or lifetimes ...`, and `--combine` one of the same kind;
   it names the images and says what to do. A run of all steps leaves an image whose source file is gone or cannot be opened out of the catalogue, and has no such line for it.
 - In an archive that 1.3.1 or earlier converted, `convert` leaves the OME-TIFFs as they are and says so: `WARNING convert: N .lif
   file(s) were converted by an earlier version ...`, on every run until they are converted again. Until then
@@ -789,6 +794,83 @@ place of another part, is refused.
 
 1.3.1 and earlier called many such files a `duplicate` with identical pixels (`catalog_files.csv`, `duplicates.csv`) and did not convert
 them. They are no copies: do not delete a `.czi` with brackets in its name because of these tables.
+
+### 72. Lifetimes: one of two solutions with the same curve, and the decay of the whole image
+
+**What changed.** Two things in the fits of the FLIM decays of a `.lif`; the pixels, the maps of LAS X and the tables
+that do not come from these fits are as before. `<base>__flim_phasor.csv` comes from them.
+- The model whose IRF has an exponential tail gives the same curve for two sets of lifetimes (known issue 108;
+  [FLIM_METHODS.md](lmproc/FLIM_METHODS.md), section 3). `analyse` now always reports the one with the shorter IRF tail. Up to 1.3.1 it was the one in which the search ended, which rounding can decide.
+- When regions were drawn in LAS X, the decay of the whole image is fitted, not that of the last region (known issue 109).
+
+**What you see.**
+- Other lifetimes, amplitudes, phasors and headline values for the images that one of the two concerns.
+- The new column `other_solution` in `<base>__flim_fits.csv` and in the summary: the other lifetimes that the decay cannot tell from the
+  reported ones, or nothing. The text of the fit figure names them too.
+- `not fitted: the decays of N region(s) drawn in LAS X` at the end of `decay_source`.
+- Once, for every FLIM image that 1.3.1 or earlier fitted: `analyse <folder>/<image>: ... (known issues 100, 102, 108 and 109) ...
+  analysed again`. This takes as long as the first time, one to several minutes for each image. The conditions are those of entry 70: without
+  the `.lif`, the tables stay, and a `WARNING` names the images; so they do when the decays were fitted from a PTU export that cannot be found
+  or read now, for instance because the optional package `ptufile` is not in the new environment. Put the export back and install `ptufile`
+  before you convert the `.lif` files again (entry 70) or use `--force`: the image is analysed again in any case then, with the decay
+  that LAS X stored, and a `WARNING` says so. To fit that decay on purpose, set `flim.fit.source` to `lasx_stored_decay`. Until `analyse` has run, `--combine` alone and `qa_full_run` give these images the status
+  `ANALYSIS_OF_AN_EARLIER_READING` and exit code 1. Later, an image whose table of fits is damaged is analysed again too.
+- `lmproc.qc flim-flags` kept its own fits and the spread of the phasor in two caches and used them also after `analyse` had written
+  another decay or another IRF. Now it computes them again then, and a line of its output says so. `flim-flags qcplot` alone does not
+  draw the model of an earlier decay.
+
+**What to do.** Run `--steps analyse` once, then `lmproc.qc flim-flags all` and what you made from its tables. Compare lifetimes that you reported
+before with the new ones. Where `other_solution` is not empty, the choice between the two rests on the assumption that the IRF is faster than
+the sample; only a measured IRF can confirm it.
+
+### 73. An `.ims` that was not compared is refused with another release of Bio-Formats
+
+**What changed.** ImProc installs Bio-Formats 8.0.0 and is tested with it. You can give it another jar (`LMPROC_BF_JAR`, or another version of
+`bftools` in the environment). From 8.1.0 to 9.0.0 Bio-Formats can give planes of zeros for an Imaris `.ims`, without an error (known issue
+27). The second decoder (entry 41) finds them, but it does not read every series. With any release other than 8.0.0, an `.ims`
+series that it did not compare is not accepted now. With 8.0.0 nothing changes.
+
+**What you see,** only with another release:
+- `FAILED_VERIFICATION` and exit code 1 for such a series, in `tif/_failed/`, with the reason in the column `second_decoder_reason`:
+  `not compared (...), and Bio-Formats 9.0.0 is not the release that this version of ImProc is tested with (8.0.0) ...`. This is
+  so for files packed with LZ4, for the smaller resolution levels that Bio-Formats lists as series of their own, and without h5py.
+  Of 45 series in 24 public `.ims` that 9.0.0 reads well, 26 are refused for this reason.
+- `python -m lmproc verify` refuses such a source with exit code 2, because it would compare the file with planes that can be zeros.
+
+**What to do.** Use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
+hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
+accepted, each with a `WARNING`: then look at every image.
+
+### 74. A `.czi` of which Bio-Formats gives one tile only is refused
+
+**What changed.** A `.czi` can hold several tiles in a plane and no smaller copies of its image (pyramid). When it has as many scenes as tiles
+in a scene, for example 4 regions of 2 × 2 tiles, Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the
+image of the first scene; the images of the other scenes are black. It also keeps one tile in some files without a pyramid whose channels or
+Z planes do not begin at 0 or have gaps in their numbers, and in a mosaic whose tiles have no number (axis M). LmProc now compares the size that Bio-Formats gives with the places of the tiles in
+the file. The structure is rare: none of 805 public files has it.
+
+**What you see.**
+- `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `Bio-Formats gives an
+  image of ... pixels, which is one tile, and leaves the others out`, and then says what to do. No image is converted from the file. An output
+  that an earlier version made of it stays where it is, and nothing marks it.
+- `WARNING convert: N .czi image(s) hold one tile only of a mosaic, or are black ...` names the images of an earlier version that are in the
+  catalogue, with their output folders. A new `catalog` leaves out the images of a file that it refuses, so only `--steps convert` with the
+  earlier catalogue names them. The exit code does not change for them. Images whose `.czi` is not there now, or has another name, are not
+  named.
+
+**What to do.**
+1. Before anything else, put the `.czi` files back where they were, run `--steps convert`, and keep the names that the `WARNING` gives. If you
+   have run `catalog` already, the images are the rows of the refused files in an earlier catalogue: the newest
+   `_pipeline/_superseded/<time>/catalog_series.csv` that lists them (columns `path`, `out_folder` and `out_base`).
+2. Open each file in ZEN, run on it what the reason names, `Split Scenes (Write files)` or `Generate Image Pyramid`, and save the result under a
+   new name. This was not tried in ZEN itself: it follows from how Bio-Formats reads files with one scene, and files with a pyramid. When the
+   new file is refused too, do what its reason names: the other way, or an export of the image from ZEN. Look at every new image once:
+   with a pyramid, a narrow scene after a wide one can be black (known issue 110), and then only `Split Scenes (Write files)` helps.
+3. Move the file that was refused out of the folders of `sources`, with every exact copy of it (class `duplicate` in `catalog_files.csv`):
+   else the copy is refused next. Then run all steps.
+4. Move away the images of step 1, with their files in `tif/`, `meta/`, `png/`, `png/_superseded/`, `analysis/` and `analysis_ALL/`.
+   `python -m improc verify` then reports them as MISSING, and tables such as `analysis_index.csv`, `display_ranges.csv` and
+   `qa_combined_pdfs.csv` keep their rows: leave these rows out. Do not use figures or numbers that were made of these images.
 
 # From 1.3.0 to 1.3.1
 

@@ -622,8 +622,8 @@ class ConvertAnIms(unittest.TestCase):
             for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
                 times[k] = text_attr(v)
 
-    def run_steps(self, units, policy="refuse", without=()):
-        """Convert one file per unit; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
+    def run_steps(self, units, policy="refuse", without=(), release=V.TESTED_BIOFORMATS):
+        """Convert one file per unit, as with the given release of Bio-Formats; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
         import test_analysis as ta
         import test_core_failure_reporting as core
         from lmproc import cli
@@ -642,7 +642,7 @@ class ConvertAnIms(unittest.TestCase):
         def again(*steps, without=(), **opts):
             logs = []
             with mock.patch.dict(sys.modules, dict.fromkeys(without)):       # these cannot be imported
-                failed = cli.run_steps(core.ns(**opts), cfg, cfg["work_dir"], list(steps), core.VERSIONS,
+                failed = cli.run_steps(core.ns(**opts), cfg, cfg["work_dir"], list(steps), dict(core.VERSIONS, bioformats=release),
                                        lambda *x, at=None: logs.append(" ".join(map(str, x))))
             return failed, logs
         self.again = again
@@ -655,7 +655,8 @@ class ConvertAnIms(unittest.TestCase):
             with tifffile.TiffFile(next(f for f in hit if f.endswith(".ome.tif"))) as tf:
                 xml[unit] = tf.ome_metadata
         t = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"))
-        self.bars = pd.read_csv(os.path.join(cfg["work_dir"], "scale_bars.csv"))
+        bars = os.path.join(cfg["work_dir"], "scale_bars.csv")
+        self.bars = pd.read_csv(bars) if os.path.getsize(bars) > 3 else None                # empty when no series was rendered
         return failed, logs, records, t.set_index("image"), xml
 
     def test_what_a_run_writes_and_says(self):
@@ -727,6 +728,36 @@ class ConvertAnIms(unittest.TestCase):
         self.assertEqual((failed["convert"], warned(logs)), (1, 0), logs)    # nm is refused, um is right
         self.assertEqual(warned(self.again("convert", without=["h5py"], match_base="^um$")[1]), 0)
 
+    def test_with_another_release_of_bioformats_a_file_that_no_second_reader_compared_is_refused(self):
+        """Bio-Formats 8.1.0 to 9.0.0 can give planes of zeros for an .ims without an error."""
+        failed, logs, rec, table, _ = self.run_steps({"um": 0.1}, without=["h5py"], release="9.0.0")
+        self.assertEqual((failed["convert"], rec["um"]["status"]), (1, "FAILED_VERIFICATION"), logs)
+        reason = rec["um"]["verification"]["second_decoder"]["reason"]
+        self.assertIn("Bio-Formats 9.0.0 is not the release that this version of ImProc is tested with (8.0.0)", reason)
+        self.assertTrue(any("second decoder: not compared" in x and "planes of zeros" in x for x in logs), logs)
+        self.assertEqual(set(table["second_decoder_reason"]), {reason})
+        failed, logs = self.again("catalog", "convert", force=True)          # h5py is there: the planes are compared
+        self.assertEqual(failed["convert"], 0, logs)
+
+    def test_verify_with_another_release_refuses_a_source_that_no_second_reader_compared(self):
+        """Without the refusal, a file of zeros is VERIFIED when Bio-Formats gives zeros for the source too."""
+        from lmproc import bf, verify_cli
+        with tempfile.TemporaryDirectory() as tmp:
+            source, checked = os.path.join(tmp, "a.ims"), os.path.join(tmp, "a.ome.tif")
+            self.whole_ims(source, "um", 0.1)
+            tifffile.imwrite(checked, np.arange(3 * 32 * 40, dtype=np.uint16).reshape(3, 32, 40), ome=True, metadata={"axes": "ZYX"})
+            real = bf.bf_version()
+            for release, h5, refused in (("9.0.0", None, True), ("9.0.0", h5py, False), (V.TESTED_BIOFORMATS, None, False)):
+                with self.subTest(release=release, h5py=bool(h5)), mock.patch.dict(sys.modules, {"h5py": h5}), \
+                        mock.patch.object(bf, "bf_version", return_value=dict(real, bioformats=release)):
+                    try:
+                        verify_cli.verify_file(source, 0, checked)
+                        why = ""
+                    except verify_cli.Refused as e:
+                        why = str(e)
+                    self.assertEqual("not confirmed by a second reader" in why, refused, why)
+                    self.assertTrue(refused or not why, why)
+
     def test_a_record_of_1_3_1_was_not_checked(self):
         rec = dict(status="ok", source="a.ims", source_series=0, verification=dict(
             second_decoder=dict(status="not compared", reason="no second decoder for .ims"),
@@ -740,6 +771,20 @@ class ConvertAnIms(unittest.TestCase):
                 with open(cv.record_path(row), "w", encoding="utf8") as fh:
                     json.dump({**rec, **change}, fh)
                 self.assertEqual(cv.ims_not_compared(row), says, change)
+
+
+class AnotherReleaseOfBioFormats(unittest.TestCase):
+    """verify.ims_without_second_reader: which records it changes, and how."""
+
+    def test_only_a_series_that_was_not_compared_changes_and_only_with_another_release(self):
+        for version, passed, enabled, now in (("8.0.0", None, True, None), ("8.0.0", False, True, False), ("9.0.0", True, True, True),
+                                              ("9.0.0", False, True, False), ("9.0.0", None, True, False),
+                                              ("9.0.0", None, False, None), (None, None, True, False)):
+            with self.subTest(version=version, passed=passed, enabled=enabled):
+                rec = V.ims_without_second_reader(dict(passed=passed, reason="why"), version, enabled)
+                self.assertEqual(rec["passed"], now)
+                self.assertEqual("warning" in rec, version == "9.0.0" and not enabled)
+                self.assertEqual(rec["reason"] == "why", not (passed is None and now is False))
 
 
 class SecondDecodeImsWithoutAFile(unittest.TestCase):

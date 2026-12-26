@@ -713,7 +713,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, path_key, second_decode_counts, second_reader_missing)
         from .second_decode import how_to_install
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
@@ -828,9 +828,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
                   "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
                   "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
                   '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
-        # a .czi image that the warning above names cannot be compared: such a file is refused now
+        tile = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
+               for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
+        if tile:
+            log(f"WARNING convert: {len(tile)} .czi image(s) hold one tile only of a mosaic, or are black, because Bio-Formats left the "
+                "other tiles out (known issue 110): " + ", ".join(tile) + ". Do not use them. What to do: UPGRADING.md, entry 74")
+        # what the two warnings above name cannot be compared: such a file is refused now, with the pictures of its label and overview too
         lacks = [(path, {w for w in map(second_reader_missing, (r for r in records if f"{r['out_folder']}/{r['out_base']}" not in czi)) if w})
-                 for path, records in files]
+                 for path, records in files if not any(f"{r['out_folder']}/{r['out_base']}" in tile for r in records)]
         lacks = [(path, why) for path, why in lacks if why]
         if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
             need = sorted({w for _, why in lacks for w in why} - {"earlier"})
@@ -1158,7 +1163,12 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 same = series[(series.path == r["path"]) & (series.name.astype(str) == str(r["name"]))]
                 occ = int((same.series < r["series"]).sum())
         try:
+            of_an_export = an.fitted_from_an_export(r, acfg)
             res = an.analyse_series(r, cfg, versions, acfg, lif_occurrence=occ, log=log, compared=compared)
+            if of_an_export and not an.fitted_from_an_export(r, acfg):
+                log(f"WARNING analyse {r['out_folder']}/{base}: its lifetimes were fitted from a PTU export, and now none could be found "
+                    "or read (the package ptufile reads it). Lifetimes in the new tables, if any, are of the decays that LAS X stored, "
+                    "without a phasor of each pixel; the earlier tables are in _superseded/")
             idx += res["index"]
             skipped += res["skipped"]
             missing += res["spectral_missing"]

@@ -450,6 +450,18 @@ class TestSecondDecoderThatCannotRead(SourceCase):
                 said = self.lines(logs, "convert: note: ")
                 self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
 
+    def test_a_file_of_one_tile_is_not_said_to_lack_the_second_decode(self):
+        """It is refused now (known issue 110), with the pictures of its label and overview, which the warning does not name."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="tile", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 0)):                          # b_02 stands for a picture of the label
+            with self.subTest(named), mock.patch.object(cv, "czi_of_one_tile", lambda rows, _: [r for r in rows if r["out_base"] in named]):
+                _, logs, _ = self.run_convert(name="tile", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) hold one tile only of a mosaic")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
+
 
 class TestReplacedSource(SourceCase):
     """Issue 55: up to 1.3.0 a re-run compared only the output with its record."""
