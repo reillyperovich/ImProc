@@ -172,7 +172,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Bio-Formats 8.0.0 assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file);
    for a `.vsi`, the cellSens `Calibration` entry, as Bio-Formats reads it into its original metadata, when its units are
    `10^-6m`; for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
-   none for the photos of the label and of the slide. This value fills no OME field; only the cellSens entry still fills an empty X and Y as before.
+   none for the photos of the label and of the slide; and, since 1.4.1, for an `.lsm`, X, Y and Z from `VoxelSizeX`, `VoxelSizeY` and `VoxelSizeZ` of the TIFF tag 34412
+   (`lmproc.lsm_pixel_size`); for an `.oif` or `.oib`, (`EndPosition` − `StartPosition`) / (`MaxSize` − 1) of the axis that is the X, Y or Z of the image, from the text of the file as Bio-Formats
+   passes it on (`lmproc.oif_pixel_size`); for an `.oir`, `imageInfo/phase/group/channel/length` for X and Y and the step of the axis `ZSTACK`, from the last settings in the file, where
+   Bio-Formats takes the first (`lmproc.oir_pixel_size`). An axis that is no length, such as the rows of a line scan, is named with the reason (`no_length`). This value fills no OME field; only the cellSens entry still fills an empty X and Y as before.
 4. **Channel roles and colours** (`channels.py`), from vendor metadata only; pixel values are never looked at.
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`

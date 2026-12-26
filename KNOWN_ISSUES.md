@@ -31,7 +31,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-#### 5. The independent check of the pixel size covers `.lif` and `.vsi` (X and Y), `.ims` and `.czi` files only
+#### 5. The independent check of the pixel size does not cover every format
 
 - Changed in 1.2.0: the scale bar and the OME-XML take their pixel size from one function
   (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
@@ -48,11 +48,20 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
   1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. The Z of `.lif` and
   `.vsi` is not compared (a `.lif` takes it from `dblStepSize`). Since 1.4.0 every series of an `.ims` is checked in X, Y and Z
-  (entries 64 and 65 below), and since 1.4.1 every image of a `.czi` (entries 126 to 128); FluoView `.oif`/`.oib` and every other format are not checked (TODO); for a `.lif` both readers
+  (entries 64 and 65 below), and since 1.4.1 every image of a `.czi` (entries 126 to 128), `.lsm`, `.oif`, `.oib` and `.oir` (entry 148); every other format is not checked (TODO); for a `.lif` both readers
   apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
   of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
   again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
   record it, or compare `scale_bars.csv` with `checks.physical_size_um` in `conversion.json` as before.
+
+#### 149. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
+
+- FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
+  0.001 µm larger, and the scale bar is too long by as much: at 60x, zoom 50 and 256 pixels the file states 0.016 µm for 0.0166 µm (3.6 %). In 190 of 198 images
+  of 191 public files the difference is below 0.7 %, in 6 it is 1.0 %, in 2 it is 3.6 %, measured against 18 mm / √2 / magnification / zoom / pixels of the full frame,
+  which gives the stated size, cut after three decimals, in all 198.
+- What you see: below 0.1 µm, `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be larger.
+- Until fixed: for a measurement in such an image take the pixel size from that formula, with the magnification and the zoom in `meta/<base>.original_metadata.json`.
 
 #### 7. Display details of Leica LAS X channels
 
@@ -598,6 +607,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
   To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
   `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
+- **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
+  stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
+  1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
 
 ## Closed in 1.4.0
 

@@ -1553,6 +1553,10 @@ PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".ims": 0.05,
     ".czi": 1e-9,
     ".nd2": 1e-9,
+    ".lsm": 1e-9,
+    ".oif": 1e-9,
+    ".oib": 1e-9,
+    ".oir": 1e-9,
 }
 # Z of a .lif: Bio-Formats takes it from another entry than the second reading, with other digits
 PIXEL_SIZE_Z_TOLERANCE_BY_FORMAT = {".lif": 1e-5}
@@ -1561,6 +1565,10 @@ PIXEL_SIZE_Z_TOLERANCE_REASON_BY_FORMAT = {
              "length of the stack is stored with seven digits, and at most 2.2e-16 for the others. 1e-5 is below 1 / N for every stack of "
              "fewer than 100,000 planes, so the other convention (length / N) always shows."),
 }
+_OIF_TOLERANCE_REASON = (
+    "measured on 198 images of 192 public .oif and .oib files (2026-12-26): relative differences 0 to 1.4e-16 on all 395 axes that were "
+    "compared, floating-point rounding. X and Y are stated twice in the file, as the length of the scan and as the size of a pixel, and "
+    "Bio-Formats takes the second. 1e-9 is the tolerance of the read-back comparison of pixel sizes.")
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
              "(2026-12-12): relative differences 0 to 2.0e-16 on every axis compared, floating-point rounding, "
@@ -1585,10 +1593,15 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "pixel sizes."),
     ".nd2": ("measured on 42 public .nd2 files (2026-12-26): the relative difference is 0 on every axis, because both readers give the "
              "stored number. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
+    ".lsm": ("measured on 332 images of 325 public .lsm files (2026-12-26): the relative difference is 0 on all 677 axes that were compared, "
+             "because both readers multiply the same stored number by 10^6. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
+    ".oif": _OIF_TOLERANCE_REASON,
+    ".oib": _OIF_TOLERANCE_REASON,
+    ".oir": ("measured on 54 images of 54 public .oir files (2026-12-26): the relative difference is 0 on all 125 axes that were compared, because "
+             "both readers take the size as the file stores it. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
 }
-# For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
-# (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
-# a measurement before then.
+# For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today, so no check uses this
+# value until a reader is added; the value is fixed by a measurement before then.
 PIXEL_SIZE_REL_TOLERANCE = 1e-4
 PIXEL_SIZE_REL_TOLERANCE_REASON = (
     "provisional (TODO: to be fixed from a measurement; no public file of this format was measured): small enough "
@@ -1603,12 +1616,6 @@ def pixel_size_tolerance(ext: str | None) -> tuple:
     if ext in PIXEL_SIZE_TOLERANCE_BY_FORMAT:
         return PIXEL_SIZE_TOLERANCE_BY_FORMAT[ext], PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT[ext]
     return PIXEL_SIZE_REL_TOLERANCE, PIXEL_SIZE_REL_TOLERANCE_REASON
-
-
-_NOT_CHECKED_BY_FORMAT = {
-    ".oif": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
-    ".oib": "TODO: the FluoView keys that hold the pixel size were not confirmed; not checked",
-}
 
 
 def relative_difference(a: float, b: float) -> float:
@@ -1662,9 +1669,8 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
         if ax in no_length:
             a.update(outcome="no_length" if bf is not None else "not_checked", reason=no_length[ax])
         elif vendor is None:
-            a.update(outcome="not_checked", reason=_NOT_CHECKED_BY_FORMAT.get(
-                ext, "no vendor value in the catalogue row (no vendor reader of the pixel size for this format, "
-                     "the vendor metadata hold none, or the catalogue was written before this check)"))
+            a.update(outcome="not_checked", reason="no vendor value in the catalogue row (no vendor reader of the pixel size for this "
+                                                   "format, the vendor metadata hold none, or the catalogue was written before this check)")
         elif ax in gaps:
             a.update(outcome="not_checked", reason=gaps[ax])
         elif v is None:

@@ -11,6 +11,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: the pixel size of every Zeiss `.czi` image is compared with the one that the file states** (UPGRADING, entry 76; new module
   `lmproc/czi_pixel_size.py`), in `convert` and in `python -m lmproc verify`. In 119 images of 80 public files all are equal after the
   corrections below.
+- **LmProc: the pixel size of every `.lsm`, `.oif`, `.oib` and `.oir` image is compared with the one that the file states** (known issue 5; UPGRADING,
+  entry 89; new modules `lmproc/lsm_pixel_size.py`, `oif_pixel_size.py` and `oir_pixel_size.py`). In 584 images of 570 public files every size that the file
+  states is equal, in X (584), Y (577) and Z (36), so their scale bars were right in the earlier releases too.
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -18,6 +21,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   command that makes them again.
 - **LmProc: the photos of the label and of the whole slide in Zeiss `.czi` files had the pixel size and the scale bar of the scan.** They have none now
   (known issue 127; UPGRADING, entry 76). Also in all earlier releases.
+- **LmProc: a line scan in an `.oif`, `.oib` or `.lsm` had a pixel size in Y, although its rows are times**, and an image of one plane had a distance between
+  planes that the file does not state (1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`). They have none now (known issue 148; UPGRADING, entry 89).
+  Also in all earlier releases. The scale bar goes by X, and was right.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

@@ -155,7 +155,10 @@ from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
+from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
+from .oif_pixel_size import oif
+from .oir_pixel_size import oir
 from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
@@ -864,8 +867,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         infos = [src.series_info(s) for s in range(src.series_count)]
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
-        czi_sizes = [src.czi_pixel_sizes.vendor(s) for s in range(src.series_count)] if row.ext == ".czi" else []
-        nd2_sizes = nd2_pixel_sizes(row.path, infos) if row.ext == ".nd2" else []
+        sizes = stated_pixel_sizes(row, src, infos, gmd)
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -888,7 +890,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                         c["rule"] += ";cs_projection"
             elif row.ext in (".oif", ".oib"):
                 chans = ch.classify_oif(info, gmd)
-                enrich = oif_enrichment(info, gmd)
+                enrich = {**oif_enrichment(info, gmd), "vendor_pixel_size": sizes[s]}
             elif row.ext == ".lif":
                 nmx = info["name"] or ""
                 key = nm.name_key(nmx)
@@ -928,10 +930,8 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 enrich = {}
                 if row.ext == ".ims":
                     enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
-                elif row.ext == ".nd2":
-                    enrich = {"vendor_pixel_size": nd2_sizes[s]}
-                elif czi_sizes:                    # with the reason instead of a value for the pictures of the label and of the slide
-                    enrich = {"vendor_pixel_size": czi_sizes[s]}
+                elif sizes:                        # with the reason in place of a value where the file states none for the image
+                    enrich = {"vendor_pixel_size": sizes[s]}
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":
@@ -947,6 +947,21 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         facts["only_thumbnails"] = only_thumbs and bool(infos)
         facts["n_series"] = len(infos)
     return series_rows, facts
+
+
+def stated_pixel_sizes(row, src, infos: list, gmd: dict) -> list:
+    """The pixel size that a Zeiss, Nikon or Olympus file states for each series, read without Bio-Formats (.czi, .lsm, .nd2, .oir) or from the
+    text of the file that Bio-Formats passes on (.oif, .oib), as lmproc.verify.check_pixel_size takes it. [] for the other formats, whose
+    value is taken with the metadata of the series."""
+    if row.ext == ".czi":
+        return [src.czi_pixel_sizes.vendor(s) for s in range(src.series_count)]
+    if row.ext == ".nd2":
+        return nd2_pixel_sizes(row.path, infos)
+    if row.ext == ".lsm":
+        return lsm(row.path, infos)
+    if row.ext in (".oif", ".oib"):
+        return oif(row.path, infos, gmd)
+    return oir(row.path, infos) if row.ext == ".oir" else []
 
 
 def oif_enrichment(info: dict, gmd: dict) -> dict:

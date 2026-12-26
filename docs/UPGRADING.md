@@ -20,6 +20,7 @@ Corrections of pixel sizes and scale bars in LmProc. No setting was removed or r
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
 | 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
+| 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -46,6 +47,24 @@ file states, makes those with a wrong one again, and names them in `run.log`; th
 128 says how), and do not use the scale bars that 1.4.0 and earlier drew on the photos.
 
 The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier wrote are right.
+
+### 89. Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length
+
+**What changed.**
+- `convert` compares X, Y and Z of every image of these formats with the size that the file states, and refuses an image for which they differ
+  (`convert.on_pixel_size_mismatch`). An `.lsm` and an `.oir` are read without Bio-Formats; for an `.oif` or `.oib` the value comes from another entry of its text
+  than the one that Bio-Formats takes for X and Y, and from the same one for Z. In 584 images of 570 public files all are equal.
+- The rows of a line scan are times. Bio-Formats gives them the height of a pixel, so 1.4.0 and earlier wrote a `PhysicalSizeY` in µm for them (known issue 148). It is left out now,
+  as is that of an x-z scan of an `.oif`, `.oib` or `.lsm`, whose rows are planes: Bio-Formats does not give it their distance.
+- The distance between planes is left out for an image of one plane when the file states none (`.oif`, `.oib` and most `.lsm`): 1.4.0 and earlier wrote the 1 µm or
+  10⁻¹³ µm of Bio-Formats.
+
+**What you see.** `pixel_size_check` in `conversion_log.csv` is `ok`, and `pixel_size_x_check` is `confirmed`. The OME-TIFF of a line scan has `PhysicalSizeX` only, and its scale bar is as before. What was left out is
+in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a line scan that has the `PhysicalSizeY` of Bio-Formats.
+
+**What to do.** Run all steps over the output folder of the earlier version, with the source files in their place. `convert` makes the line scans again and names them in `run.log`;
+images of one plane stay as they are. Do not use a length in Y, or an area, that you measured in the OME-TIFF of a line scan. All scale bars of these formats that 1.4.0 and earlier drew are right; for
+strongly zoomed `.oif` and `.oib` images see known issue 149.
 
 # From 1.3.1 to 1.4.0
 

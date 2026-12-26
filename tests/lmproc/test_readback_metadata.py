@@ -789,9 +789,9 @@ class VendorPixelSizeReaders(unittest.TestCase):
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1e-5, "m"), (2, 64, 1e-5, "m"), (3, 5, 4e-6, "m")]))
         self.assertEqual(v["y_dimension"], "DimID 2 (Y)")                       # an XY image: Y is DimID 2
 
-    def test_the_tolerance_is_measured_for_three_formats_and_provisional_otherwise(self):
+    def test_the_tolerance_is_measured_or_provisional(self):
         from lmproc.verify import (PIXEL_SIZE_REL_TOLERANCE, check_pixel_size, pixel_size_tolerance)
-        for ext in (".LIF", ".vsi", ".czi"):
+        for ext in (".LIF", ".vsi", ".czi", ".nd2", ".lsm", ".oif", ".oib", ".oir"):
             tol, why = pixel_size_tolerance(ext)
             self.assertEqual(tol, 1e-9)
             self.assertIn("measured", why)
@@ -801,14 +801,14 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertNotIn("no public .vsi", why_vsi)                                # public .vsi files exist
         self.assertIn("licence of these files was not established", why_vsi)
         self.assertIn("TODO", why_vsi)
-        tol, why = pixel_size_tolerance(".oib")                                    # a format without a measurement
+        tol, why = pixel_size_tolerance(".tif")                                    # a format without a measurement
         self.assertEqual(tol, PIXEL_SIZE_REL_TOLERANCE)
         self.assertIn("TODO", why)
         info = {"physical_size_x_um": 0.5, "physical_size_y_um": 0.5, "physical_size_z_um": None}
         near = {"x_um": 0.5 * (1 + 1e-6), "y_um": 0.5}             # 1e-6: beyond the measured tolerances
         self.assertEqual(check_pixel_size(info, near, ".lif")["outcome"], "mismatch")
         self.assertEqual(check_pixel_size(info, near, ".vsi")["outcome"], "mismatch")
-        self.assertEqual(check_pixel_size(info, near, ".oib")["outcome"], "ok")
+        self.assertEqual(check_pixel_size(info, near, ".tif")["outcome"], "ok")
         chk = check_pixel_size(info, near, ".lif", tolerance=1e-3)
         self.assertEqual((chk["outcome"], chk["tolerance_relative"], chk["tolerance_reason"]),
                          ("ok", 1e-3, "given by the caller"))
@@ -864,10 +864,9 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertEqual(chk["outcome"], "mismatch")
         self.assertEqual((chk["axes"]["y"]["bioformats_um"], chk["axes"]["y"]["vendor_um"]), (0.5, 0.52))
         self.assertEqual(chk["tolerance_reason"], pixel_size_tolerance(".vsi")[1])
-        for ext, word in ((".oif", "TODO"), (".czi", "no vendor value")):
-            chk = check_pixel_size(info, None, ext)
-            self.assertEqual(chk["outcome"], "not_checked")
-            self.assertIn(word, chk["axes"]["x"]["reason"])
+        chk = check_pixel_size(info, None, ".czi")
+        self.assertEqual(chk["outcome"], "not_checked")
+        self.assertIn("no vendor value", chk["axes"]["x"]["reason"])
         chk = check_pixel_size(dict(info, physical_size_x_um=None), {"x_um": 0.5, "y_um": 0.5}, ".vsi")
         self.assertEqual(chk["axes"]["x"]["outcome"], "not_checked")
         self.assertEqual(chk["outcome"], "ok")
