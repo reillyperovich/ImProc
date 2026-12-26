@@ -169,13 +169,15 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `catalog_series.csv`, with its source, its convention and the axes not checked): for a `.lif`, X and Y from the image's
    own LAS X `DimensionDescription` (`Length` in `Unit` / (`NumberOfElements` − 1), read with liffile;
    `lmproc.catalog.lif_vendor_pixel_size`; X is DimID 1, and Y the first of DimID 2, 3 and 4 in the listed order, as
-   Bio-Formats 8.0.0 assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file);
-   for a `.vsi`, the cellSens `Calibration` entry, as Bio-Formats reads it into its original metadata, when its units are
-   `10^-6m`; for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
+   Bio-Formats 8.0.0 assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file),
+   and since 1.4.1 Z from the dimension of the planes by the same rule; for a `.vsi` (since 1.4.1), X, Y and the step in Z of the image that belongs to the stack folder, with their units, from the list
+   of images in the `.vsi` itself (`lmproc.vsi_pixel_size`; up to 1.4.0 the `Calibration` entry, which Bio-Formats reads itself); for an `.nd2` (since 1.4.1), the calibration, whether the image is calibrated
+   at all, and the step of the Z loop, read with nd2 (`lmproc.nd2_pixel_size`); for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
    none for the photos of the label and of the slide; and, since 1.4.1, for an `.lsm`, X, Y and Z from `VoxelSizeX`, `VoxelSizeY` and `VoxelSizeZ` of the TIFF tag 34412
    (`lmproc.lsm_pixel_size`); for an `.oif` or `.oib`, (`EndPosition` − `StartPosition`) / (`MaxSize` − 1) of the axis that is the X, Y or Z of the image, from the text of the file as Bio-Formats
    passes it on (`lmproc.oif_pixel_size`); for an `.oir`, `imageInfo/phase/group/channel/length` for X and Y and the step of the axis `ZSTACK`, from the last settings in the file, where
-   Bio-Formats takes the first (`lmproc.oir_pixel_size`). An axis that is no length, such as the rows of a line scan, is named with the reason (`no_length`). This value fills no OME field; only the cellSens entry still fills an empty X and Y as before.
+   Bio-Formats takes the first (`lmproc.oir_pixel_size`). An axis that is no length, such as the rows of a line scan, or for which the file states none, is named with the reason (`no_length`). This value fills no OME field; only the cellSens
+   entry still fills an empty X and Y as before.
 4. **Channel roles and colours** (`channels.py`), from vendor metadata only; pixel values are never looked at.
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`
@@ -263,7 +265,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    Fields Bio-Formats left empty are filled from vendor keys the catalogue parsed: channel names, display colours,
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
    never overwritten, with these exceptions (and a pixel size replaced on a mismatch only where the configuration asks
-   for it, step 3 (f)): since 1.4.1 **the pixel size of some `.czi` images**, which is corrected or taken out (step 3 (f)). **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
+   for it, step 3 (f)): since 1.4.1 **a pixel size that is no length** is taken out, in every format, and **the pixel size of some `.czi` images** is corrected or taken out (step 3 (f)). **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
@@ -351,11 +353,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    Bio-Formats passed both read-backs, because Bio-Formats both decoded the source and was one of the two readers. Since
    after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X and Y pixel
    size that Bio-Formats gives (for an `.ims` X, Y and Z) is compared with the vendor value that the catalogue read
-   without Bio-Formats' pixel-size code (section 3.1, step 3): for a `.lif`, the LAS X dimension description (length / (N
+   without Bio-Formats' pixel-size code (section 3.1, step 3; since 1.4.1 for every microscope format, and Z too): for a `.lif`, the LAS X dimension description (length / (N
    − 1)), from the LAS X XML as liffile reads it from the file and parsed with Python's `xml.etree` (Bio-Formats parses
-   the same XML with the Java parser `javax.xml`); for a `.vsi`, the cellSens `Calibration` entry, which is read by
-   Bio-Formats itself (its original metadata, `lmproc.bf.Source.series_metadata`), and in Bio-Formats 8.0.0 the numbers
-   read for that entry also set the pixel size (`CellSensReader.readTags`, tag 2019, checked in the bytecode of the jar);
+   the same XML with the Java parser `javax.xml`); for a `.vsi`, the list of images in its bytes, by the number of the stack folder, because Bio-Formats 8.0.0 gives a folder the size of another
+   image when one is missing (known issue 146; `lmproc.complete` refuses such a file before);
    and, since 1.4.0, for every series of an `.ims`, the length of the image that the file states (`DataSetInfo/Image`,
    `ExtMin`, `ExtMax` and `Unit`, read with h5py) / the number of pixels of the series, because Bio-Formats 8.0.0 can give
    a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
@@ -370,11 +371,11 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    (`lmproc/czi_pixel_size.py`): the calculated image of a localization microscope (PALM) gets the size of the camera pixels (known issue 128;
    `Pixels.PhysicalSizeX(corrected)`: the size that the file states, times size / stored size of the block; taken out where the blocks do not tell it), the photos of the label
    and of the slide get that of the scan (known issue 127; it is taken out), and 9.0.0, which ImProc does not install, gives a wrong size to scenes of different sizes,
-   mostly in a file with an image pyramid (known issue 126; corrected). For a `.vsi` the
-   check therefore covers Bio-Formats' step from that entry to the OME pixel size (unit, axis, series), not its reading of
-   the file: the two values agree unless that step is wrong. An axis passes (`ok`) when the relative difference
+   mostly in a file with an image pyramid (known issue 126; corrected). Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
+   the file states none (the rows of a line scan, a Leica snapshot, an `.nd2` that is not calibrated, the preview in a `.vsi`), when the file states two sizes that differ, and when X or Y is 25.4 mm / 72 or / 96, the resolution of a screen
+   (known issue 133). An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
-   with its reason): `.lif` 1e-9, measured on the 9 series to convert of the 5 public `.lif` files of
+   with its reason): `.lif` 1e-9 (Z: 1e-5, because Bio-Formats takes it from another entry, `dblStepSize`, with other digits), measured on the 9 series to convert of the 5 public `.lif` files of
    `paper/demo/open_data_sources.json` (largest difference 2.0e-16, rounding) and on the maintainer's own files,
    the tolerance of the read-back comparison; `.vsi` 1e-9, measured on the maintainer's own cellSens files (48
    series, all within 1e-12). Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`): three were
@@ -383,12 +384,13 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 0.05, which finds each
    of these faults and leaves room for lengths that are stored as text with six digits (on 5 public files the values were
    equal, because both readers take them from the same text); `.czi` 1e-9, measured on 119 images of 80 public files (difference 0 on
-   all 295 axes, because both readers multiply the same text by 10^6). For X and Y the measurement is repeatable with
-   `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z
-   (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi` entry holds X and Y only; of
-   an `.ims` with a single plane and the unit µm it is the thickness of that plane), an axis for which an `.ims` states no
+   all 295 axes, because both readers multiply the same text by 10^6); `.nd2`, `.lsm`, `.oif`, `.oib` and `.oir` 1e-9, measured on public files (the record gives the numbers). For X and Y the measurement is repeatable with
+   `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z of a single plane, an axis for which an `.ims` states no
    length, an axis without a value from one of the readers (a vendor value that fills an empty field is the only value),
-   the Y of an XT scan (time), the photos of the label and of the slide in a `.czi`, a catalogue written before this check, and every other format (FluoView: TODO). On a
+   a file that the second reader cannot read, and every other format. **Since 1.4.1 an image whose X was not compared is not passed over in silence**: `run.log` counts and names such images at the end of the step, with a
+   `WARNING`, also those that an earlier version converted, and the columns `pixel_size_x_check` and `pixel_size_x_note` of `conversion_log.csv` and the text of every PNG say so. Images of exactly 1 µm per pixel in X and Y are named too, because
+   programs also write this number when they know no size. An image of an earlier version whose size is not the one that the file states is not taken as done: it is converted again, or it gets
+   the status `WRONG_PIXEL_SIZE` when its source file is not there, and no later step uses it. On a
    mismatch, `convert.on_pixel_size_mismatch` decides: `refuse` (default) leaves the result not verified (the pixels are
    still verified), `ome` keeps the Bio-Formats value, `vendor` writes the vendor value into the OME-XML over the
    Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y|Z>(replaced on mismatch)` with the enriched fields) and the
@@ -407,7 +409,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
 `output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
 size in the OME-XML in micrometres and its source: `bioformats`, `bioformats_corrected` for a `.czi` whose value was put right when the file
-was opened (the value of Bio-Formats is with the enriched fields), `vendor` for a vendor value that filled an empty
+was opened (the value of Bio-Formats is with the enriched fields), `none` for one that was taken out, `vendor` for a vendor value that filled an empty
 field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
 `convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
@@ -509,7 +511,7 @@ the new conversion; one that is accepted is converted again and replaced when th
 
 PNGs and analysis files follow the image (since 1.4.0). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
-and those on another range than its display group's. `analyse` moves `<base>__analysis.json` and then every file under the
+and those on another range than its display group's. Since 1.4.1 `convert` itself moves the PNGs, the analysis files and the combined PDF of an image together with its earlier OME-TIFF, before it converts the image again. `analyse` moves `<base>__analysis.json` and then every file under the
 name of the series that has a name of `analyse` to `analysis/_superseded/` before it analyses the series again or when the
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and
@@ -676,11 +678,12 @@ PNG block-averaging factor (X because the bar is horizontal; an X/Y difference a
 recorded). The value comes from the one function that also sets the value the read-backs compare
 (`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`,
 since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
-`ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
+`ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Since 1.4.1 the PNG text `PixelSize_check` and the column `pixel_size_x_check` say whether a second reading of the source file
+confirmed the value: `confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`, in the PNG with the reason. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness
 max(`min_thickness_px`, `thickness_fraction` × height); margin max(`min_margin_px`, `margin_fraction` × width); white
 bar with a dark outline and an optional `N µm` label, readable on dark fluorescence and bright transmitted light.
-With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_um_per_px`, such as LAS X plot images) no
+With no calibrated pixel size (absent, not finite, ≤ 0 or outside `plausible_um_per_px`, such as LAS X plot images, or taken out by the check of section 3.2, step 3 (f)) no
 bar is drawn and the PNG is listed in `scale_bar_missing.csv` with the reason. The bar exists only in the 8-bit display
 copy.
 
@@ -748,7 +751,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 
 | File | Content |
 |---|---|
-| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, since 1.4.0, Z both values and their relative difference; `not recorded` for a record written before the check), and `status_reason`: why the series is not `ok`. Two statuses are of the table, not of a record: `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all since 1.4.0) |
+| `conversion_log.csv` | one row per series: status, verification (with `second_decoder`: `identical`, `MISMATCH`, `not compared` or `not recorded`, and `second_decoder_reason`), the check of the source file (`source_check`, `source_check_note`; for a record written before the check, what the last `convert` found for the file), size, time, and the check of the pixel size (`pixel_size_check`, `pixel_size_policy`, and for X, Y and, since 1.4.0, Z both values and their relative difference; `not recorded` for a record written before the check), since 1.4.1 `pixel_size_x_check` and `pixel_size_x_note` (whether a second reading confirmed the size that the scale bar uses, by what, or why not), and `status_reason`: why the series is not `ok`. Three statuses are of the table, not of a record: `WRONG_PIXEL_SIZE` (an earlier version wrote another size than the file states; since 1.4.1), `RECORD_OF_ANOTHER_SOURCE` (the output under the name is that of another source file or series) and `OUTPUT_MISSING` (the record says `ok` and the OME-TIFF is not there); a record that cannot be read gives `UNREADABLE` (all since 1.4.0) |
 | `worked_up_images.csv` | final list of processed images (series whose conversion status is `ok` only): folder, image, source, format of the source file (column `instrument`; the microscope is not determined), dimensions, channels, pixel size, date, files, `naming_status` |
 | `worked_up_images_not_ok.csv` | the same columns for every other series to convert (`FAILED_VERIFICATION`, `FAILED_NOT_CONVERTED`, `NOT_RUN`, ...); these are not processed images. `NOT_RUN`: no record, because `convert` has not run for the series, was stopped before its end, or could not write the record of an error (`run.log` names it) |
 | `channel_table.csv` | every channel: vendor name, role, colour, rule, detector, dye, gating, and `carries_fusion` (filled only for series whose label begins with a `constructs.primary_label_prefixes` entry: `yes (<first word of the label>)` for the FL channel of the rule's `fp_channel` colour, `no fusion` for the other FL channels) |
@@ -857,9 +860,8 @@ SHA-256 before and after the run is recorded and must be equal.
    Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. Since 1.4.0 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
-   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 so is that of a `.czi`. For a `.lif` or a
-   `.vsi` the size of Bio-Formats is expected, so an output that `convert` wrote with `on_pixel_size_mismatch: vendor` is
-   `not verified` here.
+   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 this holds for every format with a second reading. A file that has a size where the source states none, or where the
+   axis is no length, is `not verified`.
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
    writes; each is either handled or refused with exit code 2 and a message that names the layout:
 
@@ -879,7 +881,7 @@ SHA-256 before and after the run is recorded and must be equal.
    tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
    increment) is listed as not compared, with the value in the file: it neither passes nor fails (since 1.4.1 with one exception:
-   a photo of the label or of the slide in a `.czi` fails when it has the pixel size of the scan, known issue 127); the number of
+   a pixel size on an axis that is no length, or for which the source states none, fails, for example that of the scan on a photo of the slide in a `.czi`, known issue 127); the number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
    is validated against the OME schema (Bio-Formats `OMEXMLService`).
@@ -941,7 +943,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   `not compared`. The second
   decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
-  pixel size of an `.ims` or a `.czi` (section 3.8, step 1). When the file was written by a converter
+  pixel size, which a second reader takes from the source file (section 3.8, step 1; since 1.4.1 for every microscope format). When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied
