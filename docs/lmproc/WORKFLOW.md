@@ -673,7 +673,9 @@ sparse bright structures are not clipped. Merge = additive RGB of v × colour, c
 Variants (`render.merges`; a variant whose colours are absent is not made and is listed in `png_skipped.csv`):
 `merge_all` (every FL channel + TL), `merge_noTL`, `green_red`, `green_magenta`, `green_magenta_red`, `red_magenta`;
 every FL channel alone in its colour and in grey, TL and UNKNOWN channels in grey (`render.single_channels`); colour
-camera images once, unscaled (`rgb`). The first stored row is at the top; Imaris draws it at the bottom (known issue 112). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
+camera images once (`rgb`): 8-bit values as they are; for more bits per sample, 0 to 2^bits − 1 is drawn as 0 to 255, for red,
+green and blue alike (up to 1.4.0 the values were cut at 255, known issue 138). The bits are those that the source file states; when it
+states none, the fewest of 8, 10, 12, 14 and 16 that hold the image. Floating-point samples: 0 to the highest value. The first stored row is at the top; Imaris draws it at the bottom (known issue 112). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
 and a maximum-over-time (`__Tmax`) version.
 
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
@@ -715,14 +717,14 @@ output name, the catalogue renames every series of that clash, so the old name i
 listed as not in the catalogue and the run ends with exit code 1 rather than drawing another series.
 
 Every row of `display_ranges.csv` states how its range was set: `range_source` (`own percentiles`, `reference`,
-`fixed`, or `native values (colour camera)` for colour-camera images), `range_reference` (the reference member, empty
+`fixed`, or, for colour-camera images, `native values (colour camera)` or `full range of <n> bits (colour camera)`), `range_reference` (the reference member, empty
 otherwise), `display_group` (empty for a series in no group) and the image's own range `own_lo`, `own_hi`,
 `own_percentiles`, so that a reader sees what a member would have looked like on its own; `lo`, `hi` and `percentiles`
 are the values used (`percentiles` is empty for fixed values). The PNG of a group member carries the same in the text
 chunk `DisplayRange` (group, reference and, per channel, the range used and its own range), and its `Note` says that
 it is not auto-scaled. With `render.label_display_range: true` (default `false`) a short label is burned into the top
 left of every display copy, drawn like the scale-bar label: `own display range`, `display range of <reference>`,
-`fixed display range (<group>)`, or `native values (colour camera)`; its text is stored in `DisplayRange_label`.
+`fixed display range (<group>)`, or the `range_source` of a colour-camera image; its text is stored in `DisplayRange_label`.
 
 Writes `<folder>/png/<base>__<variant>[__t0|__Tmax].png` (text chunks: source, series, OME-TIFF path, projection,
 per-channel range, pixel size, scale bar, software version; for a group member `DisplayRange`) and, in

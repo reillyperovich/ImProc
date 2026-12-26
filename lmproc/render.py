@@ -58,7 +58,7 @@ VARIANTS (config render.merges; skipped with a recorded reason when the
         green_red, green_magenta, green_magenta_red, red_magenta
         chNN_<name>_<colour> and chNN_<name>_grey   every FL channel alone
         chNN_<name>_grey   transmitted light / unrecognised channels alone
-        rgb                colour-camera images, native 8-bit values
+        rgb                colour-camera images: 8-bit values as they are, more bits on the full range of the bits
         FLIM_AUX channels (Leica TauContrast-gated intensity, mean arrival
         time) are kept in the OME-TIFF only.
         cs_projection (cellSens *_Maximum_Z.vsi): channel names are absent
@@ -127,6 +127,37 @@ def display_range(img: np.ndarray, pct):
 def scale(img, lo, hi):
     """0 to 1 over the display range; a pixel without a number (NaN) is 0, black."""
     return np.nan_to_num(np.clip((img.astype(np.float32) - lo) / (hi - lo), 0.0, 1.0), copy=False, nan=0.0)
+
+
+RANGE_NATIVE = "native values (colour camera)"
+
+
+def colour_range(row: dict, img: np.ndarray) -> tuple:
+    """(hi, how it was set) of a colour-camera image: 0 to hi is drawn as 0 to 255, for red, green and blue alike.
+
+    8 bits per sample: 255, the values as they are. More: 2^bits - 1, so that nothing is cut at 255 (known issue 138). The bits are
+    those that analyse takes for the saturation value (analysis.saturation_value). Where the file states none, a camera of 12 bits
+    is stored like one of 16, and its picture would be almost black: then the fewest of 8, 10, 12, 14 and 16 bits that hold the
+    image. Floating-point samples: up to the highest one."""
+    from .analysis import STATES_BITS, bits_of_the_file, file_type, saturation_value
+    from .convert import recorded_conversion
+    rec = recorded_conversion(row)[1]
+    kind = (rec.get("series_info") or {}).get("pixel_type") or "uint8"
+    if kind == "uint8":
+        return 255.0, RANGE_NATIVE
+    fin = img[np.isfinite(img)]
+    top = max(float(fin.max()), 0.0) if fin.size else 0.0
+    if kind in ("float", "double"):
+        return top or 1.0, "0 to the highest value (colour camera, floating-point values)"
+    try:
+        stated = bits_of_the_file(row, 1) if file_type(row) in STATES_BITS else None
+    except (OSError, ValueError):
+        stated = None
+    facts = ((rec.get("verification") or {}).get("checks") or {}).get("pixel_facts") or {}
+    hi = saturation_value(kind, (facts.get("significant_bits") or {}).get("read_back"), stated, top)[0]
+    if hi == np.iinfo(kind).max and stated != np.iinfo(kind).bits:
+        hi = next((2.0 ** b - 1 for b in (8, 10, 12, 14, 16) if top <= 2 ** b - 1), hi)
+    return float(hi), RANGE_NATIVE if hi == 255 else f"full range of {int(hi).bit_length()} bits (colour camera)"
 
 
 # ---- display groups (render.display_groups) -------------------------------------------------------------------
@@ -324,6 +355,8 @@ def label_text(how: str, reference: str | None, group: str | None) -> str:
         return "own display range"
     if how == RANGE_FIXED:
         return f"fixed display range ({group})"
+    if reference is None:                          # a colour-camera image: how is said in words (colour_range)
+        return how
     ref = reference if len(reference) <= 48 else "..." + reference[-45:]
     return f"display range of {ref}"
 
@@ -523,7 +556,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 elif srcs:
                     txt = label_text(srcs.pop(), (display or {}).get("reference"), (display or {}).get("group"))
                 else:
-                    txt = "native values (colour camera)"
+                    txt = RANGE_NATIVE
                 arr = burn_label(arr, txt, rc)
                 more["DisplayRange_label"] = txt
             # calibrated scale bar on EVERY PNG (or a recorded reason for none)
@@ -558,12 +591,12 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                                  png=fn, projection=proj_txt, bin=binf, **sb_cols))
 
         if chans and chans[0].get("role") == "RGB":
-            a = P[0]
-            a = np.clip(a + 0.5, 0, 255).astype(np.uint8) if a.dtype != np.uint8 else a
-            extra[0] = dict(display_group="", range_source="native values (colour camera)", range_reference="",
-                            own_lo=0, own_hi=255, own_percentiles=None)
-            emit("rgb", a, [dict(channel=0, name="RGB", colour="native", lo=0, hi=255,
-                                 saturated_fraction=float((a >= 255).mean()))])
+            hi, how_ = colour_range(row, stacks[-1][1][0])         # one range for the first time point and the whole series
+            hi = int(hi) if hi == int(hi) else hi
+            a = np.clip(np.nan_to_num(P[0], nan=0.0) * (255.0 / hi) + 0.5, 0, 255).astype(np.uint8)
+            extra[0] = dict(display_group="", range_source=how_, range_reference="", own_lo=0, own_hi=hi, own_percentiles=None)
+            emit("rgb", a, [dict(channel=0, name="RGB", colour="native", lo=0, hi=hi,
+                                 saturated_fraction=float((a >= 255).mean() if hi == 255 else (P[0] >= hi).mean()))])
             continue
 
         # per-channel display ranges (shared by all variants of this projection): the image's own percentiles,
