@@ -473,6 +473,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     # where the X value comes from (written with it since the version after 1.1.0; older files: "not recorded")
     px_src = pmeta.get("physical_size_x_source") or SOURCE_NOT_RECORDED
     px_src_txt = PIXEL_SIZE_SOURCE_TEXT.get(px_src, px_src)
+    from .convert import recorded_bar_size_check
+    size_check, size_note = recorded_bar_size_check(row) or ("", "")         # did a second reading of the file give the same size?
     bars = [] if bars is None else bars
     bars_missing = [] if bars_missing is None else bars_missing
     out_dir = row["out_png_dir"]
@@ -483,6 +485,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
               "Software": f"lmproc {versions.get('lmproc')} (git {versions.get('git_commit')})",
               "PixelSize_um": f"{px * binf:.6g}" if px else "unknown",
               "PixelSize_source": f"{px_src} ({px_src_txt})",
+              "PixelSize_check": f"{size_check}: {size_note}",
               "Construct": _text_or_empty(row.get("construct")),
               "Note": "Display image (auto-scaled, 8-bit). Quantify on the OME-TIFF." if display is None else
                       f"Display image (8-bit) on the display range of group {display['group']} (DisplayRange), "
@@ -517,6 +520,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
             # calibrated scale bar on EVERY PNG (or a recorded reason for none)
             arr, rec, why = sbar.bar_for(arr, px, py, binf, rc)
             rec["physical_size_x_source"] = px_src            # scale_bars.csv and scale_bar_missing.csv
+            rec["pixel_size_x_check"] = size_check
             if why:
                 sb_txt = {"ScaleBar": "none", "ScaleBar_missing_reason": why}
             else:

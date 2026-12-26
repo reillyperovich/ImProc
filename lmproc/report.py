@@ -49,7 +49,7 @@ import pandas as pd
 from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
-                      recorded_conversion, second_decode_status)
+                      STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status)
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
 from .tables import read_sessions, table_or_warning, with_names
 
@@ -66,6 +66,8 @@ _WHY = {
     STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
                            "names it), or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
+    STATUS_WRONG_PIXEL_SIZE: "an earlier version wrote another pixel size than the source file states, so the scale bar is wrong: run "
+                             "convert (it needs the source file)",
 }
 
 
@@ -199,11 +201,13 @@ def _pixel_size_check_columns(chk) -> dict:
     return out
 
 
+# whether a second reading of the file confirms the pixel size in X, which the scale bar uses, and why not (lmproc.verify.bar_size_check)
+SIZE_X_COLUMNS = ("pixel_size_x_check", "pixel_size_x_note")
 # the columns of conversion_log.csv and of the worked_up_images tables, for a table without a row
 LOG_COLUMNS = ["out_folder", "image", "status", "source", "series", "ome_tiff", "output_MB", "uncompressed_MB",
                "planes_identical_tifffile", "planes_identical_bioformats", "ome_xml_schema_valid", "second_decoder",
                "second_decoder_reason", "source_check", "source_check_note", "original_metadata_annotations", "seconds",
-               *_pixel_size_check_columns(None), "status_reason"]
+               *_pixel_size_check_columns(None), "status_reason", *SIZE_X_COLUMNS]
 WORKED_UP_COLUMNS = ["out_folder", "image", "file_class", "acquisition_date", "date_source", "source_relpath",
                      "source_root", "source_series", "instrument", "construct", "construct_window", "naming_status",
                      "size_xyzct", "dtype", "pixel_size_um", "z_step_um", "channels", "ome_tiff", "status", "n_png"]
@@ -262,7 +266,8 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
-            **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", "")))
+            **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", ""),
+            **dict(zip(SIZE_X_COLUMNS, recorded_bar_size_check(r) or ("", "")))))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
             chans = d["channels"]                 # as written at conversion (CSMIP names: lmproc/csmip.py)

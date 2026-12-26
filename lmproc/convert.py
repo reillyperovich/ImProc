@@ -422,7 +422,8 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
                      verify_with_tifffile)
-from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
+from .verify import (REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE,  # noqa: E402
+                     SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
 
 def final_names(meta) -> list:
@@ -622,6 +623,7 @@ def is_of_another_series(row: dict) -> bool:
 # What the steps after `convert` say of a series whose record cannot be used (recorded_conversion); no record holds them.
 STATUS_RECORD_OF_ANOTHER = "RECORD_OF_ANOTHER_SOURCE"
 STATUS_RECORD_UNREADABLE = "UNREADABLE"
+STATUS_WRONG_PIXEL_SIZE = "WRONG_PIXEL_SIZE"      # converted by an earlier version with another pixel size than the file states
 
 
 def names_another_series(row: dict, record: dict) -> bool:
@@ -641,6 +643,8 @@ def recorded_conversion(row: dict) -> tuple:
                                     gave the name to this one, and `convert` has not run since. What lies in tif/, meta/
                                     and png/ under the name shows the other image, so none of it may be used for this
                                     series, whatever its status is (KNOWN_ISSUES 58);
+    (STATUS_WRONG_PIXEL_SIZE, {})   the record says "ok", and the file states another pixel size (pixel_size_wrong): an earlier version
+                                    did not compare it. No picture with a wrong scale bar is made or kept as right (KNOWN_ISSUES 128);
     (STATUS_RECORD_UNREADABLE, {})  the record cannot be read."""
     path = lp(record_path(row))
     if not os.path.exists(path):
@@ -650,6 +654,8 @@ def recorded_conversion(row: dict) -> tuple:
             rec = json.load(fh)
         if names_another_series(row, rec):
             return STATUS_RECORD_OF_ANOTHER, {}
+        if rec.get("status") == "ok" and pixel_size_wrong(row, rec):
+            return STATUS_WRONG_PIXEL_SIZE, {}
         return rec.get("status"), rec
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_RECORD_UNREADABLE, {}
@@ -1295,8 +1301,93 @@ RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
+RESUME_PIXEL_SIZE = "its pixel size and scale bar are not those that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
+
+
+def written_size_now(row: dict, rec: dict) -> tuple:
+    """(written, check): the pixel size in the OME-TIFF as its record holds it, and verify.check_pixel_size of it against the second
+    reading in the catalogue row; check is None when the row holds none (a file without one, or a catalogue of an earlier version)."""
+    try:
+        enrich = row.get("enrich")
+        enrich = json.loads(enrich) if isinstance(enrich, str) and enrich.strip() else enrich if isinstance(enrich, dict) else {}
+        written = rec.get("physical_size_written") or pixel_sizes_written(rec.get("series_info") or {}, enrich)
+        vendor = enrich.get("vendor_pixel_size")
+        sizes = {f"physical_size_{ax}_um": (written.get(ax) or {}).get("um") for ax in "xyz"}
+        return written, check_pixel_size(sizes, vendor, os.path.splitext(str(row["path"]))[1]) if isinstance(vendor, dict) else None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return {}, None
+
+
+def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
+    """Why the converted image of this series has another pixel size than its source file states, or "". rec: its conversion record, when
+    the caller has read it.
+
+    An earlier version compared the size for fewer formats, or not at all, so an output with the status "ok" can have a wrong one. The
+    size in the record of the conversion is compared with the second reading that `catalog` of this version put into the row, with the
+    tolerance of the format (verify.check_pixel_size). Nothing is said where one of the two is missing, and where the user chose the
+    value of Bio-Formats for this conversion (convert.on_pixel_size_mismatch: ome)."""
+    if rec is None:
+        try:
+            with open(lp(record_path(row)), encoding="utf8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            return ""
+    recorded = (rec.get("verification") or {}).get("pixel_size_check") or {}
+    check = written_size_now(row, rec)[1] if rec.get("status") == "ok" and recorded.get("policy") != "ome" else None
+    if check is None:
+        return ""
+    wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, stated {a['vendor_um']:.6g} um" for ax, a in check["axes"].items()
+             if a["outcome"] == "mismatch"]
+    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)} ({check['vendor_source']})" if wrong else ""
+
+
+def recorded_bar_size_check(row: dict) -> tuple | None:
+    """verify.bar_size_check for this converted series: what its record says of the size in X or, when an earlier version compared nothing,
+    what the second reading in the present catalogue says of the size that was written. None when the series is not "ok"."""
+    status, rec = recorded_conversion(row)
+    if status != "ok":
+        return None
+    written, now = written_size_now(row, rec)
+    recorded = bar_size_check((rec.get("verification") or {}).get("pixel_size_check"), written)
+    if now is not None and recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED):
+        return bar_size_check(now, written)
+    return recorded
+
+
+def pixel_size_lines(rows: list) -> tuple:
+    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed by a second reading of the file, and
+    the names of those whose scale bar is wrong, or rests on Bio-Formats alone. Nobody can see either in the picture."""
+    found, wrong = {}, []
+    for r in rows:
+        got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
+        if got:
+            found.setdefault(got[0], []).append((name, got[1]))
+        elif pixel_size_wrong(r):
+            wrong.append(name)
+
+    def names(of):
+        return ", ".join(of[:20]) + (f", and {len(of) - 20} more" if len(of) > 20 else "")
+
+    n = {k: len(v) for k, v in found.items()}
+    lines = ["convert: pixel size of the " + f"{sum(n.values())} series ok or already done: confirmed by a second reading of the file "
+             f"{n.get(SIZE_CONFIRMED, 0)}, not compared {n.get(SIZE_NOT_COMPARED, 0) + n.get(SIZE_CHECK_NOT_RECORDED, 0)}, no pixel size "
+             f"{n.get(SIZE_NONE, 0)}" + (f", replaced by the stated size {n[SIZE_REPLACED]}" if SIZE_REPLACED in n else "")
+             + (f", another size stated {n[SIZE_MISMATCH]}" if SIZE_MISMATCH in n else "")]
+    if wrong:
+        lines.append(f"WARNING convert: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size and scale bar, and could "
+                     f"not be converted again because their source file is not there (status {STATUS_WRONG_PIXEL_SIZE}): {names(wrong)}. Put the "
+                     "source files back and run all steps again")
+    if SIZE_MISMATCH in found:
+        lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
+                     f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
+    alone = found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, [])
+    if alone:
+        lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
+                     f"scale bars rest on Bio-Formats alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
+                     "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
+    return lines, len(wrong)
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode

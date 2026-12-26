@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Tests of what LmProc says of the pixel size behind each scale bar (since 1.4.1).
+
+Purpose
+    A pixel size that nothing confirmed, or that is wrong, cannot be seen in a picture. So
+      * every converted image is "confirmed" by a second reading of its file, or named as NOT COMPARED: in run.log, in conversion_log.csv,
+        in scale_bars.csv and in the text of each PNG;
+      * an image that an earlier version converted with another pixel size than its file states is not "ok" any more: `convert` makes it
+        again, and no other step makes a picture of it until then.
+Inputs
+    one small OME-TIFF with pixels of 0.5 um, written here (no microscope data), and made second readings in the catalogue
+How to run
+    python -m unittest discover -s tests/lmproc        (the tests that need Java skip themselves without it)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+import numpy as np
+import pandas as pd
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_cli_strict import filled  # noqa: E402
+from test_failed_conversions import java_missing, series_row  # noqa: E402
+
+from lmproc import channels as ch, cli  # noqa: E402
+from lmproc import convert as cv  # noqa: E402
+from lmproc import verify as V  # noqa: E402
+
+
+def second_reading(um, **more):
+    return {"vendor_pixel_size": {"x_um": um, "y_um": um, "source": "a second reader", "convention": "per pixel",
+                                  "not_checked": {"z": "test"}, **more}}
+
+
+class WhatTheCheckSays(unittest.TestCase):
+    def said(self, bf, vendor, written=None):
+        check = V.check_pixel_size({"physical_size_x_um": bf, "physical_size_y_um": bf}, vendor and vendor["vendor_pixel_size"], ".czi")
+        return V.bar_size_check(check, written or {"x": {"um": bf, "source": "bioformats" if bf else "none"}})
+
+    def test_each_outcome(self):
+        self.assertEqual(self.said(0.5, second_reading(0.5)), (V.SIZE_CONFIRMED, "equal to a second reader"))
+        self.assertEqual(self.said(0.5, second_reading(5.0))[0], V.SIZE_MISMATCH)
+        self.assertEqual(self.said(0.5, second_reading(5.0), {"x": {"um": 5.0, "source": "vendor_on_mismatch"}})[0], V.SIZE_REPLACED)
+        self.assertEqual(self.said(None, None)[0], V.SIZE_NONE)
+        self.assertEqual(self.said(None, second_reading(5.0), {"x": {"um": 5.0, "source": "vendor"}})[0], V.SIZE_NOT_COMPARED)
+        self.assertEqual(V.bar_size_check(None, None)[0], V.SIZE_CHECK_NOT_RECORDED)          # a record of 1.1.0 or before
+
+    def test_without_a_second_reading_the_reason_is_given(self):
+        got = self.said(0.5, second_reading(None, x_um=None, not_checked={"x": "a line scan"}))
+        self.assertEqual(got, (V.SIZE_NOT_COMPARED, "a line scan"))
+        self.assertEqual(self.said(0.5, None)[0], V.SIZE_NOT_COMPARED)
+
+
+class ThroughTheCommandLine(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        why = java_missing()
+        if why:
+            raise unittest.SkipTest(why)
+        import tifffile
+        from lmproc.bf import Source, start_jvm
+        start_jvm("512m")
+        cls.tmp = tempfile.mkdtemp(prefix="lmproc_test_")                   # rule: nothing is deleted
+        cls.data = np.random.default_rng(9).integers(0, 255, size=(2, 120, 200), dtype=np.uint8)
+        cls.first = os.path.join(cls.tmp, "first.ome.tif")
+        tifffile.imwrite(cls.first, cls.data, metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5,
+                                                        "Channel": {"Name": ["DIC", "GFP"]}})
+        with Source(cls.first) as src:
+            cls.info = src.series_info(0)
+
+    def archive(self, name, policy=None):
+        """A configuration, and a source file of its own that can be taken away."""
+        self.run_dir = os.path.join(self.tmp, name)
+        self.cfg = filled(self.run_dir)
+        self.cfg["tiff"]["threads"] = 2
+        if policy:
+            self.cfg.setdefault("convert", {})["on_pixel_size_mismatch"] = policy
+        for d in (self.cfg["work_dir"], self.cfg["config_dir"], os.path.join(self.run_dir, "src")):
+            os.makedirs(d)
+        self.src = os.path.join(self.run_dir, "src", "image.ome.tif")
+        with open(self.first, "rb") as a, open(self.src, "wb") as b:
+            b.write(a.read())
+
+    def lmproc(self, steps, enrich, *more):
+        """(exit code, run.log of this run) of the command line with this second reading in the catalogue."""
+        self.row = row = series_row(self.cfg["output_root"])
+        row.update({k: v for k, v in self.info.items() if not isinstance(v, (dict, list))})
+        row.update(channels=json.dumps(ch.classify_generic(self.info)), path=self.src, ext=".czi", enrich=json.dumps(enrich), action="convert",
+                   series_class="raw", derived_rule="", parent_acquisition="", name=self.info["name"], root=self.run_dir, rel="image.ome.tif",
+                   file_class="raw", acq_local_date="2030-01-01", date_source="test", session="s")
+        pd.DataFrame([row]).to_csv(os.path.join(self.cfg["work_dir"], "catalog_series.csv"), index=False)
+        path = os.path.join(self.run_dir, "pipeline.yaml")
+        with open(path, "w", encoding="utf8") as fh:
+            yaml.safe_dump(self.cfg, fh)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = cli.main(["--config", path, "--steps", steps, *more])
+        return code, out.getvalue()
+
+    def pngs(self):
+        d = self.row["out_png_dir"]
+        return sorted(f for f in os.listdir(d) if f.endswith(".png")) if os.path.isdir(d) else []
+
+    def written(self):
+        import tifffile
+        with tifffile.TiffFile(self.row["out_tif"]) as tf:
+            return cv.ome_xml_facts(tf.ome_metadata)["physical_um"]["x"]
+
+    def test_a_confirmed_size_and_one_that_nothing_confirmed(self):
+        from PIL import Image
+        for name, enrich, said in (("yes", second_reading(0.5), V.SIZE_CONFIRMED), ("no", {}, V.SIZE_NOT_COMPARED)):
+            with self.subTest(name):
+                self.archive("confirmed_" + name)
+                code, log = self.lmproc("convert,render", enrich)
+                self.assertEqual(code, 0, log)
+                self.assertEqual("WARNING convert: the pixel size of 1 image(s) could not be confirmed" in log, name == "no", log)
+                self.assertIn(f"confirmed by a second reading of the file {int(name == 'yes')}, not compared {int(name == 'no')}", log)
+                bars = pd.read_csv(os.path.join(self.cfg["work_dir"], "scale_bars.csv"))
+                self.assertEqual(set(bars.pixel_size_x_check), {said})
+                for f in self.pngs():
+                    self.assertTrue(Image.open(os.path.join(self.row["out_png_dir"], f)).text["PixelSize_check"].startswith(said + ": "))
+                self.assertEqual(cv.recorded_bar_size_check(self.row)[0], said)
+                # the second run says the same of the image that is already done
+                again = self.lmproc("convert", enrich)[1]
+                self.assertIn("already done 1", again)
+                self.assertEqual("could not be confirmed" in again, name == "no", again)
+
+    def test_a_wrong_size_of_an_earlier_version_is_made_again(self):
+        self.archive("again", policy="vendor")
+        self.assertEqual(self.lmproc("convert,render", {})[0], 0)                      # as an earlier version: nothing compared
+        self.assertTrue(V._same_size(self.written(), 0.5))
+        before = self.pngs()
+        self.assertTrue(before)
+        # the catalogue of this version states 5 um: no step takes the image as right
+        code, log = self.lmproc("render", second_reading(5.0))
+        self.assertEqual((code, self.pngs()), (0, []), log)
+        self.assertIn("WARNING: 1 image(s) that an earlier version converted have another pixel size than their source file states", log)
+        self.assertEqual(cv.recorded_conversion(self.row), (cv.STATUS_WRONG_PIXEL_SIZE, {}))
+        code, log = self.lmproc("convert,render", second_reading(5.0))
+        self.assertEqual(code, 0, log)
+        self.assertIn(f"NOT ACCEPTED AS DONE {self.row['out_folder']}/{self.row['out_base']}: {cv.RESUME_PIXEL_SIZE}: X 0.5 um, stated 5 um", log)
+        self.assertTrue(V._same_size(self.written(), 5.0))
+        self.assertEqual(self.pngs(), before)
+        bars = pd.read_csv(os.path.join(self.cfg["work_dir"], "scale_bars.csv"))
+        self.assertEqual((set(bars.physical_size_x_um), set(bars.pixel_size_x_check)), ({5.0}, {V.SIZE_REPLACED}))
+        self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
+
+    def test_an_equal_size_of_an_earlier_version_is_confirmed_and_not_made_again(self):
+        self.archive("equal")
+        self.lmproc("convert", {})
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        self.assertIn("already done 1", log)
+        self.assertIn("confirmed by a second reading of the file 1, not compared 0", log)
+        self.assertNotIn("WARNING convert: the pixel size", log)
+
+    def test_the_choice_of_the_user_stays(self):
+        self.archive("ome", policy="ome")
+        self.assertEqual(self.lmproc("convert", second_reading(5.0))[0], 0)
+        code, log = self.lmproc("convert", second_reading(5.0))
+        self.assertEqual(code, 0, log)
+        self.assertIn("already done 1", log)
+        self.assertIn("WARNING convert: 1 image(s) keep the pixel size of Bio-Formats although the file states another one", log)
+
+    def test_a_wrong_size_whose_source_file_is_gone_is_named(self):
+        self.archive("gone")
+        self.lmproc("convert,render", {})
+        os.rename(self.src, self.src + ".away")
+        code, log = self.lmproc("convert,render", second_reading(5.0))
+        self.assertEqual((code, self.pngs()), (1, []), log)
+        self.assertNotEqual(cv.recorded_conversion(self.row)[0], "ok")
+        self.assertRegex(log, "have a wrong pixel size and scale bar, and could not be converted again")
+
+
+if __name__ == "__main__":
+    unittest.main()

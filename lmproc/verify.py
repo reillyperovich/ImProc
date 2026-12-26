@@ -1641,3 +1641,30 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     outs = [a["outcome"] for a in rec["axes"].values()]
     rec["outcome"] = "mismatch" if "mismatch" in outs else ("ok" if "ok" in outs else "not_checked")
     return rec
+
+
+# what the check says of the pixel size in X, which the scale bar uses (PNG text PixelSize_check, column pixel_size_x_check)
+SIZE_CONFIRMED, SIZE_REPLACED, SIZE_NOT_COMPARED = "confirmed", "replaced", "NOT COMPARED"
+SIZE_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_NONE = "MISMATCH", "not recorded", "no pixel size"
+
+
+def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
+    """(outcome, text) for the pixel size in X of a converted series, from its record: check = verification["pixel_size_check"], written =
+    physical_size_written. SIZE_CONFIRMED: a second reading of the file, not by Bio-Formats, gives the same size. SIZE_REPLACED: the two
+    differed, and that of the second reading was written. SIZE_NOT_COMPARED: nothing in the file could confirm the size, so it rests on
+    Bio-Formats alone. SIZE_MISMATCH: they differ, and that of Bio-Formats was kept (convert.on_pixel_size_mismatch: ome). SIZE_NONE: the
+    image has no pixel size, so no scale bar. SIZE_CHECK_NOT_RECORDED: the record was written before the check."""
+    x = (written or {}).get("x") or {}
+    if written and x.get("um") is None:
+        return SIZE_NONE, "the OME-TIFF holds no pixel size in micrometres"
+    if not isinstance(check, dict) or not isinstance((check.get("axes") or {}).get("x"), dict):
+        return SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"
+    a, source = check["axes"]["x"], check.get("vendor_source") or "a second reading of the file"
+    if a.get("outcome") == "ok":
+        return SIZE_CONFIRMED, f"equal to {source}"
+    if a.get("outcome") == "mismatch":
+        text = f"Bio-Formats gives {a['bioformats_um']:.6g} um, the file states {a['vendor_um']:.6g} um ({source})"
+        return (SIZE_REPLACED, text + "; the stated size is used") if x.get("source") == "vendor_on_mismatch" else (SIZE_MISMATCH, text)
+    if x.get("source") == "vendor":
+        return SIZE_NOT_COMPARED, f"Bio-Formats gives none; the only value is that of {source}"
+    return SIZE_NOT_COMPARED, str(a.get("reason") or "no second reading")

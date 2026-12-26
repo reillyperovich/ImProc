@@ -718,12 +718,20 @@ def run_steps(a, cfg, wd, steps, versions, log):
         # channel-name rule (lmproc/csmip.py)
         from .csmip import attach_parents
         todo = attach_parents(todo, series)
+        if "convert" not in steps:                # `convert` makes such images again, and names those that it cannot
+            from .convert import STATUS_WRONG_PIXEL_SIZE, recorded_conversion
+            wrong = [f"{r['out_folder']}/{r['out_base']}" for r in todo.to_dict("records")
+                     if recorded_conversion(r)[0] == STATUS_WRONG_PIXEL_SIZE]
+            if wrong:
+                log(f"WARNING: {len(wrong)} image(s) that an earlier version converted have another pixel size than their source file states "
+                    f"(status {STATUS_WRONG_PIXEL_SIZE}). No picture and no figure is made of them. Run --steps convert, then the other "
+                    "steps: " + ", ".join(wrong[:20]) + (f", and {len(wrong) - 20} more" if len(wrong) > 20 else ""))
 
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
-                              lif_other_names_shown, path_key, second_decode_counts)
+                              lif_other_names_shown, path_key, pixel_size_lines, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -806,6 +814,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
+        lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
+        for line in lines:
+            log(line)
         ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
         if ims:
             log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
@@ -852,7 +863,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 log(f"convert: LOOK AT {sum(x['series'] for x in look)} series of {len(look)} source file(s) with the check "
                     f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
                     "source_check of conversion_log.csv)")
-        failed["convert"] = n_fail
+        failed["convert"] = n_fail + n_wrong_size
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion

@@ -161,8 +161,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_PROJECTION,
-                          RESUME_SOURCE_CHANGED, convert_series, file_sha256, recorded_second_decode, resume_state,
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE,
+                          RESUME_PROJECTION, RESUME_SOURCE_CHANGED, convert_series, file_sha256, pixel_size_wrong,
+                          recorded_second_decode, recorded_sources, resume_state,
                           second_decode_status, source_state)
 
     def log(text):
@@ -223,8 +224,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         done, why = resume_state(r, cfg.get("output_root"))
         if done:
             state, text = source_state(r, known, digest)
+            wrong = pixel_size_wrong(r)
             if state == "changed":
                 done, why = False, text
+            elif wrong and (state == "same" or not recorded_sources(r)):      # without its source file it is only named (cli.py)
+                done, why = False, wrong
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -238,13 +242,13 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             refused.append((r, why))
         else:
             rows.append(r)
-            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES)):
+            if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
             elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION)):
                 unproven.append((r, why))
     emit("skip", len(records) - len(rows) - len(refused))
     if refused:
-        changed = [id(r) for r, why in refused if why.startswith(RESUME_CHANGED)]
+        changed = [id(r) for r, why in refused if why.startswith((RESUME_CHANGED, RESUME_PIXEL_SIZE))]
         refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
     if not rows:
         return
