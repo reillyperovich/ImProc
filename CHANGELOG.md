@@ -3,11 +3,13 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased, after 1.4.0
+## Unreleased
 
 What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 63 and 64.
 
 ### Added
+- Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 - **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
   (ImProc's own code)** (UPGRADING, entry 63; new module `lmproc/second_decode.py`). Every plane is decoded again and must have the SHA-256
   that Bio-Formats gave. The planes are paired by their place in the file, put together from its blocks, strips and tiles, and
