@@ -957,7 +957,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
             occurrence, n_named = lif_series_occurrence(src, s)
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named,
-                                      imaris_cache=getattr(src, "imaris_cache", None))
+                                      imaris_cache=getattr(src, "imaris_cache", None),
+                                      bioformats=versions.get("bioformats"))
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"

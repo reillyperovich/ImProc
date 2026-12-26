@@ -342,10 +342,12 @@ def check_ims_source(source: str, src, info: dict, zct: list, hashes: list) -> t
     format."""
     if not source.lower().endswith(".ims"):
         return None, []
-    rec = V.second_decoder_check(source, ".ims", info, zct, hashes, n_series=src.series_count, imaris_cache=src.imaris_cache)
+    from .bf import bf_version
+    rec = V.second_decoder_check(source, ".ims", info, zct, hashes, n_series=src.series_count, imaris_cache=src.imaris_cache,
+                                 bioformats=bf_version().get("bioformats"))
     if rec["passed"] is False:
-        raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {info['series']} are not confirmed, "
-                      f"so nothing was compared with them: {rec['reason']}"[:600])
+        raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {info['series']} are not confirmed "
+                      f"by a second reader, so nothing was compared with them: {rec['reason']}"[:700])
     return rec, [dict(reader="h5py", fact="planes of the source decoded a second time", source_value=rec["decoder"],
                       file_value="", outcome="pass" if rec["passed"] else f"not compared: {rec['reason']}")]
 

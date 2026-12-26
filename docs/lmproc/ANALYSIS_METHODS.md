@@ -210,7 +210,7 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
   than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or can be those of a changed OME-TIFF that
   `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, after 1.3.1), or are of a source file whose
-  bits or laser lines 1.3.1 or earlier did not read (`ANALYSIS_OF_AN_EARLIER_READING`, after 1.3.1), or which has figures and no
+  bits or laser lines 1.3.1 or earlier did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`, after 1.3.1), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
   because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). When the conversion
   or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (after 1.3.1). Rows:

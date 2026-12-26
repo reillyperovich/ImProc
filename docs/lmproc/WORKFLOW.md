@@ -340,14 +340,15 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    switches that cache off (`lmproc.bf.imaris_cache_off`) and records it (`bioformats_imaris_cache`). When no second
    decoder compared the series, it fails its verification if whole planes are zeros (`zero_planes_not_confirmed`), or if
    the file is compressed with a filter that HDF5 does not have itself, such as LZ4, of which Bio-Formats can give a part as
-   zeros (known issue 91); with `second_decoder.enabled: false` these two are only a `WARNING`. It fails in any case if the
+   zeros (known issue 91), or if another release of Bio-Formats than the one that `get_bioformats` installs read it ([UPGRADING.md](../UPGRADING.md),
+   entry 73); with `second_decoder.enabled: false` these three are only a `WARNING`. It fails in any case if the
    cache could not be switched off. `lmproc verify` applies the same rules to its source. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
    holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in
    `run.log` and the column `second_decoder_reason` say so: look at the image. The key `second_decoder.enabled: false`
    switches the second decode off; each record then says so. A series that no second decoder compared (any other format,
    the second decode switched off, or no pairing) is "not compared" and passes when every other check passes (an `.ims` with
-   planes of zeros or with LZ4 does not, see above); `run.log`
+   planes of zeros or with LZ4, or that another release of Bio-Formats than 9.0.0 read, does not, see above); `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
    Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
@@ -733,7 +734,7 @@ FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then on
 while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
 `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
 `analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
-did not read (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
+did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all after 1.3.1). When the conversion or the analysis of the series failed, the combined PDF of an
 earlier run is moved to `analysis_ALL/_superseded/`; in the other cases it stays, and `run.log` names it. Every figure: vector
 PDF + 300-dpi PNG, a CSV of every plotted value and a JSON sidecar. Index tables in `<work_dir>/reports/`:
@@ -779,6 +780,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   record of another source file or series, `RECORD_OF_ANOTHER_SOURCE`, an OME-TIFF that is gone, `OUTPUT_MISSING`,
   figures of an earlier conversion, `ANALYSIS_OF_ANOTHER_CONVERSION`, figures that 1.3.1 or earlier can have made of a changed
   OME-TIFF, because `convert` has made the image again since or `analyse` found the changed file, `ANALYSIS_OF_A_CHANGED_FILE`, figures of a source file whose bits or laser lines 1.3.1 or earlier did not read,
+  or of a `.lif` whose decays it fitted,
   `ANALYSIS_OF_AN_EARLIER_READING`, figures that are gone, `ANALYSIS_FILES_MISSING`, or
   have no row in `analysis_index.csv`, `ANALYSIS_NOT_IN_INDEX`, both with their names in the column `reason`, and a record
   that cannot be read, `UNREADABLE`; all after 1.3.1), or when
@@ -856,9 +858,9 @@ SHA-256 before and after the run is recorded and must be equal.
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
    another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). After 1.4.0 the planes
    of an `.ims` source are decoded a second time with h5py, as in section 3.2, step 3 (e)
-   (`expected.source_second_decoder`): when the two readers do not agree, or the rules for planes of zeros and for LZ4 say that
-   Bio-Formats alone cannot be trusted, the source is refused with exit code 2; without h5py a `WARNING` says that the planes rest
-   on Bio-Formats alone. For a `.lif` or a
+   (`expected.source_second_decoder`): when the two readers do not agree, or the rules for planes of zeros, for LZ4 and for
+   another release of Bio-Formats than 9.0.0 say that Bio-Formats alone cannot be trusted, the source is refused with exit code 2;
+   otherwise, without h5py, a `WARNING` says that the planes rest on Bio-Formats alone. For a `.lif` or a
    `.vsi` the size of Bio-Formats is expected, so an output that `convert` wrote with `on_pixel_size_mismatch: vendor` is
    `not verified` here.
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never

@@ -135,7 +135,7 @@ import os
 
 import numpy as np
 
-from .bf import IMARIS_CACHE_NOT_OFF, Source
+from .bf import BIOFORMATS, IMARIS_CACHE_NOT_OFF, Source
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
                 "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
@@ -1514,15 +1514,21 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                 pass
 
 
-def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str | None, enabled: bool) -> dict:
-    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.0). In
-    every release from 8.1.0 to 9.0.0 Bio-Formats can give zeros for a part of an .ims, without an error: whole planes
+TESTED_BIOFORMATS = BIOFORMATS["version"]          # the release that ImProc installs
+
+
+def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str | None, enabled: bool,
+                      bioformats: str | None = TESTED_BIOFORMATS) -> dict:
+    """The rules for an .ims whose planes the second decoder did not compare (`rec`, passed None; since after 1.4.0, the last
+    one since after 1.3.1). In every release from 8.1.0 to 9.0.0 Bio-Formats can give zeros for a part of an .ims, without an error: whole planes
     (KNOWN_ISSUES 90; ImProc switches off the cache that does it, lmproc.bf.imaris_cache_off), and parts of planes for
     some files that are compressed with LZ4 (KNOWN_ISSUES 91). The series fails (passed False, with the reason):
       * when that cache could not be switched off (`imaris_cache` starts with IMARIS_CACHE_NOT_OFF);
       * when a plane is all zeros. A black plane is possible, but then a second reader can confirm it;
-      * when the file is compressed with a filter that HDF5 does not bring itself, LZ4 for example (rec["filters"]).
-    With second_decoder.enabled: false (`enabled` False), the last two give a "warning" and no failure: the comparison
+      * when the file is compressed with a filter that HDF5 does not bring itself, LZ4 for example (rec["filters"]);
+      * when another release of Bio-Formats than the tested one read it (`bioformats`, its version): what is wrong in that
+        one is not known here.
+    With second_decoder.enabled: false (`enabled` False), the last three give a "warning" and no failure: the comparison
     was given up on purpose. Without h5py the compression is not known, and nothing here tells of it (`lmproc` then says
     at the end of the step that the pixels of the .ims were not checked). A record with a result (passed True or False)
     is returned as it is."""
@@ -1546,6 +1552,9 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
     if added:
         doubts.append(f"the .ims is compressed with {', '.join(added)}, for which Bio-Formats can give zeros in a part of the "
                       "image, and no second reader confirmed the pixels")
+    if str(bioformats) != TESTED_BIOFORMATS:
+        doubts.append(f"Bio-Formats {bioformats} is not the release that this version of ImProc is tested with "
+                      f"({TESTED_BIOFORMATS}): some releases give zeros for a part of an .ims without an error")
     if enabled:
         why += doubts
     elif doubts:
@@ -1557,13 +1566,14 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
 
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
-                         n_series: int | None = None, imaris_cache: str | None = None) -> dict:
+                         n_series: int | None = None, imaris_cache: str | None = None,
+                         bioformats: str | None = TESTED_BIOFORMATS) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
     for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
     file does not hold every block of the image, because both readers then agree on zeros); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
     comparison (passed None). An .ims that was not compared can fail (ims_not_confirmed; `imaris_cache`:
-    lmproc.bf.Source.imaris_cache)."""
+    lmproc.bf.Source.imaris_cache; `bioformats`: the version of the release that read it)."""
     ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
     lib = SECOND_DECODERS.get(ext)
     if lib is None:
@@ -1576,7 +1586,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
         if ext != ".ims":
             return rec
         rec["filters"] = ims_filters(path)
-        return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled)
+        return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled, bioformats)
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes)
     if ext == ".ims":
@@ -1588,7 +1598,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
             rec["warning"] = f"{rec['warning']}. Also, {text}" if rec.get("warning") else text
         if rec["passed"] is None and "filters" not in rec:         # it stopped before it looked at them
             rec["filters"] = ims_filters(path)
-        return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled)
+        return ims_not_confirmed(rec, info, bf_hashes, imaris_cache, enabled, bioformats)
     return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence, n_series=n_series)
 
 

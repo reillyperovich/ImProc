@@ -86,7 +86,8 @@ It works in the same way on Windows, Linux and macOS, in a conda environment and
 
 Every run records the version and the SHA-256 of the file that it used (`bioformats`, `bioformats_jar`,
 `bioformats_jar_sha256` under `versions` in `run_config.used.yaml`), and prints a `WARNING` when it is not the tested file. Such
-a run is not refused, so another release can be tried on purpose with `LMPROC_BF_JAR`.
+a run is not refused, so another release can be tried on purpose with `LMPROC_BF_JAR`. With another release, an Imaris `.ims`
+series is accepted only when the second decoder compared it (UPGRADING, entry 60).
 
 Then either run the arms from the repository root:
 
