@@ -1598,7 +1598,8 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".oif": _OIF_TOLERANCE_REASON,
     ".oib": _OIF_TOLERANCE_REASON,
     ".oir": ("measured on 54 images of 54 public .oir files (2026-12-26): the relative difference is 0 on all 125 axes that were compared, because "
-             "both readers take the size as the file stores it. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
+             "both readers take a number as the file stores it: for X and Y the same entry, for the 17 stacks the length of a pixel in Z against "
+             "the step of the stack, which are the same text in these files. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today, so no check uses this
 # value until a reader is added; the value is fixed by a measurement before then.

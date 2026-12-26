@@ -6,13 +6,14 @@ The TIFF tag 34412 (CZ_LSMINFO) of the first image holds VoxelSizeX, VoxelSizeY 
 from the same three numbers and gives them to the columns, the rows and the planes of every image of the file, whatever they are. So the
 comparison finds a wrong reading of these numbers. Where the number itself may not fit the image, the axis gets a reason instead of a value:
   - one plane: the file then holds 1e-19 m as VoxelSizeZ (312 of 325 public files), which is no distance;
-  - a scan that is not made of x-y planes (ScanType): the rows of an x-z scan are steps in Z, those of a line scan are moments in time;
+  - a scan that is not made of x-y planes (ScanType): the rows of an x-z scan are steps in Z, those of a line scan are moments in time, and in
+    the mean of regions or a point scan the columns are no places on a line either;
   - the image has another number of columns, rows or planes than the entry is for;
   - the tag and the scan settings (ScanInformation: SampleSpacing, LineSpacing, PlaneSpacing, in micrometres) state two different sizes.
 Only the head of the file is read, with the standard library, never the pixels.
 
-"no_length": {axis: reason} names the axes (also in not_checked) that are no length in this image, or for which the file states none, although
-Bio-Formats gives one: no size may be written for them.
+"no_length": {axis: reason} names the axes (also in not_checked) that are no length in this image, or for which the file states none, or two
+that differ, although Bio-Formats gives one: no size may be written for them.
 
 Usage:   lsm(path, infos)    infos: [Source.series_info(s) of every series]; a list with one dict for each, as check_pixel_size takes it
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -27,6 +28,7 @@ CONVENTION = "the distance between two pixels, rows or planes, as the entry stor
 MAGIC = (0x0300494C, 0x0400494C)
 PLANES = (0, 3, 6)                                            # ScanType of x-y planes: a plane or a stack, planes in time, stacks in time
 ROWS = {1: "steps in Z (x-z scan)", 2: "moments in time (line scan)", 4: "steps in Z (x-z scan in time)"}
+NO_PLACES = (5, 10)                                                 # of these, the scans whose columns are no places on a line
 OTHER = {5: "the mean of regions in time", 7: "a spline scan", 8: "a spline scan in Z", 9: "a spline scan in Z and time", 10: "a point scan"}
 SPACING = {0x1000001C: "x", 0x1000001D: "y", 0x1000001E: "z"}           # SampleSpacing, LineSpacing, PlaneSpacing
 SCAN_MODE = 0x10000008
@@ -35,7 +37,7 @@ SMALLEST, LARGEST = 1e-12, 1e-3                                  # metres; a num
 
 
 def lsm(path: str, infos: list) -> list:
-    """For each series the pixel size that the file states, or the reason why there is none. Never raises."""
+    """For each series the pixel size that the file states, or the reason why there is none. Never raises for a list of infos."""
     try:
         head = read_head(str(path))
         return [stated(info, head) for info in infos]
@@ -86,10 +88,15 @@ def stated(info: dict, head: dict) -> dict:
     for ax in "xyz":
         no_length = "" if SMALLEST < head["size"][ax] < LARGEST else (
             f"VoxelSize{ax.upper()} is {head['size'][ax]:g} m, which is no size of a pixel: the file states no distance between two {NAMES[ax]}s")
+        spacing = head["spacing"].get(ax)
+        if not no_length and spacing and info.get(f"size_{ax}") != 1 and abs(head["size"][ax] * 1e6 - spacing) > 1e-6 * abs(spacing):
+            no_length = (f"the file states two sizes: VoxelSize{ax.upper()} {head['size'][ax] * 1e6:g} um and, in the scan settings, "
+                         f"{spacing:g} um; which one is true cannot be known here")
         if ax == "y" and head["scan"] in ROWS:
             no_length = f"the rows of this image are {ROWS[head['scan']]}, and VoxelSizeY is not their distance (ScanType {head['scan']})"
-        elif ax == "y" and head["scan"] in OTHER:
-            no_length = f"the image is {OTHER[head['scan']]} (ScanType {head['scan']}): its rows are not at the distance VoxelSizeY"
+        elif (ax == "y" and head["scan"] in OTHER) or (ax == "x" and head["scan"] in NO_PLACES):
+            no_length = (f"the image is {OTHER[head['scan']]} (ScanType {head['scan']}): its {NAMES[ax]}s are not at the distance "
+                         f"VoxelSize{ax.upper()}")
         why = no_length or reason(ax, info.get(f"size_{ax}"), head)
         if why:
             out["not_checked"][ax] = why
@@ -102,7 +109,7 @@ def stated(info: dict, head: dict) -> dict:
 
 def reason(ax: str, n: int, head: dict) -> str:
     """Why the entry is not taken as the size of the pixels on this axis; "" when it is. n: the size of the image that Bio-Formats gives."""
-    scan, count, size, spacing = head["scan"], head["count"][ax], head["size"][ax], head["spacing"].get(ax)
+    scan, count = head["scan"], head["count"][ax]
     if scan not in PLANES and scan not in ROWS:
         return f"the image is {OTHER.get(scan, 'of an unknown kind')} (ScanType {scan}): its axes are not known to be lengths"
     if ax != "x" and scan in PLANES and head["mode"] not in ("Plane", "Stack", ""):
@@ -111,6 +118,4 @@ def reason(ax: str, n: int, head: dict) -> str:
         return f"the image has {n} {NAMES[ax]}(s), the entry is for {count}"
     if n == 1:
         return f"one {NAMES[ax]}: there is no distance"
-    if spacing and abs(size * 1e6 - spacing) > 1e-6 * abs(spacing):
-        return f"the file states two sizes: VoxelSize{ax.upper()} {size * 1e6:g} um and, in the scan settings, {spacing:g} um"
     return ""

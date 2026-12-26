@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""stated_lsm.py: the pixel size that a Zeiss .lsm states, and when it is not taken for the image.
+"""lmproc/lsm_pixel_size.py: the pixel size that a Zeiss .lsm states, and when it is not taken for the image.
 
-Run:     python -m unittest test_stated_lsm     (in this folder)
-Needs:   the standard library; the last class also ImProc with Bio-Formats and tifffile (the lmproc environment), else it is skipped
+Run:     PYTHONPATH=<ImProc> python -m unittest test_lsm_pixel_size     (in this folder)
+Needs:   the standard library; the last class also Bio-Formats and tifffile (the lmproc environment), else it is skipped
 The files are written here byte by byte. Public files hold only scans of x-y planes, so the other kinds of scan are written after the source
 code of two readers (Bio-Formats, tifffile), not after a file of a microscope. Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -90,6 +90,9 @@ class Stated(Files):
             self.assertEqual(got["not_checked"], {})
             self.assertIn("34412", got["source"])
 
+    def test_both_first_numbers_of_the_tag(self):
+        self.assertEqual(self.one(magic=0x0300494C)["x_um"], 1e-7 * 1e6)                       # older files begin with this one
+
     def test_one_plane_has_no_distance(self):
         # the scan settings then hold the step that was set for the next stack, 5 um; it is not the size of this image
         for z in (NONE, 0.0, 1e-6):
@@ -141,11 +144,15 @@ class Stated(Files):
         self.assertIn("one row", self.one(image(y=1), scan=0, y=1)["not_checked"]["y"])
 
     def test_scans_whose_axes_are_not_known(self):
-        for scan in (5, 7, 8, 9, 10, 11, 65535):
+        # the mean of regions and a point scan have no columns at a distance: no size may be written, so no scale bar. Of a scan along a curve
+        # the columns can be at that distance, and of a kind that is not known nothing is said.
+        for scan, none in ((5, "xy"), (7, "y"), (8, "y"), (9, "y"), (10, "xy"), (11, ""), (65535, "")):
             got = self.one(scan=scan)
-            self.assertEqual(set(got["not_checked"]), set("xyz"))
+            self.assertEqual((set(got["not_checked"]), set(got["no_length"])), (set("xyz"), set(none)))
             self.assertIn(f"ScanType {scan}", got["not_checked"]["x"])
-        self.assertIn("'Line'", self.one(info=settings((0.1, 0.1, 1.0), "Line"))["not_checked"]["y"])        # the tag says a plane
+        got = self.one(info=settings((0.1, 0.1, 1.0), "Line"))                                                # the tag says a plane
+        self.assertIn("'Line'", got["not_checked"]["y"])
+        self.assertEqual(got["x_um"], 1e-7 * 1e6)
 
     def test_an_image_of_another_size_than_the_entry(self):
         got = self.one(image(32, 24))
@@ -155,8 +162,12 @@ class Stated(Files):
 
     def test_the_file_states_two_sizes(self):
         got = self.one(info=settings((0.2, 0.1, 1.0)))
-        self.assertEqual(got["not_checked"]["x"], "the file states two sizes: VoxelSizeX 0.1 um and, in the scan settings, 0.2 um")
+        self.assertEqual(got["not_checked"]["x"], "the file states two sizes: VoxelSizeX 0.1 um and, in the scan settings, 0.2 um; which one "
+                                                  "is true cannot be known here")
+        self.assertEqual(got["no_length"], {"x": got["not_checked"]["x"]})                                      # so no scale bar is drawn
         self.assertEqual(got["y_um"], 1e-7 * 1e6)
+        self.assertEqual(set(self.one(info=settings((0.101, 0.101, 1.0)))["no_length"]), set("xy"))             # 1 % apart
+        self.assertEqual(set(self.one(image(z=3), z=3, info=settings((0.1, 0.1, 1.0), "Stack"))["no_length"]), {"z"})
         self.assertEqual(self.one(info=settings((0.0, 0.1, 1.0)))["x_um"], 1e-7 * 1e6)                          # none stated there
 
     def test_only_the_settings_of_the_recording_count(self):
@@ -221,6 +232,8 @@ class WithTheReaders(Files):
         self.assertEqual((i["size_y"], i["size_t"], i["physical_size_y_um"]), (30, 1, 2e-7 * 1e6))
         self.assertEqual((g["outcome"], g["axes"]["y"]["outcome"], g["axes"]["z"]["outcome"]), ("ok", "no_length", "no_length"))
         self.assertAlmostEqual(i["physical_size_z_um"], 1e-13, delta=1e-16)
+        _, (g,) = self.read(info=settings((0.2, 0.2, 1.0)))                                           # two sizes in one file
+        self.assertEqual([g["axes"][ax]["outcome"] for ax in "xy"], ["no_length"] * 2)
         (i,), (g,) = self.read(z=2, rotations=3, pages=6)
         self.assertEqual((i["size_z"], g["axes"]["z"]["outcome"]), (6, "not_checked"))
 

@@ -104,6 +104,9 @@ and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel.
   as is that of an x-z scan of an `.oif`, `.oib` or `.lsm`, whose rows are planes: Bio-Formats does not give it their distance.
 - The distance between planes is left out for an image of one plane when the file states none (`.oif`, `.oib` and most `.lsm`): 1.4.0 and earlier wrote the 1 µm or
   10⁻¹³ µm of Bio-Formats.
+- An image gets no pixel size, and so no scale bar, on an axis for which an `.lsm` states two different sizes (in its first entry and in its scan settings), in X and Y when an `.lsm`
+  holds the mean of regions or a point scan, and where the two settings texts of an `.oir` differ and the image cannot be compared with the last one. None of the 380 public `.lsm` and
+  `.oir` is so; `scale_bar_missing.csv` gives the reason.
 
 **What you see.** `pixel_size_check` in `conversion_log.csv` is `ok`, and `pixel_size_x_check` is `confirmed`. The OME-TIFF of a line scan has `PhysicalSizeX` only, and its scale bar is as before. What was left out is
 in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a line scan that has the `PhysicalSizeY` of Bio-Formats.

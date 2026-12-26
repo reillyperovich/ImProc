@@ -10,8 +10,8 @@ describes the pixels in the file, and the first one the recording that they came
   - Here X and Y come from the same entry of the last text, and Z from the step of the Z stack.
 A line scan, whose rows are times, and an image that has not the pixels of the scan get a reason in place of a size.
 
-"no_length": {axis: reason} names the axes (also in not_checked) that are no length in this image, or for which the file states none, although
-Bio-Formats gives one: no size may be written for them.
+"no_length": {axis: reason} names the axes (also in not_checked) that are no length in this image, or for which the file states none, or two
+that differ, although Bio-Formats gives one: no size may be written for them.
 
 Usage:   oir(path, infos)   infos: [lmproc.bf.Source.series_info(s) ...]. A list with one dict per series; it never raises and reads no pixels.
 """
@@ -27,8 +27,9 @@ SOURCE = "the last Olympus settings in the file (imageProperties): imageInfo/pha
 CONVENTION = "the size of one pixel: the length of the scanned line / the number of its pixels; a region of the scan has the same pixels"
 UNITS = {"MICRO_METER": 1.0, "NANO_METER": 1e-3, "MILLI_METER": 1e3}               # public files have the first one only
 LINE = "the recording is a line scan"
-NO_LENGTH = "which is not known here as a length"
+NO_LENGTH, TWO = "which is not known here as a length", "and the first settings in the file state another size"
 HEAD, SETTINGS = 96, 0                                                             # bytes of the head; the type of a block of settings
+LARGEST = 2 ** 28                                                                  # bytes read of one block (public files: at most 5 MB)
 
 
 def oir(path: str, infos: list) -> list:
@@ -54,9 +55,9 @@ def settings(path: str) -> str:
             """(the settings in the block at this place or None, the place of the next block)."""
             f.seek(at)
             length, kind = struct.unpack("<II", f.read(8).ljust(8, b"\xff"))
-            block = f.read(min(length, size - at)) if kind == SETTINGS else b""
+            block = f.read(min(length, size - at, LARGEST)) if kind == SETTINGS else b""
             found = re.findall(rb"<lsmimage:imageProperties\b.*?</lsmimage:imageProperties>", block, re.DOTALL)
-            return (found[-1] if found else None), (at + 8 + length if kind <= 5 else size)
+            return (found[-1] if found else None), (at + 8 + length if kind <= 5 and (kind, length) != (0, 0) else size)      # 0, 0: only zeros
         index, n = struct.unpack_from("<QQ", head, 40)
         last = None
         if HEAD <= index < size:
@@ -105,7 +106,10 @@ def stated(root, info: dict) -> dict:
             gaps[ax] = f"the recording has as many times or Z planes as the image has rows ({height}): the rows can be these, and Y no length"
         else:
             out[f"{ax}_um"] = (min(steps) if ax == "z" else size) * UNITS[unit]    # the step has no unit of its own: that of z is taken
-    none = {ax: why for ax, why in gaps.items() if (ax == "y" and LINE in why) or NO_LENGTH in why}
+        read = info.get(f"physical_size_{ax}_um")                                  # by Bio-Formats, from the first settings
+        if ax in gaps and ax != "z" and read and size and unit in UNITS and abs(read - size * UNITS[unit]) > 1e-6 * read:
+            gaps[ax] += f"; {TWO} ({read:g} um) than the last ones ({size * UNITS[unit]:g} um)"
+    none = {ax: why for ax, why in gaps.items() if (ax == "y" and LINE in why) or NO_LENGTH in why or TWO in why}
     return out | {"not_checked": gaps, "no_length": none}
 
 

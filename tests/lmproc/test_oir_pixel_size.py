@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Tests of stated_oir.py: small .oir files that this script writes itself (no Java, no network, no microscope file).
+"""Tests of lmproc/oir_pixel_size.py: small .oir files that this script writes itself (no Java, no network, no microscope file).
 
-Usage:   PYTHONPATH=<ImProc> python test_stated_oir.py        (without ImProc on the path, the test with its comparison is skipped)
+Usage:   PYTHONPATH=<ImProc> python -m unittest test_oir_pixel_size     (in this folder)
 The entries are named and ordered as in the public files; the values are made up.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import builtins
-import importlib.util
 import json
 import os
 import struct
@@ -173,6 +172,37 @@ class StatedOir(unittest.TestCase):
         self.assertEqual(self.read(old, settings())[0], [0.2, 0.2, 0.5])
         self.assertEqual(self.read(old, settings(), closed=False)[0], [0.2, 0.2, 0.5])                      # a recording that broke off
 
+    def test_the_first_settings_state_another_size(self):
+        """Bio-Formats takes the first settings. Where the last ones cannot be compared, two different sizes in the file still give no scale bar."""
+        info = dict(size_x=32, size_y=24, size_z=3, physical_size_x_um=0.9, physical_size_y_um=0.2, physical_size_z_um=0.5)
+        write(self.path, settings(image=((0.9, 0.2, 0.5),)), settings())
+        said = so.oir(self.path, [info])[0]
+        self.assertEqual(set(said["no_length"]), {"x"})
+        self.assertIn("not those of the scan or of a region of it", said["no_length"]["x"])
+        self.assertIn("the first settings in the file state another size (0.9 um) than the last ones (0.2 um)", said["no_length"]["x"])
+        self.assertEqual(set(said["not_checked"]), set("xy"))
+        self.assertEqual(so.oir(self.path, [{**info, "physical_size_x_um": 0.2}])[0]["no_length"], {})
+
+    def test_a_rest_of_zeros_is_not_walked_through(self):
+        write(self.path, settings(), closed=False)
+        with open(self.path, "r+b") as fh:
+            fh.truncate(os.path.getsize(self.path) + 10 ** 6)                      # a sparse file: only zeros behind the settings
+        real, n = struct.unpack, [0]
+        with mock.patch.object(so.struct, "unpack", side_effect=lambda *a: (n.__setitem__(0, n[0] + 1), real(*a))[1]):
+            self.assertEqual(self.read()[0], [0.2, 0.2, 0.5])
+        self.assertLess(n[0], 20)
+
+    def test_a_wrong_length_reads_no_more_than_the_limit(self):
+        write(self.path, settings(), closed=False)
+        with open(self.path, "r+b") as fh:                                         # the block of the settings says that it is of 4 GB
+            whole = fh.read()
+            fh.seek(whole.rindex(b"<?xml") - 48)
+            fh.write(struct.pack("<I", 0xFFFFFFF0))
+            fh.truncate(len(whole) + 10 ** 6)
+        with mock.patch.object(so, "LARGEST", len(whole)), mock.patch.object(so.re, "findall", wraps=so.re.findall) as seen:
+            self.assertEqual(self.read()[0], [0.2, 0.2, 0.5])
+        self.assertLessEqual(max(len(c.args[1]) for c in seen.call_args_list), len(whole))
+
     def test_damaged_files(self):
         write(self.path, settings())
         with open(self.path, "rb") as fh:
@@ -219,7 +249,6 @@ class StatedOir(unittest.TestCase):
             self.assertEqual(got["x_um"], 0.2)
             self.assertLess(n[0], len(text) + 1000)
 
-    @unittest.skipUnless(importlib.util.find_spec("lmproc"), "ImProc is not on the path")
     def test_with_the_comparison_of_improc(self):
         from lmproc.verify import check_pixel_size
         write(self.path, settings())

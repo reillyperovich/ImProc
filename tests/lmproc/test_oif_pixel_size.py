@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests of stated_oif.oif: the pixel size that a FluoView recording (.oif, .oib) states. No public file and no network is needed; the last class
+"""Tests of lmproc/oif_pixel_size.py: the pixel size that a FluoView recording (.oif, .oib) states. No public file and no network is needed; the last class
 writes small .oif files and reads them with Bio-Formats, and is skipped where lmproc is not found.
-Usage:   PYTHONPATH=<code of ImProc> python -m unittest test_stated_oif        (in this folder, lm311)
+Usage:   PYTHONPATH=<code of ImProc> python -m unittest test_oif_pixel_size        (in this folder, lmproc environment)
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060"""
 import json
 import os
@@ -191,7 +191,7 @@ class Stated(unittest.TestCase):
 
 @unittest.skipIf(bf is None, "lmproc is not on PYTHONPATH")
 class WithBioFormats(unittest.TestCase):
-    """Small .oif files: what Bio-Formats 8.0.0 gives, and that it passes on the entries that stated_oif.oif takes."""
+    """Small .oif files: what Bio-Formats 8.0.0 gives, and that it passes on the entries that oif_pixel_size.oif takes."""
 
     def read(self, order, planes, reference=None, **axes):
         """planes: {name: (rows, columns)}; reference: (rows, columns) of a reference image. -> infos, global metadata, check of every series"""
