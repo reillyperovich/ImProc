@@ -557,7 +557,7 @@ def applicable(alt: str, best: dict) -> bool:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-flags", description=__doc__.split("\n")[1])
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-flags", allow_abbrev=False, description=__doc__.split("\n")[1])
     ap.add_argument("--qc", required=True, help="QC folder with tables 03 and 04")
     ap.add_argument("--out", default=None, help="output folder (default <qc>/intensity)")
     ap.add_argument("--config", default=None, help="YAML configuration (lmproc.qc.config)")

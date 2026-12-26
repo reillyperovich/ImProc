@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from emproc.sem.tables import read_csv, write_csv
+from emproc.sem.tables import file_sha256, read_csv, write_csv
 
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
@@ -49,6 +49,17 @@ def read_frame(path: str | os.PathLike) -> np.ndarray:
 
     with tifffile.TiffFile(path) as tif:
         return tif.pages.first.asarray()
+
+
+def read_converted(cfg, row: dict) -> np.ndarray:
+    """Pixels of the OME-TIFF of one row of convert/conversion.csv. A file that does not have the SHA-256 of the row
+    (out_sha256) is not the one that convert verified: it is refused, so that no PNG and no measure is made of it."""
+    path = cfg.work_dir / row["out_file"]
+    want, got = row.get("out_sha256"), file_sha256(path)
+    if want and got != want:
+        raise ValueError(f"the OME-TIFF is not the file that convert verified (SHA-256 {got}, conversion.csv has {want}): "
+                         "run convert, render and analyse again")
+    return read_frame(path)
 
 
 def rel_to(path: Path, root: Path) -> str:

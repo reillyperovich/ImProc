@@ -41,6 +41,8 @@ DEFINITIONS (all parameters in config/lmproc/blocks/analysis.yaml, copied into e
                   CDF(v) >= p), computed from exact integer histograms.
     saturation    2**bits - 1, bits = OME Pixels SignificantBits (vendor bit
                   depth) if present, else the storage dtype; float data: none.
+                  Of a .lif, .czi and .vsi the bits that the file states, which
+                  Bio-Formats does not pass on (bits_of_the_file).
                   saturated fraction = fraction of voxels >= saturation value.
     background    per detector class (camera | photon_counting | integrating |
                   unknown): 'mip_percentile' (p-th percentile of the MIP, e.g.
@@ -60,10 +62,12 @@ Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
 import os
+import re
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -150,6 +154,8 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
         with open(p, encoding="utf8") as fh:
             a = _deep_merge(a, (yaml.safe_load(fh) or {}).get("analysis") or {})
         a["_block_file"] = p
+    if cfg.get("work_dir"):                       # the table of `convert`, for inputs_can_be_read
+        a["_source_hashes"] = os.path.join(cfg["work_dir"], "source_hashes.csv")
     return _deep_merge(a, cfg.get("analysis") or {})
 
 
@@ -219,10 +225,10 @@ def write_csv(df, path: str):
     return path
 
 
-def write_json(obj, path: str):
+def write_json(obj, path: str, finished=None):
+    from .convert import write_json_atomic
     _aside(path)
-    with open(path, "w", encoding="utf8") as fh:
-        json.dump(obj, fh, indent=1, default=_json_default)
+    write_json_atomic(path, obj, finished, indent=1, default=_json_default)          # a run that is stopped leaves no part of it
     return path
 
 
@@ -255,8 +261,17 @@ def _f(v):
     return v if math.isfinite(v) else None
 
 
-_LEN_UM = {"um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6, "pm": 1e-6}
-_TIME_S = {"s": 1.0, "ms": 1e-3, "\u00b5s": 1e-6, "us": 1e-6, "ns": 1e-9, "min": 60.0, "h": 3600.0}
+_LEN_UM = {"um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6, "pm": 1e-6, "\u00c5": 1e-4,
+           "dm": 1e5}
+_TIME_S = {"s": 1.0, "ms": 1e-3, "\u00b5s": 1e-6, "\u03bcs": 1e-6, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "min": 60.0,
+           "h": 3600.0, "d": 86400.0}
+
+
+def _in_unit(value, unit: str, table: dict):
+    """A length in micrometres (_LEN_UM) or a time in seconds (_TIME_S). None without a value, and for a unit that is not in
+    the table ("pixel", "reference frame"): such a number is no length, and there is no scale bar (as in `render`)."""
+    v = _f(value)
+    return None if v is None or unit not in table else v * table[unit]
 
 
 class OmeStack:
@@ -298,12 +313,10 @@ class OmeStack:
             self.sx, self.sy = int(a["SizeX"]), int(a["SizeY"])
             self.sz, self.sc, self.st = int(a.get("SizeZ", 1)), int(a.get("SizeC", 1)), int(a.get("SizeT", 1))
             self.order = a.get("DimensionOrder", "XYZCT")
-            self.px_x = self._len(a.get("PhysicalSizeX"), a.get("PhysicalSizeXUnit", "\u00b5m"))
-            self.px_y = self._len(a.get("PhysicalSizeY"), a.get("PhysicalSizeYUnit", "\u00b5m"))
-            self.px_z = self._len(a.get("PhysicalSizeZ"), a.get("PhysicalSizeZUnit", "\u00b5m"))
+            self.px_x, self.px_y, self.px_z = (_in_unit(a.get(f"PhysicalSize{ax}"), a.get(f"PhysicalSize{ax}Unit") or "\u00b5m",
+                                                        _LEN_UM) for ax in "XYZ")
             self.sig_bits = int(a["SignificantBits"]) if a.get("SignificantBits") else None
-            ti = _f(a.get("TimeIncrement"))
-            self.time_increment_s = None if ti is None else ti * _TIME_S.get(a.get("TimeIncrementUnit", "s"), 1.0)
+            self.time_increment_s = _in_unit(a.get("TimeIncrement"), a.get("TimeIncrementUnit", "s"), _TIME_S)
             self.channels, self.planes, self.tiffdata = [], {}, []
             for e in pix:
                 t = _strip(e.tag)
@@ -319,11 +332,9 @@ class OmeStack:
                         "acquisition_mode": e.get("AcquisitionMode"), "contrast": e.get("ContrastMethod")})
                 elif t == "Plane":
                     k = (int(e.get("TheZ", 0)), int(e.get("TheC", 0)), int(e.get("TheT", 0)))
-                    dtv = _f(e.get("DeltaT"))
-                    ex_t = _f(e.get("ExposureTime"))
-                    self.planes[k] = {"delta_t_s": None if dtv is None else dtv * _TIME_S.get(e.get("DeltaTUnit", "s"), 1.0),
+                    self.planes[k] = {"delta_t_s": _in_unit(e.get("DeltaT"), e.get("DeltaTUnit", "s"), _TIME_S),
                                       "position_z": _f(e.get("PositionZ")),
-                                      "exposure_s": None if ex_t is None else ex_t * _TIME_S.get(e.get("ExposureTimeUnit", "s"), 1.0)}
+                                      "exposure_s": _in_unit(e.get("ExposureTime"), e.get("ExposureTimeUnit", "s"), _TIME_S)}
                 elif t == "TiffData":
                     self.tiffdata.append(e.attrib)
         self.spp = p0.samplesperpixel
@@ -331,11 +342,6 @@ class OmeStack:
         self.is_rgb = self.spp > 1
         self.nc = self.sc // self.spp if self.is_rgb and self.sc >= self.spp else (1 if self.is_rgb else self.sc)
         self.map = self._plane_map()
-
-    @staticmethod
-    def _len(v, unit):
-        v = _f(v)
-        return None if v is None else v * _LEN_UM.get(unit or "\u00b5m", 1.0)
 
     def _plane_map(self) -> dict:
         """(z, c, t) -> IFD index. Per-plane TiffData (lmproc writes one per
@@ -406,6 +412,12 @@ class Hist:
         """(values, counts) of the non-empty integer bins."""
         nz = np.nonzero(self.counts)[0]
         return nz + self.offset, self.counts[nz]
+
+    def highest(self):
+        """The highest value; None without values."""
+        if self.n == 0:
+            return None
+        return float(self.values_counts()[0][-1]) if self.is_int else float(max(a.max() for a in self.vals if a.size))
 
     def stats(self, pcts) -> dict:
         if self.n == 0:
@@ -500,11 +512,22 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     return float(centres[:-1][int(np.argmax(var))])
 
 
-def saturation_value(dtype, sig_bits):
+def saturation_value(dtype, sig_bits, stated=None, highest=None, where="the file"):
+    """(saturation value, the rule in words). stated: the bits that the file states for its values (bits_of_the_file), one
+    number, or a text that says why there is none; where: the field; highest: the highest value of the image, which shows when
+    they are not the limit (a computed image, a sum)."""
     dtype = np.dtype(dtype)
     if not np.issubdtype(dtype, np.integer):
         return None, "float data: no saturation value"
     full = int(np.iinfo(dtype).max)
+    if isinstance(stated, str):
+        value, rule = saturation_value(dtype, sig_bits)
+        return value, f"{rule}; {stated}" if value == full else rule      # else Bio-Formats passes the bits on
+    if stated and 0 < stated < min(sig_bits or 999, dtype.itemsize * 8):
+        if highest is None or highest <= 2 ** stated - 1:
+            return float(2 ** stated - 1), f"2^{stated}-1 ({where} = {stated})"
+        value, rule = saturation_value(dtype, sig_bits)
+        return value, f"{rule}; {where} = {stated}, but the image holds {highest:g}"
     if sig_bits and 0 < sig_bits < dtype.itemsize * 8:
         return float(2 ** sig_bits - 1), f"2^{sig_bits}-1 (OME SignificantBits = {sig_bits})"
     return float(full), f"dtype {dtype} maximum" + (f" (SignificantBits = {sig_bits})" if sig_bits else "")
@@ -563,64 +586,637 @@ def meta_dir_of(row: dict) -> str:
     return os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
 
 
+# what the run says of figures that stay although of_an_earlier_reading (cli.py, tools/qa_full_run.py)
+KEPT = ("a saturation value, laser lines or lifetimes that are not, or may not be, those of the source file (made by version 1.3.1 or "
+        "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109)")
+# why such an image is not analysed again (inputs_can_be_read), and what to do
+KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted; or its decays were "
+                     "fitted from a PTU export that cannot be found or read (the package ptufile reads it), or their table is open in "
+                     "another program",
+                     "Put the .lif that was converted, or the export, back and run the step analyse again. When another .lif replaced "
+                     "it on purpose, run all steps. To fit the decays that LAS X stored in place of an export, set flim.fit.source to "
+                     "lasx_stored_decay"),
+            ".vsi": ("the metadata that convert saved (<base>.original_metadata.json) cannot be read",
+                     'With the source file in its place, run --steps catalog,convert --match "[.]vsi$" --force, then the other '
+                     "steps")}
+STATED_BITS = "stated_bits"     # key of "inputs" in <base>__analysis.json: bits_of_the_file, None when none are stated
+BITS_NOT_KNOWN = "the bits that the source file states are not known: its saved metadata could not be read"
+# formats that state the bits of their values where Bio-Formats does not pass them on (KNOWN_ISSUES 100), and the field
+STATES_BITS = {".lif": "Resolution in the .lif", ".czi": "ComponentBitCount in the .czi",
+               ".vsi": "Camera Actual Bit Depth in the .vsi", ".nd2": "uiBpcSignificant in the .nd2"}
+_BIT_KEYS = {".czi": r"Information\|Image\|(Channel\|)?ComponentBitCount( #\d+)?",
+             ".vsi": r"(Microscope )?Camera Actual Bit Depth( #\d+)?", ".nd2": r"uiBpcSignificant( #\d+)?"}
+
+
+def file_type(row: dict) -> str:
+    return os.path.splitext(str(row.get("path", "")))[1].lower()
+
+
+def camera_bits(metadata: dict, ext: str) -> list:
+    """The bits per value that a .czi (ComponentBitCount of the image and of its channels), a .vsi (of the camera) or an .nd2
+    states, from the original metadata that `convert` saves: the different numbers, [] when none is stated. Bio-Formats writes
+    SignificantBits without those of a .czi and a .vsi: 16 for an image of 12 or 14 bits. For an .nd2 it takes them, but not
+    from a TIFF file of the same program with the ending .nd2."""
+    found = [v for where in ("global", "series") for k, v in (metadata.get(where) or {}).items()
+             if re.fullmatch(_BIT_KEYS[ext], k)]
+    return sorted({int(b) for b in map(_num, found) if b})
+
+
+def bits_of_the_file(row: dict, n_channels: int):
+    """The bits per value that the source file of this series states (.lif: lif_channels.stated_bits; else camera_bits), from
+    the original metadata that `convert` saved beside the OME-TIFF, in every version: one number, None when it states none, or
+    a text when the channels differ. Raises OSError or ValueError when the saved metadata cannot be read."""
+    from .lif_channels import stated_bits
+    with open(os.path.join(meta_dir_of(row), row["out_base"] + ".original_metadata.json"), encoding="utf8") as fh:
+        metadata = json.load(fh)
+    if not isinstance(metadata, dict):
+        raise ValueError("no JSON object")
+    ext = file_type(row)
+    bits = camera_bits(metadata, ext) if ext in _BIT_KEYS else stated_bits(metadata, n_channels)
+    if len(bits) > 1:
+        return f"{STATES_BITS[ext]} differs between the channels ({', '.join(map(str, bits))})"
+    return bits[0] if bits else None
+
+
+def _table_of(row: dict, acfg: dict, kind: str):
+    """The table <base>__<kind>.csv of an analysed image; without rows and columns when it is damaged, None when it is not there or
+    cannot be opened: another program can hold it for a moment, and nothing is known of it then."""
+    import pandas as pd
+    path = os.path.join(analysis_dir(row, acfg), f"{row['out_base']}__{kind}.csv")
+    try:
+        return pd.read_csv(path)
+    except OSError:
+        return None
+    except ValueError:                            # also an empty table
+        return pd.DataFrame()
+
+
+def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
+    """Whether 1.3.1 or earlier analysed this image with a saturation value of the storage type although the file states fewer
+    bits and no value of the image is above them (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif
+    to every channel (KNOWN_ISSUES 102), or fitted the decays of a FLIM image, where it could take the decay of a region for
+    that of the whole image and either of two solutions with one curve (KNOWN_ISSUES 108 and 109; its table lacks a column);
+    also when the table has to say that the bits are not known or differ between the channels, and when the saved metadata
+    could not be read then (BITS_NOT_KNOWN) and can be now. record: <base>__analysis.json."""
+    inputs = record.get("inputs") or {}
+    fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
+    if fits is not None and "other_solution" not in fits:
+        return True
+    if file_type(row) not in STATES_BITS or inputs.get(STATED_BITS, BITS_NOT_KNOWN) != BITS_NOT_KNOWN:
+        return False
+    import pandas as pd
+    try:
+        bits = bits_of_the_file(row, len(inputs.get("channel_names") or _json_cell(row.get("channels"), [])))
+    except (OSError, ValueError):                 # gone or damaged
+        bits = BITS_NOT_KNOWN
+    if STATED_BITS in inputs:
+        return bits != BITS_NOT_KNOWN
+    spectral, stats = ({} if t is None else t for t in (_table_of(row, acfg, k) for k in ("spectral_windows", "intensity_stats")))
+    if file_type(row) == ".lif" and "detector" in spectral and spectral["detector"].isna().all():
+        meta = side_file(analysis_dir(row, acfg), f"{row['out_base']}__spectral_windows.png").get("metadata") or {}
+        if (meta.get("n_sequences") or 1) > 1:
+            return True
+    value, highest = (pd.to_numeric(stats[c], errors="coerce").max() if c in stats else np.nan for c in ("saturation_value", "max"))
+    if isinstance(bits, str):
+        return value in STORAGE_LIMITS
+    # "not": a table that has lost its values (NaN) shows nothing, and its figures have the wrong value too
+    return bits is not None and bits < 16 and not value <= max(255, 2 ** bits - 1) and not highest > 2 ** bits - 1
+
+
+# the saturation values of whole numbers of 16 and 32 bits when nothing smaller is known
+STORAGE_LIMITS = [float(np.iinfo(t).max) for t in (np.uint16, np.int16, np.uint32, np.int32)]
+
+
+@functools.lru_cache(maxsize=256)
+def _lif_can_be_read(path: str, size: int, changed: int) -> bool:
+    """An OSError passes, and is not kept: a file that another program holds open can be read a moment later."""
+    from . import complete
+    from .verify import _open_lif
+    try:
+        if complete.check(path)["outcome"] == complete.INCOMPLETE:
+            return False
+        with _open_lif(path) as lif:
+            return len(lif.images) > 0
+    except OSError:
+        raise
+    except Exception:                             # damaged: whatever its reader raises
+        return False
+
+
+@functools.lru_cache(maxsize=256)
+def _digest(path: str, size: int, changed: int) -> str:
+    from .dedupe import file_sha256
+    return file_sha256(path)
+
+
+@functools.lru_cache(maxsize=4)
+def _known_hashes(table: str, size: int, changed: int) -> dict:
+    from .dedupe import hash_rows
+    return hash_rows(table, ("mtime", float))
+
+
+def kept_texts(rows: list) -> list:
+    """For the images that keep the tables of an earlier version, (number, text for run.log) for each type of file."""
+    out = []
+    for ext, (why, what) in KEPT_WHY.items():
+        names = [str(r["out_base"]) for r in rows if file_type(r) == ext]
+        if names:
+            out.append((len(names), f"{KEPT}, because {why}: {', '.join(names[:20])}{', ...' if len(names) > 20 else ''}. {what}"))
+    return out
+
+
+def fitted_from_an_export(row: dict, acfg: dict) -> bool:
+    """Whether decays in <base>__flim_fits.csv are those of a PTU export, and the settings still allow one."""
+    fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
+    if fits is None or "decay_source" not in fits:
+        return False
+    from . import flim
+    return (fits["decay_source"].astype(str).str.startswith(flim.OF_A_PTU_EXPORT).any()
+            and flim.settings(acfg.get("flim") or {})["fit"]["source"] != "lasx_stored_decay")
+
+
+def _export_can_be_read(row: dict, acfg: dict) -> bool:
+    """Whether the PTU export is there from which the decays in <base>__flim_fits.csv were fitted; True when it was none, False when
+    that table cannot be opened. Without the export `analyse` fits the decay that LAS X stored, and makes no phasor of each pixel."""
+    from . import flim
+    base = os.path.join(analysis_dir(row, acfg), str(row["out_base"]))
+    if _table_of(row, acfg, "flim_fits") is None:
+        return not os.path.exists(base + "__flim_fits.csv")
+    if not fitted_from_an_export(row, acfg):
+        return True
+    fc = flim.settings(acfg.get("flim") or {})
+    try:
+        with open(base + "__flim_summary.json", encoding="utf8") as fh:
+            image_path = str(json.load(fh)["image_path"])
+    except FileNotFoundError:
+        return True                               # as for every image of which a file is gone: it is analysed again
+    except OSError:
+        return False
+    except (ValueError, KeyError, TypeError):     # damaged: as if it were gone
+        return True
+    try:
+        export = flim.find_ptu_export(str(row["path"]), image_path, fc)
+        if export is None:
+            return False
+        flim.PtuHistogramSource(export).ptu.close()
+        return True
+    except Exception:                             # whatever its reader raises, or the reader is not installed
+        return False
+
+
+def inputs_can_be_read(row: dict, acfg: dict) -> bool:
+    """Whether an image that of_an_earlier_reading names can be analysed again without a loss.
+    .lif: analyse reads the laser lines from the source file. It has to be there, whole, and the one that was converted:
+    another file can lie under its path, with images of the same names. As in `convert`, a file is read for this only when
+    source_hashes.csv does not know it. The same for a PTU export from which its decays were fitted.
+    .vsi: the detection bands are in the metadata that `convert` saved, so these have to be there.
+    Other formats: always; everything is in the OME-TIFF and beside it."""
+    from .convert import source_state
+    ext = file_type(row)
+    if ext == ".vsi":
+        try:
+            bits_of_the_file(row, 1)
+        except (OSError, ValueError):
+            return False
+    if ext != ".lif":
+        return True
+
+    def stamp(path):
+        st = os.stat(path)
+        return path, st.st_size, st.st_mtime_ns
+    path = str(row["path"])
+    try:
+        known = _known_hashes(*stamp(acfg["_source_hashes"]))
+    except (OSError, KeyError):
+        known = {}
+    try:
+        with open(path, "rb"):
+            pass
+        if not _lif_can_be_read(*stamp(path)):
+            return False
+    except OSError:
+        return False
+    return source_state(row, lambda *key: known.get(key), lambda p: _digest(*stamp(p)))[0] != "changed" and _export_can_be_read(row, acfg)
+
+
 def input_identity(row: dict) -> dict:
     """What an analysis is derived from: OME-TIFF bytes + the plane SHA-256
-    list recorded (and verified) at conversion, source file SHA-256 and an
+    list recorded (and verified) at conversion, the pixel size and the channel
+    names written there, source file SHA-256 and an
     id = sha256('<source path>::<series>')."""
+    from .convert import recorded_conversion
     rp = os.path.join(meta_dir_of(row), row["out_base"] + ".conversion.json")
-    conv = {}
-    if os.path.exists(rp):
-        with open(rp, encoding="utf8") as fh:
-            conv = json.load(fh)
+    status, conv = recorded_conversion(row)
     ph = conv.get("plane_sha256") or []
+    px, chans = conv.get("physical_size_written") or {}, conv.get("channels") or []
     return {
         "ome_tiff": row["out_tif"],
         "ome_tiff_bytes": os.path.getsize(row["out_tif"]) if os.path.exists(row["out_tif"]) else None,
         "conversion_json": rp if conv else None,
-        "conversion_status": conv.get("status"),
+        "conversion_status": status,
         "plane_sha256_digest": sha256_text("".join(ph)) if ph else None,
         "n_planes_hashed": len(ph),
+        "pixel_size_um": {ax: v.get("um") if isinstance(v, dict) else v for ax, v in px.items()} if px else None,
+        "channel_names": [c.get("name") for c in chans] if chans else None,
         "source": row.get("path"), "source_series": int(row.get("series", 0)),
         "source_series_id_sha256": sha256_text(f"{row.get('path')}::{int(row.get('series', 0))}"),
         "source_sha256": conv.get("source_used_files_sha256") or {},
     }
 
 
-def already_analysed(row: dict, acfg: dict) -> bool:
-    p = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
-    if not os.path.exists(p):
+# what analysis_status, and so lmproc.combine and lmproc.tools.qa_full_run, say of figures that were made from an earlier
+# conversion, or with a reading of the .lif that is corrected since; of a record with "ok" of which a figure or table is
+# gone; and of a record that is no JSON
+STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
+STATUS_OF_A_CHANGED_FILE = "ANALYSIS_OF_A_CHANGED_FILE"
+STATUS_OF_AN_EARLIER_READING = "ANALYSIS_OF_AN_EARLIER_READING"
+STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
+STATUS_UNREADABLE = "UNREADABLE"
+
+
+def _same_size(a, b) -> bool:
+    a, b = _f(a), _f(b)
+    return a == b if a is None or b is None else math.isclose(a, b, rel_tol=1e-6)
+
+
+def of_another_lif(row: dict, was: dict, now: dict) -> bool:
+    """Whether the present conversion of a series of a .lif was made from another state of that file than its figures (`was`,
+    `now`: the inputs of an analysis, input_identity), by the SHA-256, wherever the file lies. `analyse` reads the laser
+    lines, the decays and the maps of LAS X from it, and a new fit in LAS X changes them but not the planes (KNOWN_ISSUES
+    115). What is not known on one side shows nothing."""
+    files, files_now = ({v for v in (x.get("source_sha256") or {}).values() if v} for x in (was, now))
+    return file_type(row) == ".lif" and bool(files and files_now) and files != files_now
+
+
+def of_another_conversion(row: dict, record: dict) -> bool:
+    """True when <base>__analysis.json says that its figures were made from other planes than those of the conversion
+    record of this series now, or with another pixel size (their scale bars) or other channel names: the source was
+    replaced, the name was given to another image, or a setting of `convert` was changed, and `analyse` has not run
+    since; or from another state of its .lif (of_another_lif). What one of the two does not hold (up to 1.3.1 the names; the
+    pixel size is then taken from the side files of the figures, analysis_record) shows nothing. Nor does the size in Y or Z
+    of an image with one row or one Z plane: no figure uses it, and up to 1.3.1 the side files hold a wrong one where its
+    unit was not known (Z of a .lsm with one plane: 1e-4 fm)."""
+    was, now = (record.get("inputs") if isinstance(record, dict) else None) or {}, input_identity(row)
+    px, px_now = was.get("pixel_size_um") or {}, now["pixel_size_um"] or {}
+    px = {ax: v for ax, v in px.items() if ax == "x" or _f(row.get(f"size_{ax}")) != 1}
+    return of_another_lif(row, was, now) or any(was.get(k) and now[k] and was[k] != now[k] for k in ("plane_sha256_digest", "channel_names")) or \
+        any(not _same_size(px[ax], px_now[ax]) for ax in px if ax in px_now)
+
+
+def waits_for_its_lif(row: dict, acfg: dict) -> bool:
+    """Whether a .lif that was saved again (of_another_lif) is the only reason to analyse an image again, and that cannot be done
+    without a loss now (inputs_can_be_read): its figures would go, and none with the present laser lines and lifetimes come."""
+    status, record, _ = analysis_status(row, acfg)
+    if status != STATUS_OF_ANOTHER_CONVERSION or not of_another_lif(row, record["inputs"], input_identity(row)):
         return False
+    rest = {k: v for k, v in record["inputs"].items() if k != "source_sha256"}
+    return not of_another_conversion(row, {**record, "inputs": rest}) and not inputs_can_be_read(row, acfg)
+
+
+def listed_outputs(record: dict):
+    """The names of the files that <base>__analysis.json lists; None when it holds no list."""
     try:
-        with open(p, encoding="utf8") as fh:
-            j = json.load(fh)
-        ident = input_identity(row)
-        return (j.get("status") == "ok" and j.get("inputs", {}).get("plane_sha256_digest") == ident["plane_sha256_digest"]
-                and j.get("inputs", {}).get("ome_tiff_bytes") == ident["ome_tiff_bytes"])
+        return [os.path.basename(str(f).replace("\\", "/")) for f in record["outputs"]]
+    except (KeyError, TypeError):
+        return None
+
+
+def bases_beside(row: dict) -> list:
+    """The base names of the conversion records in the folder of this series (and its own): a file <base>__* belongs to
+    the longest of them that fits, so that those of X__DECON are not taken for files of X."""
+    meta, end = meta_dir_of(row), ".conversion.json"
+    found = [f[:-len(end)] for f in os.listdir(meta) if f.endswith(end)] if os.path.isdir(meta) else []
+    return [*found, str(row["out_base"])]
+
+
+def side_file(folder: str, figure: str) -> dict:
+    """The content of the side file <figure>.json; {} when there is none that can be read."""
+    try:
+        with open(os.path.join(folder, os.path.splitext(figure)[0] + ".json"), encoding="utf8") as fh:
+            side = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return side if isinstance(side, dict) else {}
+
+
+def scale_bar_of(folder: str, figure: str):
+    """What the side file of an image panel says of its scale bar: a dict with physical_size_x_um, physical_size_y_um and
+    scale_bar_um, {} for a panel without a bar. None for a figure without a panel or side file."""
+    try:
+        return side_file(folder, figure)["display"]["scale_bar"] or {}
+    except (KeyError, TypeError):
+        return None
+
+
+def analysis_record(row: dict, acfg: dict) -> dict:
+    """The content of <base>__analysis.json. A record of 1.3.1 or before does not hold the pixel size (inputs:
+    pixel_size_um): it is taken from the side file of the first figure that gives it, X, Y and Z."""
+    folder = analysis_dir(row, acfg)
+    with open(os.path.join(folder, row["out_base"] + "__analysis.json"), encoding="utf8") as fh:
+        rec = json.load(fh)
+    if isinstance(rec.get("inputs"), dict) and "pixel_size_um" not in rec["inputs"]:
+        for f in listed_outputs(rec) or []:
+            px = side_file(folder, f).get("pixel_size_um") if f.lower().endswith(".png") else None
+            if isinstance(px, dict):
+                rec["inputs"]["pixel_size_um"] = px
+                break
+    return rec
+
+
+def missing_files(row: dict, acfg: dict, record: dict) -> list:
+    """The files that <base>__analysis.json lists and that are not in the analysis folder. A figure is listed as its PNG
+    and is there only with its PDF, which the combined PDF is made of."""
+    folder = analysis_dir(row, acfg)
+    listed = [f for f in listed_outputs(record) or [] if f]
+    pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
+    return [f for f in dict.fromkeys(listed + pdfs) if not os.path.exists(os.path.join(folder, f))]
+
+
+def analysis_status(row: dict, acfg: dict) -> tuple:
+    """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
+    <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
+    "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file),
+    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading) or STATUS_FILES_MISSING (missing_files; `detail` names them). A
+    record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
+    if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
+        return None, {}, ""
+    try:
+        rec = analysis_record(row, acfg)
+        status = rec.get("status")
+        if status == "ok" and of_another_conversion(row, rec):
+            return STATUS_OF_ANOTHER_CONVERSION, rec, ""
+        if status == "ok" and can_show_a_changed_file(row, rec):
+            return STATUS_OF_A_CHANGED_FILE, rec, ""
+        if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
+            return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
+        gone = missing_files(row, acfg, rec) if status == "ok" else []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return STATUS_UNREADABLE, {}, ""
+    return (STATUS_FILES_MISSING if gone else status), rec, ", ".join(gone)
+
+
+def why_again(row: dict, acfg: dict) -> str:
+    """Why the figures of a series are made again without --force, for run.log. "" for one that has none."""
+    from .convert import converted_again
+    status, record, detail = analysis_status(row, acfg)
+    if status == STATUS_OF_AN_EARLIER_READING and (record.get("inputs") or {}).get(STATED_BITS) == BITS_NOT_KNOWN:
+        return "the bits that its source file states could not be read then (its saved metadata was gone or damaged)"
+    since = "convert has made again" if status == STATUS_OF_A_CHANGED_FILE and converted_again(row) else "was replaced"
+    if status is None:
+        try:
+            left = product_files(row, acfg)
+        except OSError:                           # the folder cannot be listed: analyse_series names the error
+            left = []
+        return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
+    if status == STATUS_OF_ANOTHER_CONVERSION and of_another_lif(row, record["inputs"], input_identity(row)):
+        return "its .lif was changed since (laser lines, lifetimes and maps of LAS X are read from it)"
+    return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
+                                          "conversion",
+            STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
+                                      "earlier)",
+            STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
+                                          "source file states, or fitted its FLIM decays (known issues 100, 102, 108 and 109), or its "
+                                          "table of these fits is damaged",
+            STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
+            STATUS_UNREADABLE: "its record cannot be read",
+            "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
+
+
+def was_compared(record: dict) -> bool:
+    """Whether `analyse` compared the OME-TIFF with its conversion record before it made these figures (since 1.3.1).
+    record: <base>__analysis.json."""
+    return bool((record.get("inputs") or {}).get("ome_tiff_compared"))
+
+
+def can_show_a_changed_file(row: dict, record: dict) -> bool:
+    """Whether figures that are "ok" can be those of an OME-TIFF that was changed after `convert`: 1.3.1 and earlier did not
+    compare the file before they analysed it, and kept its figures when the right file was there again (KNOWN_ISSUES 86).
+    Known when `analyse` found the changed file beside them (note_changed_file); possible when `convert` made the file again.
+    record: <base>__analysis.json."""
+    from .convert import converted_again, recorded_conversion, recorded_sha256
+    if was_compared(record):
+        return False
+    return bool((record.get("inputs") or {}).get("ome_tiff_changed")) or (
+        bool(recorded_sha256(recorded_conversion(row)[1])) and converted_again(row))
+
+
+def made_without_comparison(row: dict, acfg: dict) -> bool:
+    """Whether the series has figures with the status "ok" that were made by a version that did not compare the OME-TIFF."""
+    try:
+        rec = analysis_record(row, acfg)
+        return rec.get("status") == "ok" and not was_compared(rec)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+def note_changed_file(row: dict, acfg: dict, *roots) -> bool:
+    """Write into <base>__analysis.json that `analyse` found a changed OME-TIFF beside figures that were made without a
+    comparison ("ome_tiff_changed"): the combined PDF and qa_full_run then do not take them as "ok", and the figures are
+    made again once the right file is there, however it came back. A record that is itself not the file that the last run
+    manifest in `roots` (the output folders) lists is moved to _superseded/ instead, with the same effect: written again, it
+    would be listed as right (False)."""
+    path = os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")
+    if _prov.changed_since_listed([path], *(r for r in roots if r)):
+        _aside(path)
+        return False
+    with open(path, encoding="utf8") as fh:
+        rec = json.load(fh)
+    if not rec["inputs"].get("ome_tiff_changed"):
+        rec["inputs"]["ome_tiff_changed"] = True
+        write_json(rec, path, finished=[])
+    return True
+
+
+def already_analysed(row: dict, acfg: dict) -> bool:
+    """True when <base>__analysis.json says "ok" for the image that is there now, and every file that it lists is there
+    (analysis_status)."""
+    try:
+        status, j, _ = analysis_status(row, acfg)
+        if status != "ok":
+            return False
+        was, now = j.get("inputs", {}), input_identity(row)
+        return all(was.get(k) == now[k] for k in ("plane_sha256_digest", "ome_tiff_bytes"))
     except Exception:
         return False
+
+
+def recorded_rows(record: dict, folder: str):
+    """(index, skipped, spectral_missing): the rows of the tables in reports/ as <base>__analysis.json holds them (after
+    1.3.1), so that a run that was stopped before it wrote the tables leaves none out. The files are given in `folder`,
+    the present analysis folder. None for a record of 1.3.1 or before, which has no such rows."""
+    if "index" not in record or "spectral_missing" not in record:
+        return None
+    return in_folder(record["index"], folder), record.get("skipped") or [], record["spectral_missing"]
+
+
+def indexed_rows(record: dict, index: list, folder: str):
+    """As recorded_rows, for a record of 1.3.1 or before: `index` holds the rows of this series in analysis_index.csv; []
+    for spectral_missing.csv (missing_fields). None when a listed file has no row in the index, or one with another scale bar
+    than its side file: a row of an earlier image, when `analyse` was stopped before it wrote the table."""
+    rows = {(os.path.basename(str(r["file"]).replace("\\", "/")), r.get("kind"), r.get("channel")): r
+            for r in index if r.get("file")}      # 1.3.1 could hold a row twice (a name of digits)
+    listed = set(listed_outputs(record) or [])
+    mine = [r for (name, *_), r in rows.items() if name in listed]
+    if listed - {name for name, *_ in rows}:
+        return None
+    for r in in_folder(mine, folder):
+        bar = scale_bar_of(folder, os.path.basename(r["file"])) if r["file"].lower().endswith(".png") else None
+        if bar is not None and not _same_size(bar.get("scale_bar_um"), r.get("scale_bar_um")):
+            return None
+    return in_folder(mine, folder), record.get("skipped") or [], []
+
+
+def missing_fields(record: dict, folder: str):
+    """The rows of a series in spectral_missing.csv from the side file of its diagram of the detection windows, which holds them
+    in every version. Without a diagram the record says why in its row for analysis_skipped.csv: a colour-camera image has no
+    detection windows and no such rows, and an image that was not found in its .lif file has one row, with this reason. None
+    when the rows are not known."""
+    base = str(record.get("series"))
+    fields = side_file(folder, base + "__spectral_windows.png").get("missing")
+    source = (record.get("inputs") or {}).get("source")
+    why = {str(s.get("kind")): s.get("reason") for s in record.get("skipped") or []}
+    if fields is None and "spectral" in why:
+        fields = []
+    elif fields is None and why.get("spectral_windows", "no channel records") != "no channel records":
+        fields = [dict(channel="", field="all", reason=why["spectral_windows"])]
+    return [dict(series=base, source=source, **m) for m in fields] if isinstance(fields, list) else None
+
+
+def in_folder(index: list, folder: str) -> list:
+    """Rows of analysis_index.csv with every file given in `folder`: the archive can have been moved since."""
+    return [dict(r, file=os.path.join(folder, os.path.basename(str(r["file"]).replace("\\", "/")))) if r.get("file") else r
+            for r in index]
+
+
+PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or table of the analysis is written as
+
+
+def products_among(names, row: dict) -> list:
+    """Those of the file names that are figures and tables of this series, of a kind that `analyse` makes. A file
+    <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
+    from .combine import is_product
+    from .naming import owner_of
+    base = str(row["out_base"])
+    mine = [f for f in sorted(names) if f.startswith(base + "__") and f.lower().endswith(PRODUCT_EXTS)
+            and is_product(os.path.splitext(f)[0][len(base) + 2:])]
+    bases = bases_beside(row) if mine else []
+    return [f for f in mine if owner_of(f, bases) == base]
+
+
+def product_files(row: dict, acfg: dict) -> list:
+    """The names of the figures and tables of this series that lie in its analysis folder (products_among)."""
+    from .naming import lp
+    folder = analysis_dir(row, acfg)
+    return products_among(os.listdir(lp(folder)), row) if os.path.isdir(lp(folder)) else []
+
+
+def note_absent_products(row: dict, acfg: dict, made=(), combined: bool = False, aside: dict | None = None) -> None:
+    """For a series whose analysis is complete (or, with `combined`, one that is not verified and has none): the figures
+    and tables of it that lie in `_superseded/` alone are noted for the manifest of this run. A run that was stopped can
+    have moved them, and wrote no manifest that says so (improc.provenance.note_absent). made: the outputs of the present
+    analysis; a file of one of these figures that is not there was lost and not moved, so it is not noted. `combined`: its
+    record and its combined PDF too. aside: what was read of these folders before in this run (folder ->
+    lmproc.convert.superseded_names); a folder can hold thousands of files."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    from .convert import note_absent, superseded_names
+    from .naming import lp
+    folder, base = analysis_dir(row, acfg), str(row["out_base"])
+    aside = {} if aside is None else aside
+
+    def names(d):
+        return aside[d] if d in aside else aside.setdefault(d, superseded_names(d))
+    stems = {os.path.splitext(os.path.basename(str(f)))[0] for f in made}
+    mine = [(folder, f, names(folder)[f]) for f in products_among(names(folder), row) if os.path.splitext(f)[0] not in stems]
+    if combined:
+        d = combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR)
+        mine += [(at, f, names(at)[f]) for at, f in ((folder, base + "__analysis.json"), (d, base + ALL_SUFFIX))
+                 if f in names(at)]
+    for at, f, to in mine:
+        if not os.path.lexists(lp(os.path.join(at, f))):
+            note_absent(os.path.join(at, f), to)
+
+
+def note_kept_products(row: dict, acfg: dict, there: dict) -> None:
+    """For a series that is already analysed: its record, and its figures and tables, are noted for the manifest of this run,
+    for the case that no manifest lists them (improc.provenance.note_kept). there: the names in these folders, each folder
+    read once, at the end of the run (folder -> names)."""
+    from .naming import lp
+    folder = analysis_dir(row, acfg)
+
+    def files():
+        names = there[folder] if folder in there else there.setdefault(folder, os.listdir(lp(folder)))
+        return [os.path.join(folder, f) for f in products_among(names, row)]
+    _prov.note_kept(os.path.join(folder, row["out_base"] + "__analysis.json"), files)
+
+
+def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
+    """Move what an earlier run made for this series to `_superseded/` (nothing is deleted): the record
+    <base>__analysis.json; then its figures and tables (product_files), whether the record lists them or not (1.3.1 or
+    before left the figures of a channel that was gone, and no record lists them); with `combined` the combined PDF too.
+    The new run writes its own files under the same names, but a figure of a channel that the image no longer has would
+    stay beside them as a current one, and after an error the earlier "ok" would stay too (KNOWN_ISSUES 60). The record
+    goes first, and when it cannot be moved nothing is: a run that is stopped in between leaves figures without a record,
+    which the next `analyse` makes again, never an "ok" without its figures. Returns (number moved, [names that could not
+    be moved])."""
+    from .combine import ALL_SUFFIX, DEFAULT_COMBINED_DIR, combined_dir_of
+    from .convert import move_aside
+    folder, base = analysis_dir(row, acfg), row["out_base"]
+    paths = [os.path.join(folder, f) for f in product_files(row, acfg)]
+    if combined:
+        paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
+                                  base + ALL_SUFFIX))
+    record = base + "__analysis.json"
+    try:
+        n = int(move_aside(os.path.join(folder, record)) is not None)
+    except OSError:                               # on Windows, a file that another program holds open
+        return 0, [record, *([os.path.basename(p) for p in paths if os.path.exists(p)] if combined else [])]
+    held = []
+    for p in paths:
+        try:
+            n += move_aside(p) is not None
+        except OSError:
+            held.append(os.path.basename(p))
+    return n, held
+
+
+def write_failure(row: dict, acfg: dict, error: str, versions: dict) -> None:
+    """<base>__analysis.json of a series whose analysis ended with an error: status "FAILED", so that no combined PDF is
+    made of the files that were written before the error, and the next run analyses the series again. It lists the
+    figures and tables of the series that lie there now (product_files)."""
+    out_dir, base = analysis_dir(row, acfg), row["out_base"]
+    os.makedirs(out_dir, exist_ok=True)
+    there = product_files(row, acfg)
+    write_json(dict(status="FAILED", series=base, out_folder=row.get("out_folder"), errors=[error], n_outputs=len(there),
+                    outputs=[os.path.join(out_dir, f) for f in there], software=versions),
+               os.path.join(out_dir, base + "__analysis.json"))
 
 
 def load_projection(row: dict, st: OmeStack, mode: str):
     """(P [C,y,x(,s)], bin, source text). The projection lmproc render used
     (proj.npz: t0 = MIP over Z at t=0, tmax = over Z and T) so display ranges
-    are identical to the PNGs; recomputed from the OME-TIFF if absent."""
+    are identical to the PNGs; recomputed from the OME-TIFF if absent or damaged (a file whose SHA-256 convert recorded, since
+    after 1.3.1, is compared before, and refused when it was changed)."""
     p = os.path.join(meta_dir_of(row), row["out_base"] + ".proj.npz")
     if os.path.exists(p):
-        d = np.load(p)
-        key = "tmax" if (mode == "z_and_t" and "tmax" in d.files) else "t0"
-        return d[key], int(d["bin"]), f"{os.path.basename(p)}[{key}]"
+        try:
+            with np.load(p) as d:
+                key = "tmax" if (mode == "z_and_t" and "tmax" in d.files) else "t0"
+                return d[key], int(d["bin"]), f"{os.path.basename(p)}[{key}]"
+        except Exception as e:                    # damaged: whatever its reader raises
+            return None, 1, f"recomputed from OME-TIFF (proj.npz cannot be read: {type(e).__name__})"
     return None, 1, "recomputed from OME-TIFF (no proj.npz)"
 
 
 def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = None,
-                   lif_occurrence: int = 0, log=print) -> dict:
+                   lif_occurrence: int = 0, log=print, compared: bool = False) -> dict:
     """All analysis products of one converted series. Returns
     {'index': [...], 'skipped': [...], 'spectral_missing': [...], 'status': ..., 'errors': [...]}.
     status is 'ok' when every track ran, including tracks that skipped by design (no such data, not
     applicable); it is 'partial' when the spectral track raised, the LIF structure could not be read, the FLIM
     module was unavailable or a FLIM image raised. 'errors' lists those failures; they are also rows of
     'skipped'. <base>__analysis.json records the same status, so a 'partial' series is analysed again on the
-    next run (already_analysed requires 'ok')."""
+    next run (already_analysed requires 'ok'). compared: the caller found that the OME-TIFF has the size and the
+    SHA-256 of its conversion record (convert.output_changed); the record says so ("ome_tiff_compared")."""
     from . import scalebar as sbar
     from . import spectral as spx
     import pandas as pd
@@ -630,17 +1226,24 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     base = row["out_base"]
     out_dir = analysis_dir(row, acfg)
     os.makedirs(out_dir, exist_ok=True)
+    held = set_aside_products(row, acfg)[1]
+    if held:                                      # as when a file cannot be replaced: the series fails, nothing is mixed
+        raise OSError(f"files of an earlier analysis could not be moved to _superseded/ (open in another program?): "
+                      f"{', '.join(held)}"[:400])
     idx, skipped, missing = [], [], []
     errors = []                                   # track failures: the series is not 'ok' (see docstring)
     chans = _json_cell(row.get("channels"), [])
-    try:                                          # channels as written at conversion (e.g. CSMIP
-        with open(os.path.join(meta_dir_of(row), base + ".conversion.json"), encoding="utf8") as fh:
-            _cc = json.load(fh).get("channels")    # names inherited by lmproc/csmip.py)
-        if isinstance(_cc, list) and len(_cc) == len(chans):
-            chans = _cc
-    except (OSError, ValueError):
-        pass
-    ident = input_identity(row)
+    from .convert import recorded_conversion
+    _cc = recorded_conversion(row)[1].get("channels")      # channels as written at conversion (e.g. CSMIP names
+    if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
+        chans = _cc
+    ident = dict(input_identity(row), ome_tiff_compared=compared)
+    unread = ""
+    if file_type(row) in STATES_BITS:             # since after 1.3.1 (of_an_earlier_reading)
+        try:
+            ident[STATED_BITS] = bits_of_the_file(row, len(chans))
+        except (OSError, ValueError) as e:
+            ident[STATED_BITS], unread = BITS_NOT_KNOWN, f"{base}.original_metadata.json: {type(e).__name__}"
     # no creation time in the side files (since 1.2.0): they are data outputs, identical between runs; the time of
     # the run is in the run manifest (improc_manifest.json, "run")
     common_side = {"author": AUTHOR, "orcid": ORCID_URL, "inputs": ident,
@@ -656,7 +1259,6 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             chans = chans + [{"index": c, "name": (st.channels[c]["name"] if c < len(st.channels) else None),
                               "role": "UNKNOWN", "colour": None} for c in range(len(chans), nC)]
         px, py, pz = st.px_x, st.px_y, st.px_z
-        sat, sat_rule = saturation_value(st.dtype, st.sig_bits)
         P, pbin, psrc = load_projection(row, st, icfg["projection"])
         timeseries, zstack = st.st > 1, st.sz > 1
         stats_rows = []
@@ -696,6 +1298,14 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                                   time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None)))
             mip = mipall if (icfg["projection"] == "z_and_t" and timeseries) else mip0
             per_ch[c] = dict(hist=h, mip=mip, zprof=zprof, tprof=tprof)
+
+        highest = [h.highest() for d in per_ch.values() for h in d.get("rgb_hists") or [d["hist"]] if h.n]
+        sat, sat_rule = saturation_value(st.dtype, st.sig_bits, ident.get(STATED_BITS), max(highest, default=None),
+                                         STATES_BITS.get(file_type(row)))
+        if unread and sat in STORAGE_LIMITS:
+            log(f"WARNING analyse {row['out_folder']}/{base}: {BITS_NOT_KNOWN} ({unread}). An image of 12 or 14 bits can show too "
+                f"few saturated voxels. With the source file in its place, run --steps catalog,convert --match "
+                f"\"[.]{file_type(row)[1:]}$\" --force, then the other steps")
 
         # ---------------- RGB images: histograms only -------------------------
         if st.is_rgb or (chans and chans[0].get("role") == "RGB"):
@@ -789,10 +1399,13 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     finally:
         st.close()
 
+    note_absent_products(row, acfg, made=[r["file"] for r in idx])
     status = "partial" if errors else "ok"
     summ = dict(common_side, status=status, series=base, out_folder=row.get("out_folder"),
-                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors)
-    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"))
+                n_outputs=len(idx), outputs=[r["file"] for r in idx], skipped=skipped, errors=errors,
+                index=idx, spectral_missing=missing)       # the rows of the tables in reports/ (recorded_rows)
+    write_json(summ, os.path.join(out_dir, f"{base}__analysis.json"),      # the next run takes the series as done from here on
+               finished=[os.path.join(out_dir, f) for f in product_files(row, acfg)])
     return {"index": idx, "skipped": skipped, "spectral_missing": missing, "status": status, "errors": errors}
 
 

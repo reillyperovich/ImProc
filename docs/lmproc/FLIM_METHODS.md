@@ -37,7 +37,9 @@ analysis results of LAS X are child images of that element.
   * per channel, the whole-image TCSPC decay histogram (`FlimData/LifetimeDecays/RawDataFrequency`, integer photons
     per bin; bin centres `RawDataStartTime + k·RawDataTimeStep`; `Period`), the LAS X fit model and its parameters with
     SD (`FitFlim/FitModel`), the fitted curve and residuals, and the IRF calculated by LAS X
-    (`CalculatedInstrumentResponseFunctions`);
+    (`CalculatedInstrumentResponseFunctions`). LAS X stores further decays of the same channel, of single planes and of the
+    regions drawn in LAS X (`StackPlaneIndex`, `RegionIndex` 0, 1, …); lmproc fits the one of the whole image (−1 in every such
+    index), and `decay_source` says how many regions are not fitted. Up to 1.3.1 the last region was fitted in its place;
   * per-pixel child maps: `FlimDecayTime`, `FlimAmplitude` and `FlimIntensity` per component, `FlimMeanDecayTime`,
     `ChiSquare`, IRF shift and background, tail offset, `Fast Flim`, `Phasor Real/Imaginary/Intensity/Mask`, and the
     `Phasor Plot` image.
@@ -75,7 +77,9 @@ are not masked.
 ## 3. Decay-curve fits (section B)
 
 **Histogram.** Source (`fit.source`): `auto` = a PTU export if one is found, else the whole-image decay stored by LAS
-X; `ptu` = require a PTU export; `lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
+X; `ptu` = require a PTU export: without a usable one no decay fit and no phasor is made of the summed decay, and each
+channel is listed in `analysis_skipped.csv` with the reason (up to 1.3.1 the stored decay was fitted in its place);
+`lasx_stored_decay` = always the stored decay. Raw per-pixel source: the sum over the
 pixels (per z-plane) with at least `fit.mask_min_photons_per_pixel` photons (the unmasked total is also reported),
 streamed in row bands within `max_ram_gb`; `fit.z_mode` = `sum_all_z` sums the planes, `per_z` keeps one decay per
 plane. Stored-decay source: the whole-image decay per channel, which includes every pixel within the LAS X intensity
@@ -102,6 +106,16 @@ fitted (`fit.irf_models`):
   P_E(t; τ) = τ/(τ − τ_IRF)·[P_G(t; τ) − P_G(t; τ_IRF)], exact, with the same periodic wrap. τ = τ_IRF is handled by
   a relative offset of 1e-4 of τ_IRF. Unit test: agreement with a numerical convolution within a relative tolerance of
   1e-4.
+
+  **Two solutions with one curve.** With cᵢ = aᵢτᵢ/(τᵢ − τ_IRF) this model is Σᵢ cᵢ·[P_G(t; τᵢ) − P_G(t; τ_IRF)], a sum of
+  n + 1 exponentials whose coefficients add up to zero; which of them is the tail of the IRF is a name only. Amplitudes above
+  zero are possible for two names, neighbours in time: as a rule τ_IRF is the shortest or the second shortest. Both have the same curve,
+  NLL, AIC and BIC, so no decay can tell them apart; Σaᵢτᵢ and τ_int + τ_IRF are the same too, but the aᵢ, τ_amp, τ_int, the FWHM
+  of the IRF, the window of the tail fit and the calibrated phasor are not. lmproc takes the one with the
+  shorter IRF tail, and names the other in the column `other_solution` of `<base>__flim_fits.csv` (empty when the
+  bounds of the fit allow only one, as when the lifetime to exchange is above the upper bound of τ_IRF). Up to 1.3.1 it was the one in
+  which the search ended, which rounding can decide, so two installations could report different lifetimes. Only a measured IRF can
+  settle it.
 
 Bin integrals use `fit.bin_nodes`-point Gauss–Legendre quadrature, so the model is compared with counts per bin, not
 point samples. Bins that LAS X did not record at the end of the period are absent from the likelihood. b is a constant
@@ -138,8 +152,8 @@ n grid values is a start, evenly thinned (deterministically) to at most `fit.max
 centroid and s.d. of the IRF calculated by LAS X when it is stored (`fit.t0_seed`), else from the steepest rise of the
 decay and `fit.sigma_seed_ns`; τ_IRF from `fit.tau_irf_seed_ns`. The background seed is the median of the bins more
 than 5 × max(σ, bin width) before the t₀ seed (the 2nd percentile of all bins when fewer than three such bins
-exist), at least 0.5 photons per bin. Candidates run in parallel processes (`fit.n_workers`; results are identical to a
-serial run).
+exist), at least 0.5 photons per bin. Candidates run in parallel processes, new interpreters on every platform
+(`fit.n_workers`; results are identical to a serial run).
 
 **Tail fit (no reconvolution).** For comparison, 1 to 3 exponentials and a background (`fit.tail_models`) are fitted by
 the same Poisson maximum-likelihood procedure to the bins from the data peak + `fit.tail_start_fwhm` × the FWHM of the
@@ -237,7 +251,8 @@ modification time), the parameters, the software versions and the git tree id of
 ## 7. Outputs
 
 Per FLIM acquisition and channel, in `<session folder>/analysis/` (prefix `<base>__`): the LAS X figures of section 2,
-`flim_fit_ch<k>` (selected reconvolution fit, selected tail fit, residuals), `flim_fits.csv` (every candidate),
+`flim_fit_ch<k>` (selected reconvolution fit, selected tail fit, residuals), `flim_fits.csv` (every candidate; column
+`other_solution`: section 3, "Two solutions with one curve"),
 `flim_phasor*` figures and `flim_phasor.csv`, `flim_lasx_fitparams.csv`, `flim_lasx_mapstats.csv`, and
 `flim_summary.json` (parameters, selections, sources). A channel without a stored decay gets a row with the reason in
 `<work_dir>/reports/analysis_skipped.csv`. After a run, `python -m lmproc.tools.qa_full_run --config <pipeline.yaml>`
@@ -310,7 +325,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `phasor.calibration` | `fitted_gaussian_irf` | calibration by the phasor of the fitted IRF of the selected fit (no reference dye) |
 | `phasor.frame_check_tol` | `0.01` | tolerance of the LAS X phasor frame check (phasor distance) |
 | `phasor.hist_bins` | `256` | bins per axis of the 2-D phasor histogram |
-| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports |
+| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports. Set `fit.source` too: a `flim` block with none of `fit`, `phasor` and `lasx` is not read |
 | `ptu.name_pattern` | `{image_path_safe}.ptu` | PTU file name pattern ({image_path_safe}, {lif_stem}) |
 
 ## References

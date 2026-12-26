@@ -27,6 +27,7 @@ How to run (repository root)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -305,6 +306,188 @@ class TestB14Cache(Base):
         self.assertNotEqual(new, old)
         self.assertEqual(os.stat(cache_other).st_mtime_ns, t_other)     # unchanged items still come from the cache
 
+    def cached(self):
+        """{item: time of its cache}, after a run"""
+        rc, out = run("intensity-metrics", "--qc", self.qc, "--workers", "2")
+        self.assertEqual(rc, 0, out)
+        folder = os.path.join(self.qc, "intensity", "_cache")
+        return {f[:-5]: os.stat(os.path.join(folder, f)).st_mtime_ns for f in os.listdir(folder) if f.endswith(".json")}
+
+    def edit_03(self, item, channel, **values):
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(f)
+        for k, v in values.items():
+            t[k] = t[k].astype(object)
+            t.loc[(t.item_id == item) & (t.channel == channel), k] = v
+        t.to_csv(f, index=False)
+
+    def of_131(self):
+        """The cache as 1.3.1 or earlier wrote it: without what it took from table 03."""
+        folder = os.path.join(self.qc, "intensity", "_cache")
+        for f in (f for f in os.listdir(folder) if f.endswith(".json")):
+            with open(os.path.join(folder, f), encoding="utf-8") as fh:
+                d = json.load(fh)
+            d.pop("table_03", None)
+            with open(os.path.join(folder, f), "w", encoding="utf-8") as fh:
+                json.dump(d, fh)
+        for f in Path(self.qc).rglob("*improc_manifest.json"):          # else each is a changed cache
+            f.unlink()
+
+    def test_a_corrected_table_03_is_not_answered_from_the_cache(self):
+        """KNOWN_ISSUES 117: the results held the earlier exposure time and emission class, with exit code 0."""
+        met = os.path.join(self.qc, "intensity", "per_image_channel_metrics.csv")
+        for old_cache in (False, True):
+            first = self.cached()
+            if old_cache:
+                self.of_131()
+                first = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            self.assertEqual(self.cached(), first, old_cache)           # nothing was changed: nothing is computed again
+            self.edit_03("IT-04", 0, exposure_s=0.25 if old_cache else 0.2)
+            self.edit_03("IT-05", 1, em_class="farred" if old_cache else "blue")
+            again = self.cached()
+            self.assertEqual({i for i in first if again[i] != first[i]}, {"IT-04", "IT-05"}, old_cache)
+            t = pd.read_csv(met).query("population == 'mip'").set_index(["item_id", "channel"])
+            r = t.loc[("IT-04", 0)]
+            self.assertEqual(r.exposure_s, 0.25 if old_cache else 0.2)
+            self.assertAlmostEqual(r.mask_bgsub_mean_cps, r.mask_bgsub_mean / r.exposure_s)
+            self.assertEqual(t.loc[("IT-05", 1)].em_class, "farred" if old_cache else "blue")
+            self.edit_03("IT-06", 1, em_class="transmitted" if old_cache else "none")      # no fluorescence channel any more
+            again, before = self.cached(), again
+            self.assertEqual({i for i in first if again[i] != before[i]}, {"IT-06"}, old_cache)
+            self.assertNotIn(("IT-06", 1), pd.read_csv(met).set_index(["item_id", "channel"]).index)
+            if old_cache:
+                self.of_131()
+            before = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            self.edit_03("IT-06", 1, em_class="red")                                       # and one again
+            again = self.cached()
+            self.assertEqual({i for i in first if again[i] != before[i]}, {"IT-06"}, old_cache)
+
+    def test_an_exposure_of_0_or_a_text_in_its_column_is_no_correction(self):
+        """The results have no exposure time for 0; one text in the column gives pandas the others as text too."""
+        self.edit_03("IT-04", 0, exposure_s=0)
+        self.edit_03("IT-05", 0, exposure_s=0.12345678901234567)
+        for old_cache in (False, True):
+            first = self.cached()
+            if old_cache:
+                self.of_131()
+                first = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+            t = pd.read_csv(f)
+            pd.concat([t, t.iloc[:1].assign(channel=7, em_class="none", exposure_s="auto")]).to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+            t.to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+
+
+class TestThumbnailsOfAnotherImage(Base):
+    """An existing thumbnail was kept whatever happened to its image: an average showed the picture or the scale bar of the
+    earlier one beside the new numbers (KNOWN_ISSUES 88)."""
+
+    def thumbnails(self):
+        """(exit code, text, {item: status in _log.csv})"""
+        rc, out = run("avg-thumbnails", "--qc", self.qc)
+        log = pd.read_csv(os.path.join(self.qc, "averages", "_thumbs", "_log.csv")).set_index("item_id").status
+        return rc, out, log.to_dict()
+
+    def thumb(self, item):
+        with np.load(os.path.join(self.qc, "averages", "_thumbs", item + ".npz")) as z:
+            return {k: z[k] for k in z.files}
+
+    def test_it_is_made_again_when_the_image_the_pixel_size_or_a_class_is_another(self):
+        import tifffile
+        for step in (("intensity-metrics", "--qc", self.qc, "--workers", "2"), ("intensity-flags", "--qc", self.qc, "--config", self.cfg),
+                     ("intensity-report", "--qc", self.qc, "--config", self.cfg), ("consolidate", "--qc", self.qc)):
+            self.assertEqual(run(*step)[0], 0)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, set(log.values())), (0, {"ok"}), out)
+        self.assertIn(f"{len(log)} OME-TIFF(s) could not be compared with what convert verified: they have no conversion record", out)
+        kept = dict.fromkeys(log, "cached")
+        self.assertEqual(self.thumbnails()[2], kept)
+
+        tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")      # the image: other pixels, the same size and time
+        img, st, before = qc_synth._image(1000, np.random.default_rng(99)), os.stat(tif), self.thumb("IT-04")
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-04": "ok"}))
+        self.assertFalse(np.array_equal(self.thumb("IT-04")["chs"], before["chs"]))
+        self.assertEqual(self.thumbnails()[2], kept)
+
+        t01 = os.path.join(self.qc, "01_sheet_catalogue_reconciliation.csv")
+        t = pd.read_csv(t01, dtype=str, keep_default_na=False)
+        at = t.item_id == "IT-02"
+        x, _, rest = t.loc[at, "pixel_size_um_xyz"].iloc[0].partition(";")
+        t.loc[at, "pixel_size_um_xyz"] = f"{float(x) * 2:g};{rest}"
+        t.to_csv(t01, index=False)
+        um = float(self.thumb("IT-02")["um_per_px"])
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-02": "ok"}))
+        self.assertAlmostEqual(float(self.thumb("IT-02")["um_per_px"]), 2 * um)
+
+        path = os.path.join(self.qc, "averages", "_thumbs", "IT-01.npz")     # as 1.3.1 wrote it
+        old = {k: v for k, v in self.thumb("IT-01").items() if k != "made_from"}
+        np.savez_compressed(path, **old)
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-01": "ok"}))
+        self.assertEqual(self.thumbnails()[2], kept)
+        os.rename(tif, tif + ".away")                                        # the image is not there: nothing says it is another
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log), (0, kept), out)
+        self.assertIn("1 thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there", out)
+
+    def test_an_image_that_is_not_the_verified_one_is_an_error(self):
+        for step in (("intensity-metrics", "--qc", self.qc, "--workers", "2"), ("intensity-flags", "--qc", self.qc, "--config", self.cfg),
+                     ("intensity-report", "--qc", self.qc, "--config", self.cfg), ("consolidate", "--qc", self.qc)):
+            self.assertEqual(run(*step)[0], 0)
+        meta = os.path.join(self.root, "S1", "meta")
+        os.makedirs(meta, exist_ok=True)
+        tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")
+        rec = dict(status="ok", output_bytes=os.path.getsize(tif), output_sha256="0" * 64, plane_sha256=["1" * 64])
+        path = os.path.join(meta, "img_IT-04.conversion.json")
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, [i for i, s in log.items() if s != "ok"]), (1, ["IT-04"]), out)
+        self.assertIn("the OME-TIFF is not the file that convert verified (SHA-256 ", log["IT-04"])
+        self.assertFalse(os.path.exists(os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz")))
+        with open(tif, "rb") as fh:
+            rec["output_sha256"] = hashlib.sha256(fh.read()).hexdigest()
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log["IT-04"], log["IT-01"]), (0, "ok", "cached"), out)
+        self.assertNotIn("could not be compared", out)
+
+        thumb, right = os.path.join(self.qc, "averages", "_thumbs", "IT-04.npz"), rec["output_sha256"]
+        # the thumbnail is made of the OME-TIFF alone: a projection that was changed is no reason to refuse it
+        with open(os.path.join(meta, "img_IT-04.proj.npz"), "wb") as fh:
+            fh.write(b"another file")
+        os.unlink(thumb)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, projection=dict(sha256="0" * 64)), fh)
+        self.assertEqual(self.thumbnails()[2]["IT-04"], "ok")
+        # an earlier thumbnail that cannot be made again stays, and the message says so
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256="0" * 64, plane_sha256=["2" * 64]), fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, os.path.exists(thumb)), (1, True), out)
+        self.assertIn("An earlier thumbnail stays, and avg-build and avg-summary use it", log["IT-04"])
+        # a record without a SHA-256 shows nothing: said, and the thumbnail is made again once there is one
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump({k: v for k, v in rec.items() if k != "output_sha256"}, fh)
+        rc, out, log = self.thumbnails()
+        self.assertEqual((rc, log["IT-04"]), (0, "ok"), out)
+        self.assertIn("1 OME-TIFF(s) could not be compared with what convert verified", out)
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(dict(rec, output_sha256=right), fh)
+        self.assertEqual([self.thumbnails()[2]["IT-04"] for _ in range(2)], ["ok", "cached"])
+        # no record that says "ok": the image is not taken, and the thumbnail that is there stays
+        for text in ("{", json.dumps(dict(rec, status="FAILED_NOT_CONVERTED"))):
+            with open(path, "w", encoding="utf8") as fh:
+                fh.write(text)
+            before = self.thumb("IT-04")["chs"]
+            rc, out, log = self.thumbnails()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("the conversion record of the OME-TIFF has the status ", log["IT-04"])
+            self.assertTrue(np.array_equal(self.thumb("IT-04")["chs"], before))
+
 
 # ------------------------------------------------------------------------------------------------------------------
 class TestB15UpstreamChecks(Base):
@@ -334,6 +517,7 @@ class TestB15UpstreamChecks(Base):
 def flim_archive(base, excitation, px_cache=None, lif_summary=True):
     """One FLIM acquisition (item F-01, detector HyD NDD 1 = intensity channel 0) with the lmproc FLIM tables the
     evidence step reads, and a cached pulse-resolved fit (one pulse, 1e5 photons) so that no decay is fitted."""
+    from lmproc.qc import config, lifetime
     qc = os.path.join(base, "qc"); adir = os.path.join(base, "analysis"); out = os.path.join(base, "flim")
     for d in (qc, adir, out):
         os.makedirs(d, exist_ok=True)
@@ -351,10 +535,14 @@ def flim_archive(base, excitation, px_cache=None, lif_summary=True):
     if lif_summary:
         with open(b + "__flim_summary.json", "w", encoding="utf-8") as fh:
             json.dump({"lif_path": os.path.join(base, "does_not_exist.lif"), "image_path": "img", "channels": {}}, fh)
-    pd.DataFrame({"t_ns": np.arange(128) * 0.097, "counts": np.full(128, 10.0)}).to_csv(b + "__flim_fit_ch1.csv", index=False)
+    t, counts = np.arange(128) * 0.097, np.full(128, 1e5 / 128)
+    pd.DataFrame({"t_ns": t, "counts": counts}).to_csv(b + "__flim_fit_ch1.csv", index=False)
+    lifetime.configure(config.load_config(None))
+    made_from = lifetime.fit_inputs(t, counts, lifetime.fit_lines(lifetime.parse_excitation(excitation)))
     pd.DataFrame([dict(item_id="F-01", flim_channel=1, p2_status="fitted", p2_model="single-pulse Gaussian-IRF reconvolution, 1-exp",
                        p2_chi2_red=1.0, p2_photons_hist=1e5, pA_photons=1e5, pA_frac=1.0, pA_at_bound=False, pA_f_subbin=0.0,
-                       pA_n_exp=1, pA_taus="1.0000", pA_fractions="1.0000", pA_tau_int=1.0, pA_tau_amp=1.0, pA_g=0.5, pA_s=0.4)]
+                       pA_n_exp=1, pA_taus="1.0000", pA_fractions="1.0000", pA_tau_int=1.0, pA_tau_amp=1.0, pA_g=0.5, pA_s=0.4,
+                       p2_inputs_sha256=made_from)]
                  ).to_csv(os.path.join(out, "_cache_two_pulse_fits.csv"), index=False)
     if px_cache is not None:
         px_cache.to_csv(os.path.join(out, "_cache_perpixel_phasor_spread.csv"), index=False)

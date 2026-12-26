@@ -173,7 +173,8 @@ def exp_signal(item, units_cps, em_class=None, name=None, pop=None):
 def ccdf(item, ch, pop, grid):
     p = os.path.join(QC, "intensity", "_cache", item + ".npz")
     if not os.path.exists(p): return None
-    z = np.load(p, allow_pickle=True); kv, kn = f"c{ch}_{pop}_v", f"c{ch}_{pop}_n"
+    kv, kn = f"c{ch}_{pop}_v", f"c{ch}_{pop}_n"
+    with np.load(p, allow_pickle=True) as npz: z = {k: npz[k] for k in (kv, kn) if k in npz}
     if kv not in z: return None
     m = D.met[(D.met.item_id == item) & (D.met.channel == str(ch)) & (D.met.population == pop)]
     if m.empty: return None
@@ -194,7 +195,8 @@ def boot_ratio(a, r):
 
 def thumb(item):
     p = os.path.join(QC, "averages", "_thumbs", item + ".npz")
-    return np.load(p, allow_pickle=True) if os.path.exists(p) else None
+    if not os.path.exists(p): return None
+    with np.load(p, allow_pickle=True) as z: return dict(z)        # closed here: an open one keeps Windows from moving the folder
 
 def scale_bar(ax, um_per_px, w, h=None):
     """Calibrated scale bar, bottom right.  um_per_px is the pixel size of the DISPLAYED array (after down-sampling);
@@ -634,7 +636,7 @@ def set_paths(qc: str, root: str) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-build", description="Averaged analysis per sampling date x instrument family x treatment.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-build", allow_abbrev=False, description="Averaged analysis per sampling date x instrument family x treatment.")
     ap.add_argument("--qc", required=True, help="QC folder")
     ap.add_argument("--root", required=True, help="folder that holds the session folders (lmproc analysis/ tables; analysis_AVG/ is written there)")
     ap.add_argument("--config", default=None, help="YAML configuration (averages.seed is required)")

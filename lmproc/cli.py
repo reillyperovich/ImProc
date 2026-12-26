@@ -54,18 +54,24 @@ Exit code: 0 = every requested step ran and no item failed; 1 = at least one ite
 render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
 1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
 report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
-at all, since 1.3.1 with a message and no traceback), the run stopped with an exception (counts per
+at all, since 1.3.1 with a message and no traceback), convert, render or analyse was asked for without catalog and the
+catalogue is that of another place (a copied or moved archive; since 1.4.0: nothing is done), the run stopped with an exception (counts per
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
-the catalogue would give a series an output path longer than 250 characters (since 1.2.0 with a message that says
-by how many characters to shorten output_root, and no traceback);
+an output path would be longer than 250 characters: the series concerned are held, listed in path_too_long.csv and not
+converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
+that says by how many characters to shorten output_root or analysis.output_root;
 2 = wrong command line (including an invalid --match / --match-base regular
 expression, a negative --limit or a value of IMPROC_IDENTICAL_BYTES other than 0 or 1) or configuration, or the run could not start (work_dir not writable, JVM not
 started); nothing was run. --limit 0, like no --limit, means no limit.
+130 = stopped with Ctrl+C, 5 seconds after it at the latest: what was not finished is not recorded as failed. The last line
+of run.log begins with "run stopped (Ctrl+C"; it is missing when Java was busy for longer than these 5 seconds. After a stop
+while the run manifests were written, that line stands behind "run ended: every requested step ran" or "exit code 1: ...".
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -79,7 +85,10 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .naming import OutputPathTooLong
+from .bf import ends_after_ctrl_c
+from .combine import ALL_SUFFIX
+from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
+from .tables import earlier_table, read_sessions, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -158,7 +167,7 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
     from .bf import bf_version
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
-                      ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("jpype", "jpype"),
+                      ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("h5py", "h5py"), ("jpype", "jpype"),
                       ("pandas", "pandas"), ("zarr", "zarr")):
         try:
             m = __import__(mod)
@@ -214,10 +223,35 @@ def archive_previous_tables(wd: str) -> None:
         for name in os.listdir(d):
             p = os.path.join(d, name)
             if os.path.isfile(p) and name not in keep and name.endswith((".csv", ".json", ".yaml", ".md")):
-                os.makedirs(os.path.join(dst, sub), exist_ok=True)
-                shutil.copy2(p, os.path.join(dst, sub, name))   # copy: later steps still read it
+                os.makedirs(lp(os.path.join(dst, sub)), exist_ok=True)       # up to 75 characters longer than work_dir
+                shutil.copy2(lp(p), lp(os.path.join(dst, sub, name)))        # copy: later steps still read it
 
 
+# the tables in <work_dir>/ that are noted whenever a run writes them (lmproc.tables.save_table, dedupe.add_hash_row)
+NOTED_TABLES = frozenset((
+    "access_denied.csv", "excluded_paths.csv", "catalog_files.csv", "catalog_series.csv", "derived_not_reprocessed.csv",
+    "missing_pixel_data.csv", "duplicates.csv", "folder_date_issues.csv", "path_too_long.csv", "source_checks.csv",
+    "display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv", "content_hashes.csv"))
+# those in <work_dir>/reports/; qa_*.csv, qa_summary.json and flim_fit_summary.csv there are those of lmproc.tools.qa_full_run
+NOTED_REPORTS = frozenset(("analysis_index.csv", "analysis_skipped.csv", "spectral_missing.csv", "qa_combined_pdfs.csv"))
+
+
+def is_noted_or_not_ours(rel: str, steps, made_by=()) -> bool:
+    """For improc.provenance.write_run_manifests: whether the file `rel` of an output folder is one that a run with these
+    steps does not write, or that it notes (note_finished) or moves aside whenever it does. When such a file has other
+    bytes than a manifest lists, and the run did neither, something else changed it. made_by: the steps of the manifests that
+    list it. False for a file that LmProc does not know."""
+    *folders, name = rel.split("/")
+    folder = folders[-1] if folders else ""
+    if made_by and all(str(step).startswith("qc.") for step in made_by):          # a step of lmproc.qc made it
+        return True
+    if folders == ["reports"]:                    # in work_dir; `report` writes the others without a note
+        return "report" not in steps or name in NOTED_REPORTS or name.startswith("qa_") or name == "flim_fit_summary.csv"
+    return (folder in ("tif", "_failed", "meta", "png", "analysis", "reports")    # these reports: of an earlier work_dir
+            or name.endswith(ALL_SUFFIX) or name in NOTED_TABLES)
+
+
+@ends_after_ctrl_c()
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] == "verify":              # the step `verify` takes files, not a run configuration
@@ -246,6 +280,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    _prov.show_every_name()
     try:                                          # --identical-bytes / IMPROC_IDENTICAL_BYTES (exit code 2 if unknown)
         same_bytes = _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:
@@ -262,7 +297,7 @@ def main(argv=None):
     # provenance: one improc_manifest.json per output root, listing the files this run created or changed
     prov_roots = [wd, cfg.get("output_root"), (cfg.get("analysis") or {}).get("output_root")]
     _prov.start_run(a.config)
-    prov_before = _prov.snapshot_roots(prov_roots)
+    prov_before = _prov.snapshot_roots(prov_roots, "lmproc", ",".join(steps))
     try:                                          # both folders exist before any step starts: `catalog` writes
         os.makedirs(wd, exist_ok=True)            # sessions.csv into config_dir only after all files are probed
         os.makedirs(cfg["config_dir"], exist_ok=True)
@@ -277,13 +312,27 @@ def main(argv=None):
 
     def log(*x, at=None):                         # at: the time of a line made earlier in a worker process
         msg = f"[{at or dt.datetime.now():%Y-%m-%d %H:%M:%S}] " + " ".join(str(i) for i in x)
-        print(msg, flush=True)
-        logf.write(msg + "\n")
+        logf.write(msg + "\n")                    # first: the console can be gone (a program behind `|` that has ended)
         logf.flush()
+        print(msg, flush=True)
 
+    def write_manifests():
+        return _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps),
+                                         lambda rel, made_by: is_noted_or_not_ours(rel, steps, made_by))
+
+    def stopped() -> int:
+        nonlocal logf
+        with contextlib.suppress(OSError):        # Ctrl+C ends the program behind `|` too
+            if logf.closed:                       # stopped while the manifests were written
+                logf = open(os.path.join(wd, "run.log"), "a", encoding="utf8")
+            log("run stopped (Ctrl+C or a signal to end): what was not finished is not recorded as failed")
+        logf.close()
+        return 130
+
+    jvm_gone = None
     try:                                          # could not start (nothing was run): exit code 2, one line
         archive_previous_tables(wd)
-        from .bf import start_jvm
+        from .bf import jvm_gone, start_jvm, stop_if_jvm_gone
         start_jvm(cfg.get("jvm_heap", "1g"))
         git_state = {}
         versions = collect_versions(repo, git_state)
@@ -291,7 +340,9 @@ def main(argv=None):
             yaml.safe_dump({"config": cfg, "versions": versions, "argv": sys.argv,
                             "git_check": git_state.get("git_check", "not checked: no outcome was reported")},
                            fh, sort_keys=False)
-    except Exception as e:
+    except (Exception, KeyboardInterrupt) as e:
+        if isinstance(e, KeyboardInterrupt) or (jvm_gone and jvm_gone()):
+            return stopped()
         msg = f"lmproc: could not start, nothing was run: {type(e).__name__}: {e}".replace("\n", " ")[:500]
         print(msg, file=sys.stderr)
         logf.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}\n")
@@ -304,33 +355,45 @@ def main(argv=None):
                                "holds no run id or time"
                                if same_bytes else "off: the record embedded in outputs carries the run id and time"))
     try:
-        failed = run_steps(a, cfg, wd, steps, versions, log) or {}
-    except OutputPathTooLong as e:                # a planned stop of the catalogue: the message says what to do
-        log(f"catalog stopped: {e}")
-        log("exit code 1: catalog_files.csv and catalog_series.csv were not written and no later step ran; "
-            "see the line above")
-        logf.close()
-        _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
-        return 1
-    except Exception:
-        import traceback
-        log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc())
-        logf.close()
-        _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
-        raise
-    n_failed = sum(failed.values())
-    if n_failed:
-        log(f"exit code 1: failed or not verified: {', '.join(f'{k} {v}' for k, v in failed.items() if v)}; "
-            "see run.log and the step tables in <work_dir>/reports")
-    logf.close()
-    manifests = _prov.write_run_manifests(prov_roots, prov_before, "lmproc", ",".join(steps))
-    for m in manifests:
-        print(f"provenance manifest: {m}", flush=True)
-    if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
-        print(f"lmproc: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",
-              file=sys.stderr, flush=True)
-        return 1
-    return 1 if n_failed else 0
+        try:
+            try:
+                failed = run_steps(a, cfg, wd, steps, versions, log) or {}
+            finally:
+                stop_if_jvm_gone()                    # an error for this reason is no error of the run
+        except OutputPathTooLong as e:                # a planned stop of the catalogue: the message says what to do
+            log(f"catalog stopped: {e}")
+            log("exit code 1: catalog_files.csv and catalog_series.csv were not written and no later step ran; "
+                "see the line above")
+            logf.close()
+            write_manifests()
+            return 1
+        except Exception:
+            import traceback
+            log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc().rstrip())
+            log("exit code 1: the run was stopped by an exception (traceback above)")
+            logf.close()
+            write_manifests()
+            raise
+        n_failed = sum(failed.values())
+        if n_failed:
+            log(f"exit code 1: failed or not verified: {', '.join(f'{k} {v}' for k, v in failed.items() if v)}; "
+                "see run.log and the step tables in <work_dir>/reports")
+        else:                                         # so that a run that was stopped is seen: it has no last line of these
+            log("run ended: every requested step ran")
+        logf.close()                                  # before the manifest, which holds the SHA-256 of run.log
+        manifests = write_manifests()
+        for line in manifests.lines():
+            print(line, flush=True)
+        if manifests.failed:                          # since 1.2.0: a run without its manifest is not a complete run
+            line = (f"exit code 1: {len(manifests.failed)} run manifest(s) not written: "
+                    + "; ".join(f"{root}: {why}" for root, why in manifests.failed))
+            print(f"lmproc: {line}", file=sys.stderr, flush=True)
+            with contextlib.suppress(OSError), open(os.path.join(wd, "run.log"), "a", encoding="utf8") as fh:
+                fh.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] {line}\n")
+            return 1
+        return 1 if n_failed else 0
+    except KeyboardInterrupt:                     # not reached when Java is busy for longer (ends_after_ctrl_c)
+        return stopped()
 
 
 class ConfigError(ValueError):
@@ -340,7 +403,8 @@ class ConfigError(ValueError):
 # values of convert.on_pixel_size_mismatch (lmproc.verify.PIXEL_SIZE_POLICIES; repeated here so that the check of
 # a configuration needs no Java and no import of the conversion code; a test keeps the two equal)
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")
-INCOMPLETE_SOURCE_POLICIES = ("refuse", "convert")                # values of convert.on_incomplete_source (lmproc/jobs.py)
+SOURCE_POLICIES = {"on_incomplete_source": "refuse",       # convert.<key>: default; both take the same two values
+                   "on_suspect_source": "convert"}         # (lmproc/jobs.py)
 STEPS = ("catalog", "convert", "render", "analyse", "report")     # 'analyze' is accepted as 'analyse'
 
 
@@ -429,11 +493,10 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     if policy not in PIXEL_SIZE_POLICIES:
         problems.append(f"'convert.on_pixel_size_mismatch' is {policy!r}; valid values: "
                         + ", ".join(PIXEL_SIZE_POLICIES))
-    policy = (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") \
-        if isinstance(cfg.get("convert") or {}, dict) else None
-    if policy not in INCOMPLETE_SOURCE_POLICIES:
-        problems.append(f"'convert.on_incomplete_source' is {policy!r}; valid values: "
-                        + ", ".join(INCOMPLETE_SOURCE_POLICIES))
+    for key, default in SOURCE_POLICIES.items():
+        policy = (cfg.get("convert") or {}).get(key, default) if isinstance(cfg.get("convert") or {}, dict) else None
+        if policy not in ("refuse", "convert"):
+            problems.append(f"'convert.{key}' is {policy!r}; valid values: refuse, convert")
     outs = [("work_dir", cfg.get("work_dir")), ("output_root", cfg.get("output_root")),
             ("config_dir", cfg.get("config_dir")),
             ("analysis.output_root", (cfg.get("analysis") or {}).get("output_root"))]
@@ -568,9 +631,11 @@ def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -
 def run_steps(a, cfg, wd, steps, versions, log):
     """The steps (split out of main() so a crash is logged to run.log).
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
-    folders), catalog_no_series = 1 when the catalogue holds no image series at all, convert, render, analyse,
-    combine (series), report (failed series in the report's summary), and
-    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert."""
+    folders), catalog_no_series = 1 when the catalogue holds no image series at all, path_too_long (series held for
+    the length of their output paths), convert, render, analyse,
+    combine (series), report (failed series in the report's summary),
+    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert, and
+    catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive."""
     failed = {}
 
     if "catalog" in steps:
@@ -597,7 +662,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
         n_unc = 0                                 # a catalogue without series may not have written the table
         if n_series or os.path.isfile(sessions_csv):
-            unconfirmed = pd.read_csv(sessions_csv, dtype=str).fillna("")
+            unconfirmed = read_sessions(sessions_csv)
             n_unc = int((unconfirmed.organism_confirmed == "").sum())
         if n_unc:
             log(f"TODO: {n_unc} session rows lack organism_confirmed in {cfg['config_dir']}/sessions.csv "
@@ -613,8 +678,31 @@ def run_steps(a, cfg, wd, steps, versions, log):
     todo = series[series.action == "convert"]
     n_convertible = len(todo)
     todo = select_todo(todo, a.match, getattr(a, "match_base", None))
+    from .catalog import PATH_TOO_LONG, how_to_shorten, output_places
+    held = series[series.action == PATH_TOO_LONG]
+    held = select_todo(held, a.match, getattr(a, "match_base", None)) if len(held) else held
+    if len(held):                                 # said in every run: these images are not converted
+        how = how_to_shorten(held, output_places(cfg))
+        names = [f"{f}/{b}" for f, b in zip(held.out_folder, held.out_base)]
+        log(f"NOT CONVERTED: {len(held)} series would write output paths longer than {MAX_OUTPUT_PATH} characters (Windows "
+            f"allows 260) and are held (path_too_long.csv); {how}: "
+            + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+            + ". With another description the series of these sessions that are converted already, and with a shorter "
+            "output_root every series, get a new folder and are converted again; their files in the earlier folder stay and "
+            "can be deleted then. A shorter analysis.output_root changes the place of the figures only: the converted "
+            "images stay where they are and in use")
+        failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
+    alone = "catalog" not in steps and set(steps) & {"convert", "render", "analyse", "analyze"}
+    place = place_outside(todo, cfg["output_root"]) if alone and cfg.get("output_root") else ""
+    if place:
+        log(f"STOPPED: the catalogue in {wd} gives {place} as the place of converted images, and that is not in output_root "
+            f"({cfg['output_root']}): the archive was copied or moved, or output_root was changed, since catalog ran. The steps "
+            f"{', '.join(steps)} would work in that other folder. Nothing was done. Run all steps, or catalog before these steps, "
+            "with the source files in the folders that 'sources' names (without them catalog finds no image)")
+        failed["catalogue_of_another_place"] = len(todo)
+        return failed
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
     series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:
@@ -634,12 +722,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import CATALOGUE_OUTPUTS, path_key, second_decode_counts
+        from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
+                              lif_other_names_shown, path_key, second_decode_counts)
+        from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
+        from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
-        hashes = pd.read_csv(hpath) if os.path.exists(hpath) else pd.DataFrame(
-            columns=["path", "bytes", "mtime", "sha256"])
-        hcache = {(r.path, int(r.bytes), float(r.mtime)): r.sha256 for r in hashes.itertuples()}
+        usable = check_hash_table(hpath, log)
+        hcache = read_hash_rows(hpath, ("mtime", float)) if usable else {}
+        set_aside_changed(["source_checks.csv"], wd, log, ROWS_AWAY.format("convert"))
         second = []                # second decode of every series that is ok or already done, one status each
         t0 = time.time()
         files = [(path, g.to_dict("records")) for path, g in todo.groupby("path", sort=False)]
@@ -668,13 +759,17 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     return                        # two workers hashed the same file: one row, as with one job
                 hash_rows[k] = row["sha256"]
                 hcache[k] = row["sha256"]
-                pd.DataFrame([row]).to_csv(hpath, mode="a", header=not os.path.exists(hpath), index=False)
+                if usable:
+                    add_hash_row(hpath, row)
             elif kind in ("ok", "retried"):
                 counts[kind] += 1
             else:
                 counts[kind] += event[1]
 
         n_jobs = min(convert_jobs(a, cfg), len(files))
+        if n_jobs < convert_jobs(a, cfg):
+            log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
+                f"there {'is' if len(files) == 1 else 'are'} {len(files)}")
         if n_jobs <= 1:
             for i, (path, records) in enumerate(files):
                 convert_file(path, records, a.force, cfg_convert, versions, hcache, lambda *e, _i=i: apply(_i, e))
@@ -699,24 +794,75 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
+        if usable and os.path.exists(hpath):      # it gets a row only for a file that no earlier run hashed
+            _prov.note_kept(hpath)
+        left = staging_files({os.path.dirname(r["out_tif"]) for _, records in files for r in records})
+        if left:
+            log(f"convert: note: {sum(left.values())} file(s) of conversions that did not end are in {len(left)} folder(s) "
+                "tif/_staging/. No step reads them; they can be deleted when no run is active: " + ", ".join(list(left)[:5])
+                + (", ..." if len(left) > 5 else ""))
         # the series that passed only when they were converted once more are named (lmproc/jobs.py)
         after_retry = f" ({counts['retried']} after a retry for Java heap)" if counts["retried"] else ""
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
+        ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
+        if ims:
+            log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
+                "because h5py was not installed or an earlier version converted them: their scale bars can be wrong (known "
+                "issue 65). " + ("" if h5py_installed() else "Install it (pip install h5py). ")
+                + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
+                  "then the other steps")
+        lif = [path for path, records in files if path.lower().endswith(".lif") and any(map(lif_not_compared, records))]
+        if lif:
+            log(f"WARNING convert: {len(lif)} .lif file(s) were converted by an earlier version: the dye names and excitation "
+                "wavelengths inside their OME-TIFFs can be those of another channel, mostly in sequential scans (known issue "
+                '101). To write them again, run --steps catalog,convert --match "[.]lif$" --force, then the other steps')
+        shown = [r["out_base"] for path, records in files if path.lower().endswith(".lif") for r in records
+                 if lif_other_names_shown(r)]
+        if shown:
+            log(f"WARNING convert: the PNGs, figures and tables of {len(shown)} .lif image(s) too can show the names, roles and "
+                "colours of other channels, because an earlier version could not match the image with its entry in the .lif, "
+                "mostly for a letter beyond Latin-1 in its name (known issue 101): "
+                + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
+                + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
+                  "file states, and none where it does not confirm them")
+        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi") for r in records
+               if czi_of_other_files(r)]
+        if czi:
+            log(f"WARNING convert: {len(czi)} .czi image(s) were made from other files too, or from another file, because "
+                "Bio-Formats goes by the names (known issue 107): " + ", ".join(czi)
+                + ". Such an image is wrong or can be wrong. Only where a file is gone or renamed since then, it is right if the "
+                  "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
+                  "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
+                  '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
+        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
+               for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
+        if czi:
+            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, or are black, because Bio-Formats left the "
+                "other tiles out (known issue 110): " + ", ".join(czi) + ". Do not use them. What to do: UPGRADING.md, entry 74")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]
-            if look:
+            if look and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse":
+                log(f"convert: LOOK AT {len(look)} source file(s) with the check '{outcome}': convert.on_suspect_source is "
+                    "refuse, so their series are not converted; an output that an earlier run made and that is accepted "
+                    "keeps the status ok (source_checks.csv; column source_check of conversion_log.csv)")
+            elif look:
                 log(f"convert: LOOK AT {sum(x['series'] for x in look)} series of {len(look)} source file(s) with the check "
                     f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
                     "source_check of conversion_log.csv)")
         failed["convert"] = n_fail
 
     if "render" in steps:
-        from .render import GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, member_id, plan_display_groups, render_series
-        allp, alls, bars, nobars = [], [], [], []
-        n_rfail = n_rskip = n_rmiss = n_gskip = 0
+        from .convert import projection_unproven, recorded_conversion
+        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, plan_display_groups,
+                             render_series)
+        set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
+                          ROWS_AWAY.format("render"))
+        allp, alls, bars, nobars, pngs = [], [], [], [], []
+        earlier, n_aside, not_moved = EarlierPngs(), 0, []
+        n_png = n_rfail = n_rskip = n_rmiss = n_gskip = n_blind = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
         groups = (cfg.get("render") or {}).get("display_groups") or {}
@@ -725,48 +871,70 @@ def run_steps(a, cfg, wd, steps, versions, log):
         for m in sorted(m for m in plans if m not in conv_rows):     # a member the catalogue does not have
             alls.append(dict(base=m, variant=GROUP_SKIP_VARIANT, reason=plans[m]["skip"]))
             n_gskip += 1
-        for r in todo.to_dict("records"):
-            try:
-                # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
-                # nor for a member of a display group that cannot be rendered on its group's range
-                p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
-                                      display=plans.get(member_id(r)))
-                allp += p
-                alls += s_
-                n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
-                n_gskip += sum(1 for x in s_ if x.get("variant") == GROUP_SKIP_VARIANT)
-            except FileNotFoundError as e:
-                from .render import conversion_status
-                cst = conversion_status(r)
-                if cst is None:                   # no conversion record: the series was not converted
-                    log(f"render: no projection for {r['out_base']} (not converted)")
-                else:                             # recorded as converted, yet a file is missing: a failure
-                    log(f"render ERROR {r['out_base']}: conversion recorded as {cst} but {e!r}"[:400])
-                    alls.append(dict(base=r["out_base"], variant="all",
-                                     reason=f"render failed: conversion recorded as {cst} but {e!r}"[:400]))
+        done = {("", str(x["base"])) for x in alls}          # the series of this run, for rows_to_keep()
+        try:
+            for r in todo.to_dict("records"):
+                done.add((str(r["out_folder"]), str(r["out_base"])))
+                made, converted, n_skipped = [], True, len(alls)
+                try:
+                    # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
+                    # nor for a member of a display group that cannot be rendered on its group's range
+                    p, s_ = render_series(r, cfg, versions, bars=bars, bars_missing=nobars,
+                                          display=plans.get(member_id(r)), made=made)
+                    allp += p
+                    alls += s_
+                    n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
+                    n_gskip += sum(1 for x in s_ if x.get("variant") == GROUP_SKIP_VARIANT)
+                    n_blind += bool(made) and projection_unproven(r, recorded_conversion(r)[1])
+                except FileNotFoundError as e:
+                    from .render import conversion_status
+                    cst = conversion_status(r)
+                    if cst is None:                   # no conversion record: the series was not converted
+                        log(f"render: no PNG of {r['out_base']} (not converted: it has no conversion record)")
+                        converted = False
+                    else:                             # recorded as converted, yet a file is missing: a failure
+                        log(f"render ERROR {r['out_base']}: conversion recorded as {cst} but {e!r}"[:400])
+                        alls.append(dict(base=r["out_base"], variant="all",
+                                         reason=f"render failed: conversion recorded as {cst} but {e!r}"[:400]))
+                        n_rfail += 1
+                        n_rmiss += 1
+                except Exception as e:
+                    log(f"render ERROR {r['out_base']}: {e!r}"[:400])
                     n_rfail += 1
-                    n_rmiss += 1
-            except Exception as e:
-                log(f"render ERROR {r['out_base']}: {e!r}"[:400])
-                n_rfail += 1
-        done = set(todo.out_base)
+                n_png += len(made)
+                pngs += made
+                for x in alls[n_skipped:]:
+                    x["out_folder"] = r["out_folder"]
+                if converted:                         # png/ keeps, under the name of the series, only what was made now
+                    n, held = earlier.set_aside(r, made)
+                    n_aside += n
+                    not_moved += [f"{r['out_folder']}/{f}" for f in held]
+        except Exception:                         # not after Ctrl+C: PNGs are noted with the tables that describe them
+            _prov.note_finished(pngs)
+            raise
+        _prov.note_finished(pngs)
         for name, rows_ in (("display_ranges.csv", allp), ("png_skipped.csv", alls),
                             ("scale_bars.csv", bars), ("scale_bar_missing.csv", nobars)):
             fp = os.path.join(wd, name)
             new = pd.DataFrame(rows_)
-            if os.path.exists(fp) and os.path.getsize(fp) > 2:      # keep rows of images not re-rendered
-                old = pd.read_csv(fp)
-                if "base" in old:
-                    old = old[~old.base.isin(done)]
-                new = pd.concat([old, new], ignore_index=True)
-            new.to_csv(fp, index=False)
-        log(f"render: {len({x['png'] for x in allp})} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
+            old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
+            save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
+        log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
+        if n_blind:
+            log(f"render: the projections of {n_blind} series could not be compared with what convert wrote: their conversion "
+                "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
         if n_rskip:
             log(f"render: {n_rskip} series NOT rendered because their conversion is not verified (png_skipped.csv)")
         if n_gskip:
             log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
                 f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
+        if n_aside:
+            log(f"render: {n_aside} earlier PNG(s) of these series moved to png/_superseded/, because this run did not "
+                "make them again (an image that is not verified, or a channel or variant that is no longer there)")
+        for f in not_moved:
+            log(f"WARNING render: the earlier PNG {f} is not a current output and could not be moved to "
+                "png/_superseded/ (is it open in another program?); do not use it")
         if n_rfail:
             log(f"render: {n_rfail} series FAILED (run.log; a missing file is also listed in png_skipped.csv)")
         failed["render"] = n_rfail + n_gskip
@@ -779,9 +947,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import analysis as an
         from .combine import COMBINE_OK, run_combine
         from .naming import vocabulary
-        rows_ = run_combine(todo, wd, an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                            versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
-                            organism_names=vocabulary(cfg)["names"])
+        set_aside_changed(["reports/qa_combined_pdfs.csv"], wd, log, ROWS_AWAY.format("analyse"))
+        acfg = an.settings(cfg, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        rows_ = run_combine(todo, wd, acfg, versions, force=a.force, log=log, tree_commits=cfg.get("code_commits") or {},
+                            organism_names=vocabulary(cfg)["names"], known=catalogue_keys(series))
+        if getattr(a, "combine", False):          # else run_analyse says it
+            early = [r for r in todo.to_dict("records") if isinstance(r.get("out_tif"), str)
+                     for st, rec, _ in [an.analysis_status(r, acfg)] if st == "ok" and an.of_an_earlier_reading(r, acfg, rec)]
+            for n, text in an.kept_texts(early):
+                log(f"WARNING combine: the figures of {n} item(s) show {text}")
         ok_ = COMBINE_OK if not getattr(a, "combine", False) else tuple(x for x in COMBINE_OK if x != "not-verified")
         failed["combine"] = sum(1 for q in (rows_ or []) if q.get("status") not in ok_)
 
@@ -796,15 +970,92 @@ def run_steps(a, cfg, wd, steps, versions, log):
     return failed
 
 
+# what set_aside_changed says of a table that keeps the rows of images which a run does not make again
+ROWS_AWAY = ("The rows of images that this run does not make are in that table only; {} without --match and --limit makes those "
+             "of every image of the catalogue again")
+
+
 def write_source_checks(path: str, rows: list) -> None:
     """<work_dir>/source_checks.csv: one row per source file, sorted by path. Rows of files that this run did not look
     at (--match, --limit) stay; an earlier table is in _superseded/ (archive_previous_tables)."""
     cols = ["path", "series", "outcome", "reason", "missing_bytes", "zero_bytes_at_end", "warning"]
-    new = pd.DataFrame(rows, columns=cols)
-    if os.path.exists(path) and os.path.getsize(path) > 2:
-        old = pd.read_csv(path, dtype=str, keep_default_na=False)
+    new, old = pd.DataFrame(rows, columns=cols), earlier_table(path)
+    if "path" in old:
         new = pd.concat([old[~old.path.isin(new.path)], new], ignore_index=True)
-    new.sort_values("path", kind="stable").to_csv(path, index=False)
+    save_table(new.sort_values("path", kind="stable"), path)
+
+
+def staging_files(tif_folders) -> dict:
+    """{folder: number of files} of the folders tif/_staging/ that hold files: what a conversion had written when it
+    stopped (an error, no Java heap, a run that was ended). A conversion that ends leaves none there."""
+    found = {}
+    for d in sorted(tif_folders):
+        folder = os.path.join(d, "_staging")
+        n = sum(len(names) for _, _, names in os.walk(lp(folder)))
+        if n:
+            found[folder] = n
+    return found
+
+
+def place_outside(todo, output_root: str) -> str:
+    """A folder of converted images in these rows of the catalogue that is not in output_root, or "". The catalogue holds
+    absolute paths: in a copy of an archive a step without `catalog` changed the files of the original. Two spellings of one
+    folder (a mapped drive, a link) are one place, and so is a folder that cannot be asked."""
+    root = os.path.abspath(output_root)
+
+    def is_root(folder):
+        try:
+            return os.path.samefile(lp(folder), lp(root))
+        except FileNotFoundError:                 # `convert` makes it
+            return False
+        except OSError:
+            return True
+    tifs = [os.path.abspath(t) for t in todo.get("out_tif", ()) if isinstance(t, str) and t]
+    for folder in dict.fromkeys(os.path.dirname(os.path.dirname(t)) for t in tifs):
+        if os.path.normcase(folder).startswith(os.path.normcase(root).rstrip(os.sep) + os.sep):
+            continue
+        above = folder
+        while not is_root(above):
+            if os.path.dirname(above) == above:
+                return folder
+            above = os.path.dirname(above)
+    return ""
+
+
+def catalogue_keys(series) -> set:
+    """{(output folder, base name)} of the series to convert, for naming.SeriesOfRows."""
+    t = series[series.action == "convert"] if "action" in series else series
+    return set(zip(t.out_folder.astype(str), t.out_base.astype(str)))
+
+
+def earlier_rows(fp: str, column: str, known) -> tuple:
+    """(rows, series): the rows of the table `fp` of earlier runs, every cell as the text that it is, and for each row the
+    set of the series that it can be of (naming.SeriesOfRows; `column` holds the base name, `known`: the series of the
+    catalogue). Where that is one, the row gets its name and its out_folder, which 1.3.1 or before did not always write.
+    An empty table when there is none."""
+    old = earlier_table(fp)
+    if not len(old.columns):
+        return old, []
+    if column not in old:
+        return old, [set()] * len(old)
+    path = next((c for c in ("file", "png", "combined_pdf") if c in old), None)
+    blank = [""] * len(old)
+    series_of = SeriesOfRows(known)
+    owners = [series_of(*cells) for cells in zip(old[column], old["out_folder"] if "out_folder" in old else blank,
+                                                 old[path] if path else blank)]
+    one = [next(iter(o)) if len(o) == 1 else None for o in owners]
+    old[column] = [o[1] if o else name for o, name in zip(one, old[column])]
+    if "out_folder" in old or any(o and o[0] for o in one):
+        old["out_folder"] = [o[0] if o else f for o, f in zip(one, old["out_folder"] if "out_folder" in old else blank)]
+    return old, owners
+
+
+def rows_to_keep(fp: str, column: str, done: set, known=None) -> pd.DataFrame:
+    """The rows of the table `fp` of earlier runs that this run did not make again. done: the series of this run, each
+    (output folder, base name); known: those of the catalogue (default: done). A row that can be of several series goes
+    when all of them are done, so that none is lost. An empty table when there is none."""
+    old, owners = earlier_rows(fp, column, done if known is None else known)
+    return old[pd.Series([not o or not o <= done for o in owners], index=old.index, dtype=bool)]
 
 
 def run_analyse(a, cfg, wd, series, todo, versions, log):
@@ -812,44 +1063,126 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     figures per converted series (lmproc/analysis.py). Resumable; respects
     --match/--limit/--force. Writes <work_dir>/reports/analysis_index.csv,
     analysis_skipped.csv and spectral_missing.csv (rows of series not
-    re-analysed in this run are kept). Returns the number of series that failed: an exception, or a status
-    other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
+    re-analysed in this run are kept; a series is its output folder and base name, columns out_folder and
+    series: two folders can hold the same base name). The rows of a series that is already analysed come from its
+    <base>__analysis.json, so that a run that was stopped before the tables were written leaves none out; a record of
+    1.3.1 or before does not hold them, and they come from the tables. Returns the number of series that failed: an
+    exception, or a status other than 'ok' from analyse_series (a spectral or FLIM track that raised)."""
     from . import analysis as an
+    from .convert import (OUTPUT_NOT_READ, STATUS_RECORD_UNREADABLE, output_changed, projection_unproven, recorded_conversion,
+                          recorded_sha256)
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     acfg = an.settings(cfg, repo)
     rep = os.path.join(wd, "reports")
     os.makedirs(rep, exist_ok=True)
     idx, skipped, missing = [], [], []
-    done = set()
-    n_ok = n_skip = n_fail = 0
+    done = set()                                  # the series whose rows of the three tables are made again
+    noted = set()                                 # the series whose figures stay: only a row "all" is made again
+    kept = set()                                  # with a record of 1.3.1: their rows in spectral_missing.csv stay
+    known = catalogue_keys(series)
+    set_aside_changed(["reports/analysis_index.csv"], wd, log, ROWS_AWAY.format("analyse") +
+                      ". A series that 1.3.1 or earlier analysed is analysed again")
+    set_aside_changed(["reports/analysis_skipped.csv", "reports/spectral_missing.csv"], wd, log, ROWS_AWAY.format("analyse"))
+    table, owners = earlier_rows(os.path.join(rep, "analysis_index.csv"), "series", known)
+    indexed = {}                                  # series -> its rows in analysis_index.csv
+    for x, o in zip(table.to_dict("records"), owners):
+        if len(o) == 1:
+            indexed.setdefault(next(iter(o)), []).append(x)
+    in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
+    n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
+    early = []                                    # rows that keep the tables of an earlier version
+    aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
         base = r["out_base"]
-        rp = os.path.join(an.meta_dir_of(r), base + ".conversion.json")
-        if not os.path.exists(rp):
-            skipped.append(dict(series=base, kind="all", channel="", reason="not converted (no conversion.json)"))
-            done.add(base)
+        key = (str(r["out_folder"]), str(base))
+        n_rows = [len(t) for t in (idx, skipped, missing)]
+        cst, conv = recorded_conversion(r)        # checked BEFORE the file test: a failed conversion is in tif/_failed/
+        why = None
+        if cst is None:
+            why = "not converted (no conversion.json)"
+        elif cst == STATUS_RECORD_UNREADABLE:
+            why = f"conversion.json cannot be read (status {cst})"            # the word of the other tables
+        elif cst != "ok":
+            why = f"conversion not verified (status {cst})"
+        elif not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
+            why = "conversion recorded as ok but the OME-TIFF is missing"
+        if why:
+            skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+            (noted if cst in (None, "ok") else done).add(key)    # an OME-TIFF or a folder that is away can come back
+            n_away += cst in (None, "ok")
+            if cst not in (None, "ok"):           # figures of an image that is not verified do not stay as current ones
+                n, held = an.set_aside_products(r, acfg, combined=True)
+                n_aside += n
+                for f in held:
+                    log(f"WARNING analyse {r['out_folder']}/{base}: {f} is not a current output and could not be moved to "
+                        "_superseded/ (is it open in another program?); do not use it")
+                an.note_absent_products(r, acfg, combined=True, aside=aside)
             continue
-        try:
-            with open(rp, encoding="utf8") as fh:
-                cst = json.load(fh).get("status")
-            if cst != "ok":       # checked BEFORE the file test: a failed conversion is in tif/_failed/
-                skipped.append(dict(series=base, kind="all", channel="",
-                                    reason=f"conversion not verified (status {cst})"))
-                done.add(base)
+        # KNOWN_ISSUES 86, 87: no figure and no table of a file that was not verified. Figures that are there already were
+        # made after this comparison, or by 1.3.1 or earlier, which made none: then the file is compared now
+        finished = not a.force and an.already_analysed(r, acfg)
+        unproven = an.made_without_comparison(r, acfg)
+        changed = output_changed(r, conv) if unproven or not finished else ""
+        if finished and not changed:
+            rec, folder = an.analysis_record(r, acfg), an.analysis_dir(r, acfg)
+            rows_ = an.recorded_rows(rec, folder)
+            of_131 = rows_ is None                # a record of 1.3.1 or before
+            if of_131:
+                rows_ = an.indexed_rows(rec, indexed.get(key, []), folder)
+                if rows_ is not None and key in in_missing:
+                    kept.add(key)
+                elif rows_ is not None:           # that table was set aside, now or in a run with --match, or it has none
+                    fields = an.missing_fields(rec, folder)
+                    rows_ = None if fields is None else (*rows_[:2], fields)
+            if rows_ is not None:
+                an.note_absent_products(r, acfg, made=an.listed_outputs(rec) or [], aside=aside)
+                an.note_kept_products(r, acfg, there)
+                n_skip += 1
+                n_blind += unproven and not recorded_sha256(conv)
+                n_blind_proj += unproven and projection_unproven(r, conv)
+                if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY
+                    early.append(r)
+                for t, new in zip((idx, skipped, missing), rows_):
+                    t += [dict(x, out_folder=key[0]) for x in new]
+                done.add(key)
                 continue
-            if not (isinstance(r.get("out_tif"), str) and os.path.exists(r["out_tif"])):
-                skipped.append(dict(series=base, kind="all", channel="",
-                                    reason="conversion recorded as ok but the OME-TIFF is missing"))
-                done.add(base)
+            log(f"analyse {r['out_folder']}/{base}: the tables in reports/ do not hold its rows (a run was stopped, a table was "
+                "set aside, or two folders hold the name): analysed again")
+        elif not (finished or a.force or changed):
+            if an.waits_for_its_lif(r, acfg):
+                n_fail += 1
+                why = f"its .lif was changed since its figures were made, and it cannot be analysed again now, because {an.KEPT_WHY['.lif'][0]}"
+                log(f"analyse ERROR {r['out_folder']}/{base}: {why}. Its figures and tables stay as they are, with the laser lines and "
+                    f"lifetimes of the earlier .lif. {an.KEPT_WHY['.lif'][1]}")
+                skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+                noted.add(key)
                 continue
-        except ValueError:
-            skipped.append(dict(series=base, kind="all", channel="", reason="conversion.json unreadable"))
-            done.add(base)
+            why = an.why_again(r, acfg)
+            if why:
+                log(f"analyse {r['out_folder']}/{base}: {why[:800]}: analysed again")
+        why = changed or (output_changed(r, conv) if finished else "")      # finished: its rows are not in the tables
+        if why:
+            n_fail += 1
+            unproven = unproven and not why.startswith(OUTPUT_NOT_READ)
+            why = f"{why}: not analysed, run convert"
+            log(f"analyse ERROR {r['out_folder']}/{base}: {why}. " + (
+                "Its figures and tables were made by a version that did not compare the file (1.3.1 or earlier) and can be those of "
+                "the changed one" if unproven else "Figures and tables that it has stay as they are"))
+            skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+            noted.add(key)                        # the figures of an earlier analysis stay, with their rows
+            if unproven:
+                try:
+                    if not an.note_changed_file(r, acfg, cfg.get("output_root"), acfg.get("output_root")):
+                        log(f"WARNING analyse {r['out_folder']}/{base}: its __analysis.json was changed after an earlier run had "
+                            "written it: moved to _superseded/")
+                except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+                    log(f"WARNING analyse {r['out_folder']}/{base}: its __analysis.json could not be marked: {e!r}. When the right "
+                        "file is there again, run --steps analyse --force for this image")
             continue
-        if not a.force and an.already_analysed(r, acfg):
-            n_skip += 1
-            continue
+        compared = bool(recorded_sha256(conv))
+        n_blind += not compared
+        n_blind_proj += projection_unproven(r, conv)
         occ = 0
         if str(r["path"]).lower().endswith(".lif"):          # k-th LAS X image of that path
             if pd.notna(r.get("lif_entry", float("nan"))) and str(r.get("lif_entry")).strip() != "":
@@ -858,11 +1191,16 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 same = series[(series.path == r["path"]) & (series.name.astype(str) == str(r["name"]))]
                 occ = int((same.series < r["series"]).sum())
         try:
-            res = an.analyse_series(r, cfg, versions, acfg, lif_occurrence=occ, log=log)
+            of_an_export = an.fitted_from_an_export(r, acfg)
+            res = an.analyse_series(r, cfg, versions, acfg, lif_occurrence=occ, log=log, compared=compared)
+            if of_an_export and not an.fitted_from_an_export(r, acfg):
+                log(f"WARNING analyse {r['out_folder']}/{base}: its lifetimes were fitted from a PTU export, and now none could be found "
+                    "or read (the package ptufile reads it). Lifetimes in the new tables, if any, are of the decays that LAS X stored, "
+                    "without a phasor of each pixel; the earlier tables are in _superseded/")
             idx += res["index"]
             skipped += res["skipped"]
             missing += res["spectral_missing"]
-            done.add(base)
+            done.add(key)
             if res.get("status", "ok") == "ok":
                 n_ok += 1
                 log(f"analyse OK {r['out_folder']}/{base}: {len(res['index'])} outputs, {len(res['skipped'])} skipped")
@@ -875,24 +1213,43 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             import traceback
             n_fail += 1
             skipped.append(dict(series=base, kind="all", channel="", reason=f"ERROR {e!r}"[:400]))
-            done.add(base)
+            done.add(key)
             log(f"analyse ERROR {base}: {e!r}\n" + traceback.format_exc()[-1500:])
-    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes"]),
-                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason"]),
-                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason"])):
+            try:
+                an.write_failure(r, acfg, f"{e!r}"[:400], versions)
+            except OSError as e2:
+                log(f"analyse: {base}__analysis.json could not be written: {e2!r}"[:300])
+        for t, n in zip((idx, skipped, missing), n_rows):
+            for x in t[n:]:
+                x["out_folder"] = key[0]
+    for name, rows_, cols in (("analysis_index.csv", idx, ["series", "file", "kind", "channel", "scale_bar_um", "notes",
+                                                           "out_folder"]),
+                              ("analysis_skipped.csv", skipped, ["series", "kind", "channel", "reason", "out_folder"]),
+                              ("spectral_missing.csv", missing, ["series", "source", "channel", "field", "reason",
+                                                                 "out_folder"])):
         fp = os.path.join(rep, name)
         new = pd.DataFrame(rows_, columns=None if rows_ else cols)
-        if os.path.exists(fp) and os.path.getsize(fp) > 2:
-            try:
-                old = pd.read_csv(fp)
-                if "series" in old:
-                    old = old[~old.series.isin(done)]
-                new = pd.concat([old, new], ignore_index=True)
-            except pd.errors.EmptyDataError:
-                pass
-        new.to_csv(fp, index=False)
-    log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; {len(idx)} outputs indexed, "
-        f"{len(skipped)} skipped items, {len(missing)} missing spectral fields; {time.time() - t0:.0f}s")
+        old = rows_to_keep(fp, "series", done - kept if name == "spectral_missing.csv" else done, known)
+        if name == "analysis_skipped.csv" and "kind" in old:
+            old = old[(old["kind"] != "all") | old.index.isin(rows_to_keep(fp, "series", noted, known).index)]
+        if name == "spectral_missing.csv":        # with the rows that stay for the series in `kept`
+            n_fields = len(missing) + len(old) - len(rows_to_keep(fp, "series", done, known))
+        save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
+    if n_aside:
+        log(f"analyse: {n_aside} earlier file(s) of series whose conversion is not verified moved to _superseded/")
+    if n_away:
+        log(f"WARNING analyse: {n_away} series left out, because no converted image is where the catalogue says; figures that "
+            "they have stay as they are (analysis_skipped.csv). If the archive was moved, run catalog first. Then run convert")
+    if n_blind:
+        log(f"analyse: {n_blind} OME-TIFF(s) could not be compared with what convert verified: their conversion record holds no "
+            "SHA-256 (written by 1.2.0 or earlier). `improc verify` compares them with the run manifests")
+    if n_blind_proj:
+        log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
+            "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
+    for n, text in an.kept_texts(early):
+        log(f"WARNING analyse: {n} series keep {text}")
+    log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
+        f"{len(skipped)} skipped items, {n_fields} missing spectral fields; {time.time() - t0:.0f}s")
     return n_fail
 
 

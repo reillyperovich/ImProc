@@ -15,7 +15,11 @@ Outputs
       chs      float32 (n_fluorescence_channels, about 256 px on the shorter side): maximum-intensity projection over Z and T
                of the RAW grey values, area-averaged with one integer factor (no scaling, no background subtraction);
       ch_keys  channel indices, classes emission classes, um_per_px (after down-sampling), shape_yx (original).
-    <qc>/averages/_thumbs/_log.csv. OME-TIFFs are only read. An existing thumbnail is kept (delete it to rebuild it).
+      made_from  JSON text of what it was made from: the planes of the image (SHA-256), channels, classes, pixel size.
+    <qc>/averages/_thumbs/_log.csv. OME-TIFFs are only read. An existing thumbnail is kept while its made_from is that of the
+    item now, or the OME-TIFF is not there; otherwise it is made again (one of 1.3.1 or earlier has no made_from: once). An
+    OME-TIFF that is not the file that `convert` verified is an error of its item when a thumbnail has to be made of it; an
+    earlier thumbnail then stays, and avg-build and avg-summary use it.
 Parameters
     --qc DIR (required)
 Exit code
@@ -26,8 +30,8 @@ How to run
     python -m lmproc.qc avg-thumbnails --qc <qc folder>
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-import os, sys, json, time, argparse, numpy as np, pandas as pd
-from improc.provenance import savez   # numpy.savez_compressed with the same bytes on every platform
+import os, sys, json, time, argparse, hashlib, numpy as np, pandas as pd
+from improc.provenance import file_sha256, note_kept, savez   # savez: numpy.savez_compressed with the same bytes on every platform
 P = 256      # target size of the shorter image side, in pixels
 
 def cyx_mip(path):
@@ -49,6 +53,43 @@ def area_mean(a, p=P):
     a = a[: (h // f) * f, : (w // f) * f].astype(np.float32)
     return a.reshape(h // f, f, w // f, f).mean(axis=(1, 3)), f
 
+def made_from(tif, channels, um):
+    """What a thumbnail is made from, as text: an image with other planes, another channel table or another pixel size gives
+    another text (KNOWN_ISSUES 88). The planes are those of the conversion record, so that the image is not read for a
+    thumbnail that is kept, and two runs give the same text; without a record, or with one that has no SHA-256 to compare
+    the image with (refuse_changed), the file itself. None when the OME-TIFF is not there: then nothing shows that a
+    thumbnail is old."""
+    if not (isinstance(tif, str) and os.path.exists(tif)): return None
+    from lmproc.convert import recorded_sha256
+    record = conversion(tif)[1]
+    planes = record.get("plane_sha256") if recorded_sha256(record) else None
+    sha = hashlib.sha256("".join(planes).encode()).hexdigest() if planes else file_sha256(tif)
+    return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um)))
+
+def conversion(tif):
+    """(catalogue row, conversion record) of an OME-TIFF of LmProc; the record is {} for a file without one. ValueError for
+    a record that cannot be read or is not "ok": nothing says then that the file is a verified one."""
+    from lmproc.convert import recorded_conversion
+    row = dict(out_tif=tif, out_base=os.path.basename(tif).removesuffix(".ome.tif"))
+    status, record = recorded_conversion(row)
+    if status not in (None, "ok"): raise ValueError(f"the conversion record of the OME-TIFF has the status {status}: run convert")
+    return row, record
+
+def refuse_changed(tif):
+    """ValueError for an OME-TIFF that is not the file of its conversion record. Returns whether it could be compared: a
+    record of 1.2.0 or earlier holds no SHA-256, and a file that LmProc did not write has no record."""
+    from lmproc.convert import output_changed, recorded_sha256
+    row, record = conversion(tif)
+    why = output_changed(row, record, projection=False) if record else ""
+    if why: raise ValueError(why + ": run convert")
+    return bool(recorded_sha256(record))
+
+def thumbnail_source(path):
+    """The text made_from of an existing thumbnail; None for one of 1.3.1 or earlier, or one that cannot be read."""
+    try:
+        with np.load(path) as z: return str(z["made_from"])
+    except Exception: return None
+
 def run(QC):
     """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
@@ -60,28 +101,37 @@ def run(QC):
     px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz.astype(str).str.split(";").str[0]
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()
-    log = []
+    log = []; n_gone = n_blind = 0
     for it in items:
         dst = os.path.join(OUT, it + ".npz"); rec = dict(item_id=it, status="ok"); t0 = time.time()
-        if os.path.exists(dst): rec["status"] = "cached"; log.append(rec); continue      # delete a file to rebuild it
         try:
+            source = made_from(ca.tif_path.get(it), chs[it], px.get(it))
+            if os.path.exists(dst) and (source is None or source == thumbnail_source(dst)):
+                rec["status"] = "cached"; log.append(rec); note_kept(dst); n_gone += source is None; continue
+            n_blind += not refuse_changed(ca.loc[it, "tif_path"])
             a = cyx_mip(ca.loc[it, "tif_path"]); ks = [int(float(c)) for c, _ in chs[it]]; cl = [k for _, k in chs[it]]
             small = []; f = 1
             for c in ks:
                 s_, f = area_mean(a[c], P); small.append(s_)
             try: um = float(px.get(it)) * f                                          # pixel size of the down-sampled image
             except Exception: um = np.nan
-            savez(dst, compressed=True, chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]))   # same bytes on every platform
+            savez(dst, compressed=True, finished=[], chs=np.stack(small), ch_keys=np.array(ks), classes=np.array(cl), um_per_px=um, shape_yx=np.array(a.shape[1:]), made_from=np.array(source or ""))
         except Exception as e:
-            rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:100]
+            rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:300]
+            if os.path.exists(dst): rec["status"] += ". An earlier thumbnail stays, and avg-build and avg-summary use it"
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)
         pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     pd.DataFrame(log).to_csv(os.path.join(OUT, "_log.csv"), index=False)
     print(len(items), "items;", pd.Series([x["status"][:20] for x in log]).value_counts().to_dict())
+    if n_gone:
+        print(f"{n_gone} thumbnail(s) kept without a comparison: the OME-TIFF that table 04 names is not there")
+    if n_blind:
+        print(f"{n_blind} OME-TIFF(s) could not be compared with what convert verified: they have no conversion record, or one "
+              "without a SHA-256 (written by 1.2.0 or earlier)")
     return log
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", description="Cache per-channel thumbnails for the averaged analyses.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", allow_abbrev=False, description="Cache per-channel thumbnails for the averaged analyses.")
     ap.add_argument("--qc", required=True, help="QC folder (reads treatment_flags.csv and tables 01, 03, 04)")
     qc = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository

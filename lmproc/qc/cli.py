@@ -29,8 +29,8 @@ Run manifest (since 1.2.0)
     Check a folder later with `python -m improc verify <folder>`.
 Exit code
     0 success; 1 the step reported a failure, or a run manifest could not be written; 2 wrong command line or
-    configuration (including an output folder inside the code repository, or a value of IMPROC_IDENTICAL_BYTES
-    other than 0 or 1). Every step function returns an
+    configuration (including an output folder inside the code repository, an option that is not written in full, or a
+    value of IMPROC_IDENTICAL_BYTES other than 0 or 1). Every step function returns an
     explicit exit code; a step that returns None is treated as a failure (1), so a forgotten return value can
     never be reported as success.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -81,14 +81,16 @@ def list_steps() -> str:
 
 def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
     """(folders the step may write into, --config value) read from the step's options; unknown options are
-    ignored here (the step's own parser reports them). The folders are the roots of the run manifests: the
+    ignored here (the step's own parser reports them; it takes no shortened option, which would be ignored here). The folders are the roots of the run manifests: the
     folders of OUTPUT_OPTIONS and, for a step of ROOT_OUTPUTS, <root>/<session>/<folder> for every session folder
-    below --root (a folder that does not exist yet is a root too: everything the step writes there is new)."""
+    below --root (a folder that does not exist yet is a root too: everything the step writes there is new); with --group, for
+    the session folder that it names."""
     ap = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     for opt in OUTPUT_OPTIONS:
         ap.add_argument(opt, dest=opt.lstrip("-").replace("-", "_"), default=None)
     ap.add_argument("--config", default=None)
     ap.add_argument("--root", default=None)
+    ap.add_argument("--group", nargs="*", default=[])
     known, _rest = ap.parse_known_args(step_argv)
     roots = []
     for opt in OUTPUT_OPTIONS:
@@ -96,7 +98,7 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
         if v and v not in roots:
             roots.append(v)
     if step in ROOT_OUTPUTS and known.root and os.path.isdir(known.root):
-        for session in sorted(os.listdir(known.root)):
+        for session in known.group[:1] or sorted(os.listdir(known.root)):
             if os.path.isdir(os.path.join(known.root, session)) and not session.startswith(("_", ".")):
                 roots.append(os.path.join(known.root, session, ROOT_OUTPUTS[step]))
     return roots, known.config
@@ -104,6 +106,7 @@ def run_folders(step: str, step_argv: list) -> tuple[list, str | None]:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    _prov.show_every_name()
     if not argv or argv[0] in ("-h", "--help"):
         print(USAGE); print(f"lmproc.qc {__version__}; steps:"); print(list_steps())
         return 0 if argv else 2
@@ -125,22 +128,26 @@ def main(argv=None) -> int:
     func = getattr(importlib.import_module(mod), fn)
     roots, config = run_folders(step, step_argv)
     _prov.start_run(config)
-    before = _prov.snapshot_roots(roots)
+    before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
+
+    def write_manifests():       # a file that only other steps have listed is not one of this step; dup-apply notes all that it writes
+        return _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}",
+                                         lambda _rel, steps: step == "dup-apply" or f"qc.{step}" not in steps)
     try:
         rc = func(step_argv)
     except ConfigError as e:
         print(f"configuration error: {e}", file=sys.stderr)
         rc = 2
     except (Exception, SystemExit):     # the step stopped: list what it wrote before stopping, then stop as before
-        _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
+        write_manifests()
         raise
     else:
         if rc is None:                  # never turn a missing exit code into success
             print(f"step '{step}' returned no exit code; treated as a failure (exit code 1)", file=sys.stderr)
             rc = 1
-    manifests = _prov.write_run_manifests(roots, before, "lmproc", f"qc.{step}")
-    for m in manifests:
-        print(f"provenance manifest: {m}", flush=True)
+    manifests = write_manifests()
+    for line in manifests.lines():
+        print(line, flush=True)
     if manifests.failed and int(rc) == 0:    # a run without its manifest is not a complete run
         print(f"exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)", file=sys.stderr)
         return 1

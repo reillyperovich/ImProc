@@ -35,7 +35,9 @@ Outputs (all inside <out>, default <qc>/intensity)
                                        with a converted item: which raw file the surviving OME-TIFF comes from
     _cache/<item_id>.json, _cache/<item_id>.npz   per-item results + exact in-mask histograms (resumable). The
                                        json records the path, size and modification time of the OME-TIFF and of the
-                                       lmproc statistics file; a cache entry is reused only while both are unchanged.
+                                       lmproc statistics file, and the name, emission class and exposure time of the
+                                       fluorescence channels in table 03; a cache entry is reused only while all of
+                                       these are unchanged.
 Exit code
     0 every item was processed and every recomputed statistic was compared with lmproc and agreed; 1 an item
     failed, a statistic disagreed (MISMATCH), a row could not be compared ('no lmproc row', 'lmproc value missing',
@@ -58,7 +60,7 @@ Definitions (full text: INTENSITY_METHODS.md written by intensity-report)
                  max(MIP_c - background_c, 0); S is smoothed with a Gaussian (sigma = 1 px); the mask is
                  log1p(S_smooth) > Otsu threshold of log1p(S_smooth) (256 bins). For the all-voxel
                  population the 2-D mask is applied to every plane (footprint).
-    saturation   value >= saturation value (dtype maximum or 2^SignificantBits - 1), as lmproc.
+    saturation   value >= the saturation value of the lmproc table (its rule: column saturation_rule).
     The OME-TIFF plane map, the exact-histogram percentile rule and the Otsu implementation follow
     lmproc.analysis so that numbers are comparable.
 How to run
@@ -83,6 +85,8 @@ import numpy as np
 import pandas as pd
 import tifffile
 from scipy import ndimage as ndi
+
+from improc.provenance import changed_since_listed, note_kept, written_whole
 
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
@@ -214,6 +218,15 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     return float(centres[:-1][int(np.argmax(var))])
 
 
+def recorded_saturation(table):
+    """The saturation value that lmproc states in <base>__intensity_stats.csv, one for the image; None without one. Taken from
+    there because the OME-TIFF does not hold what it can rest on (the bits that a .lif states; KNOWN_ISSUES 100)."""
+    if "saturation_value" not in table:
+        return None
+    values = pd.to_numeric(table["saturation_value"], errors="coerce").dropna()
+    return float(values.iloc[0]) if len(values) else None
+
+
 def saturation_value(dtype, sig_bits):
     full = int(np.iinfo(dtype).max)
     if sig_bits and 0 < sig_bits < np.dtype(dtype).itemsize * 8:
@@ -280,27 +293,71 @@ def source_identity(tif_path: str, stats_csv: str) -> dict:
     return out
 
 
-def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False) -> dict:
+def _cell(v):
+    return None if pd.isna(v) else f"{v:.9g}" if isinstance(v, (int, float, np.number)) else str(v)
+
+
+def table_03(acq_item: pd.DataFrame) -> dict:
+    """{channel: [name, emission class, exposure time in s]} of the fluorescence channels of an item in table 03, as text:
+    all of that table that the results depend on. An exposure time of 0 is none, as in the results, and one text in that column
+    (pandas then reads all of it as text) changes no other channel."""
+    def seconds(v):
+        n = pd.to_numeric(v, errors="coerce")
+        return _cell(v if pd.isna(n) else float(n) or None)
+    return {str(int(r.channel)): [_cell(getattr(r, "name", None)), _cell(getattr(r, "em_class", None)), seconds(getattr(r, "exposure_s", None))]
+            for r in acq_item.itertuples()}
+
+
+def of_another_table_03(cached: dict, now: dict, stats_csv: str) -> bool:
+    """Whether a cached result was made with other settings of table 03 than `now` (table_03): the emission class or the
+    exposure time of a channel was corrected since (KNOWN_ISSUES 117). The cache of 1.3.1 or earlier does not hold them, so
+    they are taken from its results. These have no row for an RGB image, nor for a channel that is not in the table of
+    `analyse`, and no exposure time when the mask is empty: that alone shows no other setting."""
+    if "table_03" in cached:
+        return cached["table_03"] != now
+    if cached.get("is_rgb"):
+        return False
+    was = {str(m["channel"]): m for m in cached.get("metrics") or []}
+    for c, m in was.items():
+        if c not in now or [_cell(m.get("name")), _cell(m.get("em_class"))] != now[c][:2] or (
+                "exposure_s" in m and _cell(m["exposure_s"]) != now[c][2]):
+            return True
+    new = set(now) - set(was)
+    return bool(new) and bool(new & set(pd.read_csv(stats_csv)["channel"].map(_channel_key)))
+
+
+def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False, changed=()) -> dict:
     """Compute everything for one item; returns a dict that is also written to the cache. A cached result is
-    returned only when source_identity() of the item is unchanged."""
+    returned only when source_identity() and table_03() of the item are unchanged. changed: the files of the cache that are
+    not as the last run manifest lists them; an item with one of them is computed again, and so is one whose cache cannot
+    be read."""
     iid = row["item_id"]
     cj, cz = os.path.join(cache_dir, iid + ".json"), os.path.join(cache_dir, iid + ".npz")
     stats_csv = os.path.join(row["analysis_dir"], row["image_name"] + "__intensity_stats.csv")
-    ident = source_identity(row["tif_path"], stats_csv)
+    ident, settings = source_identity(row["tif_path"], stats_csv), table_03(acq_item)
     if not force and os.path.exists(cj) and os.path.exists(cz):
-        with open(cj, encoding="utf8") as fh:
-            cached = json.load(fh)
-        if cached.get("source_identity") == ident:       # same OME-TIFF and same lmproc statistics: reuse
+        why = [f"{os.path.basename(p)} is not as the last run manifest lists it" for p in (cj, cz) if p in changed]
+        cached = {}
+        if not why:
+            try:
+                with open(cj, encoding="utf8") as fh:
+                    cached = dict(json.load(fh))
+            except (OSError, ValueError, TypeError) as err:
+                why = [f"{os.path.basename(cj)} cannot be read ({type(err).__name__}: {err})"]
+        if why:
+            print(f"WARNING: {iid}: {'; '.join(why)}: the item is computed again", flush=True)
+        elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv):     # reuse
+            note_kept(cj, [cz])
             return cached
     t0 = time.time()
     lm = pd.read_csv(stats_csv)
-    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, "metrics": [], "ratios": [],
+    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, "table_03": settings, "metrics": [], "ratios": [],
            "verify": [], "mask": {}, "notes": []}
     st = OmeStack(row["tif_path"])
     try:
         res.update(size_z=st.sz, size_t=st.st, size_c=st.nc, size_y=st.sy, size_x=st.sx, dtype=str(st.dtype),
                    is_rgb=bool(st.is_rgb), n_planes=st.sz * st.st)
-        sat = saturation_value(st.dtype, st.sig_bits)
+        sat = recorded_saturation(lm) or saturation_value(st.dtype, st.sig_bits)
         nbin = int(np.iinfo(st.dtype).max) + 1
         npl = st.sz * st.st
         em = {int(r.channel): r for r in acq_item.itertuples()}        # classified fluorescence channels
@@ -523,10 +580,8 @@ def _write_cache(res: dict, npz: dict, cj: str, cz: str):
     # manifest classes it as a run record (docs/PROVENANCE.md)
     from improc.provenance import savez
     savez(cz, compressed=True, **npz)
-    tmp = cj + ".tmp"
-    with open(tmp, "w", encoding="utf8") as fh:
+    with written_whole(cj, [cz]) as tmp, open(tmp, "w", encoding="utf8") as fh:
         json.dump(res, fh)
-    os.replace(tmp, cj)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -567,7 +622,7 @@ PROV_COLUMNS = ["item_id", "colliding_item_not_converted", "ome_tiff", "conversi
 
 # ------------------------------------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-metrics", description=__doc__.split("\n")[1])
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-metrics", allow_abbrev=False, description=__doc__.split("\n")[1])
     ap.add_argument("--qc", required=True, help="QC folder with tables 01, 03, 04")
     ap.add_argument("--out", default=None, help="output folder (default <qc>/intensity)")
     ap.add_argument("--workers", type=int, default=12)
@@ -602,10 +657,12 @@ def main(argv=None):
     todo = todo.sort_values("fsize", ascending=False)             # big stacks first
     acq_by = {k: v for k, v in acq.groupby("item_id")}
     empty = acq.iloc[0:0]
+    changed = set() if a.force else set(changed_since_listed(
+        [os.path.join(cache, i + e) for i in todo["item_id"] for e in (".json", ".npz")], a.qc, out))          # run with --out or without
     results, errors = {}, {}
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
-        futs = {ex.submit(process_item, r, acq_by.get(r["item_id"], empty), cache, a.force): r["item_id"]
+        futs = {ex.submit(process_item, r, acq_by.get(r["item_id"], empty), cache, a.force, changed): r["item_id"]
                 for r in todo.to_dict("records")}
         for n, f in enumerate(as_completed(futs), 1):
             iid = futs[f]

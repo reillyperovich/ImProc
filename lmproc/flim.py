@@ -571,19 +571,36 @@ def lasx_fit_table(fd) -> list[dict]:
     return rows
 
 
+# the part of an acquisition that a stored decay belongs to: -1 in every one = the whole image of the channel
+PART_INDICES = ("StackPlaneIndex", "RegionIndex", "TimeIndex", "LoopIndex", "EmissionWavelengthIndex", "ExcitationWavelengthIndex")
+
+
+def is_whole_image(L) -> bool:
+    """Whether a LifetimeDecays entry is the decay of the whole image: LAS X stores further entries for the same channel, for
+    single planes and for the regions drawn in LAS X (RegionIndex 0, 1, ...)."""
+    return all(int(_fl(L, k, -1)) == -1 for k in PART_INDICES)
+
+
 def stored_decays(fd) -> list[dict]:
     """
     Per-channel decay histograms stored by LAS X in the acquisition XML.
-    Each: channel, stack_plane_index, counts (photons per bin, float64 of
-    integers), t_center_s (RawDataStartTime + k x RawDataTimeStep), step_s,
-    period_s, lasx_fit (curve, residuals, time) when stored, lasx_irf
-    (CalculatedInstrumentResponseFunctions, same channel order) when stored.
+    Each: channel, stack_plane_index, region_index, whole_image (is_whole_image),
+    counts (photons per bin, float64 of integers), t_center_s
+    (RawDataStartTime + k x RawDataTimeStep), step_s, period_s, lasx_fit
+    (curve, residuals, time) when stored, lasx_irf
+    (CalculatedInstrumentResponseFunctions, one per channel in the order of
+    the channels) when stored.
     """
     out = []
     if fd is None:
         return out
     irfs = fd.findall("CalculatedInstrumentResponseFunctions/InstrumentResponseFunctions")
+    channels = []
     for i, L in enumerate(fd.findall("LifetimeDecays/LifetimeDecays")):
+        ch = int(_fl(L, "Channel", i))
+        if ch not in channels:
+            channels.append(ch)
+        nth = channels.index(ch)
         y = _floats(L, "RawDataFrequency")
         if y.size == 0:
             continue
@@ -595,16 +612,29 @@ def stored_decays(fd) -> list[dict]:
             fit = {"time_s": ft, "curve": _floats(ff, "FitResult"), "residuals": _floats(ff, "FitResiduals"),
                    "weights": _floats(ff, "Weights")}
         irf = None
-        if i < len(irfs):
-            fr = _floats(irfs[i], "Frequency")
+        if nth < len(irfs):
+            fr = _floats(irfs[nth], "Frequency")
             if fr.size:
-                irf = {"counts": fr, "start_s": _fl(irfs[i], "StartTime"), "step_s": _fl(irfs[i], "TimeStep")}
-        out.append({"channel": int(_fl(L, "Channel", i)), "stack_plane_index": int(_fl(L, "StackPlaneIndex", -1)),
+                irf = {"counts": fr, "start_s": _fl(irfs[nth], "StartTime"), "step_s": _fl(irfs[nth], "TimeStep")}
+        out.append({"channel": ch, "stack_plane_index": int(_fl(L, "StackPlaneIndex", -1)),
+                    "region_index": int(_fl(L, "RegionIndex", -1)), "whole_image": is_whole_image(L),
                     "counts": y, "t_center_s": t0 + np.arange(y.size) * dt, "step_s": dt,
                     "period_s": _fl(L, "Period"), "lasx_fit": fit, "lasx_irf": irf,
                     "lower_threshold": _fl(L, "LowerIntensityThreshold"),
                     "upper_threshold": _fl(L, "UpperIntensityThreshold")})
     return out
+
+
+def whole_image_decays(fd) -> dict[int, dict]:
+    """The stored decay of the whole image for each channel (0-based), with n_regions = the number of its regions that have
+    a decay of their own in the file."""
+    out, regions = {}, {}
+    for d in stored_decays(fd):
+        if d["whole_image"]:
+            out.setdefault(d["channel"], d)
+        elif d["region_index"] != -1:
+            regions.setdefault(d["channel"], set()).add(d["region_index"])
+    return {c: {**d, "n_regions": len(regions.get(c, ()))} for c, d in out.items()}
 
 
 def lasx_phasor_settings(fd) -> list[dict]:
@@ -921,6 +951,37 @@ def _fisher_cov(model, y, p):
         return np.full((p.size, p.size), np.nan)
 
 
+def exchange_irf_tail(model, p):
+    """
+    The other parameters with the same curve: tau_irf and the lifetime next to it exchanged. With c_i = a_i tau_i / (tau_i -
+    tau_irf), the response of the EMG model is sum_i c_i [P(tau_i) - P(tau_irf)] (periodic_decay_emg_irf), a sum of n + 1
+    exponentials whose coefficients c_i and -sum_i c_i add up to zero; which of them is the tail of the IRF is a name only.
+    All a_i are above zero when each time below tau_irf has a coefficient below zero, and each time above it one above zero:
+    so for two names that are neighbours in time, as a rule the shortest and the second shortest. sum_i a_i tau_i and
+    tau_int + tau_irf stay as they are; the a_i, tau_amp and tau_int do not. A component without photons, whose time means
+    nothing, is left as it is.
+    """
+    n, q = model.n, p.copy()
+    d = model.unpack(p)
+    a, tau, s = np.array(d["a"], float), np.array(d["tau"], float), float(d["tau_irf"])
+    empty = a * tau < 1e-3
+    c = np.where(empty, 0.0, a * tau / (tau - s))
+    side = (tau > s if c.sum() > 0 else tau < s) & ~empty     # the coefficient of tau_irf is -sum_i c_i
+    j = int(np.argmin(np.where(side, abs(tau - s), np.inf)))
+    c[j], tau[j], s = -c.sum(), s, tau[j]
+    q[:n], q[n:2 * n], q[2 * n + 2] = np.where(empty, a, c * (tau - s) / tau), tau, s
+    return q
+
+
+def other_solution(model, p, lo, hi):
+    """exchange_irf_tail(model, p) where the bounds of the fit and amplitudes above zero allow it, else None."""
+    d = model.unpack(p)
+    if d["tau_irf"] is None or d["tau_irf"] in d["tau"]:
+        return None
+    q = exchange_irf_tail(model, p)
+    return q if np.isfinite(q).all() and (q[:model.n] > 0).all() and (q >= lo).all() and (q <= hi).all() else None
+
+
 def _derived(model, p):
     d = model.unpack(p)
     a, tau = d["a"], d["tau"]
@@ -1114,6 +1175,11 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     if not (nll <= f_prof + 1e-9):
         p, nll = p0, _nll(yy, model.mu(p0))
     conv = bool(conv or o.success)
+    # two solutions have the same curve (exchange_irf_tail), and rounding decides which of them the search ends in: take the one
+    # with the shorter IRF tail, and name the other one
+    other = other_solution(model, p, lo, hi)
+    if other is not None and model.unpack(p)["tau_irf"] > model.unpack(other)["tau_irf"]:
+        p, other = other, p
     # order components by lifetime
     d = model.unpack(p)
     order = np.argsort(d["tau"])
@@ -1138,6 +1204,11 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     at_bound = [nm for nm, v, l, h in zip(names, p, lo, hi)
                 if (nm.startswith("tau") or nm.startswith("sigma")) and (v <= l * (1 + fc["bound_rtol"]) or v >= h * (1 - fc["bound_rtol"]))]
     res["at_bound"] = ";".join(at_bound)
+    res["other_solution"] = ""
+    if other is not None:
+        d, (_, _, o_amp, o_int) = model.unpack(other), _derived(model, other)
+        res["other_solution"] = (f"the same curve with tau_irf = {d['tau_irf']:.4g} ns and lifetimes of "
+                                 f"{', '.join(f'{v:.4g}' for v in np.sort(d['tau']))} ns: tau_amp = {o_amp:.4g} ns, tau_int = {o_int:.4g} ns")
     irf = model.irf(p)
     res["irf_fwhm_ns"] = model.irf_fwhm_ns(p)
     res["_arrays"] = {"t_ns": tt, "counts": yy, "mu": mu, "components": model.components(p),
@@ -1228,6 +1299,14 @@ def select_model(fits, crit, delta):
                  f"{crit.upper()} = {fits[sel][crit]:.1f}")
 
 
+def _end_with_the_run():
+    """A worker of the fit ends when the run does. Ctrl+C ends a program in which a JVM runs at once, so nothing closes the
+    pool, and a worker would wait for its next fit for ever."""
+    import multiprocessing
+    import threading
+    threading.Thread(target=lambda: (multiprocessing.parent_process().join(), os._exit(1)), daemon=True).start()
+
+
 def _fit_job(args):
     y, t_center_s, step_s, period_s, n, fc, so, lasx_irf, irf_model = args
     return fit_decay(y, t_center_s, step_s, period_s, int(n), fc, satellite=so, lasx_irf=lasx_irf, irf_model=irf_model)
@@ -1257,8 +1336,12 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     fits = None
     if nw > 1:
         try:
+            import multiprocessing
             from concurrent.futures import ProcessPoolExecutor
-            with ProcessPoolExecutor(max_workers=nw) as ex:
+            # new interpreters on every platform, as in lmproc/jobs.py: a worker that is forked while a JVM runs here can wait
+            # for ever, because JPype asks that JVM for a garbage collection and its threads are not copied (known issue 71)
+            with ProcessPoolExecutor(max_workers=nw, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_end_with_the_run) as ex:
                 fits = list(ex.map(_fit_job, jobs))
         except Exception as exc:      # pragma: no cover - fall back to serial
             warnings.warn(f"parallel fitting failed ({exc}); fitting serially")
@@ -1617,6 +1700,9 @@ def accumulate_raw(src: HistogramSource, fc_all: dict) -> dict:
     return acc
 
 
+OF_A_PTU_EXPORT = "raw per-pixel histograms"      # how `decay_source` of such fits begins
+
+
 def find_ptu_export(lif_path, image_path, fc_all) -> str | None:
     """Locate a LAS X PTU export of this acquisition by fc['ptu'] rules."""
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", image_path)
@@ -1928,17 +2014,31 @@ def _map_stats0(name, val, w, unit, ucheck, thr):
 # ---------------------------------------------------------------------------
 # main entry point
 
-def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "") -> str:
+def decays_allowed_for_fit(fit_source: str, raw_acc, stored: dict) -> dict:
+    """
+    The decay histograms stored by LAS X that may be fitted, {channel: decay}.
+    `fit.source: ptu` requires a PTU export: without a usable one (raw_acc is
+    None) none is allowed, so every channel is skipped with a reason. Up to
+    1.3.1 the stored decay was fitted in its place (known issue 23).
+    """
+    return {} if fit_source == "ptu" and raw_acc is None else stored
+
+
+def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "", ptu_required: bool = False) -> str:
     """
     Reason why channel `channel` (0-based) of a FLIM acquisition gets no own
     decay fit and no phasor. Called only when neither a decoded raw source
-    (PTU export) nor a LAS X stored whole-image decay histogram exists for it.
+    (PTU export) nor a LAS X stored whole-image decay histogram exists for it,
+    or when `fit.source: ptu` forbids the stored one (ptu_required).
     Example: a channel whose LifetimeDecays entry has an empty RawDataFrequency
     is skipped, and this function writes the reason.
     """
+    if ptu_required:
+        return (f"no own decay fit / phasor: fit.source = 'ptu' requires a PTU export, and none could be used "
+                f"({raw_note}); the decay histogram stored by LAS X is not fitted in its place "
+                "(set fit.source to auto or lasx_stored_decay for that)")
     entries = fd.findall("LifetimeDecays/LifetimeDecays") if fd is not None else []
-    mine = [L for L in entries if int(_fl(L, "Channel", -1)) == channel
-            and int(_fl(L, "StackPlaneIndex", -1)) == -1]
+    mine = [L for L in entries if int(_fl(L, "Channel", -1)) == channel and is_whole_image(L)]
     if fd is None:
         what = "the acquisition XML has no FlimData element"
     elif not entries:
@@ -2014,7 +2114,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 stack[pc["kind"]] = k
             elif pc["channel"] is not None and pc["component"] is not None:
                 single[(pc["kind"], pc["channel"], pc["component"])] = k
-        decs = {d["channel"]: d for d in stored_decays(fd) if d["stack_plane_index"] == -1}
+        decs = whole_image_decays(fd)
         ph_set = lasx_phasor_settings(fd)
         # raw per-pixel source (PTU export) if configured and present
         raw_src, raw_acc, raw_note = None, None, ""
@@ -2029,6 +2129,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     raw_src = raw_acc = None
             elif fc["fit"]["source"] == "ptu":
                 raw_note = "fit.source = 'ptu' but no PTU export found in ptu.search_dirs"
+        fit_decs = decays_allowed_for_fit(fc["fit"]["source"], raw_acc, decs)
         if raw_acc is None and not raw_note:
             raw_note = (f"raw photons in LAS X '{ra.get('Format')}' format are not decoded; decay fits use the "
                         "per-channel whole-image decay histogram stored by LAS X in the acquisition XML "
@@ -2240,18 +2341,20 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             if raw_acc is not None:
                 dec = {"counts": raw_acc["decay_masked"][c], "t_center_s": raw_src.t_center_s, "step_s": raw_src.step_s,
                        "period_s": raw_src.period_s, "lasx_irf": None, "lasx_fit": None}
-                src_txt = (f"raw per-pixel histograms ({raw_src.description}); mask: pixels with >= "
+                src_txt = (f"{OF_A_PTU_EXPORT} ({raw_src.description}); mask: pixels with >= "
                            f"{raw_acc['mask_threshold']:g} photons ({int(raw_acc['n_pixels_masked'][c])} pixel-planes); "
                            f"unmasked total {raw_acc['decay_all'][c].sum():.0f} photons")
-            elif c in decs:
-                dec = decs[c]
+            elif c in fit_decs:
+                dec = fit_decs[c]
                 src_txt = ("LAS X whole-image decay histogram stored in the acquisition XML "
                            f"(LowerIntensityThreshold {dec['lower_threshold']}, UpperIntensityThreshold {dec['upper_threshold']}, "
-                           "all pixels; no lmproc mask possible: raw photons not decoded)")
+                           "all pixels; no lmproc mask possible: raw photons not decoded)"
+                           + (f"; not fitted: the decays of {dec['n_regions']} region(s) drawn in LAS X" if dec["n_regions"] else ""))
             else:
                 dec = None
                 # No decay histogram for this channel: record WHY (no silent skip).
-                why_nofit = own_fit_skip_reason(fd, c, ra.get("Format"), raw_note)
+                why_nofit = own_fit_skip_reason(fd, c, ra.get("Format"), raw_note,
+                                                ptu_required=fc["fit"]["source"] == "ptu")
                 chinfo["own_fit_skipped"] = why_nofit
                 skip_recs.append({"file": "", "kind": "flim_decay_fit+phasor", "channel": c + 1,
                                   "scale_bar_um": "", "n_photons": None, "skipped": why_nofit,
@@ -2333,7 +2436,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                          f"headline lifetime: {sel['headline_lifetime']}; tau_amp ({sel['tau_amp_status']}) = "
                          f"{_pm(sel['tau_amp_ns'], sel['tau_amp_ns_se'])} ns (systematics-aware SE x sqrt(chi2_red) = "
                          f"{sel['tau_amp_ns_se_sys']:.2g}), tau_int = {_pm(sel['tau_int_ns'], sel['tau_int_ns_se'])} ns; {tail_txt}"
-                         + (f"; {sat_note}" if sat_note else ""),
+                         + (f"; {sat_note}" if sat_note else "")
+                         + (f"; the decay cannot tell this from {sel['other_solution']}" if sel["other_solution"] else ""),
                          {"selected_model": {k: v for k, v in sel.items() if not k.startswith("_")},
                           "selected_tail_fit": {k: v for k, v in (tsel or {}).items() if not k.startswith("_")},
                           "satellite_detected": fitres["satellite_detected"], "satellite_hypothesis": sat_note}, csv_rows=crows)

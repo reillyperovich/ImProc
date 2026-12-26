@@ -177,10 +177,14 @@ WARNING = ("WARNING {}: the OME-XML of this file has 21,100,000 characters; buil
            "The conversion goes on.")
 
 
+# the part of a file that the first conversion wrote stays in tif/_staging/, and the run says so (known issue 45)
+LEFT = "convert: note: 1 file(s) of conversions that did not end are in 1 folder(s) tif/_staging/"
+
+
 def body(lines, root):
-    """The lines of a run as one job writes them, with RETRY lines and the mark of a retry taken out."""
+    """The lines of a run as one job writes them, with RETRY lines, the mark of a retry and LEFT taken out."""
     lines = [x.replace(jobs.HEAP_RETRY_PASSED, "").replace(" (1 after a retry for Java heap)", "") for x in lines]
-    return [x for x in cj.untagged(lines, root) if not x.startswith("RETRY ")]
+    return [x for x in cj.untagged(lines, root) if not x.startswith(("RETRY ", LEFT))]
 
 
 class TestRetryOnce(HeapCase):
@@ -205,6 +209,8 @@ class TestRetryOnce(HeapCase):
         self.assertTrue(logs[-2].startswith(
             "convert: ok 6 (1 after a retry for Java heap), failed 0, already done 0, "), logs[-2])
         self.assertEqual(body(logs, root), cj.untagged(clean_logs, clean_root))
+        left = [k for k in self.outputs(root) if "_staging/" in k.replace(os.sep, "/")]
+        self.assertEqual(len([x for x in logs if x.startswith(LEFT)]), len(left), logs)      # said when there is one
         with open(os.environ[cj.TRACE], encoding="utf8") as fh:
             trace = [x for x in fh.read().split("\n") if x.endswith(" c.vsi")]
         self.assertEqual(trace, ["open c.vsi", "close c.vsi", "open c.vsi", "close c.vsi"])
@@ -405,6 +411,7 @@ class TestShared(unittest.TestCase):
         self.assertTrue(bf.out_of_java_heap(RuntimeError("java.lang.OutOfMemoryError: Java heap space")))
         self.assertTrue(bf.out_of_java_heap("java.lang.OutOfMemoryError('GC overhead limit exceeded')"))
         self.assertFalse(bf.out_of_java_heap(MemoryError("Unable to allocate 3 GiB")))
+        self.assertFalse(bf.out_of_java_heap("java.lang.OutOfMemoryError: Requested array size exceeds VM limit"))
         self.assertFalse(bf.out_of_java_heap(OSError("no space left")))
 
     def test_garbage_collection_without_a_jvm_does_nothing_and_does_not_fail(self):

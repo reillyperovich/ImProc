@@ -83,7 +83,7 @@ def exclass(r):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc consolidate", description="One row per catalogue item with every flag.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc consolidate", allow_abbrev=False, description="One row per catalogue item with every flag.")
     ap.add_argument("--qc", required=True, help="QC folder"); QC = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text

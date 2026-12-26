@@ -424,6 +424,20 @@ class OutsideJvmIsNotSilent(LocateCase):
         self.assertEqual((norm(path), found_by), (norm(own), bf.FOUND_IN_PREFIX))
         self.assertEqual(self.start(), "")
 
+    def test_a_java_that_has_ended(self):
+        """What start_jvm does next fails then; that is a run that stops, no fault of a file or of the installation."""
+        fake, runs = sys.modules["jpype"], []
+        self.assertFalse(bf.jvm_gone())
+        fake.startJVM = lambda *a, **k: None
+        fake.isJVMStarted = lambda: bool(runs)
+        with mock.patch.dict(sys.modules, {"loci": None, "loci.common": None}), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                bf.start_jvm()
+            bf._JVM_STARTED = False
+            fake.startJVM = lambda *a, **k: runs.append(1)    # Java runs: a jar that is damaged stays an error
+            with self.assertRaises(ImportError):
+                bf.start_jvm()
+
     def test_java_home_inside_the_running_environment_gives_no_note(self):
         """Found by JPype (a layout that _JVM_PATHS does not list), but inside sys.prefix: nothing to report."""
         own = touch(self.prefix, "jre", "lib", "amd64", "server", "libjvm.so")

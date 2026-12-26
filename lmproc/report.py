@@ -31,14 +31,15 @@ Written to <work_dir>/reports/:
     scale_bar_missing.csv     every PNG WITHOUT a bar and the reason
     sessions_status.csv       sessions.csv rows; unconfirmed ones = TODO
     access_denied.csv         source folders that could not be read
+    path_too_long.csv         series held because their output paths would be too long
     metadata_corrections.csv  every OME field filled or corrected, per series
-    summary.json              counts, bytes, versions
+    summary.json              counts, bytes, versions (of this run, and of the
+                              conversions: versions_of_conversions)
     METHODS_batch_conversion.md  methods paragraph generated from the above; it
                               does not name the microscope (a TODO line asks for it)
 """
 from __future__ import annotations
 
-import glob
 import json
 import os
 from collections import Counter
@@ -47,21 +48,48 @@ import pandas as pd
 
 from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
-from .convert import SECOND_DECODE_NOT_RECORDED, second_decode_status
+from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
+                      recorded_conversion, second_decode_status)
+from .lif_channels import NONE as NO_CONFOCAL_SETTING
+from .tables import read_sessions, table_or_warning, with_names
+
+
+# Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
+# The last is lmproc.convert.STATUS_RECORD_UNREADABLE.
+STATUS_OUTPUT_MISSING = "OUTPUT_MISSING"
+STATUS_NOT_RUN = "NOT_RUN"
+_WHY = {
+    STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, was stopped before its end, or ended "
+                    "with an error whose record could not be written (run.log names it)",
+    STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, and this one is not "
+                              "converted yet: run convert",
+    STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
+                           "names it), or put the file back",
+    STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
+}
+
+
+def conversion_status(row: dict) -> tuple:
+    """(status, record) of a series, as the tables of the run show them: those of the conversion record that names this
+    source and series (lmproc.convert.recorded_conversion; None without one); a record "ok" whose OME-TIFF is not there
+    gives (OUTPUT_MISSING, {})."""
+    status, rec = recorded_conversion(row)
+    if status == "ok" and not os.path.exists(nm.lp(row["out_tif"])):
+        return STATUS_OUTPUT_MISSING, {}
+    return status, rec
 
 
 def _load_reports(series: pd.DataFrame) -> list[dict]:
+    """The conversion record of every series to convert, with its catalogue row under "_row". A record is used only for
+    the series that it names, and an "ok" only while the OME-TIFF is there (conversion_status): for every other series
+    the status says what is wrong and no value of the record gets into a table."""
     out = []
     for r in series[series.action == "convert"].itertuples():
-        meta_dir = os.path.join(os.path.dirname(os.path.dirname(r.out_tif)), "meta")
-        p = os.path.join(meta_dir, r.out_base + ".conversion.json")
-        if os.path.exists(nm.lp(p)):
-            with open(nm.lp(p), encoding="utf8") as fh:
-                d = json.load(fh)
-            d["_row"] = r._asdict()
-            out.append(d)
-        else:
-            out.append({"status": "NOT_RUN", "_row": r._asdict()})
+        row = r._asdict()
+        status, rec = conversion_status(row)
+        status = status or STATUS_NOT_RUN
+        out.append({**rec, "status": status, **({"reason": _WHY[status]} if status in _WHY else {}),
+                    "_row": row})
     return out
 
 
@@ -97,18 +125,20 @@ def duplicates_table(files: pd.DataFrame) -> pd.DataFrame:
 CATALOG_TEXT_COLUMNS = (
     "root", "path", "rel", "name", "stem", "ext", "session", "session_container", "rel_in_session", "file_class",
     "reason", "reader", "canonical_copy", "content_sha256", "duplicate_relation", "converted_copy", "duplicate_of",
-    "series_pixel_sha256", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
+    "series_pixel_sha256", "duplicate_check", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
     "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
-    "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "out_base", "out_tif",
-    "out_png_dir")
+    "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "construct_window",
+    "construct_fp_channel", "out_base", "out_tif", "out_png_dir")
 
 
 def read_catalog_csv(path: str) -> pd.DataFrame:
     """Read catalog_files.csv or catalog_series.csv with every column of CATALOG_TEXT_COLUMNS as text (str).
 
-    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored.
+    Empty cells stay missing (NaN), as before; columns that the file does not have are ignored. An image or a session folder can
+    be called NA or None, so these names are read as they are (with_names).
     Raises pandas.errors.EmptyDataError for an empty file, like pandas.read_csv."""
-    return pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS})
+    return with_names(pd.read_csv(path, dtype={c: str for c in CATALOG_TEXT_COLUMNS}), path,
+                      ("name", "stem", "out_base", "session", "name_session"))
 
 
 def _is_date(d) -> bool:
@@ -155,26 +185,49 @@ def folder_date_issues(series: pd.DataFrame) -> pd.DataFrame:
 
 def _pixel_size_check_columns(chk) -> dict:
     """Columns of conversion_log.csv for the check of the pixel size against the vendor metadata
-    (lmproc.verify.check_pixel_size; since after 1.1.0): the outcome, the policy, and per axis X and Y both values
+    (lmproc.verify.check_pixel_size; since after 1.1.0): the outcome, the policy, and per axis (Z after 1.3.1) both values
     and their relative difference. A record written before the check gives 'not recorded' and empty values."""
     if not isinstance(chk, dict):
         return {"pixel_size_check": "not recorded", "pixel_size_policy": "",
-                **{f"pixel_size_{ax}_{k}": "" for ax in ("x", "y")
+                **{f"pixel_size_{ax}_{k}": "" for ax in ("x", "y", "z")
                    for k in ("bioformats_um", "vendor_um", "relative_difference")}}
     out = {"pixel_size_check": chk.get("outcome", ""), "pixel_size_policy": chk.get("policy", "")}
-    for ax in ("x", "y"):
+    for ax in ("x", "y", "z"):
         a = (chk.get("axes") or {}).get(ax) or {}
         for k in ("bioformats_um", "vendor_um", "relative_difference"):
             out[f"pixel_size_{ax}_{k}"] = "" if a.get(k) is None else a[k]
     return out
 
 
-def source_checks(wd: str) -> dict:
+# the columns of conversion_log.csv and of the worked_up_images tables, for a table without a row
+LOG_COLUMNS = ["out_folder", "image", "status", "source", "series", "ome_tiff", "output_MB", "uncompressed_MB",
+               "planes_identical_tifffile", "planes_identical_bioformats", "ome_xml_schema_valid", "second_decoder",
+               "second_decoder_reason", "source_check", "source_check_note", "original_metadata_annotations", "seconds",
+               *_pixel_size_check_columns(None), "status_reason"]
+WORKED_UP_COLUMNS = ["out_folder", "image", "file_class", "acquisition_date", "date_source", "source_relpath",
+                     "source_root", "source_series", "instrument", "construct", "construct_window", "naming_status",
+                     "size_xyzct", "dtype", "pixel_size_um", "z_step_um", "channels", "ome_tiff", "status", "n_png"]
+
+
+def output_now(row: dict, record: dict) -> str:
+    """The file of a conversion record where it is now ("" for a record without an output): the record holds the path of
+    the day of the conversion, and the archive can be on another drive or system since. What follows .../tif/ is the same."""
+    was = str(record.get("output") or "").replace("\\", "/")
+    if "/tif/" not in was:
+        return was
+    return os.path.join(os.path.dirname(row["out_tif"]), *was.rsplit("/tif/", 1)[1].split("/"))
+
+
+def _second_decoder_note(record: dict) -> str:
+    """Why the second decoder did not compare the series, or what it noticed in a series that it found equal."""
+    rec = (record.get("verification") or {}).get("second_decoder") or {}
+    return rec.get("reason") or rec.get("warning") or ""
+
+
+def source_checks(wd: str, log=print) -> dict:
     """{path: row} of <work_dir>/source_checks.csv: what the last `convert` found for each source file; {} without it."""
-    fp = os.path.join(wd, "source_checks.csv")
-    if not os.path.exists(fp):
-        return {}
-    return {r["path"]: r for r in pd.read_csv(fp, dtype=str, keep_default_na=False).to_dict("records")}
+    table = table_or_warning(os.path.join(wd, "source_checks.csv"), log)
+    return {} if table is None or "path" not in table else {r["path"]: r for r in table.to_dict("records")}
 
 
 def build_reports(cfg: dict, versions: dict, log=print) -> dict:
@@ -184,7 +237,10 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     files = read_catalog_csv(os.path.join(wd, "catalog_files.csv"))
     series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
     reps = _load_reports(series)
-    checks = source_checks(wd)
+    checks = source_checks(wd, log)
+
+    conv = series[series.action == "convert"]
+    pngs = {d: nm.files_by_base(d, g.out_base, ".png") for d, g in conv.groupby("out_png_dir")}
 
     log_rows, wu, ch_rows, corr, csn = [], [], [], [], []
     for d in reps:
@@ -195,18 +251,18 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         chk = d.get("source_check") or checks.get(r["path"]) or {}
         log_rows.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], status=d["status"], source=r["path"],
-            series=r["series"], ome_tiff=d.get("output", ""), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
+            series=r["series"], ome_tiff=output_now(r, d), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
             uncompressed_MB=round(d.get("uncompressed_bytes", 0) / 1e6, 2),
             planes_identical_tifffile=str(v.get("checks", {}).get("planes_identical", "")),
             planes_identical_bioformats=str(bfv.get("planes_identical", "")),
             ome_xml_schema_valid=v.get("ome_xml_schema_valid"),
-            second_decoder="" if d["status"] == "NOT_RUN" else second_decode_status(d),
-            second_decoder_reason=(v.get("second_decoder") or {}).get("reason", ""),
+            second_decoder="" if d["status"] in _WHY else second_decode_status(d),
+            second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
             source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
-            **_pixel_size_check_columns(v.get("pixel_size_check"))))
+            **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", "")))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
             chans = d["channels"]                 # as written at conversion (CSMIP names: lmproc/csmip.py)
@@ -238,24 +294,24 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
                                 **{k: c.get(k) for k in ("index", "name", "role", "colour", "rule", "detector", "dye", "gating")}))
         for k, val in (d.get("enriched") or {}).items():
             corr.append(dict(image=r["out_base"], field=k, value=val))
-        px = r.get("physical_size_x_um")
-        enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
-        px = px if px == px and px else enr.get("physical_size_x_um")
-        pz = r.get("physical_size_z_um")
-        n_png = len(glob.glob(os.path.join(nm.lp(r["out_png_dir"]), glob.escape(r["out_base"]) + "__*.png")))
+        px, pz = catalogue_pixel_size_x(r), r.get("physical_size_z_um")
+        written = d.get("physical_size_written") or {}      # what the OME-TIFF holds, also a vendor value (1.2.0 and later)
+        px, pz = (written[ax].get("um") if written.get(ax) else v for ax, v in (("x", px), ("z", pz)))
+        n_png = len(pngs[r["out_png_dir"]].get(r["out_base"], ()))
         wu.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], file_class=r["file_class"],
             acquisition_date=r["acq_local_date"], date_source=r["date_source"],
             source_relpath=r["rel"], source_root=r["root"], source_series=r["series"],
-            instrument=_instrument(r), construct=r.get("construct", ""),
+            instrument=instrument_text(r), construct=r.get("construct", ""),
             construct_window=r.get("construct_window", ""),
             naming_status=r.get("naming_status", ""), size_xyzct=f'{r["size_x"]}x{r["size_y"]}x{r["size_z"]}x{r["size_c"]}x{r["size_t"]}',
             dtype=r["pixel_type"], pixel_size_um=px, z_step_um=pz if pz == pz else "",
             channels="; ".join(f'{c.get("name")} [{c.get("role")}{"/" + c["colour"] if c.get("colour") else ""}]' for c in chans),
-            ome_tiff=os.path.relpath(d.get("output", r["out_tif"]), cfg["output_root"]) if d.get("output") else "",
+            ome_tiff=os.path.relpath(output_now(r, d), cfg["output_root"]) if d.get("output") else "",
             status=d["status"], n_png=n_png))
-    log_df = pd.DataFrame(log_rows)
-    wu_df = pd.DataFrame(wu).sort_values(["out_folder", "image"])
+    # a catalogue in which every series is held or skipped gives tables without a row, with their columns
+    log_df = pd.DataFrame(log_rows) if log_rows else pd.DataFrame(columns=LOG_COLUMNS)
+    wu_df = (pd.DataFrame(wu) if wu else pd.DataFrame(columns=WORKED_UP_COLUMNS)).sort_values(["out_folder", "image"])
     log_df.to_csv(os.path.join(rd, "conversion_log.csv"), index=False)
     # processed images = verified conversions only; the other rows keep the same columns in a second table
     wu_df[wu_df.status == "ok"].to_csv(os.path.join(rd, "worked_up_images.csv"), index=False)
@@ -277,7 +333,7 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
 
     # sessions table with explicit TODO status for rows the owner has not confirmed
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
-    sess = pd.read_csv(sess_path, dtype=str).fillna("") if os.path.exists(sess_path) else pd.DataFrame()
+    sess = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
     if not sess.empty:
         sess["status"] = ["CONFIRMED" if o.strip() else "TODO: organism not confirmed by owner"
                           for o in sess.organism_confirmed]
@@ -285,19 +341,17 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
     n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
+    n_rows = {}                                    # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
-                 "access_denied.csv", "excluded_paths.csv"):
+                 "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
-        if os.path.exists(src) and os.path.getsize(src) > 2:
-            pd.read_csv(src).to_csv(os.path.join(rd, name), index=False)
-        elif os.path.exists(src):
-            open(os.path.join(rd, name), "w").close()
-    def _rows(name):
-        fp = os.path.join(wd, name)
-        try:
-            return int(len(pd.read_csv(fp))) if os.path.exists(fp) and os.path.getsize(fp) > 2 else 0
-        except pd.errors.EmptyDataError:
-            return 0
+        table = table_or_warning(src, log)                                          # 001 stays 001
+        n_rows[name] = None if table is None else len(table)
+        if table is not None and os.path.exists(src):
+            if len(table.columns):
+                table.to_csv(os.path.join(rd, name), index=False)
+            else:
+                open(os.path.join(rd, name), "w").close()
 
     fc = files.file_class.value_counts().to_dict()
     scl = series.series_class.value_counts().to_dict() if "series_class" in series else {}
@@ -306,10 +360,11 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
         "series_classes": {k: int(v) for k, v in scl.items()},
         "series_actions": {k: int(v) for k, v in series.action.value_counts().items()},
         "series_nodate": int((fdi.status == "NODATE").sum()) if len(fdi) else 0,
+        "series_held_path_too_long": n_rows["path_too_long.csv"],
         "sessions_todo": n_todo,
-        "pngs_with_scale_bar": _rows("scale_bars.csv"),
-        "pngs_without_scale_bar": _rows("scale_bar_missing.csv"),
-        "folders_access_denied": _rows("access_denied.csv"),
+        "pngs_with_scale_bar": n_rows["scale_bars.csv"],
+        "pngs_without_scale_bar": n_rows["scale_bar_missing.csv"],
+        "folders_access_denied": n_rows["access_denied.csv"],
         "sources": cfg.get("sources"), "output_root": cfg.get("output_root"),
         "series_converted_ok": int((log_df.status == "ok").sum()),
         # of these, how many an independent second decoder compared ("identical"), and how many it did not
@@ -321,14 +376,16 @@ def build_reports(cfg: dict, versions: dict, log=print) -> dict:
             (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
             for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
         "source_formats_of_series_converted_ok": _source_formats(reps),
-        "series_failed": int((~log_df.status.isin(["ok", "NOT_RUN"])).sum()),
-        "series_not_run": int((log_df.status == "NOT_RUN").sum()),
+        "lif_channels_of_series_converted_ok": _lif_channels(reps),
+        "series_failed": int((~log_df.status.isin(["ok", STATUS_NOT_RUN])).sum()),
+        "series_not_run": int((log_df.status == STATUS_NOT_RUN).sum()),
         "output_folders": sorted(wu_df.out_folder.unique().tolist()),
         "ome_tiff_GB": round(log_df.output_MB.sum() / 1e3, 2),
         "uncompressed_GB": round(log_df.uncompressed_MB.sum() / 1e3, 2),
         "png_files": int(wu_df.n_png.sum()),
         "csmip_channel_names": {k: int(v) for k, v in pd.Series([x["status"] for x in csn], dtype=object).value_counts().items()},
-        "versions": versions, "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
+        "versions": versions, "versions_of_conversions": _conversion_versions(reps),
+        "config": {k: cfg.get(k) for k in ("timezone", "tiff", "render", "constructs")},
     }
     with open(os.path.join(rd, "summary.json"), "w", encoding="utf8") as fh:
         json.dump(summary, fh, indent=1, default=str)
@@ -351,9 +408,18 @@ def format_name(ext) -> str:
     return _FORMAT_NAMES.get(ext, ext)
 
 
-def _instrument(r) -> str:
-    """Text of the column `instrument`: the microscope is not determined; the format of the source file is given."""
-    return f"not determined ({format_name(r['ext'])})"
+def instrument_text(r) -> str:
+    """Text of the column `instrument`, and of the cover of the combined PDF: the microscope is not determined; the format
+    of the source file is given."""
+    ext = r.get("ext")
+    return f"not determined ({format_name(ext if isinstance(ext, str) else os.path.splitext(str(r.get('path')))[1])})"
+
+
+def catalogue_pixel_size_x(r):
+    """The pixel size in X that `catalog` read, or found for a file without one (column `enrich`)."""
+    px = r.get("physical_size_x_um")
+    enr = json.loads(r["enrich"]) if isinstance(r.get("enrich"), str) else {}
+    return px if px == px and px else enr.get("physical_size_x_um")
 
 
 def _source_formats(rows: list[dict]) -> dict:
@@ -362,8 +428,46 @@ def _source_formats(rows: list[dict]) -> dict:
     return dict(sorted(Counter(ext for ext, _ in files).items()))
 
 
+# The versions that made the OME-TIFFs. A report can be written by a later version than the conversions (KNOWN_ISSUES 48).
+CONVERSION_VERSIONS = ("lmproc", "git_commit", "bioformats", "jpype", "liffile", "tifffile", "imagecodecs")
+
+
+def _lif_channels(reps: list[dict]) -> dict:
+    """Of the .lif series converted ok: for how many the dyes and wavelengths in the OME-TIFF were compared with the
+    confocal setting in the file, and how many an earlier version converted, which did not do so (known issue 101)."""
+    of_lif = [d.get(LIF_CHECK) for d in reps if d["status"] == "ok" and str(d["_row"]["path"]).lower().endswith(".lif")]
+    return {"compared": sum(bool(x) and x.get("status") != NO_CONFOCAL_SETTING for x in of_lif), "of_an_earlier_version": of_lif.count(None)}
+
+
+def _conversion_versions(reps: list[dict]) -> dict:
+    """{program: {version: number of series}} of the series converted ok, from their conversion records."""
+    out = {}
+    for k in CONVERSION_VERSIONS:
+        n = Counter(str((d.get("versions") or {}).get(k) or "not recorded") for d in reps if d["status"] == "ok")
+        out[k] = dict(sorted(n.items()))
+    return out
+
+
+def _version_text(found: dict, of_this_run) -> str:
+    """The version for the methods paragraph; several versions each with its number of series; without any series
+    converted ok, that of this run."""
+    if not found:
+        return str(of_this_run)
+    if len(found) == 1:
+        return next(iter(found))
+    each = [f"{v} ({n} series)" for v, n in found.items()]
+    return ", ".join(each[:-1]) + " and " + each[-1]
+
+
+def _n(s: dict, key: str) -> str:
+    """A number of the summary; None is one that is not known, because its table could not be read."""
+    n = s.get(key, 0)
+    return "an unknown number of" if n is None else str(n)
+
+
 def methods_text(s: dict, cfg: dict) -> str:
-    v = s["versions"]
+    v = {**s["versions"], **{k: _version_text((s.get("versions_of_conversions") or {}).get(k), s["versions"].get(k))
+                             for k in CONVERSION_VERSIONS}}
     fc = s["file_classes"]
     t, r = cfg["tiff"], cfg["render"]
     from .scalebar import settings as _sbs
@@ -375,6 +479,9 @@ def methods_text(s: dict, cfg: dict) -> str:
     formats = ", ".join(f"{n} {format_name(ext)}" for ext, n in
                         (s.get("source_formats_of_series_converted_ok") or {}).items()) or "none converted"
     n_fail, n_not_run = int(s.get("series_failed") or 0), int(s.get("series_not_run") or 0)
+    n_held = int(s.get("series_held_path_too_long") or 0)
+    held_line = (f"\nNOT CONVERTED: {n_held} series, because their output paths would be too long for Windows "
+                 "(path_too_long.csv).\n" if n_held else "")
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "
                  "(status per series in conversion_log.csv, rows in worked_up_images_not_ok.csv); they are not "
                  f"among the {s['series_converted_ok']} verified OME-TIFFs.\n" if (n_fail or n_not_run) else "")
@@ -384,6 +491,15 @@ def methods_text(s: dict, cfg: dict) -> str:
                    f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
                    f"({n_look[2]}). Planes can be missing in them: compare these files with the originals (column source_check "
                    "of conversion_log.csv).\n" if any(n_look) else "")
+    lif = s.get("lif_channels_of_series_converted_ok") or {}
+    lif_text = ("" if not lif.get("compared") else """. Dye names
+and excitation wavelengths of confocal Leica images, which Bio-Formats can give
+to other channels, were taken from the stored setting of each channel, or left
+out where the file does not show which channel they belong to""")
+    n_lif = int(lif.get("of_an_earlier_version") or 0)
+    lif_line = (f"\nTODO: {n_lif} of the {s['series_converted_ok']} verified OME-TIFFs were made of `.lif` files by version 1.3.1 "
+                "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "
+                "issue 101): convert these files again before you use these values.\n" if n_lif else "")
     return f"""# Batch conversion of light-microscopy data (generated by lmproc)
 
 Raw light-microscopy files ({formats}) were converted to
@@ -394,12 +510,12 @@ read from the LIF XML with liffile {v.get('liffile')}. Each image series was
 written to one OME-TIFF (OME data model 2016-06) by tifffile {v.get('tifffile')}
 with lossless Deflate compression (zlib level {t.get('zlib_level', 6)}; imagecodecs
 {v.get('imagecodecs')}); pixel values, bit depth and dimensions were not
-altered. All vendor metadata parsed by Bio-Formats were embedded as OME
+altered. The vendor metadata returned by Bio-Formats were embedded as OME
 OriginalMetadata annotations and also saved as JSON. OME fields left empty by
 the reader (channel names, display colours, pixel size, acquisition date) were
 filled from the vendor metadata, and cellSens emission wavelengths, which
 Bio-Formats assigned with a one-channel offset when a transmitted-light
-channel was present, were re-assigned to the fluorescence channels; every such
+channel was present, were re-assigned to the fluorescence channels{lif_text}; every such
 change is listed per image. Losslessness was verified for every plane: the
 SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
@@ -408,7 +524,7 @@ schema; files failing any check were quarantined. Of {s['files_found']} files
 found, {fc.get('raw', 0)} raw and {fc.get('deconvolved', 0)} deconvolved
 containers yielded {s['series_converted_ok']} verified OME-TIFFs
 ({s['uncompressed_GB']} GB uncompressed, {s['ome_tiff_GB']} GB on disk);
-{fc.get('header_only', 0)} `.vsi` headers lacked pixel data,
+{fc.get('header_only', 0)} `.vsi` or `.oif` headers lacked pixel data,
 {fc.get('duplicate', 0)} were duplicate copies and {fc.get('derived_tif', 0)}
 previously exported TIFFs were not reprocessed. Images were filed by
 acquisition date in local time ({cfg['timezone']}), organism and the
@@ -426,9 +542,9 @@ time) were preserved in the OME-TIFFs but excluded from intensity merges.
 Every PNG carries a burned-in scale bar whose length ({sb_mant} x 10^n um, the
 value closest to {sb_frac:.0%} of the image width) was computed from the OME
 physical pixel size (X) corrected for any display block-averaging; bar length
-in um and pixels is recorded per PNG ({s.get('pngs_with_scale_bar', 0)} PNGs).
+in um and pixels is recorded per PNG ({_n(s, 'pngs_with_scale_bar')} PNGs).
 Images without a calibrated pixel size received no bar and are listed
-({s.get('pngs_without_scale_bar', 0)} PNGs). cellSens maximum-intensity
+({_n(s, 'pngs_without_scale_bar')} PNGs). cellSens maximum-intensity
 projections exported by the acquisition software (`*_Maximum_Z.vsi`) were
 converted losslessly as separate, flagged images (`__CSMIP`) and rendered in
 greyscale only because their channel names are not stored. Channel names were
@@ -447,4 +563,4 @@ identical content (SHA-256 of every pixel-bearing file) were converted once.
 
 TODO: name the microscope(s). ImProc does not determine which instrument acquired the files; what each file
 records is in `meta/<base>.original_metadata.json`.
-{fail_line}{source_line}{todo_line}"""
+{fail_line}{held_line}{source_line}{lif_line}{todo_line}"""

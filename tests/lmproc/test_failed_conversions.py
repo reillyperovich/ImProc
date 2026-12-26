@@ -219,7 +219,7 @@ class TestAnalyseSkipReason(unittest.TestCase):
 class TestQaExitCode(unittest.TestCase):
     """5. The check of a finished run uses the exit codes of the run: 0 = every series ok, 1 = not."""
 
-    def run_qa(self, tmp, conversion, analysis):
+    def run_qa(self, tmp, conversion, analysis, with_tif=True):
         out = os.path.join(tmp, "out")
         row = series_row(out)
         sess, base = os.path.join(out, row["out_folder"]), row["out_base"]
@@ -229,6 +229,9 @@ class TestQaExitCode(unittest.TestCase):
         fig = os.path.join(sess, "analysis", base + "__ch00_intensity.png")
         open(fig, "wb").close()
         write_record(row, conversion)
+        os.makedirs(os.path.dirname(row["out_tif"]), exist_ok=True)
+        if with_tif:
+            open(row["out_tif"], "wb").close()
         if analysis:
             with open(os.path.join(sess, "analysis", base + "__analysis.json"), "w", encoding="utf8") as fh:
                 json.dump({"status": analysis}, fh)
@@ -260,6 +263,12 @@ class TestQaExitCode(unittest.TestCase):
             self.assertIn("1 of 1 series NOT ok", r.stderr)
             self.assertEqual(status.reason.tolist(), ["conversion=FAILED_VERIFICATION; analysis=NOT_ANALYSED"])
 
+    def test_a_missing_ome_tiff_is_1(self):
+        """The record says ok and the file is gone: the words and the exit code of the step report."""
+        with tempfile.TemporaryDirectory() as tmp:
+            r, status = self.run_qa(tmp, "ok", "ok", with_tif=False)
+            self.assertEqual((r.returncode, status.conversion.tolist()), (1, ["OUTPUT_MISSING"]), r.stderr[-800:])
+
     def test_missing_analysis_is_1(self):
         with tempfile.TemporaryDirectory() as tmp:
             r, _ = self.run_qa(tmp, "ok", None)
@@ -284,6 +293,8 @@ class TestQaScope(unittest.TestCase):
                 os.makedirs(os.path.join(sess, d), exist_ok=True)
             if done:
                 write_record(row, "ok")
+                os.makedirs(os.path.dirname(row["out_tif"]), exist_ok=True)
+                open(row["out_tif"], "wb").close()
                 with open(os.path.join(sess, "analysis", base + "__analysis.json"), "w", encoding="utf8") as fh:
                     json.dump({"status": "ok"}, fh)
                 fig = os.path.join(sess, "analysis", base + "__ch00_intensity.png")

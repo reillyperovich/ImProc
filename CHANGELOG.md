@@ -3,13 +3,278 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.4.0 - 2026-12-26
+
+Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 57 and 70 to 75. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
-- `KNOWN_ISSUES.md`, entry 57, names one more point: with `--force`, an output that belongs to another source file is not
-  moved away before the new conversion. It was found by a review just before the release and is the same in 1.3.0.
+- **A second decoder for Imaris `.ims` in `convert`: h5py** (UPGRADING, entry 41). Every plane of resolution level 0 is read
+  again from the HDF5 datasets and must have the SHA-256 that Bio-Formats gave, as for `.lif` (liffile) and `.nd2` (nd2).
+  h5py uses the HDF5 library written in C; Bio-Formats 8.0.0 uses the HDF5 reader of netCDF-Java. Chunks of the image that
+  the file does not hold are counted (`chunks_not_stored`), because both readers give zeros for them; a `WARNING` and the
+  column `second_decoder_reason` name them. On 23 public `.ims` files: all 3,599 recorded planes of the 17 that Bio-Formats
+  8.0.0 can read were equal; it cannot read the 6 others, 3 of them because of LZ4 (known issue 27). New
+  dependency h5py 3.16.0 (BSD-3-Clause) in `environment-lmproc.yml`, both lock files and the pip extra `bioformats`. The file
+  is opened without a lock, and only for reading. An image of another size than the file states fails its verification,
+  and planes that a stopped acquisition never recorded are counted and named; a chunk layer that is larger than 256 MiB is
+  read in bands.
+- **With another release of Bio-Formats than 8.0.0, `convert` refuses an `.ims` series that the second decoder did not compare**, and so
+  does `python -m lmproc verify` (known issue 27; UPGRADING, entry 73). From 8.1.0 to 9.0.0 Bio-Formats can give planes of zeros for an
+  `.ims`, without an error. Nothing changes with 8.0.0, which the environment files install.
+- **`convert` checks that an `.ims` is complete** (known issue 54; UPGRADING, entry 41): the head of an HDF5 file gives the end
+  of its data, and a shorter file is refused (`REFUSED_INCOMPLETE_SOURCE`). 7 public files are complete by this check, and
+  every shortened copy of 4 of them was found. Bio-Formats 8.0.0 refused every one of these copies too, so this gives a clear
+  message rather than a new protection.
+- **New setting `convert.on_suspect_source`** (`convert`, the default, or `refuse`; known issue 54). With `refuse`, a file that
+  ends in zeros or was never closed is not converted: status `REFUSED_SUSPECT_SOURCE`, exit code 1. An output that an earlier
+  run made and that is unchanged stays, so a file that was found whole is converted once with `convert`.
+- **A `.vsi` whose stack folders hold no `.ets` file is named** (known issue 57): by `check_sources`, with the reason, when no
+  stack folder holds one; by a `WARNING` of `convert` and in `source_check_note` when some do and others do not. The outcome
+  and the exit code are as before.
+- `conversion_log.csv` has the column `status_reason`, and `summary.json` the key `versions_of_conversions`.
+  `improc_manifest.json` lists the files that the run moved to `_superseded/` (`moved_aside`).
+- `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
+  column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
+
+### Changed
+- The version is 1.4.0. It enters the `conversion_id` and the OME `UUID`, so a file written by 1.4.0 never has the
+  same SHA-256 as the one written by 1.3.1; the planes are the same (UPGRADING, entry 57).
+- The LmProc environment has one more package, h5py 3.16.0 (UPGRADING, entry 41).
+
+### Fixed
+- **LmProc: a Zeiss `.czi` is no longer converted from another file because of its name** (known issue 107; UPGRADING, entry 71). For
+  `Exp (control).czi` Bio-Formats opens `Exp.czi` when both are in one folder, and it reads `Exp.czi`, `Exp (1).czi` ... as one image.
+  The output had the status `ok` and the pixels of the other file, or of both, or the file was called a `duplicate`. The new module
+  `lmproc/czi_names.py` compares the file that was asked for with those that Bio-Formats opened. A file that was exchanged, or
+  mixed with another recording, is `unreadable` with the whole reason, and the exit code is 1. Parts of one recording are read as before,
+  and so is a single file with an exact copy that does not change its image. A `WARNING` of `convert` names the images that an earlier version
+  made in this way.
+- **LmProc: a Zeiss `.czi` of which Bio-Formats gives one tile only is refused** (known issue 110; UPGRADING, entry 74). With as many scenes
+  as tiles in a scene and without an image pyramid, the output had the status `ok`: one tile, that of another scene, as the image of the first
+  scene, and black images for the others. The new module `lmproc/czi_tiles.py` compares the size that Bio-Formats gives with the places of the
+  tiles in the file. The file is `unreadable` with the reason, and the exit code is 1. A `WARNING` of `convert` names the images of an earlier
+  version.
+- **The pip extra `bioformats` takes a zarr below 3.5** (known issue 111). zarr 3.5.0, released on 23 December 2026, reads parts of a file in a
+  way that tifffile does not serve, so with pip on Python 3.12 or later every image with a plane of more than 64 million pixels failed,
+  with exit code 1 and without a wrong output. The conda environments (zarr 3.1.6) are not concerned.
+- **The pip extra `flim` takes a phasorpy below 0.8** (known issue 113). phasorpy 0.8 moved a function that `lmproc.flim` imports, so with pip on
+  Python 3.12 or later the FLIM analysis of an image with a phasor of every pixel ended with an `ImportError` and exit code 1, without lifetimes and
+  without a wrong output. The conda environments (phasorpy 0.7) are not concerned.
+- **LmProc `analyse`: the images of a `.lif` that LAS X saved again are analysed again** (known issue 115; UPGRADING, entry 75). A new FLIM fit
+  or phasor analysis changes the lifetimes, the maps and the laser lines in the file, but not the pixels. `analyse` compared the pixels, said
+  `already analysed` and kept the figures and tables of the earlier state with the status `ok`.
+- **`lmproc.qc flim-flags` and `intensity-metrics`: a correction in table 03 is not answered from the cache** (known issues 116 and 117; UPGRADING,
+  entry 75). After a laser line, a setting under `flim`, an emission class or an exposure time had been corrected, the earlier fits, classes
+  and counts per second stayed, without a message. A flag that the step `flim-flags reference` gave from another lifetime is pending until
+  that step runs again.
+- **`lmproc.qc flim-flags reference`: the baseline is that of the same objective** (known issue 125; UPGRADING, entry 75). With untreated images of two
+  objectives, the unmixing fraction and the flag of a treated image could be computed from the baseline of the other one, without a message.
+  `sensitivity` after `reference` no longer marks every shifted lifetime as different between the settings.
+- **LmProc `--combine`: a combined PDF is made again when its cover page would say something else** (known issue 118; UPGRADING, entry 75). The cover
+  kept the construct, the organism or the output folder of the time when the PDF was made.
+- **LmProc: `convert`, `render` and `analyse` without `catalog` are refused in a copied or moved archive** (known issue 124;
+  UPGRADING, entry 47). The catalogue holds the full paths of the images, so such a run changed the files of the original, or did nothing and
+  ended with exit code 0.
+- **Known issues 119 to 122** name four cases that stay: the phasor spread of `flim-flags` after new maps in a `.lif`, a file that is changed while a run
+  goes on, `avg-build` after a step was left out, and a changed setting under `analysis:`.
+- **Known issue 123**: on Windows, a run in a conda environment that is not activated ends at the first figure of `analyse`, without a message. INSTALL says how
+  to start it.
+- **Known issue 112 says why Imaris shows an `.ims` mirrored top to bottom**, compared with ImProc and Fiji. The pixels and the measurements
+  are the same.
+- **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
+  UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
+  `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
+  another image, and `ok` in the tables. The status is now `RECORD_OF_ANOTHER_SOURCE`. A record that cannot be read is
+  `UNREADABLE`, where `report` ended in a traceback.
+- **LmProc and SEmProc: no figure, no table and no PNG is made of a file that was changed after `convert` verified it** (known
+  issues 86, 87 and 89; UPGRADING, entry 56). `convert` compared an OME-TIFF with its record on every run, but `analyse`, run by
+  itself, read what was there: figures and tables of a changed image had the status `ok`, and they stayed when `convert`
+  had made the right file again. Now `analyse` compares the size and the SHA-256 first, also before it keeps figures of 1.3.1
+  or earlier, and the image is an error of the run. Figures that 1.3.1 or earlier made of an image which `convert` has made
+  more than once are made again once; until then they have the status `ANALYSIS_OF_A_CHANGED_FILE` in
+  `qa_full_run` and for the combined PDF. The projection file from which `render` draws has its SHA-256 in the conversion
+  record, and `render`, `analyse` and `convert` compare it. In SEmProc, `render` and `analyse` compare the OME-TIFF with
+  `out_sha256` of `conversion.csv`.
+- **LmProc: saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted** (known issue 100; UPGRADING, entry
+  70). Bio-Formats gives 16 bits, not the number that the file states, so the saturation value was 65535 and the saturated
+  fraction 0. `analyse` reads the bits from the original metadata that `convert` saves; when the image holds a higher value,
+  they are not used. When these metadata are gone or damaged, a `WARNING` and the table say that the bits are not known.
+  `lmproc.qc intensity-metrics` uses the saturation value of the table.
+- **LmProc: dye names and excitation wavelengths in the OME-TIFF of a confocal `.lif` are those of the channel** (known issue 101;
+  UPGRADING, entry 70). Bio-Formats gives them to other channels in many sequential scans. The new module
+  `lmproc/lif_channels.py` reads the setting of each channel from the file. It was compared with the headers of 95 public files:
+  where the file states the sequence of a channel twice, both readings agreed for all 347 channels. Values that cannot be
+  confirmed are left out, each change is in the conversion record, and a `WARNING` counts the `.lif` files of an archive that an
+  earlier version converted.
+- **LmProc: the laser lines in `spectral_windows` are those of the sequence of the channel, also when a `.lif` names no sequence
+  beside a channel** (known issue 102; UPGRADING, entry 70), as most files of LAS X 3 and older. Every channel had those of the
+  first sequence. Tables of 1.3.1 or earlier with a wrong saturation value or wrong lines are made again once; until then they
+  have the status `ANALYSIS_OF_AN_EARLIER_READING`.
+- **LmProc: of two solutions for a FLIM decay, always the same one is reported** (known issue 108; UPGRADING, entry 72). The model with
+  an exponential IRF tail has two with the same curve, the time of the tail and a neighbouring lifetime exchanged, and the search
+  could end in either. Now it is the one with the shorter IRF tail, and the new column `other_solution` names the other.
+- **LmProc: the FLIM decay of the whole image is fitted when regions were drawn in LAS X** (known issue 109; UPGRADING, entry
+  72). It was that of the last region, under the name of the whole image. FLIM images of 1.3.1 or earlier are fitted again once.
+- **Found and not changed:** the saved vendor metadata lack entries of lists, such as detector gains and laser lines (known issue
+  103). Bio-Formats 8.0.0 gives wrong times for some files, without a message: exposure times of a camera `.czi` are 1000 times too long
+  (known issue 104) and can be those of another track (93), and the times of an `.oir` time series are too short when an
+  interval was set (105). A `.vsi` gets no times (106). Each entry says where the right ones are.
+- **`lmproc.qc avg-thumbnails` makes a thumbnail again when its image, its channels or its pixel size are others than before** (known
+  issue 88; UPGRADING, entry 56). An existing one was kept whatever had changed, so an average could show the picture or
+  the scale bar of the earlier image beside the new numbers. An OME-TIFF that is not the file that was verified is an error.
+- **LmProc `convert --force`: an output that is not the image of the series, or not the file that was verified, does not stay
+  `ok` when the new conversion fails** (known issue 59; UPGRADING, entry 38).
+- **LmProc `render` and `analyse`: what a run does not make again is moved to `_superseded/`** (known issues 31 and 60;
+  UPGRADING, entry 37). PNGs of a channel or variant that is gone, of an image that is not verified, and of a
+  display-group member without a range stayed beside the current ones; figures of an earlier image went into the combined
+  PDF of the new one; after an error in `analyse` the earlier status `ok` stayed. Each run lists these moves in its
+  manifest, and `python -m improc verify` does not look for these files in their earlier place. What a run moved that was
+  stopped before its end is listed by the next complete run of the step, if the very file lies in `_superseded/` (known
+  issue 68).
+- **Finished files of a run that was stopped have a manifest, and `python -m improc verify` checks them** (known issue 75;
+  UPGRADING, entry 54). They were in no manifest for good, because the next run takes them as done; and what a stopped run with
+  `--force` had made again stayed CHANGED. Now a run of `lmproc` or `lmproc.qc` notes the SHA-256 of what it has finished, a
+  series, a table, a cache or the PNGs of `render` (folder `_unfinished/`), and the next run writes the manifest of the stopped
+  one from that (`"stopped": true`). What a stopped run of 1.3.1 or earlier had finished is listed as it is, when no manifest lists it
+  (`from_earlier_runs`). `improc verify` gives the number of files that no manifest lists in a line `NOT CHECKED`; its exit
+  code is as before. `lmproc.tools.qa_full_run` writes a manifest for its tables.
+- **`python -m improc verify` finds a file that was changed or damaged while a run went on, and a table or a cache that was
+  damaged is not taken over into the next one** (known issue 79, which names what is still open; UPGRADING, entry 54). The
+  manifest of `lmproc` and `lmproc.qc` lists each file that the run noted as the run had made it, and leaves out the files
+  of earlier runs that something else changed in that time, also those that another step made in its own output folder
+  inside this one (`analysis_AVG/`). A file that was deleted after the run had made it is MISSING. The tables that keep the
+  rows of images which a run does not make again, and the caches of `lmproc.qc intensity-metrics` and `flim-flags`, are used
+  only when they are as the last run manifest lists them. A table that was cut short no longer ends every later run with a
+  `ParserError`.
+- **LmProc: Ctrl+C ends a run within 5 seconds, whatever Java does** (known issue 74). Java leaves Ctrl+C to Python now (its
+  option `-Xrs`). Its own way to end the process could crash while Java started, with exit code 134.
+- **`lmproc.qc`: a step that is stopped leaves no file that is cut short and that the next run takes as complete** (known issue
+  77; UPGRADING, entry 54). The caches, table 04 and its copy (`dup-apply`), the tables of `flim-flags` and the documents of
+  `references` get their name only when they are complete. A cut copy of table 04 lost rows without a message; `dup-apply`
+  stops now when the copy lacks rows, was changed, or ends inside its last row, and when table 04 itself does at the first run.
+- **`lmproc.qc dup-apply` does not overwrite a table 04 that was changed or made again after its first run** (known issue 84).
+  It makes table 04 from the copy of that first run. The change was lost without a message; now the step names it, stops and
+  says what to do. A decision on an item that is not in table 04 no longer adds a row without an `item_id`: a line `WARNING`
+  names the item.
+- **`lmproc.qc` refuses a shortened option** (`--q` for `--qc`; known issue 85) with exit code 2. When it named a folder, the step
+  ran without a run manifest and did not say so.
+- **LmProc: an image whose file name has no Latin letter and no digit, or is `NA`, `None` or a similar word, no longer ends every
+  run** (known issue 82). `convert` stopped there with a `TypeError`, and the images after it were not converted. The outputs
+  of such an image are named `image_` and 8 characters, or `image_NA`, and `run.log` says so. All other names are as before. An
+  image of this name inside a `.lif` has its spectral and FLIM analysis now (UPGRADING, entry 47), and what is filled into
+  `sessions.csv` for a session folder of this name is used.
+- LmProc: a combined PDF that is stopped at the moment when it gets its name has its embedded provenance record.
+- LmProc: a table, a record or a manifest that Windows refuses to replace for a moment, because another program reads it, is
+  written after up to three more attempts within a second.
+- **Every command, on Windows with the output in a file or another program: a path with a letter that the code page does not have
+  no longer ends the run** (known issue 76; UPGRADING, entry 55). Such a letter is written as its number.
+- LmProc: a part of a row in `content_hashes.csv` or `source_hashes.csv`, which a full disk or a power cut can leave, no longer
+  ends every later `catalog` or `convert`, and such a table that was changed after the run that wrote it is not used any
+  more; when rows were only added, the others stay in use (known issue 78). `flim-flags evidence` has its scratch files in
+  the temporary folder of the system, not in its output folder, where they stayed when the step was killed.
+- `lmproc.qc avg-build` closes the caches that it reads. Windows does not move a folder with an open file.
+- **LmProc `analyse --combine` and `qa_full_run`: figures of an earlier conversion are not taken for those of the present
+  one** (known issues 62 and 66; UPGRADING, entry 51). The new status is `ANALYSIS_OF_ANOTHER_CONVERSION`. The pixel size
+  and the channel names are compared as well as the planes, and `run.log` says why `analyse` makes the figures of a series
+  again. A combined PDF holds only the figures that the last analysis lists; others are named in `qa_combined_pdfs.csv`.
+  None is made of the figures of an analysis that was stopped, or of a series without a record of its conversion.
+- **LmProc `convert`: a wrong pixel size of an `.ims` is found** (known issues 64 and 65; UPGRADING, entry 41).
+  Bio-Formats 8.0.0 can give a smaller resolution level the pixel size of the full image, or an image that of another
+  image in the file, and it takes a length in nanometres for micrometres; the scale bar was then wrong with status `ok`.
+  X, Y and Z of every series are compared with the length of the image that the file states, in its unit. An image whose
+  unit is no length (`Pixel`) gets no pixel size and no scale bar, where it had one in micrometres. Without h5py the
+  image itself is not checked. A `WARNING` says for how many files a check is missing, also of those that an earlier
+  version converted.
+- **LmProc `analyse`: no scale bar from a pixel size whose unit is no length** (known issue 69; UPGRADING, entry 47). The
+  number was taken for micrometres.
+- **LmProc `analyse`: the cover of a combined PDF describes the present image** (known issue 70; UPGRADING, entry 47). The
+  source format, the construct and the date were those of the last `report`, which runs after `analyse`.
+- **LmProc `analyse` on Linux: the FLIM fit no longer waits for ever** (known issue 71). Its worker processes are new
+  interpreters, no longer copies of a process in which Java runs. The fits have the same values. The workers end with the
+  run, also after Ctrl+C.
+- **LmProc `convert`: a series whose conversion ends with an error is `FAILED_NOT_CONVERTED`, not `NOT_RUN`** (known issue 73;
+  UPGRADING, entry 53). The record and the tables hold the step and the error. An OME-TIFF that had its name before the error
+  does not stay without a record, and `render` makes no PNG of an image without one. What a run that is stopped with Ctrl+C
+  (exit code 130) had not finished is not recorded as failed.
+- **Windows without long paths: PNGs and PDFs with a path of 222 or more characters get their embedded record** (known issue
+  72). The temporary file of the write no longer has the name of the output, and names of 240 or more characters are opened
+  in the form that Windows accepts at any length, also by `improc verify`. The length that LmProc `catalog` checks counts
+  `analysis.output_root`, and the message names the folder to shorten (UPGRADING, entry 44).
+- LmProc, smaller points (known issue 74; UPGRADING, entry 47): the combined PDF of an earlier run is moved to `_superseded/` when
+  the analysis fails; `render` counts only PNGs that were written; `qa_full_run` finds the scale bars of an archive that was
+  moved; the last line of `run.log` says that the run ended, or `exit code 1`, also for a run manifest that is not written.
+- LmProc `analyse` gives a `WARNING` with the number of series whose converted image is not where the catalogue says, for
+  example after it was deleted (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
+- **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An
+  OME-TIFF with the wrong size of Bio-Formats was verified, and one with the right size was not.
+- LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when
+  `convert.on_pixel_size_mismatch: vendor` replaced that of Bio-Formats (known issue 65; UPGRADING, entry 47).
+  `conversion_log.csv` has the check of Z in three columns, and `status_reason`, the record and `run.log` say why a
+  verification failed.
+- **LmProc `analyse`: a run that was stopped leaves no gap in the tables** (known issue 66; UPGRADING, entry 52). The rows
+  of the series that were analysed before the stop never got into `analysis_index.csv`, `analysis_skipped.csv` and
+  `spectral_missing.csv`. They are in `<base>__analysis.json` now, and the next run takes them from there. A series of
+  which a listed figure is gone, as PNG or as PDF, is analysed again. For an archive that 1.3.1 or earlier analysed, the
+  rows are taken from the table, and a series whose rows are not there, or have another scale bar than the figure, is
+  analysed again.
+- LmProc `qa_full_run` and `analyse --combine`: figures that are gone (`ANALYSIS_FILES_MISSING`), figures without a row in
+  `analysis_index.csv` (`ANALYSIS_NOT_IN_INDEX`, only `qa_full_run`) and a record that cannot be read (`UNREADABLE`) are not
+  `ok`, and the files are named (UPGRADING, entry 52).
+- **LmProc `render`: two channels with one name and role in a display group each have their own range** (known issue 30;
+  UPGRADING, entry 39).
+- **LmProc `convert`: the conversion identifier counts every companion file**, also two of one name in different folders
+  (known issue 29; UPGRADING, entry 40).
+- **LmProc `report`: the methods paragraph names the versions that made the files** (known issue 48; UPGRADING, entry 42).
+- **LmProc `report` and `qa_full_run`: a series whose OME-TIFF is gone is `OUTPUT_MISSING`**, not `ok` (UPGRADING, entry 36).
+  This also closes the case of known issue 57 in which a record could not be moved. `analyse` keeps the rows of such a
+  series in its index (known issue 63).
+- **LmProc `analyse`: `fit.source: ptu` requires a PTU export** (known issue 23; UPGRADING, entry 43). `analyse_lif_flim` now
+  has tests that run the whole function, on a stand-in for the `.lif`.
+- **LmProc `catalog`: one series with too long output paths does not stop the run** (known issue 61; UPGRADING, entry 44). It
+  is held (`hold:PATH_TOO_LONG`, `path_too_long.csv`, a line `NOT CONVERTED`, exit code 1) and the others are converted. The
+  length is that of the names that the series will have, not of an assumed longest channel name.
+- **LmProc `verify`: damaged pixel data give a record** (known issue 33; UPGRADING, entry 45): outcome `not verified`, exit code 1,
+  with the reader and its message, where a traceback ended the run without a record. A source that Bio-Formats cannot
+  decode is refused with exit code 2 and a record. When the Java heap or the memory runs out, the command refuses too and
+  says so, because that tells nothing about the file, unless a wrong number in the file asked for the memory.
+- **LmProc `verify`: a single file that was renamed is compared** (known issue 35; UPGRADING, entry 45), because the UUID beside
+  the earlier name is its own.
+- **LmProc `qa_full_run`, `analyse` and `render`: a series is its output folder and its name** (known issue 50; UPGRADING,
+  entry 46). With two folders that hold a series of one name, `analyse` and `render` of one of them alone dropped the
+  other's rows from their tables, and `qa_full_run --match` counted the figures, fits and skipped items of both.
+- LmProc `qa_full_run`: no traceback when no FLIM acquisition has a decay to fit (known issue 50).
+- LmProc `convert`: a run manifest of the same second as the conversion is no evidence for a record of 1.2.0, and with
+  `second_decoder.enabled: false` the names of the other series of a `.lif` are not read (known issue 51; UPGRADING, entry 47).
+- **LmProc `catalog`: a file that Bio-Formats cannot open because it was cut short is called incomplete** (known issue 54;
+  UPGRADING, entry 47): in the reason in `catalog_files.csv` and in a line `INCOMPLETE` of `run.log`, by the check that `convert`
+  makes. The same for a `.lif` that liffile cannot read because whole blocks of its pixel data are missing. The file class
+  stays `unreadable`, and the exit code 1.
+- **LmProc `catalog`: session folders whose names are only numbers do not share one output folder** (known issue 28;
+  UPGRADING, entry 48).
+- **LmProc `catalog`: an `.oif` without its folder `.oif.files` is `header_only`** and listed in `missing_pixel_data.csv`, like a
+  `.vsi` without its pixels (known issue 57; UPGRADING, entry 49).
+- **LmProc `convert`: series that 1.0.0 to 1.1.0 converted are taken as done on the evidence of their run manifest** (known
+  issue 49; UPGRADING, entry 50).
+- LmProc `catalog`: the images of a `.lif` whose check for duplicates could not be made are in `<work_dir>/duplicates.csv` and in the new
+  column `duplicate_check` of `catalog_series.csv` (known issue 22).
+- LmProc `convert`: with `--jobs`, a worker process that was ended while it waited gets no file, and a note says when there
+  are fewer source files than jobs (known issue 42); files that a stopped conversion left in `tif/_staging/` are named (known
+  issue 45); an output made from an incomplete file that could not be moved, because another program held it open, is
+  moved by the next run (known issue 57).
+- LmProc `check_sources`: a file that is named and is not of a vendor format is listed, and exit code 1 when there is no
+  other (known issue 57).
+- LmProc `report` and `qa_full_run`: the PNGs of a series are counted by the longest output name that fits, so those of
+  `X__DECON` are not counted for `X` as well.
+- LmProc: a record written on Windows is recognized when the archive is read on Linux (the separators `\` and `/` are the same),
+  its source files are compared, also those of a network drive, and the tables give the paths where the files are now.
+- LmProc `report`: no traceback when no series is to be converted, and names that are only digits are copied as they are; and
+  the parent of a cellSens projection is found in an archive that was moved (known issue 63; UPGRADING, entry 47).
+- `tools/check_install.py --repo`: a clone with CRLF line ends, the default of Git for Windows, passes when the
+  installation is right (known issue 67). The seven templates were reported as different, because the wheel has the LF of
+  the release.
 
 ## 1.3.1 - 2026-12-23
 
@@ -38,10 +303,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the check refused none. 12 of these `.lif` have zeros up to a multiple of 4096 bytes behind their last block. 48 of the
   `.lif` and 3 of the `.lsm` are marked `ends in zeros`. In 17 of these `.lif` the zeros begin where a row of the last
   plane or the last time point begins, as after a recording that was stopped; in the others nothing points to that. Five
-  more public files are not whole. Four are refused: two `.lif` that are cut short (5 of 47 and 18 of 71 images are
-  whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data stand behind the
-  end of the file. An `.nd2` that the recording program never finished is converted and marked `not closed`, and all its
-  141 planes are right.
+  more public files are not whole. The check calls four of them incomplete: two `.lif` that are cut short (5 of 47 and 18
+  of 71 images are whole), and two `.czi` of 11.5 GB each, in which 2,151 of 16,400 and 173 of 14,555 blocks of pixel data
+  stand behind the end of the file. A run converts none of the four: `convert` refuses the two `.czi`, and the two `.lif`
+  are already `unreadable` in `catalog`. The fifth, an `.nd2` that the recording program never finished, is converted and
+  marked `not closed`, and all its 141 planes are right.
 - **`python -m lmproc.tools.check_sources <folder>`**: the same check for whole folders, without converting and without
   Java. It names the files that are incomplete and gives the numbers per format (`--counts`: the numbers only). `--out`
   writes a table; its name must end in `.csv`, so that it can never be that of a source file.

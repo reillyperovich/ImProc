@@ -125,6 +125,7 @@ def main(argv=None):
                     help="also print the largest relative difference per format and group")
     _prov.add_identical_bytes_argument(ap, help=_prov.IDENTICAL_BYTES_NO_EFFECT_HELP)
     a = ap.parse_args(argv)
+    _prov.show_every_name()
     try:                                                 # the switch of every command line (docs/PROVENANCE.md)
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:

@@ -64,10 +64,11 @@ def lmproc_stats(a):
                 mip_p1=p["p1"], **p)
 
 
-def write_config(folder):
+def write_config(folder, flim=None):
+    """The configuration of these tests; flim: further settings of that section."""
     p = os.path.join(folder, "qc_test.yaml")
     with open(p, "w", encoding="utf-8") as fh:
-        fh.write(CONFIG_YAML)
+        fh.write(CONFIG_YAML.replace("  rng_seed: 13\n", "  rng_seed: 13\n" + "".join(f"  {k}: {json.dumps(v)}\n" for k, v in (flim or {}).items())))
     return p
 
 

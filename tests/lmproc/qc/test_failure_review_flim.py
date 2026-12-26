@@ -22,6 +22,7 @@ Run from the repository root:  python -m unittest discover -s tests/lmproc -p "t
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import glob
 import json
 import os
 import shutil
@@ -42,10 +43,12 @@ for _p in (str(ROOT), str(HERE)):
         sys.path.insert(0, _p)
 
 import qc_synth  # noqa: E402
+from improc import provenance  # noqa: E402
 from lmproc.qc import lifetime  # noqa: E402
 from test_qc_failure_reporting import flim_archive, run  # noqa: E402
 
 EXCITATION_920 = json.dumps([{"nm": 920.0, "pct": 5.0}])
+EXCITATION_BOTH = json.dumps([{"nm": 1045.0, "pct": 10.0}, {"nm": 920.0, "pct": 20.0}])
 
 
 # ---------------------------------------------------------------------------------------------- stand-in for liffile
@@ -133,6 +136,326 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
         ch1 = ev[ev.flim_channel == 1].iloc[0]
         self.assertIn("per-pixel spread not computed: 0 images named", ch1.ph_px_note)
         self.assertIn("per-pixel spread not computed", ch1.value_caveat)
+
+
+class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
+    """The step took its cached fits and spreads for the present ones after `analyse` had written another decay or another
+    IRF: the tables held the values of the earlier decay, with exit code 0 and no message."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="lmproc_flim_caches_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.cfg = qc_synth.write_config(self.d)
+        self.qc, self.out = flim_archive(self.d, EXCITATION_920, lif_summary=True)
+        self.fit = pd.read_csv(os.path.join(self.out, "_cache_two_pulse_fits.csv")).iloc[0].to_dict()
+        self.base = os.path.join(self.d, "analysis", "img_F-01")
+
+    def decay(self, photons):
+        pd.DataFrame({"t_ns": np.arange(100) * 0.125, "counts": np.full(100, photons / 100)}).to_csv(self.base + "__flim_fit_ch1.csv", index=False)
+
+    def fit_all_decays(self, decays):
+        """In place of the fits, which take most of a minute: the row of the archive with the photons of the decay."""
+        return [dict(self.fit, item_id=i, flim_channel=k, p2_photons_hist=d.sum(), pA_photons=d.sum()) for (i, k), (_, d, _) in decays.items()]
+
+    def irf(self, phase):
+        f = self.base + "__flim_phasor.csv"
+        pd.read_csv(f).assign(irf_phase_rad=phase).to_csv(f, index=False)
+
+    def evidence(self, *options):
+        """(were the decays fitted again, were maps read again), the row of detector 1, the text of the step"""
+        with mock.patch.dict(sys.modules, {"liffile": fake_liffile(maps("img"))}), \
+                mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", "evidence", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg, *options)
+        self.assertEqual(rc, 0, txt)
+        ev = pd.read_csv(os.path.join(self.out, "flim_evidence_per_channel.csv"), comment="#")
+        self.assertNotIn("ph_px_irf_phase_rad", ev.columns)                               # the tables have no new column
+        return ("stored decays with the pulse-resolved model" in txt, "reading per-pixel" in txt), ev.set_index(["item_id", "flim_channel"]).loc[("F-01", 1)], txt
+
+    def spread_of_131(self):
+        """The cached spread as 1.3.1 or earlier wrote it, without its IRF."""
+        f = os.path.join(self.out, "_cache_perpixel_phasor_spread.csv")
+        pd.read_csv(f, comment="#").drop(columns=["px_irf_phase_rad", "px_irf_modulation"]).to_csv(f, index=False)
+        os.remove(os.path.join(self.out, provenance.MANIFEST_NAME))             # else it is a changed cache
+
+    def second_acquisition(self):
+        for f, column in (("04_control_assignment", ["image_name"]), ("03_acquisition_settings_per_channel", [])):
+            t = pd.read_csv(os.path.join(self.qc, f + ".csv"))
+            pd.concat([t, t.assign(item_id="F-02", **{c: "img_F-02" for c in column})]).to_csv(os.path.join(self.qc, f + ".csv"), index=False)
+        for f in glob.glob(self.base + "__flim_*"):
+            shutil.copy(f, f.replace("img_F-01", "img_F-02"))
+
+    def assertCalibratedWith(self, phase, r):
+        self.assertAlmostEqual(np.arctan2(r.ph_px_S_recomputed, r.ph_px_G_recomputed), np.arctan2(0.3, 0.5) - phase, places=6)
+
+    def test_another_decay_or_irf_is_not_answered_from_the_cache(self):
+        made, r, _ = self.evidence()
+        self.assertEqual((made, r.xtun_photons), ((False, True), 1e5))                    # the archive has no spread yet
+        self.assertEqual(self.evidence()[0], (False, False))                              # nothing changed: the caches are used
+        self.decay(1e6)
+        made, r, _ = self.evidence()
+        self.assertEqual((made, r.p2_photons_hist, r.xtun_photons), ((True, False), 1e6, 1e6))
+        self.irf(0.4)
+        made, r, _ = self.evidence()
+        self.assertEqual(made, (False, True))
+        self.assertCalibratedWith(0.4, r)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_a_spread_of_an_earlier_version_is_computed_again_where_the_irf_can_be_another(self):
+        self.evidence()
+        self.spread_of_131()
+        self.irf(0.4)
+        fits = pd.DataFrame([dict(channel=1, fit_type="tail", selected=False)])
+        fits.to_csv(self.base + "__flim_fits.csv", index=False)                           # `analyse` has kept these tables:
+        self.assertEqual(self.evidence()[0], (False, False))                              # the IRF is that of the cache
+        fits.assign(other_solution=np.nan).to_csv(self.base + "__flim_fits.csv", index=False)
+        made, r, _ = self.evidence("--refit")                                             # whatever becomes of the other cache
+        self.assertEqual(made, (True, True))
+        self.assertCalibratedWith(0.4, r)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_a_decay_that_is_there_no_more_has_no_value_of_the_caches(self):
+        self.second_acquisition()
+        self.evidence()
+        for f in ("fit_ch1", "phasor"):
+            os.remove(f"{self.base}__flim_{f}.csv")
+        made, r, txt = self.evidence()
+        self.assertEqual(made, (False, False))
+        self.assertTrue(r[["p2_photons_hist", "ph_px_sd_G"]].isna().all())
+        self.assertIn("1 cached fit(s) have no stored decay any more: not used", txt)
+        self.assertIn("1 cached per-pixel spread(s) have no phasor any more: not used", txt)
+        lines = pd.read_csv(os.path.join(self.out, "flim_pulse_resolved_per_line.csv"), comment="#")
+        self.assertEqual(lines.item_id.unique().tolist(), ["F-02"])
+
+    def test_only_the_spread_that_can_be_another_is_read_again(self):
+        """The maps of the other acquisition cannot be read now: its spread stays."""
+        self.evidence()
+        self.second_acquisition()                                                         # it is in neither of the caches
+        self.assertEqual(self.evidence()[0], (True, True))
+        with open(self.base.replace("F-01", "F-02") + "__flim_summary.json", "w", encoding="utf-8") as f:
+            json.dump(dict(lif_path="not there", image_path="other", channels={}), f)
+        self.irf(0.4)
+        made, r, txt = self.evidence()
+        self.assertIn("of 1 acquisitions", txt)
+        self.assertCalibratedWith(0.4, r)
+        c = pd.read_csv(os.path.join(self.out, "_cache_perpixel_phasor_spread.csv"), comment="#").set_index("item_id")
+        self.assertTrue(c.loc["F-02", "px_G_recomputed"] > 0)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+    def test_the_picture_does_not_show_the_model_of_another_decay(self):
+        self.evidence()
+        self.decay(1e6)
+        rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual(rc, 0, txt)
+        self.assertIn("WARNING: F-01, HyD NDD 1: another decay, laser line or setting since the fit: run flim-flags all", txt)
+
+    def settings_03(self, excitation):
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        pd.read_csv(f).assign(excitation=excitation).to_csv(f, index=False)
+
+    def test_a_corrected_laser_line_or_setting_is_not_answered_from_the_cache(self):
+        """KNOWN_ISSUES 116: the fit depends on the lines of table 03, their power and the constants of the configuration."""
+        self.evidence()
+        self.assertEqual(self.evidence()[0], (False, False))                              # nothing changed
+        self.settings_03(EXCITATION_BOTH)
+        made, r, txt = self.evidence()
+        self.assertEqual((made, r.excitation_lines), ((True, False), "1045+920"))
+        self.assertIn("were fitted there from another decay, other laser lines or other settings", txt)
+        self.assertNotIn("p2_inputs_sha256", r.index)                                     # the tables have no new column
+        self.assertEqual(self.evidence()[0], (False, False))
+        self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0"))                             # the power decides between two pulses
+        self.assertEqual(self.evidence()[0], (True, False))
+        self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0").replace('"pct"', ' "pct"'))  # the same, written otherwise
+        self.assertEqual(self.evidence()[0], (False, False))
+        for flim in (dict(rep_rate_mhz=40.0), dict(tcspc_bin_ns=0.125), dict(tau_max_ns=4.0), dict(delta_half_range_ns=0.5),
+                     dict(delta_seed_ns={920: 7.0})):
+            self.cfg = qc_synth.write_config(self.d, flim=flim)
+            self.assertEqual(self.evidence()[0], (True, False), flim)
+            self.assertEqual(self.evidence()[0], (False, False), flim)
+        self.cfg = qc_synth.write_config(self.d, flim=dict(delta_seed_ns={920: 7.0, 800: 6.9}, n_workers=1, min_photons=5))
+        self.assertEqual(self.evidence()[0], (False, False))                              # no fit depends on these: 800 nm is of no image
+
+    def test_the_fits_of_an_earlier_version_are_made_again_once(self):
+        self.evidence()
+        f = os.path.join(self.out, "_cache_two_pulse_fits.csv")
+        pd.read_csv(f, comment="#").drop(columns="p2_inputs_sha256").assign(
+            p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0).to_csv(f, index=False)
+        os.remove(os.path.join(self.out, provenance.MANIFEST_NAME))                       # else it is a changed cache
+        rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual((rc, "since the fit" in txt), (0, False), txt)                   # the same decay: its picture is right
+        self.assertIn("WARNING: the cached fits are of version 1.3.1 or earlier and do not say", txt)
+        made, _, txt = self.evidence()
+        self.assertEqual(made, (True, False))
+        self.assertIn("or by version 1.3.1 or earlier, which does not say from what", txt)
+        self.assertEqual(self.evidence()[0], (False, False))
+
+
+class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
+    """KNOWN_ISSUES 116: `all` does not run the step reference. After new fits its table was that of the earlier ones, and the flag
+    was made of the new lifetime and the earlier comparison, with exit code 0 and no message."""
+    REFERENCES = {f"R-{i}": 1.0 + 0.01 * i for i in range(5)}
+    FAR, NEAR = "lifetime shifted, not toward fluorophore", "lifetime consistent with fluorophore"
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="lmproc_flim_reference_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="direct", exact="FP-1", label="FP-1")}))
+        self.qc, self.out = flim_archive(self.d, EXCITATION_920, lif_summary=False, px_cache=pd.DataFrame(
+            [dict(item_id="F-01", flim_channel=1, px_n_pixels_recomputed=100)]))
+        self.row = pd.read_csv(os.path.join(self.out, "_cache_two_pulse_fits.csv")).iloc[0].to_dict()
+        os.remove(os.path.join(self.out, "_cache_two_pulse_fits.csv"))
+        self.images(["F-01"])
+        self.tau, self.phasor = {**self.REFERENCES, "F-01": 3.0, "F-02": 3.0}, {}
+        self.table = os.path.join(self.d, "ref.csv")
+        pd.DataFrame([dict(fluorophore="FP-1", tau_ns=3.0, tau_low_ns=2.9, tau_high_ns=3.1, conditions="made up", doi="10.0/0")]).to_csv(
+            self.table, index=False)
+
+    def images(self, treated):
+        """The tables 03 and 04 of these acquisitions and five references; each decay has its own number of photons."""
+        t04, t03 = (pd.read_csv(os.path.join(self.qc, f)).iloc[:1] for f in ("04_control_assignment.csv", "03_acquisition_settings_per_channel.csv"))
+        ids = [*self.REFERENCES, *treated]
+        pd.concat([t04.assign(item_id=i, image_name="img_" + i, **(dict(treatment="none", reference_class="untreated tissue") if i[0] == "R"
+                                                                   else dict(treatment="construct-A", reference_class=np.nan))) for i in ids]
+                  ).to_csv(os.path.join(self.qc, "04_control_assignment.csv"), index=False)
+        pd.concat([t03.assign(item_id=i) for i in ids]).to_csv(os.path.join(self.qc, "03_acquisition_settings_per_channel.csv"), index=False)
+        first = os.path.join(self.d, "analysis", "img_F-01__flim_")
+        for i in ids:
+            for kind in ("fit_ch1.csv", "phasor.csv"):
+                if i != "F-01":
+                    shutil.copy(first + kind, first.replace("F-01", i) + kind)
+
+    def fit_all_decays(self, decays):
+        out = []
+        for (i, k), (_, d, _) in decays.items():
+            g, s = self.phasor.get(i) or lifetime.phasor_of_tau(self.tau[i])
+            out.append(dict(self.row, item_id=i, flim_channel=k, p2_photons_hist=d.sum(), pA_photons=d.sum(), pA_tau_int=self.tau[i], pA_tau_amp=self.tau[i],
+                            pA_g=float(g), pA_s=float(s), p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0))
+        return out
+
+    def flags(self, *step):
+        """(the flag of each treated acquisition, the text)"""
+        with mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", *step, "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual(rc, 0, txt)
+        t = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#").set_index("item_id")
+        self.columns = t.loc[[i for i in t.index if i[0] == "F"]]
+        return self.columns.flim_flag.to_dict(), txt
+
+    def decay(self, item, photons):
+        f = os.path.join(self.d, "analysis", f"img_{item}__flim_fit_ch1.csv")
+        pd.read_csv(f).assign(counts=photons / 128).to_csv(f, index=False)
+
+    def test_a_flag_is_pending_until_the_reference_is_of_the_present_fits(self):
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_PENDING})           # no table yet, as before
+        self.assertEqual(self.columns.fluorophore_consistency.iloc[0], lifetime.PENDING)
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        for step in (["flags"], ["all"], ["all", "--refit"]):                             # nothing changed
+            flags, txt = self.flags(*step)
+            self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": self.NEAR}, False), txt)
+        self.tau["F-01"] = 3.0004                                                         # the same fit on another computer
+        self.assertEqual(self.flags("all", "--refit")[0], {"F-01": self.NEAR})
+        self.tau["F-01"] = 6.0                                                            # `analyse` has written another decay
+        self.decay("F-01", 2e5)
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING})
+        self.assertIn("[flags] WARNING: 1 acquisition(s) have another lifetime, baseline or treatment", txt)
+        self.assertEqual(self.columns.fluorophore_consistency.iloc[0], lifetime.PENDING_AGAIN)
+        self.assertIn(lifetime.PENDING_AGAIN, self.columns.flag_reason.iloc[0])
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.FAR})
+        self.assertEqual(self.flags("all")[0], {"F-01": self.FAR})
+        self.images(["F-01", "F-02"])                                                     # a new image: only its flag is pending
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": self.FAR, "F-02": lifetime.FLAG_PENDING})
+        self.assertIn("(for example F-02)", txt)
+        self.tau["R-0"] = 1.3                                                             # another baseline: every one
+        self.decay("R-0", 3e5)
+        self.assertEqual(set(self.flags("all")[0].values()), {lifetime.FLAG_PENDING})
+
+    def test_a_treatment_without_a_published_lifetime_is_not_pending(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": lifetime.NO_REF})
+        self.tau["F-01"] = 6.0
+        self.assertEqual(self.flags("all", "--refit")[0], {"F-01": lifetime.NO_REF})
+
+    def test_a_published_range_without_a_central_value_is_no_reference(self):
+        """`reference` wrote no row for such an image, so that it would be pending for ever."""
+        pd.read_csv(self.table).assign(tau_ns="not found").to_csv(self.table, index=False)
+        self.flags("all")
+        for step in (["reference", "--table", self.table], ["all"]):
+            flags, txt = self.flags(*step)
+            self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": lifetime.NO_REF}, False), txt)
+
+    def treatment(self, name):
+        f = os.path.join(self.qc, "04_control_assignment.csv")
+        t = pd.read_csv(f)
+        t.assign(treatment=t.treatment.where(t.item_id != "F-01", name)).to_csv(f, index=False)
+
+    def test_a_corrected_treatment_is_pending(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={
+            "construct-A": dict(mode="direct", exact="FP-1", label="FP-1"), "construct-B": dict(mode="none")}))
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        for now, flag, step in (("construct-B", lifetime.NO_REF, "all"), ("construct-A", self.NEAR, "all"), ("construct-B", lifetime.NO_REF, "flags"),
+                                ("construct-A", self.NEAR, "flags"), ("construct-B", lifetime.NO_REF, ""), ("construct-A", self.NEAR, "")):
+            self.treatment(now)
+            if step:                                                                      # "": `reference` directly after the correction
+                flags, txt = self.flags(step)
+                self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING}, (now, step))
+                self.assertIn("another lifetime, baseline or treatment than the one that the step reference compared", txt)
+            for step_ in (["reference", "--table", self.table], ["flags"]):
+                flags, txt = self.flags(*step_)
+                self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": flag}, False), (now, step, txt))
+
+    def test_a_treatment_that_is_a_number_is_one_treatment(self):
+        """Read from two tables it can be 1, 1.0 or 01; a column that holds only TRUE and False is read as truth values."""
+        of = lambda v: pd.DataFrame([dict(item_id="F-01", reference_class="", expected_channels="0", treatment=v, reference_mode="none")])
+        for was, now, other in ((1, "01", set()), (1.0, "1", set()), (float("nan"), None, set()), ("a", "a", set()), (1, "2", {"F-01"}),
+                                (True, "TRUE", set()), (False, "true", {"F-01"}), (True, "1", {"F-01"}),
+                                ("a", float("nan"), {"F-01"})):
+            self.assertEqual(lifetime.compared_before(of(was), None, of(now)), other, (was, now))
+
+    def test_the_baseline_of_another_objective_is_not_used(self):
+        """KNOWN_ISSUES 125: the published lifetime was compared from the baseline of the objective that was read last."""
+        self.tau.update({"F-01": 2.0, **{f"R-{i}": 2.0 + 0.01 * (i - 5) for i in range(5, 10)}})
+        self.phasor["F-01"] = tuple(np.mean([lifetime.phasor_of_tau(1.02), lifetime.phasor_of_tau(3.0)], axis=0))     # half of each
+        self.REFERENCES = {f"R-{i}": 1.0 for i in range(10)}
+        self.images(["F-01"])
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(f)
+        t.assign(objective=["40x" if i in {f"R-{k}" for k in range(5, 10)} else "25x" for i in t.item_id]).to_csv(f, index=False)
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        c = pd.read_csv(os.path.join(self.out, "flim_fluorophore_consistency.csv"), comment="#")
+        self.assertAlmostEqual(float(c.unmix_fraction.iloc[0]), 0.5, 2)
+        self.assertAlmostEqual(float(c.baseline_tau_mean_ns.iloc[0]), 1.02)
+
+    def test_sensitivity_says_when_the_reported_flags_are_of_other_fits(self):
+        self.flags("all")
+        warned = "the fits behind flim_flags.csv, the reported setting, were made from other decays"
+        self.assertNotIn(warned, self.flags("sensitivity")[1])
+        folder = os.path.join(self.out, "_sensitivity_tau_max_12p5ns")
+        with mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", folder, "--config", self.cfg)
+        self.assertEqual((rc, "WARNING" in txt), (0, False), txt)                         # its own upper bound of the lifetimes
+        self.decay("F-01", 2e5)
+        self.assertIn(warned, self.flags("sensitivity")[1])
+        self.flags("all")
+        self.assertNotIn(warned, self.flags("sensitivity")[1])
+
+    def test_sensitivity_after_reference_compares_the_class_of_the_shift(self):
+        """With the alternative settings `reference` is not run: every shifted image was marked as different, and so as provisional."""
+        self.flags("all")
+        self.flags("reference", "--table", self.table)
+        self.flags("sensitivity")
+        t = pd.read_csv(os.path.join(self.out, "flim_flags_sensitivity.csv"), comment="#").set_index("item_id")
+        self.assertEqual((t.flag__reported["F-01"], t.flag__minor_5pct["F-01"]), (self.NEAR, lifetime.FLAG_PENDING))
+        self.assertFalse(t.flag_differs_between_settings.any())
+        f = os.path.join(self.out, "flim_flags.csv")                                      # the class is another one with the reported setting
+        r = pd.read_csv(f, comment="#")
+        r.assign(part_a_class=r.part_a_class.where(r.item_id != "F-01", lifetime.FLAG_NOT_DISTINGUISHABLE)).to_csv(f, index=False)
+        self.flags("sensitivity")
+        t = pd.read_csv(os.path.join(self.out, "flim_flags_sensitivity.csv"), comment="#").set_index("item_id")
+        self.assertEqual(t.index[t.flag_differs_between_settings].tolist(), ["F-01"])
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):

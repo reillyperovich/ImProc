@@ -226,6 +226,40 @@ class GroupWithReference(Base):
         self.assertEqual((g["lo"], g["hi"]), rd.display_range(ref_T, self.cfg["render"]["fl_percentiles"]))
 
 
+class TwoChannelsOfOneName(Base):
+    """Known issue 30: two channels with the same name and role (unnamed channels, one dye on two detectors) have two
+    ranges in a display group, taken from the channel of the same place in the reference."""
+    TWICE = [{"index": 0, "name": "GFP", "role": "FL", "colour": "green"},
+             {"index": 1, "name": "GFP", "role": "FL", "colour": "red"},
+             {"index": 2, "name": "GFP", "role": "TL", "colour": "grey"}]
+
+    def setUp(self):
+        super().setUp()
+        self.spec = {"g": {"members": [S, C], "reference": S}}
+        self.cfg = render_cfg(display_groups=self.spec)
+
+    def test_each_channel_has_the_range_of_its_own_channel_of_the_reference(self):
+        rows = self.series(sample={"channels": self.TWICE}, control={"channels": self.TWICE})
+        plans = rd.plan_display_groups(self.spec, rows, self.cfg["render"])
+        ref = np.load(os.path.join(self.out, FOLDER, "meta", "sample.proj.npz"))["t0"]
+        pct = self.cfg["render"]["fl_percentiles"]
+        want = [rd.display_range(ref[c], pct) for c in (0, 1)]
+        self.assertNotEqual(want[0], want[1])                      # the reference: 4000 and 3000 above background
+        for m in (S, C):
+            pngs, skipped = self.render(rows[m], self.cfg, plans[m])
+            self.assertEqual(skipped, [])
+            got = {g["channel"]: (g["lo"], g["hi"]) for g in pngs if g["variant"].endswith("_GFP_grey")}
+            self.assertEqual([got[0], got[1]], want, m)
+
+    def test_a_member_with_one_of_the_two_is_not_rendered(self):
+        rows = self.series(sample={"channels": self.TWICE},
+                           control={"channels": [self.TWICE[0], dict(self.TWICE[2], index=1)]})
+        plans = rd.plan_display_groups(self.spec, rows, self.cfg["render"])
+        pngs, skipped = self.render(rows[C], self.cfg, plans[C])
+        self.assertEqual(pngs, [])
+        self.assertIn("lacks channel(s) GFP (FL) no. 2 of the reference", skipped[0]["reason"])
+
+
 class FixedValues(Base):
     def test_fixed_grey_values_are_honoured_and_recorded(self):
         rows = self.series()

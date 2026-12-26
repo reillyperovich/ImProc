@@ -56,9 +56,14 @@ WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import os
+import signal
+import socket
 import sys
+import threading
+import time
 
 import numpy as np
 
@@ -259,8 +264,65 @@ def outside_jvm_notice(jvm: str, found_by: str) -> str:
             f"{FOUND_BY_JPYPE}.")
 
 
+@contextlib.contextmanager
+def ends_after_ctrl_c(limit: float = 5.0):
+    """For the main function of a command line: Ctrl+C ends this process `limit` seconds later at the latest, with exit code
+    130. Python takes Ctrl+C (start_jvm), and its main thread can do that only when the call that it waits for is over: Java
+    can need minutes to open a large file. So a thread that is woken at once says that the run stops, waits, and then ends the
+    process as it is, also when the main function has returned by then: at its end Python waits for every thread and worker
+    process, which can take minutes or never end. A record, a cache and a table that is written whole take their names only
+    when they are complete, and are noted before that (improc.provenance.written_whole). An OME-TIFF takes its name when it is
+    complete and is noted before its record gets its name; without a record the next run converts it again. The two tables of
+    hashes are appended to, and a part of a row is passed over. A PNG, a figure or another table can be cut short; the step
+    that makes it makes it again.
+
+    In an interactive session (python -i, Jupyter) Ctrl+C ends the call and not the session, however long Java needs."""
+    pair = None
+    if threading.current_thread() is threading.main_thread() and not getattr(sys, "ps1", sys.flags.interactive):
+        with contextlib.suppress(OSError):        # on Windows this is a network connection inside the computer, which can be
+            pair = socket.socketpair()            # forbidden: then there is no limit
+    if pair is None:
+        yield
+        return
+    woken, wake = pair                            # Python writes the number of a signal into `wake` when it arrives
+    wake.setblocking(False)
+
+    def say():
+        with contextlib.suppress(OSError):
+            os.write(2, b"\nlmproc: stopping (Ctrl+C)\n")
+
+    def watch():
+        with woken:                               # open to the end: a second Ctrl+C is written too
+            got = woken.recv(64)
+            while got and signal.SIGINT not in got:
+                got = woken.recv(64)
+            if got:                               # empty: the main function has returned
+                threading.Thread(target=say, daemon=True).start()            # it waits as long as nobody reads a full pipe
+                time.sleep(limit)
+                end_process(130)
+    before = signal.set_wakeup_fd(wake.fileno(), warn_on_full_buffer=False)
+    threading.Thread(target=watch, name="lmproc-ctrl-c", daemon=True).start()
+    try:
+        yield
+    finally:
+        signal.set_wakeup_fd(before)
+        wake.close()
+
+
+def end_process(code: int) -> None:
+    """End this process now, as it is. On Windows os._exit() still runs the code with which each library ends, and that can wait
+    for ever for a lock of a thread that is gone; TerminateProcess (os.kill) does not."""
+    if os.name == "nt":
+        os.kill(os.getpid(), code)
+    os._exit(code)
+
+
 def start_jvm(max_heap: str = "1g") -> None:
-    """Start the JVM once per process with Bio-Formats on the classpath."""
+    """Start the JVM once per process with Bio-Formats on the classpath.
+
+    -Xrs: Java leaves Ctrl+C and the signals to end a process to Python and to the system. Its own handler ended the process
+    at any moment through exit() of the C library: then HDF5 cleans up and calls h5py, which waits for the lock that the main
+    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -272,11 +334,31 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    jpype.startJVM(jvm, f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
-    from loci.common import DebugTools
-    DebugTools.setRootLevel("ERROR")      # Bio-Formats log noise off
-    _JVM_STARTED = True
+    try:
+        from loci.common import DebugTools
+        DebugTools.setRootLevel("ERROR")  # Bio-Formats log noise off
+    except Exception:
+        stop_if_jvm_gone()
+        raise
+
+
+def jvm_gone() -> bool:
+    """True when the JVM of this process was started and runs no more. Then every call of Java fails, which says nothing about
+    a file, so it is not recorded (KNOWN_ISSUES 73). Up to 1.3.1 every Ctrl+C had this effect; now Java leaves that to Python
+    (start_jvm), and this is for a JVM that ends for another reason."""
+    if not _JVM_STARTED:
+        return False
+    import jpype
+    return not jpype.isJVMStarted()
+
+
+def stop_if_jvm_gone() -> None:
+    """Raise KeyboardInterrupt when the JVM of this process has ended (jvm_gone): the run stops."""
+    if jvm_gone():
+        raise KeyboardInterrupt("the Java virtual machine was ended") from None
 
 
 def jvm_max_heap() -> int:
@@ -293,8 +375,10 @@ def jvm_max_heap() -> int:
 
 
 def out_of_java_heap(err) -> bool:
-    """True when an error (the exception, or its text) is java.lang.OutOfMemoryError: the Java heap ran out."""
-    return "OutOfMemoryError" in (err if isinstance(err, str) else repr(err))
+    """True when an error (the exception, or its text) is java.lang.OutOfMemoryError: the Java heap ran out. An array that
+    no heap can hold ("Requested array size exceeds VM limit") is not meant: it comes from a wrong number in a file."""
+    text = err if isinstance(err, str) else repr(err)
+    return "OutOfMemoryError" in text and "exceeds VM limit" not in text
 
 
 def collect_garbage() -> None:
@@ -347,6 +431,11 @@ def length_um(length):
     return None if v is None else float(v.doubleValue())
 
 
+class OtherRecording(Exception):
+    """Bio-Formats reads another file than the one that was asked for, or one of its tiles only
+    (lmproc/czi_names.py, lmproc/czi_tiles.py)."""
+
+
 class Source:
     """
     One vendor file opened read-only with Bio-Formats.
@@ -368,7 +457,103 @@ class Source:
         self.reader.setMetadataStore(self.meta)
         self.reader.setFlattenedResolutions(False)       # pyramids -> 1 series
         self.reader.setId(path)
+        if str(path).lower().endswith(".czi"):
+            from .czi_names import other_recording
+            from .czi_tiles import tiles_left_out
+            used, sizes = self.used_files(), []
+            for i in range(int(self.reader.getSeriesCount())):
+                self.reader.setSeries(i)
+                if not self.reader.isThumbnailSeries():               # a picture of the label or of the whole slide
+                    sizes.append((int(self.reader.getSizeX()), int(self.reader.getSizeY())))
+            self.reader.setSeries(0)
+            other = other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
+            if other:
+                self.close()
+                raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
+        self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
+        self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
+
+    def _remove_pixel_size(self) -> str:
+        """Bio-Formats 8.0.0 does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
+        When the file states a unit that is no length ("Pixel": the image was never calibrated), that number is taken
+        out of the metadata, so that no step uses it: no PhysicalSize in the OME-TIFF, no scale bar. Returns the reason,
+        or ""."""
+        from .verify import ims_extent
+        found = ims_extent(self.path)
+        if not found.get("no_length_unit"):
+            return ""
+        for s in range(int(self.meta.getImageCount())):
+            for ax in "XYZ":
+                getattr(self.meta, f"setPixelsPhysicalSize{ax}")(None, s)
+        return found["reason"]
+
+    def _correct_lif_channels(self) -> dict:
+        """Bio-Formats (8.0.0 and 9.0.0) gives the dyes and the excitation wavelengths of a confocal .lif to other
+        channels than the file does, mostly in sequential scans (KNOWN_ISSUES 101). They are put right here, in the
+        metadata that every step reads, from the setting that the file holds for each channel (lmproc.lif_channels); where
+        the setting does not show which channel is which, or the image cannot be told from others of its name, the values of
+        Bio-Formats are taken out. Returns {series: dict(status, reason, changes, dyes)}; `changes` is {OME field: "before ->
+        after"}, `dyes` the dye that the setting states for each channel."""
+        from . import lif_channels as lc, naming as nm
+        from .verify import _open_lif, lif_image_for_series, lif_series_occurrence, lif_tiles
+        found, unread = {}, ""
+        try:
+            with _open_lif(self.path) as lif:
+                images, held = list(lif.images), {}         # held: how many series the images of a name are, tiles counted
+                for image in images:
+                    key = nm.name_key(nm.as_bioformats_spells(image.path))
+                    held[key] = held.get(key, 0) + lif_tiles(image)
+                for s in range(self.series_count):
+                    name, (k, n) = jstr(self.meta.getImageName(s)), lif_series_occurrence(self, s)
+                    image, _, why = lif_image_for_series(images, {"name": name}, None, k, n, spelling=nm.as_bioformats_spells)
+                    if image is not None and held[nm.name_key(name)] != n:       # liffile keeps one image of a path
+                        image, why = None, (f"liffile finds {held[nm.name_key(name)]} image(s) or tile(s) of the name {name!r}, "
+                                            f"Bio-Formats {n}")
+                    found[s] = (lc.channel_settings(image.xml_element) if image is not None else
+                                dict(status=lc.NOT_CONFIRMED, reason=why, channels=[]))
+        except Exception as e:                    # not one name or wavelength of this file can be compared
+            unread = f"the setting could not be read with liffile: {type(e).__name__}: {e}"[:300]
+        out = {}
+        for s in range(self.series_count):
+            setting = found.get(s) or dict(status=lc.NOT_CONFIRMED, reason=unread, channels=[])
+            changes = self._set_lif_channels(s, setting)             # it can find that the setting is not confirmed
+            out[s] = dict(status=setting["status"], reason=setting["reason"], changes=changes,
+                          dyes=[c["dye"] for c in setting["channels"]] if setting["status"] == lc.READ else [])
+        return out
+
+    def _set_lif_channels(self, s: int, setting: dict) -> dict:
+        """Write the names and the excitation wavelengths of lif_channels.corrected into series `s`; what was changed.
+        The laser that Bio-Formats links to a channel (LightSourceSettings, with its attenuation) goes with a wavelength
+        that was wrong."""
+        from ome.units import UNITS
+        from ome.units.quantity import Length
+        from java.lang import Double
+        from . import lif_channels as lc
+        m, changes = self.meta, {}
+        n = int(m.getChannelCount(s))
+        names = [jstr(m.getChannelName(s, c)) for c in range(n)]
+        waves = [m.getChannelExcitationWavelength(s, c) for c in range(n)]
+        waves = [None if w is None else float(w.value(UNITS.NANOMETER).doubleValue()) for w in waves]
+        if setting["status"] == lc.READ and len(setting["channels"]) != n:
+            setting.update(status=lc.NOT_CONFIRMED, reason=f"{len(setting['channels'])} channels in the setting, {n} in the image")
+        new_names, new_waves = lc.corrected(setting, names, waves)
+        for c in range(n):
+            if (names[c] or None) != new_names[c]:
+                m.setChannelName(new_names[c], s, c)
+                changes[f"Channel[{c}].Name(corrected)"] = f"{names[c] or 'none'} -> {new_names[c] or 'none'}"
+            was, now = waves[c], new_waves[c]
+            if (was is None) != (now is None) or (was is not None and abs(was - now) >= 1):
+                m.setChannelExcitationWavelength(None if now is None else Length(Double(now), UNITS.NANOMETER), s, c)
+                changes[f"Channel[{c}].ExcitationWavelength(corrected)"] = f"{was or 'none'} -> {now or 'none'} nm"
+                channel = m.getRoot().getImage(s).getPixels().getChannel(c)
+                laser = channel.getLightSourceSettings()
+                if laser is not None:
+                    channel.setLightSourceSettings(None)
+                    part = laser.getAttenuation()
+                    changes[f"Channel[{c}].LightSourceSettings(removed)"] = (
+                        f"{jstr(laser.getID())}" + ("" if part is None else f", attenuation {float(part.getValue()):g}"))
+        return changes
 
     # --- context manager -------------------------------------------------
     def __enter__(self):
