@@ -306,6 +306,78 @@ class TestB14Cache(Base):
         self.assertNotEqual(new, old)
         self.assertEqual(os.stat(cache_other).st_mtime_ns, t_other)     # unchanged items still come from the cache
 
+    def cached(self):
+        """{item: time of its cache}, after a run"""
+        rc, out = run("intensity-metrics", "--qc", self.qc, "--workers", "2")
+        self.assertEqual(rc, 0, out)
+        folder = os.path.join(self.qc, "intensity", "_cache")
+        return {f[:-5]: os.stat(os.path.join(folder, f)).st_mtime_ns for f in os.listdir(folder) if f.endswith(".json")}
+
+    def edit_03(self, item, channel, **values):
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(f)
+        for k, v in values.items():
+            t[k] = t[k].astype(object)
+            t.loc[(t.item_id == item) & (t.channel == channel), k] = v
+        t.to_csv(f, index=False)
+
+    def of_131(self):
+        """The cache as 1.3.1 or earlier wrote it: without what it took from table 03."""
+        folder = os.path.join(self.qc, "intensity", "_cache")
+        for f in (f for f in os.listdir(folder) if f.endswith(".json")):
+            with open(os.path.join(folder, f), encoding="utf-8") as fh:
+                d = json.load(fh)
+            d.pop("table_03", None)
+            with open(os.path.join(folder, f), "w", encoding="utf-8") as fh:
+                json.dump(d, fh)
+        for f in Path(self.qc).rglob("*improc_manifest.json"):          # else each is a changed cache
+            f.unlink()
+
+    def test_a_corrected_table_03_is_not_answered_from_the_cache(self):
+        """KNOWN_ISSUES 117: the results held the earlier exposure time and emission class, with exit code 0."""
+        met = os.path.join(self.qc, "intensity", "per_image_channel_metrics.csv")
+        for old_cache in (False, True):
+            first = self.cached()
+            if old_cache:
+                self.of_131()
+                first = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            self.assertEqual(self.cached(), first, old_cache)           # nothing was changed: nothing is computed again
+            self.edit_03("IT-04", 0, exposure_s=0.25 if old_cache else 0.2)
+            self.edit_03("IT-05", 1, em_class="farred" if old_cache else "blue")
+            again = self.cached()
+            self.assertEqual({i for i in first if again[i] != first[i]}, {"IT-04", "IT-05"}, old_cache)
+            t = pd.read_csv(met).query("population == 'mip'").set_index(["item_id", "channel"])
+            r = t.loc[("IT-04", 0)]
+            self.assertEqual(r.exposure_s, 0.25 if old_cache else 0.2)
+            self.assertAlmostEqual(r.mask_bgsub_mean_cps, r.mask_bgsub_mean / r.exposure_s)
+            self.assertEqual(t.loc[("IT-05", 1)].em_class, "farred" if old_cache else "blue")
+            self.edit_03("IT-06", 1, em_class="transmitted" if old_cache else "none")      # no fluorescence channel any more
+            again, before = self.cached(), again
+            self.assertEqual({i for i in first if again[i] != before[i]}, {"IT-06"}, old_cache)
+            self.assertNotIn(("IT-06", 1), pd.read_csv(met).set_index(["item_id", "channel"]).index)
+            if old_cache:
+                self.of_131()
+            before = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            self.edit_03("IT-06", 1, em_class="red")                                       # and one again
+            again = self.cached()
+            self.assertEqual({i for i in first if again[i] != before[i]}, {"IT-06"}, old_cache)
+
+    def test_an_exposure_of_0_or_a_text_in_its_column_is_no_correction(self):
+        """The results have no exposure time for 0; one text in the column gives pandas the others as text too."""
+        self.edit_03("IT-04", 0, exposure_s=0)
+        self.edit_03("IT-05", 0, exposure_s=0.12345678901234567)
+        for old_cache in (False, True):
+            first = self.cached()
+            if old_cache:
+                self.of_131()
+                first = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+            t = pd.read_csv(f)
+            pd.concat([t, t.iloc[:1].assign(channel=7, em_class="none", exposure_s="auto")]).to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+            t.to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+
 
 class TestThumbnailsOfAnotherImage(Base):
     """An existing thumbnail was kept whatever happened to its image: an average showed the picture or the scale bar of the
@@ -445,6 +517,7 @@ class TestB15UpstreamChecks(Base):
 def flim_archive(base, excitation, px_cache=None, lif_summary=True):
     """One FLIM acquisition (item F-01, detector HyD NDD 1 = intensity channel 0) with the lmproc FLIM tables the
     evidence step reads, and a cached pulse-resolved fit (one pulse, 1e5 photons) so that no decay is fitted."""
+    from lmproc.qc import config, lifetime
     qc = os.path.join(base, "qc"); adir = os.path.join(base, "analysis"); out = os.path.join(base, "flim")
     for d in (qc, adir, out):
         os.makedirs(d, exist_ok=True)
@@ -462,10 +535,14 @@ def flim_archive(base, excitation, px_cache=None, lif_summary=True):
     if lif_summary:
         with open(b + "__flim_summary.json", "w", encoding="utf-8") as fh:
             json.dump({"lif_path": os.path.join(base, "does_not_exist.lif"), "image_path": "img", "channels": {}}, fh)
-    pd.DataFrame({"t_ns": np.arange(128) * 0.097, "counts": np.full(128, 1e5 / 128)}).to_csv(b + "__flim_fit_ch1.csv", index=False)
+    t, counts = np.arange(128) * 0.097, np.full(128, 1e5 / 128)
+    pd.DataFrame({"t_ns": t, "counts": counts}).to_csv(b + "__flim_fit_ch1.csv", index=False)
+    lifetime.configure(config.load_config(None))
+    made_from = lifetime.fit_inputs(t, counts, lifetime.fit_lines(lifetime.parse_excitation(excitation)))
     pd.DataFrame([dict(item_id="F-01", flim_channel=1, p2_status="fitted", p2_model="single-pulse Gaussian-IRF reconvolution, 1-exp",
                        p2_chi2_red=1.0, p2_photons_hist=1e5, pA_photons=1e5, pA_frac=1.0, pA_at_bound=False, pA_f_subbin=0.0,
-                       pA_n_exp=1, pA_taus="1.0000", pA_fractions="1.0000", pA_tau_int=1.0, pA_tau_amp=1.0, pA_g=0.5, pA_s=0.4)]
+                       pA_n_exp=1, pA_taus="1.0000", pA_fractions="1.0000", pA_tau_int=1.0, pA_tau_amp=1.0, pA_g=0.5, pA_s=0.4,
+                       p2_inputs_sha256=made_from)]
                  ).to_csv(os.path.join(out, "_cache_two_pulse_fits.csv"), index=False)
     if px_cache is not None:
         px_cache.to_csv(os.path.join(out, "_cache_perpixel_phasor_spread.csv"), index=False)

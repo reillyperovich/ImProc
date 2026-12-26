@@ -127,8 +127,8 @@ CATALOG_TEXT_COLUMNS = (
     "reason", "reader", "canonical_copy", "content_sha256", "duplicate_relation", "converted_copy", "duplicate_of",
     "series_pixel_sha256", "duplicate_check", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
     "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
-    "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "out_base", "out_tif",
-    "out_png_dir")
+    "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "construct_window",
+    "construct_fp_channel", "out_base", "out_tif", "out_png_dir")
 
 
 def read_catalog_csv(path: str) -> pd.DataFrame:

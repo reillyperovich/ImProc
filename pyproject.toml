@@ -101,7 +101,8 @@ bioformats = [
     "oiffile>=2026.10",
     "oirfile>=2026.12",
 ]
-# Fluorescence-lifetime analysis in lmproc.flim (fits and phasors). phasorpy itself pulls in xarray and
+# Fluorescence-lifetime analysis in lmproc.flim (fits and phasors). phasorpy needs no upper limit here: lmproc.flim finds
+# the function that 0.8 moved to another module in both places (known issue 113). phasorpy itself pulls in xarray and
 # scikit-learn. PTU raw exports additionally need `ptufile`, which is optional, untested on real
 # exports and deliberately not listed (pip install ptufile).
 flim = [

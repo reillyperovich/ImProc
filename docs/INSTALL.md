@@ -89,6 +89,12 @@ Every run records the version and the SHA-256 of the file that it used (`bioform
 a run is not refused, so another release can be tried on purpose with `LMPROC_BF_JAR`. With another release, an Imaris `.ims`
 series is accepted only when the second decoder compared it (UPGRADING, entry 60).
 
+### Run the arms
+
+Always activate the environment, or start each command with `micromamba run -n lmproc` or `conda run -n lmproc` (`emproc` for the EM arms), also in a scheduled
+task or from an editor. On Windows, the steps `analyse` of LmProc and SEmProc end without a message, with the exit code 3228369023 (0xC06D007F), when
+`python.exe` is started by its path from an environment that is not activated (known issue 123).
+
 Then either run the arms from the repository root:
 
 ```bat
