@@ -126,9 +126,14 @@ DATA, RUN_RECORD = "data", "run-record"
 RUN_RECORD_PATTERNS = {
     "run.log": "the run log: clock times; appended by every later command in the same folder",
     "*.log": "a log: clock times and durations",
-    "*_log.csv": "a log table: run times per item, and paths of the run (lmproc conversion_log.csv; "
-                 "lmproc.qc render_log.csv, avg_build_log.csv, _log.csv, intensity_metrics_log.csv)",
-    "*_log_*.csv": "a log table: run times per item (lmproc.qc render_log_round2.csv)",
+    # these by their whole names: an image or a session can be called "phase_log_2", and its tables are data (known issue 140)
+    "conversion_log.csv": "lmproc report: run times per item, and paths of the run",
+    "render_log.csv": "lmproc.qc review-sheets: run times per item",
+    "render_log_round2.csv": "lmproc.qc review-sheets: run times per item",
+    "avg_build_log.csv": "lmproc.qc avg-build: run times per item",
+    "_log.csv": "lmproc.qc avg-thumbnails: run times per item",
+    "intensity_metrics_log.csv": "lmproc.qc intensity-metrics: run times per item",
+    "retrieval_log.csv": "lmproc.qc references: how each document was obtained",
     "*.conversion.json": "lmproc convert: conversion time, run times and the paths of source and output",
     "*.verify.json": "lmproc verify: the start time of the step, run times and the paths of the files checked",
     "run_config.used.yaml": "lmproc: the configuration and the command line of the run; differs when a setting "
@@ -1505,7 +1510,9 @@ def manifest_entries(path) -> tuple[dict, list]:
 
 
 def check_entry(file, entry: dict) -> dict:
-    """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest()."""
+    """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest(). A file is a run-record only when
+    its path says so to this version too: up to 1.4.0 a manifest gave that class to the tables of an image or a session with "_log_"
+    in its name, and a changed one was not counted (known issue 140)."""
     p = long_path(file)                           # the folder can have been copied to a longer place
     if not os.path.isfile(p):
         st = "missing"
@@ -1513,7 +1520,8 @@ def check_entry(file, entry: dict) -> dict:
         st = "changed"
     else:
         st = "same"
-    return {"path": entry["path"], "class": entry.get("class") or output_class(entry["path"]), "status": st}
+    kind = output_class(entry["path"])
+    return {"path": entry["path"], "class": DATA if kind == DATA else entry.get("class") or kind, "status": st}
 
 
 def verify_manifest(path, base=None) -> list[str]:

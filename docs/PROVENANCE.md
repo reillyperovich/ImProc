@@ -349,7 +349,7 @@ these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `d
 | pattern | files | why it differs |
 | --- | --- | --- |
 | `run.log`, `*.log` | the LmProc run log and other logs | clock times and durations; `run.log` is appended to by every later run in the same `work_dir` |
-| `*_log.csv`, `*_log_*.csv` | LmProc `conversion_log.csv`; `lmproc.qc` `render_log.csv`, `render_log_round2.csv`, `avg_build_log.csv`, `_log.csv` (thumbnails), `intensity_metrics_log.csv` | run times per item and paths of the run |
+| `conversion_log.csv`, `render_log.csv`, `render_log_round2.csv`, `avg_build_log.csv`, `_log.csv`, `intensity_metrics_log.csv`, `retrieval_log.csv` (whole names) | LmProc `report`; `lmproc.qc` `review-sheets`, `avg-build`, `avg-thumbnails`, `intensity-metrics` and `references` | run times per item and paths of the run |
 | `*.conversion.json` | LmProc `convert`: one per converted series | conversion time (`converted_utc`), run times, paths of source and output |
 | `*.verify.json` | LmProc `verify`: one per checked file | start time of the step (`started_utc`), run times, paths of the files checked |
 | `run_config.used.yaml` | LmProc `work_dir` | the configuration and the command line of the run; differs when a setting differs (for example the thread count) |
@@ -357,7 +357,9 @@ these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `d
 | `run_info.json` | SEmProc `report/` | the time the report was written and the command line |
 | `_cache/*.json` | `lmproc.qc intensity-metrics` | the resumable per-item cache holds the run time of each item |
 
-Manifests written before 1.2.0 have no `class` field; `verify` then classes each file by the same patterns.
+Manifests written before 1.2.0 have no `class` field; `verify` then classes each file by the same patterns. In a manifest of 1.2.0 to 1.4.0
+the tables of an image or a session with `_log_` in its name have the class `run-record` (known issue 140). `verify` takes that class from
+a manifest only when the patterns say so too, so a change of such a table counts, and older archives can be checked again.
 
 ## Two runs, the same bytes
 

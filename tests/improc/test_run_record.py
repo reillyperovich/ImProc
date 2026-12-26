@@ -390,7 +390,9 @@ class TestClasses(Isolated):
               "averages/_thumbs/_log.csv", "intensity/intensity_metrics_log.csv"]
         data = ["tif/img_01.ome.tif", "meta/img_01.proj.npz", "png/a__merge_all.png", "reports/channel_table.csv",
                 "intensity/per_image_mask.csv", "intensity/verification_summary.json", "a__analysis.json",
-                "catalog/micrographs.csv", "logo.png"]
+                "catalog/micrographs.csv", "logo.png",
+                "analysis/HeLa_log_phase__intensity_stats.csv", "2030_01_01_Ab_log_phase/analysis/a__ch00_intensity.csv",
+                "analysis/growth_log.csv", "x_conversion_log.csv", "render_log_round2.csv/a.csv"]
         for p in rr:
             self.assertEqual(pv.output_class(p), pv.RUN_RECORD, p)
         for p in data:
@@ -409,6 +411,26 @@ class TestClasses(Isolated):
                           if e["status"] != "same"], [("run.log", "changed")])
         (out / "run.log").unlink()
         self.assertEqual(pv.verify_manifest(out / pv.MANIFEST_NAME), ["run.log: missing"])
+
+    def test_a_table_of_an_image_with_log_in_its_name(self):
+        """Known issue 140: a changed table was called a run-record, "expected to differ", and verify said OK. The manifests of
+        1.2.0 to 1.4.0 hold that class; their files are checked as data now, and a true log is still not counted."""
+        table = "2030_01_01_Ab_x/analysis/HeLa_log_phase__intensity_stats.csv"
+        out = self.run_folder({table: b"mean\n100\n", "run.log": b"[t] start\n"})
+        manifest = out / pv.MANIFEST_NAME
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
+        for old in (False, True):
+            if old:
+                for e in doc["files"]:
+                    e["class"] = pv.RUN_RECORD
+                manifest.write_text(json.dumps(doc), encoding="utf-8")
+            (out / table).write_bytes(b"mean\n100\n")
+            self.assertEqual(pv.verify_manifest(manifest), [])
+            (out / table).write_bytes(b"mean\n900\n")
+            with open(out / "run.log", "ab") as fh:
+                fh.write(b"[t] next\n")
+            self.assertEqual(pv.verify_manifest(manifest), [table + ": changed"])
+            self.assertEqual({e["path"]: e["class"] for e in pv.check_manifest(manifest)}, {table: pv.DATA, "run.log": pv.RUN_RECORD})
 
     def test_manifest_before_1_2_0_without_classes(self):
         out = self.dir / "old"
