@@ -319,7 +319,7 @@ Not done: XSD validation of the OME-XML (no validator in the environment).
 ## 3. render
 
 `render` and `analyse` compare each OME-TIFF with `out_sha256` of `convert/conversion.csv` first; a file that differs is
-not used, and the micrograph is `failed` (after 1.3.1).
+not used, and the micrograph is `failed` (since 1.4.0).
 
 From the OME-TIFF: `png/<id>__valid.png` = the valid rows at their stored grey levels. An 8- or 16-bit
 frame keeps its values and bit depth: there is no display stretch, so brightness and contrast are those

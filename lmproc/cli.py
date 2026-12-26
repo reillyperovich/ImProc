@@ -802,7 +802,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if ims:
             log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
                 "because h5py or hdf5plugin was not installed or an earlier version converted them: their scale bars can be "
-                "wrong (known issue 65), and so can their pixels (known issue 91). " + ("" if h5py_installed(with_filters=True)
+                "wrong (known issue 65), and so can their pixels when Bio-Formats 8.1.0 or later read them (known issues 90 and "
+                "91). " + ("" if h5py_installed(with_filters=True)
                                               else "Install both (pip install h5py hdf5plugin). ")
                 + 'Run --steps catalog,convert --match "[.]ims$" --force (catalog reads the length that the file states), '
                   "then the other steps")

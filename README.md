@@ -9,40 +9,40 @@ assumptions, and writes tables that record what was done and a draft of the meth
 and complete. Every step is a named command; configuration lives outside the repository; sources are only ever
 read.
 
-![ImProc overview: instruments and files, named steps of each arm, outputs](https://raw.githubusercontent.com/reillyperovich/ImProc/v1.3.1/docs/figures/improc_overview.png)
+![ImProc overview: instruments and files, named steps of each arm, outputs](https://raw.githubusercontent.com/reillyperovich/ImProc/v1.4.0/docs/figures/improc_overview.png)
 
 ## The three arms
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 1,058 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
-| [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
-| &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/vem/HANDOVER.md)) |
-| &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 114 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, five tools and 14 QC steps; 1,058 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/lmproc/HANDOVER.md)) |
+| [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
+| &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/vem/HANDOVER.md)) |
+| &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 114 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/sem/HANDOVER.md)) |
 
-Which instruments, software and file formats the readers expect: [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTRUMENTS.md).
+Which instruments, software and file formats the readers expect: [docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTRUMENTS.md).
 
 The FLIM lifetimes LmProc fits are screening estimates: the instrument response is modelled, not measured, and every
-fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/FLIM_METHODS.md)).
+fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/lmproc/FLIM_METHODS.md)).
 
 ## What every arm guarantees
 
 - Source folders are opened read-only; every output goes to folders you configure, and the pipeline commands, the
   quality-control steps and the lmproc tools refuse an output folder inside the repository.
 - Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the X and Y pixel
-  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files and, by default, does not verify a
+  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files, X, Y and Z for `.ims` files, and, by default, does not verify a
   conversion whose two values differ.
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
   Nikon `.nd2` and Imaris `.ims` sources, a second decoder independent of Bio-Formats (liffile, nd2, h5py) must also
   give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
-  of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 27, 91 to 93 and 103 of
-  [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/KNOWN_ISSUES.md). `convert` refuses or reports those that
-  concern the image (27, 91, 92); it does not find those that concern the metadata only (93, 103).
+  of Bio-Formats itself are outside ImProc's control; those known for the pinned version and still open are entries 27, 91 to 93, 103 and 110 of
+  [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/KNOWN_ISSUES.md), and `convert` refuses or reports
+  entries 27, 91 and 92. No check finds the wrong metadata of entries 93 and 103, nor the rare wrong `.czi` images of entry 110.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
   verified (the rest still ran); `2` command line or configuration refused, nothing started. The cases known not
-  to follow this rule yet are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/KNOWN_ISSUES.md).
+  to follow this rule yet are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/KNOWN_ISSUES.md).
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
 - Every run of `python -m lmproc`, `python -m lmproc.qc`, `python -m emproc.vem` and `python -m emproc.sem` writes
   `improc_manifest.json`, listing each output file with its SHA-256 alongside the tool version and a hash of the
@@ -50,7 +50,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   `qa_full_run` writes one); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
   OME-TIFF and PDF names the run that wrote it (run identifier and start time). With `--identical-bytes` (or
   `IMPROC_IDENTICAL_BYTES=1`), two runs of one version on the same input with the same settings write the same
-  bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/PROVENANCE.md) for every field recorded, and for
+  bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/PROVENANCE.md) for every field recorded, and for
   how to inspect or switch it off. ImProc has no telemetry and no automatic update check, and the provenance
   record is never sent anywhere. Three commands use the network, and only when asked:
   `python -m lmproc.tools.get_bioformats` fetches Bio-Formats from GitHub, once per environment (with `--from-file` or `--check` it
@@ -77,15 +77,15 @@ Readers and vendor software: vendor files are decoded by Bio-Formats 9.0.0 with 
 Nikon `.nd2` and Imaris `.ims` files are decoded a second time, by `liffile`, `nd2` and `h5py`); SEmProc reads Zeiss SmartSEM and Hitachi
 SU micrographs itself, and vEmProc reads Dragonfly sessions itself. The instrument models and software versions
 whose files were read are listed in
-[docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were
+[docs/INSTRUMENTS.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTRUMENTS.md) and in each arm's handover. Besides the runners above, the release candidates of 1.3.0 were
 run on public vendor files on 64-bit Windows workstations, on Linux (Ubuntu 26.04 under WSL 2) and on a Linux cluster
-with Slurm, and that of 1.3.1 on a 64-bit Windows workstation and on Linux.
+with Slurm, and those of 1.3.1 and 1.4.0 on a 64-bit Windows workstation and on Linux.
 
 ## Dependencies
 
 Each arm has its own conda environment, which pins every package that the arm, its tests and its tools import, at
-an exact version: [environment-lmproc.yml](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-lmproc.yml) and
-[environment-emproc.yml](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-emproc.yml). The packages marked pip come from PyPI into the same conda
+an exact version: [environment-lmproc.yml](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-lmproc.yml) and
+[environment-emproc.yml](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.yml). The packages marked pip come from PyPI into the same conda
 environment; all others come from conda-forge. Bio-Formats is not a package of the environment: no conda channel and no
 Python package holds the release that LmProc uses, so one command, `python -m lmproc.tools.get_bioformats`, fetches the
 file `bioformats_package.jar` of Bio-Formats 9.0.0 from its release page, checks its size and SHA-256 and puts it into the
@@ -123,12 +123,12 @@ environment.
 | `matplotlib-base` | — | 3.11.2 |
 
 Every package and build of each environment is recorded in its lock file:
-[environment-lmproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-lmproc.lock.txt) and [environment-emproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-emproc.lock.txt)
-(Windows, 64-bit), [environment-lmproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-lmproc.linux-64.lock.txt) and
-[environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
+[environment-lmproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-lmproc.lock.txt) and [environment-emproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.lock.txt)
+(Windows, 64-bit), [environment-lmproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-lmproc.linux-64.lock.txt) and
+[environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
 pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
-records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
-declares lower bounds instead of exact versions (`pyproject.toml`); it is not the tested route. A test
+records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
+declares lower bounds instead of exact versions, and a zarr below 3.5 (`pyproject.toml`); it is not the tested route. A test
 (`tests/tools/test_readme_reviewer_sections.py`) keeps this table equal to the environment files and checks that
 each lock file holds the pinned versions.
 
@@ -140,11 +140,11 @@ project. ImProc can be installed in three ways, which give the same packages and
 
 | Route | Package versions | Java and Bio-Formats (LmProc needs them to read vendor files) | Available |
 |---|---|---|---|
-| pip, from PyPI | lower bounds (`pyproject.toml`) | not included | yes, version 1.3.1 |
+| pip, from PyPI | lower bounds, and zarr below 3.5 (`pyproject.toml`) | not included | yes, version 1.4.0 |
 | conda, from a clone of this repository, with the pinned environment of each arm | exact, as tested | Java included; Bio-Formats by one command, checked | yes; the route this release was tested with |
-| conda, from conda-forge | lower bounds | not included | not yet: submitted, under review |
+| conda, from conda-forge | lower bounds, and zarr below 3.5 | not included | not yet: submitted, under review |
 
-Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md).
+Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md).
 
 ### From PyPI, with pip
 
@@ -158,11 +158,11 @@ python -m pip install "improc-microscopy[all]"
 To install exactly this release, name its version:
 
 ```bat
-python -m pip install "improc-microscopy[all]==1.3.1"
+python -m pip install "improc-microscopy[all]==1.4.0"
 ```
 
 Replace `[all]` with the extras you need (`bioformats`, `flim`, `qc`, `em`), or leave it out for the core only;
-what each extra adds is listed in [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md#extras). The installation also gives the commands
+what each extra adds is listed in [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md#extras). The installation also gives the commands
 `lmproc`, `vemproc` and `semproc`, the same as `python -m lmproc`, `python -m emproc.vem` and
 `python -m emproc.sem`.
 
@@ -175,7 +175,7 @@ python -m lmproc.tools.get_bioformats
 ```
 
 Other ways to provide them, and the limits of a pip installation:
-[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md#java-and-bio-formats-for-a-pip-installation).
+[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md#java-and-bio-formats-for-a-pip-installation).
 
 ### From a clone, with the pinned conda environments (tested)
 
@@ -184,7 +184,7 @@ LmProc and for reproducing a run exactly; each environment brings every package 
 lmproc environment also brings Java. The last line fetches Bio-Formats, once for each environment:
 
 ```bat
-git clone --branch v1.3.1 --depth 1 https://github.com/reillyperovich/ImProc.git
+git clone --branch v1.4.0 --depth 1 https://github.com/reillyperovich/ImProc.git
 cd ImProc
 conda env create -f environment-lmproc.yml
 conda env create -f environment-emproc.yml
@@ -197,10 +197,10 @@ activated environment, `python -m pip install --no-deps -e .` also registers the
 `semproc` without changing any conda package. On Windows with long paths disabled (the default), keep conda and the
 clone on a short path: package extraction under deep folders exceeds the 260-character path limit and
 `conda env create` fails. How to reproduce a locked environment exactly:
-[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md).
+[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md).
 
 How long an installation takes, measured on the continuous-integration runners (workflow
-[install time](https://github.com/reillyperovich/ImProc/blob/v1.3.1/.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
+[install time](https://github.com/reillyperovich/ImProc/blob/v1.4.0/.github/workflows/install-time.yml): micromamba downloads and creates the environment from the
 environment file, without any cache, as on a computer that installs ImProc for the first time, and for lmproc fetches
 Bio-Formats; one run on 2026-12-25, so a sample and not a guarantee, since download speed varies):
 
@@ -222,10 +222,10 @@ this section will give the command once it is. As submitted, it installs the sam
 The quick start below checks any installation without microscope data. After a pip installation without Java and
 Bio-Formats, it runs the SEmProc part and says why the LmProc part was not run. A fuller check of a pip
 installation, `tools/check_install.py`, is described in
-[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md#check-the-installation).
+[docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md#check-the-installation).
 
-Upgrading from 1.3.0, 1.2.0 or 1.1.0: some runs that worked with the earlier version now give another result, another exit
-code or other output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/UPGRADING.md).
+Upgrading from 1.3.1 or earlier: some runs that worked with the earlier version now give another result, another exit
+code or other output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/UPGRADING.md).
 
 ## A demonstration: the quick start
 
@@ -267,7 +267,7 @@ Time it took on the continuous-integration runners (the same run as the installa
 | lmproc (SEmProc and LmProc) | 1.6 s | 3.6 s |
 | emproc (SEmProc) | 1.2 s | 1.7 s |
 
-What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/RUNNING.md), "Quick start".
+What it wrote and how to read it: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/RUNNING.md), "Quick start".
 
 ## Running on your own files
 
@@ -288,7 +288,7 @@ python -m emproc.sem --config <your pipeline.yaml> --steps all
 LmProc converts one source file at a time. With `--jobs N` its step `convert` works on up to N source files at a time,
 each in a process of its own with its own Java virtual machine, and writes the same outputs. Measured times, the memory
 that each job needs and the limits are in section 3.2 of
-[docs/lmproc/WORKFLOW.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/WORKFLOW.md). A later run
+[docs/lmproc/WORKFLOW.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/lmproc/WORKFLOW.md). A later run
 converts only what is missing or no longer has the SHA-256 that was recorded for it.
 
 An OME-TIFF that already exists, written by any converter, can be checked against its vendor source with the
@@ -301,7 +301,7 @@ The exit code is 0 when the file is verified and 1 when it is not:
 python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
 ```
 
-Step-by-step instructions for each arm, the test commands and the output folders: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/RUNNING.md).
+Step-by-step instructions for each arm, the test commands and the output folders: [RUNNING.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/RUNNING.md).
 Tests, from the repository root of a clone (they are not installed with the package), each arm in its own
 environment: `python -m unittest discover -s tests/lmproc` (lmproc environment),
 `python -m unittest discover -s tests/emproc -t .` (emproc environment), and in either environment
@@ -315,7 +315,7 @@ results or references to any particular research project, and names no instituti
 research group. Vendor and instrument names are used where the code depends on them. Examples and tests use
 synthetic data or openly published data with a citation. Site-specific values (paths, time zone, accounts) are
 configuration templates with placeholders. Changes arrive by pull request, with the tests passing.
-House rules for automated coding agents working in this repository: [agents/README.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/agents/README.md).
+House rules for automated coding agents working in this repository: [agents/README.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/agents/README.md).
 
 ## Layout
 
@@ -355,7 +355,7 @@ House rules for automated coding agents working in this repository: [agents/READ
 
 ## Licence
 
-The code is licensed under the Apache License, Version 2.0; see [LICENSE](https://github.com/reillyperovich/ImProc/blob/v1.3.1/LICENSE). Material from other parties
+The code is licensed under the Apache License, Version 2.0; see [LICENSE](https://github.com/reillyperovich/ImProc/blob/v1.4.0/LICENSE). Material from other parties
 keeps its own terms. Each release so far is archived on Zenodo under the identifier
 [10.5281/zenodo.24947971](https://doi.org/10.5281/zenodo.24947971) (all versions; each version's own identifier is
 listed under "How to cite").
@@ -363,10 +363,10 @@ listed under "How to cite").
 ## How to cite
 
 If you use ImProc in published work, please cite the release you used. Machine-readable citation metadata are in
-[CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.3.1/CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.3.1:
+[CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.4.0/CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.4.0:
 
 > Perovich, R. J. (2026). *ImProc: checked, repeatable processing of light- and electron-microscopy image data*
-> (Version 1.3.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
+> (Version 1.4.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24947971
 
 This DOI covers all versions of ImProc and always resolves to the latest release. Each release also has its own DOI
 on Zenodo, listed on the record of the DOI above: version 1.3.1 is
@@ -379,12 +379,12 @@ on Zenodo, listed on the record of the DOI above: version 1.3.1 is
 the DOI of that version.
 
 A manuscript describing ImProc is in preparation. Once it is published, please cite it as well; its reference will be
-added here and to [CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.3.1/CITATION.cff).
+added here and to [CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.4.0/CITATION.cff).
 
 If ImProc is the only quantitative analysis of your microscopy research, consider inviting Reilly Perovich as a
 co-author on your paper or other output, in addition to citing ImProc.
 
-These are requests, not conditions of the Apache License, Version 2.0 ([LICENSE](https://github.com/reillyperovich/ImProc/blob/v1.3.1/LICENSE), [NOTICE](https://github.com/reillyperovich/ImProc/blob/v1.3.1/NOTICE)).
+These are requests, not conditions of the Apache License, Version 2.0 ([LICENSE](https://github.com/reillyperovich/ImProc/blob/v1.4.0/LICENSE), [NOTICE](https://github.com/reillyperovich/ImProc/blob/v1.4.0/NOTICE)).
 
 Author: Reilly J. Perovich, ORCID [0009-0002-2767-9060](https://orcid.org/0009-0002-2767-9060),
 GitHub [@reillyperovich](https://github.com/reillyperovich).

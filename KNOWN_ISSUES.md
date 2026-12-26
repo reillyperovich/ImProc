@@ -1,14 +1,14 @@
 # Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.3.1
-(its changes are under "1.3.1" in [CHANGELOG.md](CHANGELOG.md)). It has three parts.
+This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.4.0
+(its changes are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
-**Fixed for the next version**: what this branch holds and 1.3.1 does not.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
-changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
-same issue.
+changelog. Between the two, **Fixed for the version after 1.4.0** lists what is corrected here and is in no release yet; a line
+**After 1.4.0** in an open entry says what that version does. The numbers never change and are never reused, so that a number
+quoted elsewhere keeps pointing at the same issue.
 
-Upgrading from 1.3.0, 1.2.0 or 1.1.0: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
+Upgrading from 1.3.1 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
 exit code or an output name of a run that worked in the earlier version, with what the user sees and what to do.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
@@ -32,7 +32,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-#### 5. The independent check of the pixel size covers X and Y of `.lif` and `.vsi` files only
+#### 5. The independent check of the pixel size covers `.lif` and `.vsi` (X and Y) and `.ims` files only
 
 - Changed in 1.2.0: the scale bar and the OME-XML take their pixel size from one function
   (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
@@ -47,9 +47,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   `CellSens/evident`): three were converted after 1.2.0, and on the 6 of their 11 series with a vendor value X
   and Y agreed exactly; their licence was not established, so they are in no fetch script. Most FLIM-analysis images of a
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
-  1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. Z is not
-  compared (a `.lif` takes it from `dblStepSize`); FluoView `.oif`/`.oib` and every other format are not checked
-  (TODO; for the next version every series of an `.ims` is, in X, Y and Z, entries 64 and 65 below); for a `.lif` both readers
+  1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. The Z of `.lif` and
+  `.vsi` is not compared (a `.lif` takes it from `dblStepSize`). Since 1.4.0 every series of an `.ims` is checked in X, Y and Z
+  (entries 64 and 65 below); FluoView `.oif`/`.oib` and every other format are not checked (TODO); for a `.lif` both readers
   apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
   of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
   again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
@@ -129,26 +129,28 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`), but do not use a newer release with ImProc 1.4.0
     or earlier for that: from 8.1.0 to 9.0.0 it can give planes of zeros for an `.ims`, without an error. With 1.4.0 and
     any release other than 8.0.0, an `.ims` series that the second decoder did not compare is `FAILED_VERIFICATION`, with exit code 1
-    (UPGRADING, entry 73). `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
+    (UPGRADING, entry 73). An output that 1.3.1 or earlier made with such a release stays `ok` until it is converted again with
+    `--force`; the `WARNING` of `convert` on `.ims` files counts it, but in 1.4.0 speaks of scale bars only.
+    `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails
-    (`InvalidRangeException`): `run.log` has a line `ERROR`, the tables say `NOT_RUN` (in the next version
-    `FAILED_NOT_CONVERTED`, with the error; entry 73 below), no OME-TIFF is written for this series, and the run ends with
+    (`InvalidRangeException`): `run.log` has a line `ERROR`, the tables say
+    `FAILED_NOT_CONVERTED` with the error (up to 1.3.1 `NOT_RUN`; entry 73 below), no OME-TIFF is written for this series, and the run ends with
     exit code 1. The same code is in Bio-Formats 8.5.0 (read in the source, not run); no report of it was found upstream.
 - Of 23 public `.ims`, 17 were converted. Three are of the first kind and one of the second. Two more are `unreadable`, with
   `Invalid argument` (not compressed with LZ4) and `Invalid C size: 0`; their cause was not looked for.
 - A third fault concerns the smaller resolution levels of the image, which Bio-Formats lists as series of their own when
   they have fewer Z planes. For some files it gives them the pixel size of the full image. A fourth concerns the pixel
   size of the image itself: when a file holds several images, the last length that is read wins, and the unit of the
-  length is not read. For the next version `convert` finds both (entries 64 and 65 below).
+  length is not read. Since 1.4.0 `convert` finds both (entries 64 and 65 below).
 - Until fixed: no ImProc setting avoids the first two. Read such a file with an HDF5 reader such as `h5py`, or export it
   from Imaris in another format.
-- For the next version, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
+- Since 1.4.0, `convert` decodes every `.ims` that Bio-Formats can open a second time with `h5py` (UPGRADING, entry
   41). That finds a wrong plane; it does not make the first two kinds of file readable. The size that Bio-Formats takes from a
   second dataset can also be smaller than the image, or larger without a read error. Up to 1.3.1 such a file could be
   converted with status `ok` and a part of the image missing, or with added pixels (tried on files built for the test; not
-  seen in a real file). For the next version the sizes are compared too, and such a series fails its verification.
+  seen in a real file). Since 1.4.0 the sizes are compared too, and such a series fails its verification.
 - **After 1.4.0:** fixed in part. With Bio-Formats 9.0.0, which ImProc installs now, the three files with LZ4 are read (entry 91 gives a limit), and the two
   others that were `unreadable` (UPGRADING, entry 60). The rule for another release holds now for every release but 9.0.0, 8.0.0 too,
   and the environment has `hdf5plugin`. The second kind is as it was: 9.0.0 takes the sizes in the same way, the first plane of
@@ -193,7 +195,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     jobs end with workers that run out of memory, which are reported as failed (see below).
   - The work is divided by source file, not by series: one `.lif` with many series is still converted by one
     process, and a run on a single source file gains nothing. A run starts no more workers than it has source
-    files (a note in `run.log` says so, after 1.3.1).
+    files (a note in `run.log` says so, since 1.4.0).
   - `run.log` shows the lines of a later file only when every file before it is finished. During a long first
     file the log is silent about the others although they are being converted.
   - A source file whose worker process ended without reporting is not tried again in the same run; its
@@ -230,7 +232,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     failed in the larger of the two files above, and the run ended with exit code 0. In the other file it converted
     none of the 12 that had failed: there each series is converted twice, takes about twice the time and still fails.
   - Copies that were written but not verified before the heap ran out stay in `tif/_staging/` of the output folder
-    (and in its `_superseded/`). They use disk space only: no manifest lists them and no step reads them. After 1.3.1
+    (and in its `_superseded/`). They use disk space only: no manifest lists them and no step reads them. Since 1.4.0
     a line before the counts of `convert` gives their number and folders.
   - When the heap runs out while the length of the OME-XML is read, there is no `WARNING` line for the file, the
     message says "length not known", and `ome_xml_characters` in the record is `null`.
@@ -249,7 +251,7 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - What happens: nothing stops a second `python -m lmproc` or `python -m lmproc.qc` that is started in the same `output_root`,
   `work_dir` or `--qc` folder while the first one goes on. Each run compares the folder at its end with what was there at its
   start, and each writes the same tables, so a run can list a file of the other one, or lose rows of a table that both wrote.
-- What the user sees: for the next version, `improc verify` can give right files as CHANGED after such runs, mostly tables, and
+- What the user sees: since 1.4.0, `improc verify` can give right files as CHANGED after such runs, mostly tables, and
   the console can have lines `WARNING: ... was changed by something else`. Up to 1.3.1 nothing says so. No wrong
   image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
 - What to do: use `--jobs` for more speed (known issue 42), or give each run its own output folder. After two such runs, run the
@@ -366,6 +368,43 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - **After 1.4.0:** fixed. LmProc uses Bio-Formats 9.0.0, which reads the time of each plane of the main image in all six files. The small
   overview image has none (UPGRADING, entry 61).
 
+#### 110. Zeiss `.czi`: rare mosaics and files with several scenes can give a wrong image
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier. Another part of this issue is closed: see 110 under "Closed in this release".
+
+- Four faults of Bio-Formats 8.0.0, also in 9.0.0, outside ImProc's control. They were found in files made for the test. None of 805 public
+  files has one of them.
+- What happens:
+  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
+    has no copies, is black (in a colour image white), or moved and cut;
+  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
+    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
+    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
+  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
+    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
+    a pyramid;
+  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
+    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
+- What the user sees: the status `ok`, with no message.
+- Until fixed: of a `.czi` with several scenes, or with tiles that are not all of one size, compare each image and its width and height with what
+  ZEN shows. When one is wrong, export that image from ZEN. Converting again changes nothing in this release.
+- **After 1.4.0:** open. Bio-Formats 9.0.0 has all four faults. The first is rarer: it needs a copy, or a scene before it, that is at least
+  one and a half times as wide as the scene.
+
+#### 112. Imaris shows an `.ims` mirrored top to bottom, compared with the pictures of ImProc
+
+Also in 1.3.1 and earlier.
+
+- What happens: Imaris Viewer draws the first stored row of an image at the bottom. ImProc draws it at the top, in its PNGs and figures, and so does
+  Fiji with the Bio-Formats importer. So the two pictures are mirror images of each other, top to bottom; left and right are the same. This was
+  seen with both public `.ims` files that were compared.
+- Not affected: the pixels (the rows of the OME-TIFF are those of the `.ims`, in the same order), the pixel size, the scale bar, intensities,
+  lengths and areas.
+- Affected: what depends on the direction. A structure that turns to the right in one picture, such as a helix or a spiral, turns to the left in the other.
+- What to do: before you compare a picture with Imaris, flip a copy of one of them (in Fiji: `Image > Transform > Flip Vertically`). Do not flip
+  a file in an output folder of ImProc. The file does not say which of the two views shows the sample as it lay on the microscope: before
+  you report a direction of rotation, check it with a sample of which you know it.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -432,9 +471,9 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
 - **Fixed in part in 1.3.1** ([docs/UPGRADING.md](docs/UPGRADING.md), entry 27): a `.lif`, `.lsm`, `.czi` or `.nd2` that is
   shorter than its own tables say is refused, and a `.vsi` when Bio-Formats can still open it. What stays open:
   - a file that was cut short so that Bio-Formats, or for a `.lif` the package liffile, cannot open it is refused by
-    `catalog`, not by `convert`: it is `unreadable` in `catalog_files.csv` and the exit code is 1. After 1.3.1 the reason
+    `catalog`, not by `convert`: it is `unreadable` in `catalog_files.csv` and the exit code is 1. Since 1.4.0 the reason
     there, and a line `INCOMPLETE` in `run.log`, say that the file was cut short; in 1.3.1 only
-    `python -m lmproc.tools.check_sources` does. This is the usual case for a `.vsi` with a cut `.ets` file: in the `.ets`
+    `python -m lmproc.tools.check_sources` did. This is the usual case for a `.vsi` with a cut `.ets` file: in the `.ets`
     files that were looked at, the table of the tiles is at the end, so a copy that stopped early has lost it. It is also
     what happens to a `.lif` in which whole blocks of pixel data are missing: liffile stops at the first of them, and the
     message of 1.3.1 is only `KeyError('MemBlock_...')`;
@@ -459,8 +498,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;
   - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif` and the other formats have no such
-    check. An `.ims` has one for the next version (UPGRADING, entry 41).
-  - For the next version, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
+    check. An `.ims` has one since 1.4.0 (UPGRADING, entry 41).
+  - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
     closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
@@ -539,11 +578,10 @@ given.
 - **105.** LmProc `convert`, `analyse`, Olympus `.oir`: the times of a time series are right when an interval was set, by Bio-Formats 9.0.0 (entry 61).
 - **106.** LmProc `convert`, `analyse`, Olympus `.vsi`: the planes of the main image have their times, by Bio-Formats 9.0.0 (entry 61).
 
-## Fixed for the next version
+## Closed in this release
 
-These changes are in the branch `staging` and not in 1.3.1. The details are under "Unreleased" in
-[CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.1 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the
-entry given.
+Each line names what changed; the details are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.1
+sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
 
 - **22.** LmProc `catalog`: an image of a `.lif` that could not be compared with its copy in another `.lif` is named in the
   tables, with the reason (`duplicates.csv`, and column `duplicate_check` of `catalog_series.csv`; entry 47).
@@ -574,7 +612,7 @@ entry given.
   to another source file or series than before. Until `convert` ran again, `render`, `analyse`, `report` and
   `qa_full_run` took the files under that name for the new series: a PNG with the new name showed the other image, and
   the tables gave the new series as `ok`. Now a record counts only for the source file and series that it names (entry
-  35). A run with `convert` before the other steps, as in the default order, was concerned only as entries 31 and 60 say.
+  35). A run with `convert` before the other steps, as in the default order, was concerned only as known issues 31 and 60 say.
 - **59.** LmProc `convert --force`, found in the same way: an output under the name that was not the image of the series, or
   not the file that was verified, kept its record with status `ok` when the new conversion failed. Now it is moved to
   `_superseded/` before the new conversion, as without `--force` (entry 38).
@@ -662,9 +700,9 @@ entry given.
   `work_dir` of 195 or more characters, every run after the first ended with exit code 2 and `could not start`. (From 224
   characters on, the tables in `reports/` are still too long, and the run stops with a `FileNotFoundError`: choose a
   shorter `work_dir`.) And `improc verify` gave files with a path of 260 or more characters as `MISSING`, for example
-  after a copy to a longer place. The length that `catalog` checks (entry 61) counts the folder of `analysis.output_root`
+  after a copy to a longer place. The length that `catalog` checks (known issue 61) counts the folder of `analysis.output_root`
   too. For 1.3.1 and earlier: choose an `output_root` so short that no path has more than 221 characters. To add the
-  missing records with the next version: LmProc `--steps render,analyse --force`, SEmProc its step `render` again,
+  missing records with 1.4.0: LmProc `--steps render,analyse --force`, SEmProc its step `render` again,
   `lmproc.qc` the same step again.
 - **73.** LmProc `convert`, found by a test on a Windows workstation, also in 1.3.1 and earlier: a series whose conversion
   ended with an error (a line `ERROR` in `run.log`, exit code 1) had no record, so the tables gave it as `NOT_RUN`, like a
@@ -698,8 +736,8 @@ entry given.
   were in no manifest, writes one.
   A run of 1.3.1 or earlier left no such notes. What it had finished before it was stopped is listed by the next run as it is
   then, when no manifest lists it, so a change in a figure, a table or a record before that run is not seen. What it had made
-  again stays CHANGED. For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with the
-  next version, to the end, with `--force` when the stopped run had it. A series that is still CHANGED then was made again
+  again stays CHANGED. For an archive in which a run of 1.3.1 or earlier was stopped: run the same steps once with
+  1.4.0, to the end, with `--force` when the stopped run had it. A series that is still CHANGED then was made again
   without `--force`, because its source file had been replaced, for example: use `--force` and `--match` for it.
 - **76.** Every command on Windows whose output goes to a file or to another program (`> log.txt`, a scheduler), found by a review
   and tried on Linux with the same code page, also in 1.3.1 and earlier: a path with a letter that the code page of the
@@ -719,7 +757,7 @@ entry given.
   copy lacks rows of table 04, when its last row is not complete, or when it was changed after the last run manifest listed
   it. It stops too when there is no copy yet and the last row of table 04 itself has too few cells and no line end (a cut
   inside its last cell cannot be told from a table without a line end), and when table 04 was changed since (84). After a
-  step of 1.3.1 or earlier that was stopped, also before the first run with the next version: delete the caches and
+  step of 1.3.1 or earlier that was stopped, also before the first run with 1.4.0: delete the caches and
   documents named here and run the step again (`intensity-metrics` with `--force`). For `dup-apply` with 1.3.1 or earlier,
   look at the copy first. It was cut short when it has fewer rows than table 04, when its last row has fewer cells than its
   first line has names and no line end follows it, or when it is the same as table 04 up to a place inside the last row,
@@ -758,7 +796,7 @@ entry given.
   CHANGED (`--force`). A changed `.json` in `intensity/_cache/` is given only as `changed run-record ... not counted`,
   with exit code 0: run `python -m lmproc.qc intensity-metrics` with `--force` then. The two caches of `flim-flags` are
   made again with `--refit` and `--recompute-pixel-spread`.
-- **82.** LmProc, found by a review of the changes for the next version, also in 1.3.1 and earlier: names that leave no
+- **82.** LmProc, found by a review of the changes for 1.4.0, also in 1.3.1 and earlier: names that leave no
   output name, or that a table gives back as a missing value (`NA`, `None`, `null` and similar words). An image file whose
   name has no letter from A to Z and no digit (one in Greek or Chinese letters, for example), when it was the only one of
   this kind in its output folder, or a file that is called `NA`, ended `convert` with a `TypeError` in every run, and the
@@ -773,7 +811,7 @@ entry given.
   when 1.3.1 or earlier ran after it was filled in, the row has lost the name of its folder: fill in the row of `NA` once
   more and delete the one without a name. For 1.3.1 and earlier: rename the file, so that its name has a letter from A to
   Z or a digit and is not one of these words, and run again.
-- **84.** `lmproc.qc dup-apply`, found by a review of the changes for the next version, also in 1.3.1 and earlier: the step
+- **84.** `lmproc.qc dup-apply`, found by a review of the changes for 1.4.0, also in 1.3.1 and earlier: the step
   makes table 04 from the copy that it kept at its first run (`04_control_assignment_v1_before_duplicate_resolution.csv`).
   What was changed in table 04 after that, a corrected treatment for example, or a whole new table 04, was lost, and no
   message said so; also when the first run had ended with an error, because it had left the copy. Now everything is read
@@ -790,7 +828,7 @@ entry given.
   a row without an `item_id`. Now a line `WARNING` names the item, and the next run takes such a row out. For 1.3.1 and
   earlier: when you changed table 04 or made it again after the first `dup-apply`, look whether the change is still there.
   Before you run `dup-apply` again after a change, do with the copy what is described here.
-- **85.** `lmproc.qc`, found by a review of the changes for the next version, also in 1.3.1 and earlier: a step whose
+- **85.** `lmproc.qc`, found by a review of the changes for 1.4.0, also in 1.3.1 and earlier: a step whose
   option for a folder was shortened (`--q` for `--qc`) did its work, but wrote no run manifest and did not say so, and
   `python -m improc verify` gave the files that it had made again as CHANGED. Now every option of `lmproc.qc` has to be
   written in full: a shortened one ends the command with exit code 2, before the step starts. For 1.3.1 and earlier: write
@@ -848,7 +886,8 @@ entry given.
   `.ims` no number is read: most state none, and one that Imaris made from a `.lif` can hold that of the `.lif`. For `.vsi` only
   the reading was tested, on two public files without a saturated voxel.
 - **101.** LmProc `convert`, also in 1.3.1 and earlier: the dye names (`Name`) and excitation wavelengths inside the OME-TIFF of a
-  confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
+  confocal `.lif` could be those of another channel, or of a setting that is stored with the image and was not used for it. So an image with one
+  channel could have a wrong wavelength too. A nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
   status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
   open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
   colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for images that LmProc could not
@@ -885,7 +924,8 @@ entry given.
   whose IRF has an exponential tail (`EMG IRF`) gives the same curve when the time of that tail and a neighbouring lifetime, as a rule the
   shortest, are exchanged. The two have other amplitudes, so `tau_amp`, `tau_int`, the headline lifetime, the tail fit and the
   calibrated phasor differ, and the quality flag can be `ok` for both. Which one was reported is a matter of rounding, so it could
-  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer. In
+  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer, with
+  the same code (numpy used OpenBLAS in one and MKL in the other). Now both give 3.43 ns there. In
   a random sample of 71 images of 10 public files, 22 have a second solution that changes the headline lifetime, in 17 of them to less than
   a twentieth (about 2.4 and 0.08 ns); 1.3.1 gave the one with the shorter IRF tail for all 22 on the computer where this was tried.
   Now it is always that one, and the column `other_solution` of `<base>__flim_fits.csv` gives the other (entry 72). For 1.3.1 and
@@ -903,34 +943,39 @@ entry given.
   tiles in a plane holds no smaller copies of its image (pyramid), and has as many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4),
   Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the image of the first scene; the images of the other
   scenes are black. It also keeps one tile in some files without a pyramid whose channels or Z planes do not begin at 0 or have gaps in their
-  numbers, and in a mosaic whose tiles have no number (axis M). The status was `ok`. The same in Bio-Formats 9.0.0. Found in files made for the test and in a real file that was cut down to this
-  structure; none of 805 public files has it, and all 104 of them with several scenes of several tiles hold a pyramid.
+  numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are not all of one size and whose
+  first tile is stored last in the file. The status was `ok`. The same in Bio-Formats 9.0.0. Of 805 public files one is concerned, by the last
+  of these: a scene of two tiles, of which Bio-Formats gives 1002 x 856 of 1002 x 1106 pixels. Earlier versions did not accept that file either,
+  because of known issue 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
+  public files with several scenes of several tiles hold a pyramid.
   Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
-  `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place.
-  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and three more faults of Bio-Formats on
-  files with several scenes, which give a wrong image with the status `ok`. None of the 805 public files has one of them:
-  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
-    has no copies, is black, or moved and cut;
-  - the first image can get the size of the tile that is stored last in the file, and is then cut or has a black border: seen with scenes of one
-    tile each that are not all of one size, and with scenes that are not stored in their order, both without a pyramid;
-  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
-    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
-  - **After 1.4.0:** open. Bio-Formats 9.0.0 has all of these faults, and the same files are refused. The first of the last three is rarer: it
-    needs a copy, or a scene before it, that is at least one and a half times as wide as the scene.
+  `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place. After 1.4.0, with Bio-Formats 9.0.0, the
+  same files are refused.
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off. Four more faults of Bio-Formats stay
+  open; they are under 110 above.
+  Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
+  smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
+  or below is black, in a colour image (RGB) white, and every recorded pixel is there.
+- **111.** LmProc `convert` and `verify` after an installation with pip on Python 3.12 or later, in every version up to 1.3.1: **an image with
+  a plane of more than 64 million pixels fails**, with `NotImplementedError: byte_range=RangeByteRequest(...) not supported` and exit code 1. No
+  output is wrong. zarr 3.5.0, released on 23 December 2026, reads parts of a file in a way that tifffile (2026.12.12 and earlier) does not
+  serve. The pip extras `bioformats` and `all` now take a zarr below 3.5. An upgrade without an extra (`pip install --upgrade improc-microscopy`)
+  leaves a zarr 3.5.0 in place. In that case, and for 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
   `check_sources` on one file of another kind ends with exit code 1, and an output of an incomplete file that could not be
   moved to `_superseded/` is moved by the next run (entry 47).
-- In part: **42** (a worker process that was ended while it waited is given no file, and a note says when there are fewer
-  source files than jobs), **45** (the files that a stopped conversion leaves in `tif/_staging/` are named) and **54** (an
-  `.ims` that was cut short is refused, a setting refuses the files that end in zeros, and `catalog` says of a file that
-  Bio-Formats cannot open that it was cut short). What stays open is under each number above.
+- In part: **5** (every series of an `.ims` is checked, in X, Y and Z; entry 41), **27** (a wrong size or pixel size of an
+  `.ims` is found; entry 41), **42** (a worker process that was ended while it waited is given no file, and a note says when
+  there are fewer source files than jobs), **45** (the files that a stopped conversion leaves in `tif/_staging/` are named)
+  and **54** (an `.ims` that was cut short is refused, a setting refuses the files that end in zeros, and `catalog` says of a
+  file that Bio-Formats cannot open that it was cut short). What stays open is under each number above.
 
-## Closed in this release
+## Closed in earlier releases
 
-Each line names what changed; the details are under "1.3.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.0
-sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
+In 1.3.1 (details under "1.3.1" in [CHANGELOG.md](CHANGELOG.md); the entries given are those of
+[docs/UPGRADING.md](docs/UPGRADING.md)):
 
 - **46.** LmProc `catalog`: sources without one file that can be read end with the line `catalog FAILED: no image
   series was found` and exit code 1 (entry 31). Up to 1.3.0 the run ended in a traceback with `AttributeError`.
@@ -971,8 +1016,6 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
     `convert` included.
 - In part: **54** (a source file that is shorter than its own tables say is refused; entries 27 and 32). What stays
   open is under its number above.
-
-## Closed in earlier releases
 
 In 1.3.0 (details under "1.3.0" in [CHANGELOG.md](CHANGELOG.md); the entries given are those of
 [docs/UPGRADING.md](docs/UPGRADING.md)):
@@ -1043,7 +1086,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   after the run that alters none of the compared facts is still found only by the manifest.
 - Both read-backs compare the output with the source as Bio-Formats 8.0.0 decodes it, so a fault of that decoding
   is written and verified without notice unless another check finds it. Leica `.lif` and Nikon `.nd2` sources are
-  decoded a second time, by `liffile` and `nd2` (for the next version also Imaris `.ims`, by `h5py`); for every other
+  decoded a second time, by `liffile` and `nd2` (since 1.4.0 also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
   typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
   `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
@@ -1055,11 +1098,12 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
-  them, and nothing corrects them (after 1.4.0, entries 25, 26 and 104 to 106 are fixed, and 27 in part). What entries 100 and 101 name is corrected from what the source file states.
+  them, and nothing corrects them (after 1.4.0, entries 25, 26 and 104 to 106 are fixed, and 27 in part). So are entries 107 and 110: the files that they name are
+  refused, but no check finds the four faults of 110 that are open. What entries 100 and 101 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (for the next version also `.ims`), and the answer rests on
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.
@@ -1073,5 +1117,6 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers (`emproc/sem/zeiss.py`,
   `emproc/sem/hitachi.py`); in `lmproc/flim.py` only the failure paths were read (every exception handler,
   fallback value, skipped channel and early return, and `analyse_lif_flim`), not the fitting. The findings, their
-  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); those not fixed are entries 21 to 23
-  (entry 20 is decided; see "Closed in earlier releases"). The modules changed for 1.3.0 and 1.3.1 were not read again as a whole for this question; each change has its own tests.
+  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); of the four not fixed then, entry 21 is open, 22 and
+  23 are closed in this release, and 20 was decided (see "Closed in earlier releases"). The modules changed for 1.3.0, 1.3.1 and
+  1.4.0 were not read again as a whole for this question; each change has its own tests.

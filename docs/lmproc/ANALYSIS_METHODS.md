@@ -22,10 +22,10 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 `--match-base` and `--limit`). A series without a verified OME-TIFF (no OME-TIFF, no `conversion.json`, or `status`
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
-digest of the plane SHA-256 list recorded at conversion, and, after 1.3.1, the same pixel size (in Y and Z only for an
+digest of the plane SHA-256 list recorded at conversion, and, since 1.4.0, the same pixel size (in Y and Z only for an
 image with more than one row or Z plane) and channel names, and when every file that it lists is there. `run.log` says why
 it is analysed again, and `--force` analyses it in any case. The files of the earlier analysis are first moved to
-`<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (after 1.3.1; nothing is deleted or
+`<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (since 1.4.0; nothing is deleted or
 overwritten).
 
 Output location (`analysis.output_root`): `null` writes into each session folder of `output_root`
@@ -45,15 +45,15 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
-| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, after 1.3.1), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed, and only while every file that it lists is there) and, after 1.3.1, the rows of the series in the tables below (`index`, `skipped`, `spectral_missing`) |
+| `<base>__analysis.json` | status (`ok`; `partial` when the spectral or FLIM part raised an error; `FAILED` when the analysis of the series ended with an error, since 1.4.0), errors, inputs, outputs, skipped items, parameters, versions; also the resume marker (only `ok` is resumed, and only while every file that it lists is there) and, since 1.4.0, the rows of the series in the tables below (`index`, `skipped`, `spectral_missing`) |
 | `../analysis_ALL/<base>__analysis_ALL.pdf` | cover page and every analysis PDF of the series, copied page by page, with bookmarks (section 6) |
 
 In `<work_dir>/reports/`: `analysis_index.csv` (columns `series`, `file`, `kind`, `channel`, `scale_bar_um`, `notes`,
 `out_folder`; every image panel has a bar length or the reason it has none), `analysis_skipped.csv` (`series`, `kind`,
 `channel`, `reason`, `out_folder`) and `spectral_missing.csv` (`series`, `source`, `channel`, `field`, `reason`,
-`out_folder`). A series is its output folder and its base name (`out_folder` after 1.3.1). Rows of series that the current
+`out_folder`). A series is its output folder and its base name (`out_folder` since 1.4.0). Rows of series that the current
 run was not asked for are kept. Those of a series that is analysed already are taken from its `<base>__analysis.json`, so
-a run that was stopped leaves none out (after 1.3.1). A record of 1.3.1 or earlier has no such rows: they are taken from the
+a run that was stopped leaves none out (since 1.4.0). A record of 1.3.1 or earlier has no such rows: they are taken from the
 table, and the series is analysed again when a figure has no row there or one with another scale bar.
 
 Every figure is written as a vector PDF and a 300-dpi PNG, with the Okabe and Ito colour-blind-safe palette (the
@@ -66,7 +66,7 @@ SHA-256 of the source files, `sha256('<source path>::<series>')`), every paramet
 ## 3. Intensity analysis
 
 **Data.** Analyses are run on the verified lossless OME-TIFFs: a file without the size and the SHA-256 of its conversion
-record is not analysed (after 1.3.1). Planes are read with tifffile, independently of
+record is not analysed (since 1.4.0). Planes are read with tifffile, independently of
 Bio-Formats.
 
 **Populations.** `all_voxels` = every pixel of every plane of the channel (all Z and T) at full resolution. `mip` =
@@ -87,7 +87,7 @@ data use `intensity.float_bins` (256) bins for the histogram and the Otsu thresh
 storage bit depth, otherwise the maximum of the storage type. Floating-point data have no saturation value. Saturated
 fraction = fraction of voxels at or above the saturation value. For `.lif`, `.czi`, `.vsi` and `.nd2` files, b is the number of bits that the
 file states (`Resolution`, `ComponentBitCount`, `Camera Actual Bit Depth` and `uiBpcSignificant`), because Bio-Formats gives 16 for
-12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; after 1.3.1). When Bio-Formats gives 16 bits and the image holds a higher value than the
+12-bit and 14-bit values of the first three, and of a TIFF file with the ending `.nd2` (known issue 100; since 1.4.0). When Bio-Formats gives 16 bits and the image holds a higher value than the
 stated bits allow, as some images do that LAS X computed, or when its channels have different bits, the maximum of the storage type is used. The column `saturation_rule` says which rule was used.
 
 **Background.** One rule per detector class (`intensity.background`):
@@ -150,7 +150,7 @@ LAS X stores the band settings only in the master setting. For a sequence s > 0 
 sequential setting, the master band is used and flagged `band_confidence = master_setting_only`. Most files of LAS X 3 and
 older, and a few images of LAS X 4, have no `DetectorName` and no `SequentialSettingIndex` beside a channel: s is then the sequence of the k-th active detector
 (`lmproc/lif_channels.py`, with the conditions of [WORKFLOW.md](WORKFLOW.md), section 3.2, step 1), and detector and band are listed
-as missing. When the file does not show the sequence, no laser line is given and the reason is listed (after 1.3.1; known issue
+as missing. When the file does not show the sequence, no laser line is given and the reason is listed (since 1.4.0; known issue
 102: earlier versions gave each channel the laser lines of the first sequence). Laser lines outside
 the wavelength axis `spectral.axis_nm` (350–800 nm), such as multiphoton lines, are listed in the figure as text and
 not drawn.
@@ -191,7 +191,7 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
 * Page 1 is a cover: item name, source path and series, instrument, sample annotation (`construct` column),
   organism (display text from `naming.organism_names`, else the code from the folder name), pixel size, acquisition
   date, lmproc code ids (git tree of the figures and of the combine step, and the commit when `code_commits` names
-  it), credit, and a table of contents with page numbers. After 1.3.1 these are the values of the catalogue
+  it), credit, and a table of contents with page numbers. Since 1.4.0 these are the values of the catalogue
   and of the conversion record, no longer those of `worked_up_images.csv`, which `report` writes after this step.
 * The figure pages follow, copied with pypdf as page objects (not re-rendered), in the order intensity → spectral →
   LAS X FLIM maps → own decay-curve fits → phasor → fast FLIM → other, alphabetically by file name within a group,
@@ -199,7 +199,7 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
 * Inputs are the top-level `<base>__*.pdf` files of `analysis/` whose longest matching item base is `<base>` (so
   `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs. A figure of a kind that
   `analyse` makes and that `<base>__analysis.json` does not list is of an earlier analysis: it is left out and named in the
-  column `detail` (after 1.3.1). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
+  column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
 * An item is skipped (`up-to-date`) when its combined PDF is newer than every input and the input list is unchanged,
   unless `--force`. A combined PDF that is rebuilt is moved to `analysis_ALL/_superseded/` first; the new file is
   written under a temporary name and renamed.
@@ -208,12 +208,12 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
-  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, after 1.3.1), or can be those of a changed OME-TIFF that
-  `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, after 1.3.1), or are of a source file whose
-  bits or laser lines 1.3.1 or earlier did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`, after 1.3.1), or which has figures and no
-  `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, after 1.3.1), or figures and no `conversion.json`
-  because `convert` was stopped (`NOT_CONVERTED`, after 1.3.1), is not combined (status `not-verified`). When the conversion
-  or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (after 1.3.1). Rows:
+  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, since 1.4.0), or can be those of a changed OME-TIFF that
+  `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, since 1.4.0), or are of a source file whose
+  bits or laser lines 1.3.1 or earlier did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`, since 1.4.0), or which has figures and no
+  `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, since 1.4.0), or figures and no `conversion.json`
+  because `convert` was stopped (`NOT_CONVERTED`, since 1.4.0), is not combined (status `not-verified`). When the conversion
+  or the analysis failed, an earlier combined PDF is moved to `analysis_ALL/_superseded/` (since 1.4.0). Rows:
   `<work_dir>/reports/qa_combined_pdfs.csv`.
 
 ## 7. Methods text (template for a manuscript)

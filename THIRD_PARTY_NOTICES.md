@@ -102,7 +102,7 @@ Both are pinned in `environment-lmproc.yml` and installed by conda from conda-fo
 | matplotlib | 3.11.2 / 3.11.2 (`matplotlib-base`) | figures; in the emproc environment only for the figure scripts in `docs/` | Matplotlib licence (PSF-based): PSF-2.0 (C) | P, C |
 | liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
-| h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since after 1.3.1) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
+| h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since 1.4.0) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
 | hdf5plugin | 7.1.0 / - | compression filters that HDF5 itself lacks, for Imaris `.ims` sources that are compressed with LZ4 | MIT for its own code; each filter library that it bundles keeps its own licence (`doc/information.rst` of its source) | P (Linux) |
 | czifile, oiffile, oirfile | 2026.12.12, 2026.10.15, 2026.12.16 / - | readers of Zeiss `.czi` and of Olympus/Evident `.oif`, `.oib` and `.oir` files (no code in common with Bio-Formats) | BSD-3-Clause | P (Linux) |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
