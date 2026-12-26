@@ -25,6 +25,7 @@ Corrections of pixel sizes and scale bars in LmProc. No setting was removed or r
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 | 91 | LmProc `convert` | [`convert` moves the pictures of an earlier conversion away](#91-convert-moves-the-pictures-of-an-earlier-conversion-away) | | | PNGs, figures, tables and the combined PDF of an earlier conversion are in `_superseded/` |
+| 92 | LmProc `convert`, `verify` | [Time between the time points of `.lsm`, `.oif` and `.oib`](#92-time-between-the-time-points-of-lsm-oif-and-oib) | | | another `TimeIncrement` in the OME-TIFF of a time series, and none for an image of one time point; `verify` fails for a time series that an earlier version converted |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -124,6 +125,22 @@ them (known issue 150). Up to 1.4.0 they stayed until `render` and `analyse` ran
 PNG. On Windows, a file that another program holds open stays, and a `WARNING` names it.
 
 **What to do.** After `--steps convert`, run `render` and `analyse` as well, or all steps.
+
+### 92. Time between the time points of `.lsm`, `.oif` and `.oib`
+
+**What changed.** The time between two time points in the OME-TIFF (`TimeIncrement`, which other programs show as the frame interval) was the number of Bio-Formats, which is not the time
+that passed (known issue 152). It is now the mean time between the time points, from the times that the microscope wrote for each plane.
+- A time series of an `.oif` or `.oib` had an interval that was too long by one part in n − 1, for n time points: 1 % for 100 time points, a factor of 2 for two.
+- A time series of an `.lsm` had the interval that was set at the microscope, for example 20 s where 20.8 s passed, or 0 s for "as fast as possible" where 1.94 s passed.
+- An image with one time point had an interval of 1 s. It has none now; nor has a time series whose time points are not at equal intervals (more than 10 % from the mean), or whose
+  planes have no times.
+- In an `.oif` or `.oib`, planes without a time of their own (images of the reference scan) had the times 0 s, 1 s, 2 s and so on (`DeltaT`). They have none now.
+
+**What you see.** A row in `reports/metadata_corrections.csv` for each image. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
+The time of each plane (`DeltaT`) was right, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes.
+
+**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `convert` with `--force` and `--match` for these images. Speeds, rates and
+time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.
 
 # From 1.3.1 to 1.4.0
 

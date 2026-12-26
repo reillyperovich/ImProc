@@ -616,6 +616,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
 - **150.** LmProc `convert`, in all earlier releases: when an image was converted again, its earlier PNGs, figures and combined PDF stayed in their folders until `render` and `analyse` ran again, and looked
   current. They are moved to `_superseded/` together with the earlier OME-TIFF now (entry 91).
+- **152.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the time between two time points in the OME-TIFF (`TimeIncrement`) was not the time that passed.
+  In all 152 time series of the public `.oif` and `.oib` files it was too long by one part in n − 1 (1 % for 100 time points, 0.25 % for 400), because Bio-Formats 8.0.0 divides the duration by n − 1, and
+  the file counts it for n. In an `.lsm` it was the interval that was set: 4 to 5 % too short in 5 of 6 public time series, and 0 s in one. Images with one time point had 1 s. It is
+  now the mean interval of the times of the planes, or none (entry 92). The times of the planes, and the time courses that `analyse` draws and writes from them, were right.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

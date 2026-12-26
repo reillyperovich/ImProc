@@ -30,8 +30,10 @@ def settings(spacing=(), mode="Plane", more=b""):
     return out + more + struct.pack("<III", 0x30000000, 0, 0) + struct.pack("<III", 0xFFFFFFFF, 0, 0) * 2
 
 
-def write_lsm(path, x=16, y=12, z=1, t=1, p=1, m=1, scan=0, voxel=VOXEL, info=None, rows=None, pages=None, magic=0x0400494C, tag=34412, rotations=1):
-    """A .lsm of one channel with 8 bits. rows, pages: rows of an image and number of images, else y and z * t * p * m."""
+def write_lsm(path, x=16, y=12, z=1, t=1, p=1, m=1, scan=0, voxel=VOXEL, info=None, rows=None, pages=None, magic=0x0400494C, tag=34412, rotations=1,
+              stamps=None):
+    """A .lsm of one channel with 8 bits. rows, pages: rows of an image and number of images, else y and z * t * p * m.
+    stamps: the time of each time point in seconds."""
     rows, pages = rows or y, pages or z * t * p * m
     head = bytearray(464)
     struct.pack_into("<Ii8i", head, 0, magic, 464, x, y, z, 1, t, 1, 4, 4)
@@ -45,6 +47,8 @@ def write_lsm(path, x=16, y=12, z=1, t=1, p=1, m=1, scan=0, voxel=VOXEL, info=No
         return len(out) - len(data)
     if info is not None:
         struct.pack_into("<I", head, 124, put(info))
+    if stamps:
+        struct.pack_into("<I", head, 132, put(struct.pack(f"<ii{len(stamps)}d", 8 + 8 * len(stamps), len(stamps), *stamps)))
     for k in range(pages):
         for small, w, h, samples in ((0, x, rows, 1), (1, 4, 4, 3)):                              # each image, then its thumbnail
             strips = [put(bytes([k % 250 + 1]) * (w * h)) for _ in range(samples)]

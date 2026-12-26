@@ -193,10 +193,12 @@ class Stated(unittest.TestCase):
 class WithBioFormats(unittest.TestCase):
     """Small .oif files: what Bio-Formats 8.0.0 gives, and that it passes on the entries that oif_pixel_size.oif takes."""
 
-    def read(self, order, planes, reference=None, **axes):
-        """planes: {name: (rows, columns)}; reference: (rows, columns) of a reference image. -> infos, global metadata, check of every series"""
+    def read(self, order, planes, reference=None, times=None, **axes):
+        """planes: {name: (rows, columns)}; reference: (rows, columns) of a reference image; times: of the time points, in ms.
+        -> infos, check of every series; self.times: of every series (the time increment, the times of its planes, what was changed), in s"""
         import numpy as np
         import tifffile
+        from lmproc.plane_times import seconds
         from lmproc.verify import check_pixel_size
 
         def ini(main):
@@ -205,24 +207,28 @@ class WithBioFormats(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path, where = os.path.join(tmp, "x.oif"), "x.oif.files\\"
             os.makedirs(path + ".files")
-            files = {**planes, **({"C001-R001": reference} if reference else {})}
+            references = {f"C{c:03d}-R001": reference for c in range(1, axes["C"][0] + 1)} if reference else {}
+            files = {**planes, **references}
             for name, shape in files.items():
                 tifffile.imwrite(f"{path}.files/s_{name}.tif", np.zeros(shape, "<u2"), photometric="minisblack", metadata=None, byteorder="<")
                 at = {name[i]: int(name[i + 1: i + 4]) for i in range(0, len(name.split("-")[0]), 4)}
                 pty = {"File Info": {"DataName": f"s_{name}.tif"}}
-                pty.update({f"Axis {i} Parameters": {"Number": at.get(c, 1), "AbsPositionValue": 0.0, "AbsPositionUnitName": u}
+                pty.update({f"Axis {i} Parameters": {"Number": at.get(c, 1), "AbsPositionUnitName": u,
+                                                     "AbsPositionValue": times[at["T"] - 1] if times and c == "T" else 0.0}
                             for i, (c, u) in enumerate(UNITS.items())})
                 with open(f"{path}.files/s_{name}.pty", "wb") as fh:
                     fh.write(ini(pty))
             saved = {f"IniFileName{i}": f"{where}s_{n}.pty" for i, n in enumerate(planes)}
             saved["PtyFileNameThumbnail0"] = where + "s_Thumb.pty"
-            if reference:
-                saved["PtyFileNameReference0"] = where + "s_C001-R001.pty"
+            saved.update({f"PtyFileNameReference{i}": f"{where}s_{n}.pty" for i, n in enumerate(references)})
             main = main_text(order, saved=saved, **axes)
             with open(path, "wb") as fh:
                 fh.write(ini(main))
             with bf.Source(path) as src:
                 infos, gmd = [src.series_info(s) for s in range(src.series_count)], src.global_metadata()
+                self.times = [(src.pixel_facts(s)["time_increment_s"],
+                               [seconds(src.meta.getPlaneDeltaT(s, p)) for p in range(src.meta.getPlaneCount(s))],
+                               src.times_corrected.get(s, {})) for s in range(src.series_count)]
             self.assertEqual({k: v for k, v in gmd.items() if k.startswith("[")}, {k: v.replace("\\", "/") for k, v in metadata(main).items()})
             return infos, [check_pixel_size(i, v, ".oif") for i, v in zip(infos, oif(path, infos, gmd), strict=True)]
 
@@ -240,6 +246,32 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.outcomes(line), ["ok", "no_length", "no_length"])
         self.assertEqual(line["axes"]["y"]["bioformats_um"], 0.5)           # a length for rows that are times
         self.assertEqual(self.outcomes(reference), ["ok", "ok", "no_length"])
+
+    def test_time_series(self):
+        """The file states the duration of all time points. Bio-Formats divides it by one less (known issue 152); the planes have the right times."""
+        def series(times, end):
+            n = len(times)
+            infos, _ = self.read("XYCT", {f"C001T{t:03d}": (8, 8) for t in range(1, n + 1)}, times=times,
+                                 X=(8, 0.0, 3.5), Y=(8, 0.0, 3.5), C=(1, 1.0, 1.0), T=(n, 0.0, end))
+            self.assertEqual(infos[0]["size_t"], n)
+            return self.times[0]
+        got = series([0.0, 130.24, 260.48, 390.72], 4 * 130.24)
+        self.assertEqual(got[0], 0.13024)
+        self.assertEqual(list(got[2]), ["Pixels.TimeIncrement(corrected)"])
+        self.assertIn("0.173653 s -> 0.13024 s", got[2]["Pixels.TimeIncrement(corrected)"])
+        self.assertEqual(series([0.0, 500.0], 1000.0)[0], 0.5)                                                # 1 s without the correction
+        got = series([0.0, 100.0, 200.0, 900.0], 1200.0)
+        self.assertIsNone(got[0])
+        self.assertIn("0.4 s: by the times of the planes, the time points are not at equal", got[2]["Pixels.TimeIncrement(removed)"])
+        self.assertEqual(got[1], [0.0, 0.1, 0.2, 0.9])                                                        # they stay
+
+    def test_no_time_between_the_time_points_of_one(self):
+        self.read("XTC", {"C001": (6, 5), "C002": (6, 5)}, (8, 8), X=(5, 0.0, 2.0), Y=(1, 0.0, 0.0), C=(2, 1.0, 2.0), T=(6, 0.0, 10.0))
+        for increment, _, changes in self.times:
+            self.assertIsNone(increment)
+            self.assertIn("1 s: the image has one time point", changes["Pixels.TimeIncrement(removed)"])
+        self.assertEqual(self.times[0][1], [0.0, 0.0])                                                        # the times of the file
+        self.assertEqual(self.times[1][1], [None, None])                                                      # of the reference image: 0, 1 before
 
     def test_line_of_another_pixel_size(self):
         _, (line, reference) = self.read("XTC", {"C001": (6, 5)}, (8, 8), X=(5, 0.0, 0.4), Y=(1, 0.0, 0.0), C=(1, 1.0, 1.0), T=(6, 0.0, 10.0))

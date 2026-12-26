@@ -477,6 +477,10 @@ class Source:
         if str(path).lower().endswith(".czi"):
             from .czi_pixel_size import CziPixelSizes
             self.czi_pixel_sizes = CziPixelSizes(self)           # corrects self.meta
+        self.times_corrected = {}
+        if str(path).lower().endswith((".oif", ".oib", ".lsm")):
+            from .plane_times import correct_times
+            self.times_corrected = correct_times(self)           # corrects self.meta
 
     def _remove_pixel_size(self) -> str:
         """Bio-Formats 8.0.0 does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
