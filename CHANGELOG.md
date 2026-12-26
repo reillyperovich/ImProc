@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 73. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 74. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -47,6 +47,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   mixed with another recording, is `unreadable` with the whole reason, and the exit code is 1. Parts of one recording are read as before,
   and so is a single file with an exact copy that does not change its image. A `WARNING` of `convert` names the images that an earlier version
   made in this way.
+- **LmProc: a Zeiss `.czi` of which Bio-Formats gives one tile only is refused** (known issue 110; UPGRADING, entry 74). With as many scenes
+  as tiles in a scene and without an image pyramid, the output had the status `ok`: one tile, that of another scene, as the image of the first
+  scene, and black images for the others. The new module `lmproc/czi_tiles.py` compares the size that Bio-Formats gives with the places of the
+  tiles in the file. The file is `unreadable` with the reason, and the exit code is 1. A `WARNING` of `convert` names the images of an earlier
+  version.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
   UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of

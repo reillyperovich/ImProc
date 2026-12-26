@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 73). These changes are not
+- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 74). These changes are not
   released yet.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -48,6 +48,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 | 72 | LmProc `analyse`, `lmproc.qc flim-flags` | [Lifetimes: one of two solutions with the same curve, and the decay of the whole image](#72-lifetimes-one-of-two-solutions-with-the-same-curve-and-the-decay-of-the-whole-image) | 0 → 1 with `--combine` alone or `qa_full_run` for FLIM images of a `.lif` until `analyse` has run once | | other lifetimes for some FLIM images; those of 1.3.1 or earlier are fitted again once |
 | 73 | LmProc `convert`, `verify` | [An `.ims` that was not compared is refused with another release of Bio-Formats](#73-an-ims-that-was-not-compared-is-refused-with-another-release-of-bio-formats) | only with another Bio-Formats than 8.0.0: 0 → 1 for such a file, 0 → 2 with `python -m lmproc verify` | | `FAILED_VERIFICATION` where it was `ok` without a second reading |
+| 74 | LmProc `catalog`, `convert` | [A `.czi` of which Bio-Formats gives one tile only is refused](#74-a-czi-of-which-bio-formats-gives-one-tile-only-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with one tile, or black |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -789,6 +790,37 @@ series that it did not compare is not accepted now. With 8.0.0 nothing changes.
 **What to do.** Use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
 hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
 accepted, each with a `WARNING`: then look at every image.
+
+### 74. A `.czi` of which Bio-Formats gives one tile only is refused
+
+**What changed.** A `.czi` can hold several tiles in a plane and no smaller copies of its image (pyramid). When it has as many scenes as tiles
+in a scene, for example 4 regions of 2 × 2 tiles, Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the
+image of the first scene; the images of the other scenes are black. It also keeps one tile in some files without a pyramid whose channels or
+Z planes do not begin at 0 or have gaps in their numbers, and in a mosaic whose tiles have no number (axis M). LmProc now compares the size that Bio-Formats gives with the places of the tiles in
+the file. The structure is rare: none of 805 public files has it.
+
+**What you see.**
+- `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `Bio-Formats gives an
+  image of ... pixels, which is one tile, and leaves the others out`, and then says what to do. No image is converted from the file. An output
+  that an earlier version made of it stays where it is, and nothing marks it.
+- `WARNING convert: N .czi image(s) hold one tile only of a mosaic, or are black ...` names the images of an earlier version that are in the
+  catalogue, with their output folders. A new `catalog` leaves out the images of a file that it refuses, so only `--steps convert` with the
+  earlier catalogue names them. The exit code does not change for them. Images whose `.czi` is not there now, or has another name, are not
+  named.
+
+**What to do.**
+1. Before anything else, put the `.czi` files back where they were, run `--steps convert`, and keep the names that the `WARNING` gives. If you
+   have run `catalog` already, the images are the rows of the refused files in an earlier catalogue: the newest
+   `_pipeline/_superseded/<time>/catalog_series.csv` that lists them (columns `path`, `out_folder` and `out_base`).
+2. Open each file in ZEN, run on it what the reason names, `Split Scenes (Write files)` or `Generate Image Pyramid`, and save the result under a
+   new name. This was not tried in ZEN itself: it follows from how Bio-Formats reads files with one scene, and files with a pyramid. When the
+   new file is refused too, use the other way. Look at every new image once: with a pyramid, a narrow scene after a wide one can be black
+   (known issue 110), and then only `Split Scenes (Write files)` helps.
+3. Move the file that was refused out of the folders of `sources`, with every exact copy of it (class `duplicate` in `catalog_files.csv`):
+   else the copy is refused next. Then run all steps.
+4. Move away the images of step 1, with their files in `tif/`, `meta/`, `png/`, `png/_superseded/`, `analysis/` and `analysis_ALL/`.
+   `python -m improc verify` then reports them as MISSING, and tables such as `analysis_index.csv`, `display_ranges.csv` and
+   `qa_combined_pdfs.csv` keep their rows: leave these rows out. Do not use figures or numbers that were made of these images.
 
 # From 1.3.0 to 1.3.1
 
