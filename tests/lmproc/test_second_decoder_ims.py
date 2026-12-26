@@ -499,6 +499,18 @@ class PlanesOfZerosThatNobodyConfirmed(unittest.TestCase):
         self.assertIn("1 of the 3 planes are all zeros", rec["warning"])
         self.assertNotIn("warning", self.check(self.good, enabled=False))
 
+    def test_nothing_but_zeros_fails_also_when_switched_off(self):
+        for release, warned in ((V.TESTED_BIOFORMATS, False), ("8.5.0", True)):
+            rec = self.check([self.zero] * 3, enabled=False, imaris_cache=bf.IMARIS_CACHE_OFF, bioformats=release)
+            self.assertEqual((rec["status"], rec["passed"], rec["zero_planes_not_confirmed"]), ("not compared", False, 3))
+            for words in ("switched off by the configuration", "3 of the 3 planes are all zeros", "Set second_decoder.enabled to true",
+                          "needs h5py, and hdf5plugin for LZ4"):
+                self.assertIn(words, rec["reason"])
+            self.assertEqual("warning" in rec, warned)                                        # the other release is still named
+            self.assertNotIn("all zeros", rec.get("warning", ""))
+        self.assertNotIn("second_decoder.enabled", self.check([self.zero] * 3)["reason"])     # it is on: no advice to switch it on
+        self.assertEqual(self.check([self.zero] * 3, ext=".vsi", enabled=False)["passed"], None)    # another format: no rule
+
     def test_a_cache_that_could_not_be_switched_off_fails(self):
         for enabled in (True, False):
             rec = self.check(self.good, enabled=enabled, imaris_cache=f"{bf.IMARIS_CACHE_NOT_OFF}: a reason")
@@ -788,7 +800,7 @@ class ConvertAnIms(unittest.TestCase):
             for k, v in dict(FileTimePoints=1, DatasetTimePoints=1, TimePoint1="2030-01-01 10:00:00.000").items():
                 times[k] = text_attr(v)
 
-    def run_steps(self, units, policy="refuse", without=(), release=V.TESTED_BIOFORMATS):
+    def run_steps(self, units, policy="refuse", without=(), release=V.TESTED_BIOFORMATS, second_on=True):
         """Convert one file per unit, as with the given release of Bio-Formats; returns (failed, lines of the log, conversion records, conversion_log.csv, OME-XML)."""
         import test_analysis as ta
         import test_core_failure_reporting as core
@@ -804,6 +816,7 @@ class ConvertAnIms(unittest.TestCase):
         cfg = ta.base_cfg(out)
         cfg.update(sources=[os.path.join(tmp, "src")], config_dir=os.path.join(tmp, "cfg"))
         cfg["convert"]["on_pixel_size_mismatch"], cfg["undated"]["action"] = policy, "convert"
+        cfg["second_decoder"] = dict(enabled=second_on)
 
         def again(*steps, without=(), **opts):
             logs = []
@@ -840,15 +853,15 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
 
-    def one_file(self, layout, cache_on=False, without=(), data=None):
+    def one_file(self, layout, cache_on=False, without=(), data=None, second_on=True):
         """The conversion record and the planes of one .ims that is stored as `layout` says; `cache_on`: with the cache of
-        Bio-Formats' reader as it is."""
+        Bio-Formats' reader as it is; `second_on`: second_decoder.enabled."""
         made = self.whole_ims
         data = (np.random.default_rng(4).random((1, 1, 5, 32, 40)) * 200 + 1).astype(np.uint16) if data is None else data
         off = (lambda reader: bf.IMARIS_CACHE_OFF) if cache_on else bf.imaris_cache_off         # it says so and does nothing
         with mock.patch.object(self, "whole_ims", lambda path, unit, px: made(path, unit, px, data=data, **layout)), \
                 mock.patch.object(bf, "imaris_cache_off", off):
-            failed, logs, records, _, _ = self.run_steps({"um": 0.1}, without=without)
+            failed, logs, records, _, _ = self.run_steps({"um": 0.1}, without=without, second_on=second_on)
         with tifffile.TiffFile(records["um"]["output"]) as tf:
             return records["um"], np.array_equal(tf.asarray().reshape(data.shape), data), logs
 
@@ -868,10 +881,12 @@ class ConvertAnIms(unittest.TestCase):
                 self.assertEqual(second["bioformats_imaris_cache"], bf.IMARIS_CACHE_OFF)
 
     def test_with_the_cache_the_planes_of_zeros_are_refused_with_and_without_h5py(self):
-        """When this test finds the planes right, the pinned Bio-Formats no longer has the fault (KNOWN_ISSUES 90)."""
+        """Also with second_decoder.enabled: false, because every plane is zeros. When this test finds the planes right, the pinned
+        Bio-Formats no longer has the fault (KNOWN_ISSUES 90)."""
         layout = dict(chunks=(1, 16, 16), pad=(0, 0, 0))
-        for without, words in (((), "5 of 5 plane(s) decode differently"), (["h5py"], "5 of the 5 planes are all zeros")):
-            rec, right, logs = self.one_file(layout, cache_on=True, without=without)
+        for without, on, words in (((), True, "5 of 5 plane(s) decode differently"), (["h5py"], True, "5 of the 5 planes are all zeros"),
+                                   ((), False, "5 of the 5 planes are all zeros")):
+            rec, right, logs = self.one_file(layout, cache_on=True, without=without, second_on=on)
             self.assertEqual((rec["status"], right), ("FAILED_VERIFICATION", False), logs)
             self.assertIn(words, rec["reason"])
 
@@ -988,8 +1003,13 @@ class ConvertAnIms(unittest.TestCase):
             row = dict(path="a.ims", series=0, out_base="a", out_tif=os.path.join(tmp, "tif", "a.ome.tif"))
             os.makedirs(os.path.dirname(cv.record_path(row)))
             checked = dict(vendor_source="Imaris", axes={"z": dict(outcome="not_checked", reason="a single plane")})
+            off = dict(status="not compared", passed=None, reason="switched off by the configuration (second_decoder.enabled: false)")
             for change, says in (({}, True), (dict(status="FAILED_VERIFICATION"), False),
-                                 (dict(verification=dict(pixel_size_check=checked)), False)):
+                                 (dict(verification=dict(pixel_size_check=checked)), False),
+                                 *((dict(versions=dict(bioformats=release), verification=dict(pixel_size_check=checked, second_decoder=second)), says)
+                                   for release, second, says in (                       # 1.4.0, with the size checked:
+                                       ("8.0.0", off, False), ("9.0.0", off, True), ("9.0.0", dict(status="identical", passed=True), False),
+                                       ("9.0.0", dict(off, bioformats_imaris_cache=bf.IMARIS_CACHE_OFF), False)))):       # and a later one
                 with open(cv.record_path(row), "w", encoding="utf8") as fh:
                     json.dump({**rec, **change}, fh)
                 self.assertEqual(cv.ims_not_compared(row), says, change)

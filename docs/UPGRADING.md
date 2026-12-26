@@ -98,11 +98,15 @@ install `bftools` into an environment of its own.
 - In `verification.second_decoder` of `meta/<base>.conversion.json`: `bioformats_imaris_cache` (`switched off by ImProc`),
   `ims_resolution_level`, and for a series that fails for its planes of zeros `zero_planes_not_confirmed` with the reason. Such a
   series has the status `FAILED_VERIFICATION`, its file is in `tif/_failed/`, and the exit code is 1.
-- With `second_decoder.enabled: false`, planes of zeros, LZ4 and another release of Bio-Formats give a line `WARNING` and no failure.
+- With `second_decoder.enabled: false`, planes of zeros, LZ4 and another release of Bio-Formats give a line `WARNING` and no failure. A
+  series of which **every** plane is zeros fails all the same. With the key set to `true` it is accepted when h5py finds the same zeros
+  in the file.
 
 **What to do.** Nothing for an archive: 1.4.0 and earlier used Bio-Formats 8.0.0, which does not have the fault. **If you ran ImProc
 1.3.1 or earlier with a Bio-Formats from 8.1.0 to 9.0.0 of your own** (`LMPROC_BF_JAR`), or 1.4.0 with `second_decoder.enabled: false`, look at `bioformats` in the records
-(`meta/<base>.conversion.json`) of your `.ims` files, and convert those again with `--force`. When a series fails for its planes of zeros, the reason says
+(`meta/<base>.conversion.json`) of your `.ims` files (the line `WARNING convert: N .ims file(s) are ok without the second decode ...` counts
+them), and convert those again: `--steps catalog,convert --match "[.]ims$" --force`, then
+`--steps render,analyse,report`. This helps for a file in LZ4 too, which 1.4.0 cannot convert again (entry 73), but for the two exceptions above. When a series fails for its planes of zeros, the reason says
 why h5py could not compare it; a missing package is the usual one (`pip install h5py hdf5plugin`).
 
 ### 61. What Bio-Formats 9.0.0 reads differently
@@ -958,13 +962,17 @@ in 1.4.0 speaks of scale bars only.
 **What to do.** If you ever converted `.ims` files with a release from 8.1.0 to 9.0.0, run `--steps catalog,convert --match "[.]ims$" --force`
 with the Bio-Formats of the environment files, and then `--steps render,analyse,report`.
 
+**For a file packed with LZ4 this does not help in 1.4.0.** 8.0.0 cannot open the file: `catalog` calls it `unreadable`, the exit code is 1, no line
+`WARNING` names the earlier output, and that stays as it is, with status `ok`. Do not use it. Move its files out of the archive, or convert the
+file again with the version after 1.4.0, where the same command gives the right planes, or refuses the file (known issue 91).
+
 From now on, use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
 hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
 accepted, each with a `WARNING`: then look at every image.
 
 **After 1.4.0** the tested release is 9.0.0. The environment files do not hold it: `python -m lmproc.tools.get_bioformats` fetches it, ImProc
 switches off the part of it that gives the zeros, and the environment has `hdf5plugin`. The rule of this entry then concerns every other release,
-8.0.0 too (entries 59 and 60).
+8.0.0 too (entries 59 and 60). With `second_decoder.enabled: false` a series of which every plane is zeros is refused as well.
 
 ### 74. A `.czi` of which Bio-Formats gives one tile only is refused
 

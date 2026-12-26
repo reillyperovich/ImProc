@@ -1524,12 +1524,13 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
     (KNOWN_ISSUES 90; ImProc switches off the cache that does it, lmproc.bf.imaris_cache_off), and parts of planes for
     some files that are compressed with LZ4 (KNOWN_ISSUES 91). The series fails (passed False, with the reason):
       * when that cache could not be switched off (`imaris_cache` starts with IMARIS_CACHE_NOT_OFF);
-      * when a plane is all zeros. A black plane is possible, but then a second reader can confirm it;
+      * when a plane is all zeros. A black plane is possible, but then a second reader can confirm it. This holds with
+        second_decoder.enabled: false too when EVERY plane is zeros: such an image is of no use, and a fault of the reader gives it;
       * when the file is compressed with a filter that HDF5 does not bring itself, LZ4 for example (rec["filters"]);
       * when another release of Bio-Formats than the tested one read it (`bioformats`, its version): what is wrong in that
         one is not known here.
-    With second_decoder.enabled: false (`enabled` False), the last three give a "warning" and no failure: the comparison
-    was given up on purpose. Without h5py the compression is not known, and nothing here tells of it (`lmproc` then says
+    With second_decoder.enabled: false (`enabled` False), the last three give a "warning" and no failure, because the comparison
+    was given up on purpose; only a series in which every plane is zeros fails all the same. Without h5py the compression is not known, and nothing here tells of it (`lmproc` then says
     at the end of the step that the pixels of the .ims were not checked). A record with a result (passed True or False)
     is returned as it is."""
     if imaris_cache is not None:
@@ -1546,8 +1547,14 @@ def ims_not_confirmed(rec: dict, info: dict, bf_hashes: list, imaris_cache: str 
     doubts = []
     if n:
         rec["zero_planes_not_confirmed"] = n
-        doubts.append(f"{n:,} of the {len(bf_hashes):,} planes are all zeros, and no second reader confirmed that the file "
-                      "holds zeros there")
+        text = (f"{n:,} of the {len(bf_hashes):,} planes are all zeros, and no second reader confirmed that the file "
+                "holds zeros there")
+        if n < len(bf_hashes) or enabled:
+            doubts.append(text)
+        else:                                                      # nothing but zeros: not accepted on the word of one reader
+            why.append(text + ". A series of nothing but zeros is refused with the second decoder switched off too. Set "
+                              "second_decoder.enabled to true, which needs h5py, and hdf5plugin for LZ4, and convert it again: "
+                              "it is accepted when h5py finds the same zeros in the file")
     added = [x for x in rec.get("filters") or [] if int(x.rsplit("(", 1)[1][:-1]) > 255]       # HDF5 has 1 to 255 itself
     if added:
         doubts.append(f"the .ims is compressed with {', '.join(added)}, for which Bio-Formats can give zeros in a part of the "
