@@ -2,9 +2,10 @@
 # Copyright 2026 Reilly J. Perovich
 """lmproc/complete.py: is a source file complete?
 
-What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets) or with tifffile (.lsm):
+What is tested, on small files that this test builds byte by byte (.lif, .czi, .nd2, .ets, .ims) or with tifffile (.lsm):
   - a complete file is "complete", without a warning; also a compressed .lsm, whose strip lengths are those before
-    compression, a .czi that names subblocks of another file part, and a .vsi with its .ets files;
+    compression, a .czi that names subblocks of another file part, and a .vsi with its .ets files; a .vsi with a stack
+    folder that holds no .ets file gets a warning;
   - the same file cut at EVERY length is never "complete", raises nothing, and the outcome names the missing bytes
     where the file tells them;
   - the same file with its last bytes set to zero: "incomplete" where a structure stood there, otherwise a warning
@@ -110,6 +111,19 @@ def ets(tiles=4) -> bytes:
     return out
 
 
+def ims(version=2, n=600, user=0) -> bytes:
+    """The head of an HDF5 file (its superblock, version 0 to 3), then n bytes of data."""
+    head = b"\x89HDF\r\n\x1a\n"
+    if version < 2:                              # versions, widths, B-tree numbers, flags; then the addresses
+        head += bytes([version, 0, 0, 0, 0, 8, 8, 0]) + struct.pack("<HHI", 4, 16, 0) + b"\x20\0\0\0" * version
+        behind = 8 + 40                          # the driver block and the entry of the root group
+    else:
+        head += bytes([version, 8, 8, 0])
+        behind = 8 + 4                           # the root group and the checksum
+    end = user + len(head) + 24 + behind + n     # an address counts from the start of the file
+    return bytes(user) + head + struct.pack("<QQQ", user, 2 ** 64 - 1, end) + b"\x11" * behind + pixels(n)
+
+
 def lsm(compression=None, pages=3, shape=(24, 30)) -> bytes:
     """A classic TIFF as an .lsm file is one."""
     import tifffile
@@ -126,13 +140,15 @@ def look(data: bytes, ext: str) -> dict:
 
 
 WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
-         "ets": (".ets", ets()), "lsm": (".lsm", lsm())}
+         "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0))}
 
 
 class TestCompleteFiles(unittest.TestCase):
     def test_a_complete_file_is_complete_without_a_warning(self):
         more = {"czi with subblocks of another part": (".czi", czi(elsewhere=2)), "czi without subblocks": (".czi", czi(0)),
-                "lif without images": (".lif", lif(())), "many subblocks": (".czi", czi(co.LAST_BLOCKS * 2))}
+                "lif without images": (".lif", lif(())), "many subblocks": (".czi", czi(co.LAST_BLOCKS * 2)),
+                "ims with superblock 1": (".ims", ims(1)), "ims with superblock 3": (".ims", ims(3)),
+                "ims behind a user block": (".ims", ims(user=512))}
         for name, (ext, data) in {**WHOLE, **more}.items():
             with self.subTest(name):
                 r = look(data, ext)
@@ -351,7 +367,7 @@ class TestUnknownFiles(unittest.TestCase):
         for ext in co.CHECKS:
             for n in range(0, 120):
                 self.assertIn(look(b"\0" * n, ext)["outcome"], ("incomplete", "not checked"))
-        for ext in (".oib", ".oir", ".oif", ".ims", ".vsi", ""):
+        for ext in (".oib", ".oir", ".oif", ".vsi", ""):
             self.assertEqual(look(pixels(50), ext)["outcome"], "not checked")
             r = look(b"x" + b"\0" * co.ZERO_RUN, ext)
             self.assertEqual((r["outcome"], r["warning"] != ""), ("ends in zeros", True), ext)
@@ -388,6 +404,25 @@ class TestPaths(PathCase):
         zeros = self.put("_s [1]_/stack10001/frame_t_0.ets", b"SIS?" + b"\0" * co.ZERO_RUN)
         r = co.check(v)                                                      # before a file that was found complete
         self.assertEqual((r["outcome"], r["file"]), ("ends in zeros", zeros))
+
+    def test_a_stack_folder_of_a_vsi_without_its_ets_file(self):
+        """One image of the .vsi is not there: nothing else says so, because the others are read without an error."""
+        v = self.put("s.vsi", b"II*\0" + pixels(300))
+        for n in ("stack1", "stack10001"):
+            os.makedirs(os.path.join(self.tmp, "_s_", n))
+        r = co.check(v)                                                      # no .ets file at all
+        self.assertEqual((r["outcome"], r["warning"]), ("not checked", ""))
+        self.assertIn("none of its 2 stack folder(s) holds an .ets file", r["reason"])
+        self.put("_s_/stack1/frame_t_0.ets", ets())
+        r = co.check(v)
+        self.assertEqual(r["outcome"], "complete")
+        self.assertIn("1 of the 2 stack folders of the .vsi hold no .ets file (stack10001): images can be missing", r["warning"])
+        self.put("_s_/stack10001/frame_t_0.ets", ets()[:-7])                 # incomplete is said alone
+        self.assertEqual((co.check(v)["outcome"], co.check(v)["warning"]), ("incomplete", ""))
+        self.put("_s_/stack10001/frame_t_0.ets", ets())
+        os.makedirs(os.path.join(self.tmp, "_s_", "thumbs"))                 # no folder of a stack
+        r = co.check(v)
+        self.assertEqual((r["outcome"], r["warning"]), ("complete", ""))
 
     def test_an_ets_file_in_capitals_or_in_a_deeper_folder_is_checked(self):
         for name in ("_a_/stack1/FRAME_T.ETS", "_a_/stack1/level2/frame_t.ets", "_a_/frame_t.ets"):
@@ -488,6 +523,37 @@ class TestCheckSourcesTool(PathCase):
         code, out, _ = self.run_tool(src, "--counts", "--out", table)
         self.assertEqual((code, self.tmp in out, "d.lif" in out), (1, False, False), out)
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "o", "_superseded"))), 1)      # the earlier table
+
+    def test_a_vsi_without_pixels_is_named(self):
+        for name in ("a", "b"):
+            self.put(f"src/{name}.vsi", b"II*\0" + pixels(300))
+            os.makedirs(os.path.join(self.tmp, "src", f"_{name}_", "stack1"))
+            os.makedirs(os.path.join(self.tmp, "src", f"_{name}_", "stack2"))
+        self.put("src/_b_/stack1/frame_t_0.ets", ets())
+        code, out, _ = self.run_tool(os.path.join(self.tmp, "src"))
+        self.assertEqual(code, 0)
+        said = out.splitlines()
+        self.assertEqual([x.split(".vsi: ")[0] for x in said[:2]],
+                         [f"{w} {os.path.join(self.tmp, 'src', n)}" for w, n in (("NOT CHECKED", "a"), ("WARNING", "b"))])
+        self.assertIn("1 of the 2 stack folders", said[1])
+        self.assertNotIn("src", self.run_tool(os.path.join(self.tmp, "src"), "--counts")[1])
+
+    def test_a_named_file_of_another_kind_is_not_checked(self):
+        """KNOWN_ISSUES 57: exit code 1, as for a folder that holds only such files."""
+        text, whole = self.put("s/notes.txt", b"x" * 50), self.put("s/a.czi", czi())
+        code, out, _ = self.run_tool(text)
+        self.assertEqual((code, out.splitlines()[0][:12]), (1, "NOT CHECKED "), out)
+        self.assertIn("NOT CHECKED: no vendor file found", out)
+        code, out, _ = self.run_tool(text, whole)                        # it is named, and the other one counts
+        self.assertEqual((code, f"NOT CHECKED {text}" in out), (0, True), out)
+
+    def test_a_named_ets_file_is_checked(self):
+        """INCOMPLETE names the .ets file of a .vsi: the copy that replaces it can be checked by itself."""
+        whole, cut = self.put("s/_a_/stack1/frame_t_0.ets", ets()), self.put("s/_a_/stack2/frame_t_0.ets", ets()[:-7])
+        code, out, _ = self.run_tool(whole)
+        self.assertEqual((code, "NOT CHECKED" in out, "1 files, 0 incomplete" in out), (0, False, True), out)
+        code, out, _ = self.run_tool(cut)
+        self.assertEqual((code, "NOT CHECKED" in out, out.startswith("INCOMPLETE")), (1, False, True), out)
 
     def test_nothing_checked_is_1_and_a_wrong_call_is_2(self):
         code, out, _ = self.run_tool(self.put("empty/x.txt", b"x") and os.path.join(self.tmp, "empty"))

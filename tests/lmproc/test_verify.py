@@ -211,6 +211,103 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(rec["status"], "refused")
         self.assertIn("unreadable", rec["reason"])
 
+    def test_damaged_pixel_data_exit_1_with_a_record(self):
+        """KNOWN_ISSUES 33: the header can be read, the compressed pixel data cannot. A traceback until then."""
+        import tifffile
+        f = write_copy(self.copy_path("damaged"), self.data, compression="zlib")
+        with tifffile.TiffFile(f) as tf:
+            page = tf.pages[2]
+            at, n = page.dataoffsets[0], page.databytecounts[0]
+        with open(f, "r+b") as fh:
+            fh.seek(at)
+            fh.write(b"\xff" * n)
+        code, rec, rows = self.run_verify(f, via_cli=True)
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+        self.assertIn("pixel data can be decoded", [r["fact"] for r in self.failed(rows)])
+        self.assertTrue(rec["verification"]["tifffile"]["error"])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "out", f"run{self.n:02d}", "improc_manifest.json")))
+
+    def test_pixel_data_that_only_bio_formats_cannot_decode_exit_1(self):
+        """The file is opened by both: that is a result, not a refusal. A file that Bio-Formats cannot open is refused."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        f = write_copy(self.copy_path("damaged_for_one"), self.data, compression="zlib")
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=RuntimeError("java.io.IOException: bad tile")):
+            code, rec, rows = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+        self.assertEqual([(r["reader"], r["fact"]) for r in self.failed(rows)], [("Bio-Formats", "pixel data can be decoded")])
+        self.assertIn("bad tile", rec["verification"]["bioformats"]["error"])
+        from lmproc import bf
+        real = bf.Source
+
+        def source(path, *a, **k):
+            if os.path.basename(path) == os.path.basename(f):
+                raise RuntimeError("unknown file format")
+            return real(path, *a, **k)
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=RuntimeError("java.io.IOException: bad tile")), \
+                mock.patch.object(bf, "Source", source):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+
+    def test_memory_that_ran_out_says_nothing_about_the_file(self):
+        """A correct file with one large strip per plane needs more than the default Java heap: refused with the advice,
+        not called damaged. A file that tifffile found to differ stays not verified."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        heap = RuntimeError("java.lang.OutOfMemoryError: Java heap space")
+        f = write_copy(self.copy_path("large"), self.data)
+        for reader, error, words in (("verify_with_bioformats", heap, "larger --jvm-heap"),
+                                     ("verify_with_bioformats", MemoryError("cannot allocate"), "the memory of the computer"),
+                                     ("verify_with_tifffile", MemoryError("cannot allocate"), "the memory of the computer")):
+            with self.subTest(reader), mock.patch.object(V, reader, side_effect=error):
+                code, rec, _ = self.run_verify(f)
+                self.assertEqual((code, rec["status"]), (2, "refused"))
+                self.assertIn(words, rec["reason"])
+        other = self.data.copy()
+        other[0, 0, 0, 0] += 1
+        with mock.patch.object(V, "verify_with_bioformats", side_effect=heap):
+            code, rec, _ = self.run_verify(write_copy(self.copy_path("other"), other))
+        self.assertEqual((code, rec["status"]), (1, "not verified"))
+
+    def test_a_damaged_number_that_asks_for_too_much_memory_exit_1(self):
+        """One wrong number in the directory of a plane: the readers ask for more memory than there is. That is a damaged
+        file and no lack of memory."""
+        import contextlib
+        from unittest import mock
+
+        import tifffile
+        from lmproc import convert  # noqa: F401  (before the stand-in below: it takes the name from lmproc.verify)
+        from lmproc import verify as V
+        for tag, reader, words in (("ImageWidth", "tifffile", "page 1 states 24 x 2147483647 x 1 (Y, X, samples)"),
+                                   ("StripByteCounts", "Bio-Formats", "Requested array size exceeds VM limit")):
+            f = write_copy(self.copy_path(f"damaged_{tag}"), self.data)
+            with tifffile.TiffFile(f) as tf:
+                t = tf.pages[1].tags[tag]
+                at, n = t.valueoffset, {3: 2, 4: 4}[int(t.dtype)]
+            self.assertEqual(n, 4, tag)
+            with open(f, "r+b") as fh:
+                fh.seek(at)
+                fh.write((0x7fffffff).to_bytes(4, "little"))
+            full = mock.patch.object(V, "verify_with_tifffile", side_effect=MemoryError("96 GiB"))      # not on every computer
+            with full if reader == "tifffile" else contextlib.nullcontext():
+                code, rec, rows = self.run_verify(f)
+            self.assertEqual((code, rec["status"]), (1, "not verified"), tag)
+            hit = [r for r in self.failed(rows) if (r["reader"], r["fact"]) == (reader, "pixel data can be decoded")]
+            self.assertEqual(len(hit), 1, rows)
+            self.assertIn(words, hit[0]["file_value"])
+
+    def test_a_source_that_cannot_be_decoded_exits_2(self):
+        from unittest import mock
+
+        from lmproc import verify_cli
+        f = write_copy(self.copy_path("source_damaged"), self.data)
+        with mock.patch.object(verify_cli, "decode_source", side_effect=RuntimeError("java.io.EOFException")):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("cannot decode series 0: RuntimeError: java.io.EOFException", rec["reason"])
+
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
         self.assertEqual(code, 2)
@@ -280,6 +377,40 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("several OME-TIFF files", rec["reason"])
         self.assertIn("part2.ome.tif", rec["reason"])
+
+    def renamed(self, folder, data):
+        """A copy of a file with the planes `data` that calls itself original.ome.tif, under the name renamed.ome.tif."""
+        uid = "urn:uuid:00000000-0000-4000-8000-00000000000a"
+
+        def own_name(xml):
+            xml = re.sub(r"<UUID[^>]*>[^<]*</UUID>", "", re.sub(r' UUID="[^"]*"', "", xml))
+            xml = re.sub(r"<TiffData([^>]*?)(/>|></TiffData>)",
+                         rf'<TiffData\1><UUID FileName="original.ome.tif">{uid}</UUID></TiffData>', xml)
+            return xml.replace("<OME ", f'<OME UUID="{uid}" ', 1)
+        f = rewrite_description(write_copy(self.copy_path(folder), data), own_name)
+        os.rename(f, os.path.join(os.path.dirname(f), "renamed.ome.tif"))
+        return os.path.join(os.path.dirname(f), "renamed.ome.tif")
+
+    def test_a_renamed_file_is_compared(self):
+        """KNOWN_ISSUES 35: its OME-XML gives the earlier name with the file's own UUID."""
+        code, rec, rows = self.run_verify(self.renamed("ren1", self.data))
+        self.assertEqual((code, self.failed(rows)), (0, []))
+        self.assertEqual(rec["layout"]["ome"]["renamed_from"], "original.ome.tif")
+        changed = self.data.copy()
+        changed[1, 0, 3, 3] += 1                             # both readers look at the renamed file itself
+        code, rec, rows = self.run_verify(self.renamed("ren2", changed))
+        self.assertEqual((code, {r["reader"] for r in self.failed(rows)}), (1, {"tifffile", "Bio-Formats"}))
+
+    def test_a_renamed_file_beside_one_with_its_earlier_name_is_refused(self):
+        """Bio-Formats reads the file that the OME-XML names, so a changed file would pass one of the two readers."""
+        import shutil
+        changed = self.data.copy()
+        changed[1, 0, 3, 3] += 1
+        f = self.renamed("ren3", changed)
+        shutil.copy(self.renamed("ren4", self.data), os.path.join(os.path.dirname(f), "original.ome.tif"))
+        code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("Check a copy in a folder of its own", rec["reason"])
 
     def test_rgb_planar_and_interleaved_are_handled_single_sample_planes_refused(self):
         rgb = np.random.default_rng(12).integers(0, 255, size=(20, 24, 3), dtype=np.uint8)
@@ -395,6 +526,13 @@ class PlaneLayout(unittest.TestCase):
         self.assertEqual(ome_plane_layout(self.xml(td), "a.ome.tif")["other_files"], ["b.ome.tif"])
         self.assertEqual(ome_plane_layout(self.xml(td), "b.ome.tif")["other_files"], [])
         self.assertEqual(ome_plane_layout(self.xml("", images=2))["images"], 2)
+        own = self.xml(td).replace("<OME ", '<OME UUID="urn:uuid:x" ', 1)               # renamed, not another file
+        self.assertIn('UUID="urn:uuid:x"', own)
+        lay = ome_plane_layout(own, "a.ome.tif")
+        self.assertEqual((lay["other_files"], lay["renamed_from"]), ([], "b.ome.tif"))
+        two = own.replace(td, td + td.replace("b.ome.tif", "c.ome.tif"))                 # one UUID, two names
+        lay = ome_plane_layout(two, "a.ome.tif")
+        self.assertEqual((lay["other_files"], lay["renamed_from"]), (["b.ome.tif", "c.ome.tif"], ""))
         x = self.xml("").replace("<Image", '<BinaryOnly MetadataFile="m.companion.ome" UUID="urn:uuid:y"/><Image', 1)
         self.assertTrue(ome_plane_layout(x)["binary_only"])
 

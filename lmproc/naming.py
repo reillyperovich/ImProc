@@ -79,7 +79,10 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import math
 import re
+import unicodedata
 from zoneinfo import ZoneInfo
 
 # Neutral default: no organism vocabulary (every proposal is 'Xx').
@@ -178,6 +181,9 @@ def propose_organism(path_text: str, vocab: dict | None = None) -> tuple[str, st
     return "Xx", "no-organism-token"
 
 
+NO_WORDS = "images"                   # the description of a session folder whose name says nothing about its images
+
+
 def propose_description(session_name: str, organism: str, vocab: dict | None = None) -> str:
     """Strip date tokens and the organism tokens from a session folder name.
     Tokens in the vocabulary's `description_keep_tokens` are kept."""
@@ -197,7 +203,16 @@ def propose_description(session_name: str, organism: str, vocab: dict | None = N
         if organism in org_tokens and t.endswith(organism) and len(t) > n and t[:-n].islower():
             t = t[:-n]                      # 'dipAb' -> 'dip'
         keep.append(t)
-    return safe("_".join(keep)) or "images"
+    return safe("_".join(keep)) or NO_WORDS
+
+
+def number_description(session_name: str, dated: bool) -> str:
+    """The description of a session folder whose name holds no word besides dates, organism and numbers
+    (propose_description gave NO_WORDS): its numbers, so that several such folders do not share one output folder. ''
+    when it has none, or when the images are dated and the number is a date (the output folder begins with a date)."""
+    if dated and dates_in_text(session_name):
+        return ""
+    return safe("_".join(re.findall(r"\d+", str(session_name))))
 
 
 def safe(text: str, maxlen: int = 80) -> str:
@@ -205,6 +220,17 @@ def safe(text: str, maxlen: int = 80) -> str:
     s = re.sub(r"[^A-Za-z0-9._+-]+", "_", text).strip("._-")
     s = re.sub(r"_+", "_", s)
     return s[:maxlen]
+
+
+# what a table gives back as a missing value (pandas.read_csv): no image is found again under such a name
+READ_AS_MISSING = frozenset(("", "NA", "NULL", "NaN", "None", "nan", "null"))
+
+
+def stand_in(stem: str) -> str:
+    """The output base name of an image when safe() keeps nothing of its file name (one in Greek or Chinese letters, for
+    example), or a text of READ_AS_MISSING: `image_` and the first 8 hex digits of the SHA-1 of the file name without its
+    ending, or that text. It depends on the file name only."""
+    return "image_" + (safe(stem) or hashlib.sha1(unicodedata.normalize("NFC", stem).encode("utf8", "surrogatepass")).hexdigest()[:8])
 
 
 def folder_name(date: dt.date | None, organism: str, description: str) -> str:
@@ -216,21 +242,92 @@ def folder_name(date: dt.date | None, organism: str, description: str) -> str:
     return f"{date:%Y_%m_%d}_{organism}_{safe(description)}"
 
 
-MAX_OUTPUT_PATH = 250   # characters: Windows refuses longer paths (MAX_PATH 260) unless long paths are enabled
+# characters of an output path: Windows refuses 260 or more (MAX_PATH) unless long paths are enabled. The names that are
+# longer than the output that they belong to (a temporary file, a file in _superseded/) are opened with lp()
+MAX_OUTPUT_PATH = 250
 
 
 class OutputPathTooLong(ValueError):
-    """The catalogue would give a series an output path longer than MAX_OUTPUT_PATH characters. The message says
-    how long the longest one is, by how many characters to shorten output_root, and which series; the command line
-    ends the run with it and exit code 1, without a traceback."""
+    """The catalogue would give every series to convert an output path longer than MAX_OUTPUT_PATH characters: the
+    output_root itself is too long. The message says how long the longest one is, which folder to shorten by how
+    many characters, and which series; the command line ends the run with it and exit code 1, without a traceback. When
+    only some series are concerned, they are held and the others are converted (catalog.PATH_TOO_LONG)."""
+
+
+def how_to_shorten(folders) -> str:
+    """What to do about output paths that are too long. folders: (key of the configuration, folder, characters of the longest
+    path below it); one whose paths are short enough is not named."""
+    long = [(key, str(folder), n) for key, folder, n in folders if n > MAX_OUTPUT_PATH]
+    if not long:                                  # the configuration was changed after the catalogue was made
+        return "with the folders of this configuration their paths are short enough: run the catalog step again"
+    return ("the longest is " + " and ".join(f"{n} characters, with an {key} of {len(folder)} characters" for key, folder, n in long)
+            + ". Shorten " + " and ".join(f"{key} by at least {n - MAX_OUTPUT_PATH} characters" for key, _, n in long)
+            + ", or shorten the descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog "
+            "step again")
 
 
 def lp(path: str) -> str:
-    """Windows long-path form (\\\\?\\) for Python file I/O beyond MAX_PATH."""
+    """Windows long-path form (\\\\?\\) for Python file I/O beyond MAX_PATH (improc.provenance.long_path)."""
+    from improc.provenance import long_path
+    return long_path(path)
+
+
+def owner_of(name: str, bases) -> str | None:
+    """The output base name that a file `<base>__<rest>` belongs to: the longest of `bases` that fits, so that a file of
+    the series X__DECON is never taken for one of the series X. None when none fits."""
+    hits = [b for b in bases if name.startswith(str(b) + "__")]
+    return max(hits, key=len) if hits else None
+
+
+def _as_number(text):
+    """A cell as a table reader takes it when it looks for numbers ("001" and "1" are both 1.0); any other text as it is,
+    also what only Python takes for a number ("1_2")."""
+    if not re.fullmatch(r"\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*", text, re.ASCII):
+        return text
+    v = float(text)
+    return v if math.isfinite(v) else text
+
+
+class SeriesOfRows:
+    """Which series a row of a table of an earlier run is of. A series is its output folder and its base name, because two
+    folders can hold the same name. Up to 1.3.1 some tables had no column out_folder, and a second run wrote a name of
+    digits as the number that it reads as (001 became 1). known: the (output folder, base name) of the catalogue."""
+
+    def __init__(self, known):
+        self._by_name = {}
+        for k in sorted({(str(f), str(b)) for f, b in known}):
+            self._by_name.setdefault(_as_number(k[1]), []).append(k)
+
+    def __call__(self, name, folder="", path="") -> set:
+        """The series that a row with these cells can be of: one, where its folder, its file (path) or a name that only one
+        folder holds tells; several, where nothing does. The row's own cells when the catalogue has no such name, or when
+        its file is in the folder, or has the name, of a series that the catalogue does not have any more."""
+        name, folder = str(name), folder if isinstance(folder, str) else ""
+        hits = [k for k in self._by_name.get(_as_number(name), ())
+                if not folder or _as_number(k[0]) == _as_number(folder)]
+        if isinstance(path, str) and path:                  # <output_root>/<output folder>/<png or analysis>/<base>__...
+            where, _, file = ("/" + path.replace("\\", "/")).rpartition("/")
+            hits = [k for k in hits if file.startswith(k[1] + "__")]
+            ends = {k: (where + "/").rfind("/" + k[0].replace("\\", "/") + "/") + len(k[0])
+                    for k in hits if "/" + k[0].replace("\\", "/") + "/" in where + "/"}
+            last = max(((end, len(k[0])) for k, end in ends.items()), default=None)
+            hits = [k for k, end in ends.items() if (end, len(k[0])) == last]
+        return set([k for k in hits if k[1] == name] or hits) or {(folder, name)}
+
+
+def files_by_base(folder: str, bases, ext: str) -> dict:
+    """{base: [names]} of the files `<base>__*<ext>` directly in `folder` (owner_of), names sorted; {} without it."""
     import os
-    if os.name == "nt" and len(path) >= 240 and not path.startswith("\\\\?\\"):
-        return "\\\\?\\" + os.path.abspath(path)
-    return path
+    out: dict = {}
+    if not os.path.isdir(lp(folder)):
+        return out
+    bases = set(map(str, bases))
+    for f in sorted(os.listdir(lp(folder))):
+        if f.lower().endswith(ext):
+            b = owner_of(f, bases)
+            if b is not None:
+                out.setdefault(b, []).append(f)
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -244,6 +341,16 @@ def name_key(name) -> str:
     """Comparison key of a LAS X image path: each '/'-separated component without leading and trailing white
     space ('R1 /FLIM' and 'R1/FLIM' give the same key). None gives ''."""
     return "/".join(part.strip() for part in str("" if name is None else name).split("/"))
+
+
+def as_bioformats_spells(name) -> str:
+    """A LAS X image path as Bio-Formats (8.0.0 and 9.0.0) gives it as a series name. It reads the two bytes of each character
+    of the header as two characters and drops the zeros, so a name with a character above U+00FF is another text there
+    ("\u03b2 1" gives "\u00b2  1"). A tab or a line break in a name (in the header "&#9;", "&#10;") is not a space there: such a
+    name is spelled as no series name is, so that its image is never taken for another one."""
+    text = re.sub(r"[\t\n\r]", "&#;", str("" if name is None else name))
+    text = text.encode("utf-16-le", "surrogatepass").decode("latin-1").replace("\0", "")
+    return "".join(" " if ord(c) < 32 or 127 <= ord(c) < 160 else c for c in text)
 
 
 def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | None = None):

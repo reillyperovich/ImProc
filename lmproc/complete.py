@@ -20,7 +20,11 @@ What is checked
                 subblock in the directory, and the lengths of those that stand last in the file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
                 chain of chunks from the first byte to the index or to the last byte;
-         .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths.
+         .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
+                file end;
+         .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths. The folders of
+                the image stacks that hold no .ets file are counted: with none at all the .vsi is "not checked", and
+                when some have one, "warning" says how many have not (the outcome stays that of the .ets files).
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
        .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
        (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
@@ -31,8 +35,8 @@ What is checked
        attachments, do not count.
 
 What is not checked
-    Damage in the middle of a file, and pixel values. .oib, .oir, .oif and .ims have no check of kind 1: Bio-Formats
-    refused every damaged .oib and .ims in the tests or gave the right planes.
+    Damage in the middle of a file, and pixel values. .oib, .oir and .oif have no check of kind 1: Bio-Formats
+    refused every damaged .oib in the tests or gave the right planes.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
 
 Result (check)
@@ -45,7 +49,8 @@ Inputs, outputs, dependencies
     Reads a few small parts of the file and writes nothing. Python standard library only.
 
 Layouts
-    .lif, .czi (ZISRAW), .nd2 (chunk map) and .ets as read by liffile, czifile, nd2 and Bio-Formats; TIFF 6.0 for .lsm.
+    .lif, .czi (ZISRAW), .nd2 (chunk map) and .ets as read by liffile, czifile, nd2 and Bio-Formats; TIFF 6.0 for .lsm;
+    the HDF5 File Format Specification, version 3.0, section II.A (superblock) for .ims.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -347,9 +352,41 @@ def check_ets(f, size: int) -> tuple:
     return f"{count} tiles, the last data end at byte {end:,}", end
 
 
+def check_ims(f, size: int) -> tuple:
+    """Imaris .ims (HDF5): the superblock at the start of the file (or behind a user block of 512 bytes x 2^n) gives the
+    end-of-file address, the first byte behind all data of the file. HDF5 itself refuses a file that is shorter."""
+    for at in (0, 512, 1024, 2048):
+        if at + 8 > size:
+            raise Unknown("no HDF5 signature")
+        f.seek(at)
+        if f.read(8) == b"\x89HDF\r\n\x1a\n":
+            break
+    else:
+        raise Unknown("no HDF5 signature")
+    head = _read(f, at, 24, size, "the HDF5 superblock")
+    version = head[8]
+    if version in (0, 1):
+        width, first = head[13], 24 + 4 * version
+    elif version in (2, 3):
+        width, first = head[9], 12
+    else:
+        raise Unknown(f"HDF5 superblock of version {version}")
+    if width not in (4, 8):
+        raise Unknown(f"HDF5 addresses of {width} bytes")
+    # three addresses: of the base, of the free space or the extension, and the end of the file
+    b = _read(f, at + first, 3 * width, size, "the HDF5 superblock")
+    end = int.from_bytes(b[2 * width:], "little")
+    if end == 2 ** (8 * width) - 1 or end <= at + first:
+        raise Unknown("the HDF5 superblock gives no end of the file")
+    if end > size:
+        raise Incomplete(f"the data end at byte {end:,}, the file has {size:,} bytes", end - size)
+    return f"HDF5, the last data end at byte {end:,}", end
+
+
 # extension -> check(open file, size): returns (text for "reason", position at which the last data end that the file
 # names), or raises Incomplete or Unknown
-CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets}
+CHECKS = {".lif": check_lif, ".lsm": check_lsm, ".czi": check_czi, ".nd2": check_nd2, ".ets": check_ets,
+          ".ims": check_ims}
 
 
 def zero_run(f, size: int, limit: int = ZERO_LIMIT) -> int:
@@ -412,12 +449,23 @@ def pixel_files(path: str, not_listed: list) -> list:
     return sorted(found)
 
 
+def stack_folders(path: str) -> list:
+    """The folders of the image stacks of a .vsi: the folders `stack<number>` directly in _<name>_; [] for other files."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    d = os.path.join(os.path.dirname(path), f"_{stem}_")
+    if ext.lower() != ".vsi" or not os.path.isdir(d):
+        return []
+    return sorted(os.path.join(d, n) for n in os.listdir(d) if re.fullmatch(r"(?i)stack\d+", n)
+                  and os.path.isdir(os.path.join(d, n)))
+
+
 def check(path: str) -> dict:
     """Check the source file `path` (for a .vsi: its .ets files). See the module text for the result; "file" names the
     file that the result is about. OSError when a file cannot be read or a folder of .ets files cannot be listed,
     unless another .ets file is incomplete: that is enough to say that the source is."""
     results, errors = [], []
-    for p in pixel_files(path, errors) or [path]:
+    ets = pixel_files(path, errors)
+    for p in ets or [path]:
         try:
             size = os.path.getsize(p)
             with open(p, "rb") as f:
@@ -428,4 +476,13 @@ def check(path: str) -> dict:
     worst = min(results, key=lambda r: order.index(r["outcome"]), default=None)
     if errors and (worst is None or worst["outcome"] != INCOMPLETE):
         raise errors[0]
+    stacks = stack_folders(path)                                 # of a .vsi
+    empty = [os.path.basename(s) for s in stacks if not any(p.startswith(s + os.sep) for p in ets)]
+    if stacks and not ets:
+        worst["reason"] = (f"none of its {len(stacks)} stack folder(s) holds an .ets file: the pixels are missing, or lie in "
+                           "the .vsi itself")
+    elif empty and worst["outcome"] != INCOMPLETE:
+        text = (f"{len(empty)} of the {len(stacks)} stack folders of the .vsi hold no .ets file ({', '.join(empty[:5])}"
+                f"{', ...' if len(empty) > 5 else ''}): images can be missing")
+        worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     return worst

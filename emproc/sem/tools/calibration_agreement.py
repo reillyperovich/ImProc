@@ -277,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as e:                              # argparse: 0 for --help, 2 for a wrong command line
         return int(e.code or 0)
     name = "calibration_agreement"
+    _prov.show_every_name()
     try:                                                 # the switch of every command line (docs/PROVENANCE.md)
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:

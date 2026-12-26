@@ -76,8 +76,8 @@ tiff:
   tile_above: 2048
   bigtiff_above_gb: 3.5 # BigTIFF when the uncompressed series exceeds this
 
-# Second decode of the source during convert: for a Leica .lif, liffile, and for a Nikon .nd2, nd2 (neither has
-# code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
+# Second decode of the source during convert: for a Leica .lif, liffile, for a Nikon .nd2, nd2, and for an Imaris .ims,
+# h5py (none has code in common with Bio-Formats) decodes every plane again and each must give the SHA-256 that Bio-Formats
 # gave; a difference fails the conversion. Other formats are recorded as "not compared". false switches it off;
 # every conversion record then says so.
 second_decoder:
@@ -86,7 +86,8 @@ second_decoder:
 # Check of the pixel size against the vendor metadata during convert: the Bio-Formats value of X and Y is compared
 # with the value the catalogue read from the vendor metadata (.lif: LAS X dimension description, length / (N - 1);
 # .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
-# (lmproc.verify.pixel_size_tolerance).
+# (lmproc.verify.pixel_size_tolerance). After 1.3.1 also X, Y and Z of every series of an .ims, with the length of the image
+# that the file states / the number of pixels; tolerance 0.05, because the length is stored as text with six digits.
 # On a mismatch:
 #   refuse  the series is converted and its pixels verified, but the result is not verified: the file goes to
 #           tif/_failed/ and the run ends with exit code 1 (default)
@@ -95,12 +96,19 @@ second_decoder:
 # Every conversion record lists both values, their relative difference and the outcome (pixel_size_check).
 convert:
   on_pixel_size_mismatch: refuse
-  # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2 and
-  # the .ets files of a .vsi are checked, lmproc/complete.py):
+  # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
+  # .ims and the .ets files of a .vsi are checked, lmproc/complete.py):
   #   refuse   none of its series is converted and the run ends with exit code 1 (default)
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists
   on_incomplete_source: refuse
+  # A source file that can be incomplete although nothing in it proves it: it ends in 4096 or more zero bytes ("ends in
+  # zeros": black pixels, or the unfilled end of a copy that stopped), or its recording was never closed ("not closed"):
+  #   convert  it is converted, and the last lines of convert, the tables and the methods text name it (default; about
+  #            one in ten of the complete .lif files that were looked at ends in zeros)
+  #   refuse   it is not converted (status REFUSED_SUSPECT_SOURCE) and the run ends with exit code 1. An output that an
+  #            earlier run made and that is unchanged stays: a file that you found whole is converted once with "convert"
+  on_suspect_source: convert
   # Number of worker processes for convert (also --jobs N on the command line, which takes precedence).
   # 1 (default): source files are converted one after the other in one process. N > 1: up to N source files at a
   # time, each in its own process with its own Java virtual machine (memory: about N times that of one job, plus

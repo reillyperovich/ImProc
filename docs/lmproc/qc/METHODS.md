@@ -63,7 +63,8 @@ uninformative.
   those tables say they hold rows (hard check `input_table_problems`, one line per table on the error stream).
   consolidate, review-select, avg-thumbnails and avg-build refuse intensity tables whose `qa_checks.json` lists a
   failed hard check. The per-item cache is reused
-  only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time).
+  only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
+  the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
 ## 4. Lifetime flag (flim-flags)
 
@@ -71,7 +72,9 @@ uninformative.
   per excitation pulse (80 MHz source, 12.5 ns period; acquisitions with two interleaved lines contain two pulses per
   period). Each pulse gives a model phasor (g, s) and an intensity-weighted mean lifetime. Values from fewer than
   10,000 photons, from a component at a fit bound, or from a minor pulse (photon share below 10 %) are excluded or
-  compared only with the identical configuration. A channel without a recorded excitation line (table 03 `excitation`
+  compared only with the identical configuration. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
+  `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
+  the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
   missing, empty, or not a JSON list of `{"nm": ...}`, or no row of table 03 for the detector) is not assessable: its
   pulses are not attributed to a laser line. Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
   and make flim-flags end with exit code 1.
@@ -88,7 +91,8 @@ uninformative.
   exists the test is not run, or is run against a substitute that is labelled low-confidence.
 * **Flags.** "lifetime consistent with fluorophore", "lifetime shifted, not toward fluorophore" (or the substitute
   wording), "not distinguishable from autofluorescence", "not assessable" with the reason. Cross-date comparisons are
-  marked in `comparison_strength`; a flag that changes under the alternative settings (`sensitivity`) is provisional.
+  marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative
+  settings (`sensitivity`). The comparison with the published lifetime is made with the reported setting only.
 * **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
 
 ## 5. Blinded visual review (review-select, review-sheets)
@@ -113,8 +117,15 @@ signal above autofluorescence (everything else). The pre-specified intensity fla
 dup-hash computes the SHA-1 of the pixel array (with shape and data type) of every OME-TIFF and lists sets of identical
 images. An item whose OME-TIFF is named in table 01 but is missing or unreadable has no hash and is absent from
 duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv); dup-apply marks every other
-member as a copy of the kept one and removes it from every reference list, always starting from the untouched table
-04, so it can be repeated.
+member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
+untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
+changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
+was changed or made again after dup-apply, because the change is not in the copy; the message names the cells. To change
+table 04 after dup-apply, make the change in the copy, move the copy to 04_control_assignment.csv and run dup-apply
+again; what a decision sets (parent_item, unit_role, the labels of a relabelled item with treatment_source, and n_control
+where a duplicate was taken out of control_items) is changed in duplicates/duplicate_sets.csv. For a whole new table 04,
+move the copy to another folder first. A decision on an item that is not in table 04 is left out, and a warning names the
+item.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 

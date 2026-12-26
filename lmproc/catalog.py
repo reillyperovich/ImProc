@@ -8,7 +8,8 @@ Reads the source folders (read-only) and writes, into <work_dir>:
                          class and the reason for it
     catalog_series.csv   one row per image series: dimensions, dtype, pixel
                          size, channel table, dates, action (convert / skip:...
-                         / hold:NODATE), output folder and file names
+                         / hold:NODATE / hold:PATH_TOO_LONG), output folder
+                         and file names
     access_denied.csv    folders that could not be listed (e.g. ACL denied);
                          recorded, never treated as absent
     excluded_paths.csv   folders pruned by exclude_paths / exclude_dir_names
@@ -17,6 +18,8 @@ Reads the source folders (read-only) and writes, into <work_dir>:
     derived_not_reprocessed.csv  edited TIFFs + LAS X derived series, listed
                          with their parent acquisition, NOT converted
     folder_date_issues.csv folder-name dates matching no image + NODATE series
+    path_too_long.csv    series that are not converted because their output
+                         paths would be too long for Windows, and by how much
     sessions.csv         (in config_dir) proposed (session folder, date) ->
                          organism code + description; a human confirms/edits
                          this file and re-runs `catalog`, which keeps the edits
@@ -137,18 +140,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections import defaultdict
 
 import pandas as pd
 
+from improc.provenance import note_kept
 from . import channels as ch
 from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
-from .bf import Source, jvm_max_heap, start_jvm
+from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
+from .tables import read_sessions, save_table
+from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # loose exported images: classified by extension only, never probed
@@ -415,6 +422,26 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
     return d[[c for c in keep if c in d]].sort_values(["duplicate_relation", "path"])
 
 
+def why_not_opened(path: str, error: Exception, log) -> str:
+    """The reason for a file that Bio-Formats could not open: when the file itself shows that it is incomplete, or can be
+    (lmproc/complete.py), that comes first, with a line in the log; then the message of Bio-Formats."""
+    from . import complete
+    from .bf import OtherRecording
+    from .jobs import check_source
+    said = str(error) if isinstance(error, OtherRecording) else ""        # what is wrong and what to do: not cut
+    found = check_source(path)
+    if found["outcome"] == complete.INCOMPLETE:
+        why = f"the source file is incomplete: {found['reason']}"
+        log(f"INCOMPLETE {path}: {found['reason']}. Bio-Formats cannot open it. Copy the file again from where it was first "
+            "saved")
+    elif found["outcome"] in complete.TO_LOOK_AT:
+        why = f"the source file may be incomplete: {found['warning']}"
+        log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
+    else:
+        return said or repr(error)[:300]
+    return f"{why}; Bio-Formats: {said or repr(error)[:200]}"
+
+
 def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """missing_pixel_data.csv: every header_only container (vendor header present,
     pixel files absent), with the reason, any converted copy elsewhere and the
@@ -433,16 +460,17 @@ def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 def duplicate_series_csv(series: pd.DataFrame) -> pd.DataFrame:
     """Series-level duplicates (lif_series_duplicates): one row per series of a
     non-canonical .lif whose pixels are already in the canonical container."""
-    if series.empty or "duplicate_of" not in series:
-        return pd.DataFrame(columns=["duplicate_relation", "path", "series", "name", "action", "canonical_copy",
-                                     "series_pixel_sha256", "session"])
-    d = series[series.duplicate_of.fillna("").str.len() > 0].copy()
-    d["duplicate_relation"] = [("same-series-key-DIFFERENT-pixels (kept)" if x.startswith("DIFFERENT") else
-                                "same-series-pixels-other-container")
-                               for x in d.duplicate_of]
-    d["canonical_copy"] = d.duplicate_of
     cols = ["duplicate_relation", "path", "series", "name", "action", "canonical_copy",
-            "series_pixel_sha256", "session"]
+            "series_pixel_sha256", "session", "reason"]
+    if series.empty or "duplicate_of" not in series:
+        return pd.DataFrame(columns=cols)
+    d = series.assign(reason=series["duplicate_check"].fillna("") if "duplicate_check" in series else "")
+    d = d[(d.duplicate_of.fillna("").str.len() > 0) | (d.reason != "")].copy()
+    d["duplicate_relation"] = ["duplicate-check-not-done (kept)" if not x else
+                               "same-series-key-DIFFERENT-pixels (kept)" if x.startswith("DIFFERENT") else
+                               "same-series-pixels-other-container"
+                               for x in d.duplicate_of.fillna("")]
+    d["canonical_copy"] = d.duplicate_of
     return d[[c for c in cols if c in d]]
 
 
@@ -734,6 +762,32 @@ def vsi_enrichment(info: dict, smd: dict) -> dict:
     return e
 
 
+def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
+    """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1):
+    the length of the image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels of the
+    series. Series 1 and higher are smaller resolution levels of the same image: where the file states no length, or
+    h5py is not installed, that of series 0 (`first`: its pixel size x its number of pixels) takes its place. A length
+    that was measured between the centres of the first and the last pixel gives the size with one pixel less."""
+    out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
+           "convention": "length of the image / number of pixels of this series", "not_checked": {}}
+    level = info["series"] > 0
+    for ax in "xyz":
+        n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), extent.get(ax)
+        if size is None and level and first.get(f"physical_size_{ax}_um"):
+            size = first[f"physical_size_{ax}_um"] * first[f"size_{ax}"]
+            out["source"] = "the full image (series 0): its pixel size x its number of pixels"
+        if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
+            out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
+        elif size is None:
+            out["not_checked"][ax] = extent.get("reason") or "the file states no length for this axis"
+        else:
+            value, tol = size / n, PIXEL_SIZE_TOLERANCE_BY_FORMAT[".ims"]
+            if bf and n > 1 and relative_difference(value, bf) > tol >= relative_difference(size / (n - 1), bf):
+                value, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
+            out[f"{ax}_um"] = value
+    return out
+
+
 def is_thumbnail(info: dict) -> bool:
     return info["is_rgb"] and info["pixel_type"] == "uint8" and \
         max(info["size_x"], info["size_y"]) <= 1024 and info["size_z"] == 1 and info["size_t"] == 1
@@ -754,6 +808,7 @@ def probe_file(row, cfg) -> tuple[list, dict]:
         facts["used_files"] = len(src.used_files())
         infos = [src.series_info(s) for s in range(src.series_count)]
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
+        extent = ims_extent(row.path) if row.ext == ".ims" else {}
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -812,6 +867,8 @@ def probe_file(row, cfg) -> tuple[list, dict]:
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
+                if row.ext == ".ims":
+                    enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":
@@ -890,10 +947,12 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
         action 'skip:duplicate-series' (if it would have been converted),
         duplicate_of '<canonical .lif>::<image path>', series_pixel_sha256.
     Equal keys with DIFFERENT pixel hashes are kept and flagged
-    (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped.
+    (duplicate_of 'DIFFERENT-PIXELS:...'), never dropped. A series that could not be compared, because its block or
+    that of the canonical image cannot be hashed, is kept too, with the reason in column duplicate_check. So is
+    tile 2 to N of a tile scan: only tile 1 is compared (NOT_COMPARED).
     """
     s = series.copy()
-    for c in ("duplicate_of", "series_pixel_sha256"):
+    for c in ("duplicate_of", "series_pixel_sha256", "duplicate_check"):
         s[c] = ""
     if s.empty or "lif_uuid" not in s:
         return s
@@ -913,17 +972,28 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
             continue
         hashes = {}
         for i, r in g.iterrows():
+            if pd.isna(r.get("lif_index", 0)):         # probe_file gives it to tile 1 only: nothing to hash
+                tile = r.get("lif_tile", 0)
+                s.at[i, "duplicate_check"] = NOT_COMPARED + (
+                    f"tile {int(tile) + 1} of a tile scan; only tile 1 is compared" if pd.notna(tile) and tile > 0
+                    else "no LAS X entry was found for this series")
+                continue
             try:
                 hashes[i] = lif_block_sha256(r.path, r["name"], int(r.get("lif_index", 0) or 0))
                 n_hashed += 1
             except Exception as e:                     # cannot prove identity -> keep
                 log(f"  lif series dedupe: cannot hash {r.path}::{r['name']}: {e!r}"[:300])
+                s.at[i, "duplicate_check"] = f"not done (kept): the pixel block cannot be hashed: {e!r}"[:300]
         for i, hsh in hashes.items():
             s.at[i, "series_pixel_sha256"] = hsh
         order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc)
         canon_path = order[0][0]
         canon = [i for i in g.index if g.at[i, "path"] == canon_path]
         if not canon or canon[0] not in hashes:
+            for i in g.index:
+                if i in hashes and i not in canon:
+                    s.at[i, "duplicate_check"] = (f"not done (kept): the pixel block of the same image in {canon_path} "
+                                                  "cannot be hashed")
             continue
         ch_ = hashes[canon[0]]
         for i in g.index:
@@ -937,6 +1007,14 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_of"] = f"DIFFERENT-PIXELS: same key as {canon_path}::{g.at[i, 'name']} (kept)"
     log(f"  lif series dedupe: {n_hashed} series pixel blocks hashed; "
         f"{int((s.duplicate_of.str.len() > 0).sum())} series in a second container")
+    n_not = int(s.duplicate_check.str.startswith(NOT_COMPARED).sum())
+    n_open = int((s.duplicate_check != "").sum()) - n_not
+    if n_not:
+        log(f"  {n_not} series (tile 2 to N of a tile scan, or without a LAS X entry) not compared with those of another "
+            ".lif file (kept; column duplicate_check)")
+    if n_open:
+        log(f"  duplicate check NOT done for {n_open} series of .lif files whose pixels could not be hashed (kept; reason "
+            "in catalog_series.csv, column duplicate_check, and in duplicates.csv)")
     return s
 
 
@@ -1137,14 +1215,17 @@ def build_catalog(cfg: dict, log=print) -> dict:
                           denied=denied, excluded=excluded,
                           session_containers=cfg.get("session_containers") or [],
                           exclude_files=cfg.get("exclude_files") or [])
-    pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]).to_csv(
-        os.path.join(wd, "access_denied.csv"), index=False)
-    excluded_table(excluded, cfg).to_csv(os.path.join(wd, "excluded_paths.csv"), index=False)
+    save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
+    save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
         for d in denied:
             log(f"   denied: {d['path']}  [{d['error']}]")
-    files = classify_files(walked, cfg, cache_csv=os.path.join(wd, "content_hashes.csv"), log=log)
+    hashes = os.path.join(wd, "content_hashes.csv")
+    usable = dd.check_hash_table(hashes, log)
+    files = classify_files(walked, cfg, cache_csv=hashes if usable else None, log=log)
+    if usable and os.path.exists(hashes):          # it gets a row only for a file that no earlier run hashed
+        note_kept(hashes)
     todo = files[files.file_class.isin(PIXEL_CLASSES)]
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
@@ -1180,7 +1261,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 x["series_class"] = x["series_class"] or r.file_class
                 srows.append(x)
         except Exception as e:  # recorded, never fatal
-            if r.ext == ".vsi" and r.payload_bytes == r.bytes:
+            stop_if_jvm_gone()                    # Ctrl+C: the file is not at fault
+            if r.file_class == "header_only" and r.ext == ".oif":
+                files.at[i, "reason"] = f"no .oif.files companion folder; Bio-Formats: {repr(e)[:200]}"
+            elif r.ext == ".vsi" and r.payload_bytes == r.bytes:
                 files.at[i, "file_class"] = "header_only"
                 files.at[i, "reason"] = f"no .ets pixel folder; Bio-Formats: {repr(e)[:200]}"
             elif "No images found" in repr(e):
@@ -1188,7 +1272,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 files.at[i, "reason"] = (f"no image series in the container ({r.bytes} B; Bio-Formats: "
                                          f"{repr(e)[:120]}) - empty LAS X project stub")
             else:
-                files.at[i, "file_class"], files.at[i, "reason"] = "unreadable", repr(e)[:300]
+                files.at[i, "file_class"] = "unreadable"
+                files.at[i, "reason"] = why_not_opened(r.path, e, log)
                 n_unreadable += 1
         if n % 25 == 0:
             log(f"  probed {n}/{len(todo)}")
@@ -1197,6 +1282,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
     series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}))
+    for r in series[series.action == "convert"].itertuples() if not series.empty else ():
+        if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
+            log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
+                "or is a word that a table gives back as missing (NA, for example)")
     # header-only / unreadable files: is there a same-name copy that WAS converted?
     conv_by_name = {}
     if not series.empty:
@@ -1205,19 +1294,21 @@ def build_catalog(cfg: dict, log=print) -> dict:
     files["converted_copy"] = files.apply(
         lambda r: conv_by_name.get(r["name"].lower(), "") if r.file_class in
         ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
-    files.to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
-    series.to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+    stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
+    save_table(files, os.path.join(wd, "catalog_files.csv"))
+    save_table(series, os.path.join(wd, "catalog_series.csv"))
     from .report import derived_table, folder_date_issues
-    derived_table(files, series).to_csv(os.path.join(wd, "derived_not_reprocessed.csv"), index=False)
-    missing_pixel_table(files, cfg).to_csv(os.path.join(wd, "missing_pixel_data.csv"), index=False)
+    save_table(derived_table(files, series), os.path.join(wd, "derived_not_reprocessed.csv"))
+    save_table(missing_pixel_table(files, cfg), os.path.join(wd, "missing_pixel_data.csv"))
     dfile = duplicates_csv(files)
     dser = duplicate_series_csv(series)
-    pd.concat([dfile.assign(level="container"), dser.assign(level="series")], ignore_index=True).to_csv(
-        os.path.join(wd, "duplicates.csv"), index=False)
-    folder_date_issues(series).to_csv(os.path.join(wd, "folder_date_issues.csv"), index=False)
+    save_table(pd.concat([dfile.assign(level="container"), dser.assign(level="series")], ignore_index=True),
+               os.path.join(wd, "duplicates.csv"))
+    save_table(folder_date_issues(series), os.path.join(wd, "folder_date_issues.csv"))
+    save_table(path_too_long_table(series), os.path.join(wd, "path_too_long.csv"))
     # n_unreadable and the denied folders are failures of the step (lmproc.cli counts them in the exit code).
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
-    # (empty LAS X project stub) and a .vsi header without its .ets pixel folder (header_only).
+    # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
     return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable)
 
 
@@ -1233,6 +1324,12 @@ def construct_label(r, cfg) -> tuple:
 
 
 NODATE = "NODATE"
+# action of a series whose output files would have paths longer than naming.MAX_OUTPUT_PATH: it is not converted and is
+# listed in path_too_long.csv; the other series are converted (up to 1.3.1 one such series stopped the whole run)
+PATH_TOO_LONG = "hold:PATH_TOO_LONG"
+# duplicate_check of a series whose place in the .lif file is not known, so that nothing could be read and compared:
+# tile 2 to N of a LAS X tile scan (KNOWN_ISSUES 1), or an image that liffile does not name (lif_series_duplicates)
+NOT_COMPARED = "not compared (kept): "
 
 
 def _date_key(d) -> str:
@@ -1273,6 +1370,63 @@ def unique_out_bases(s: pd.DataFrame) -> pd.DataFrame:
                              f"{s.at[i, 'out_folder']}/{s.at[i, 'out_base']}  <- {s.at[i, 'path']} series "
                              f"{s.at[i, 'series']}" for i in left))
     return s
+
+
+def output_places(cfg: dict) -> dict:
+    """Where the outputs of a run go, as longest_outputs() takes it: output_root, analysis.output_root (None when it is not
+    set), analysis.combined_dir and the merges of render."""
+    from .analysis import settings
+    acfg = settings(cfg)
+    return dict(out_root=os.path.abspath(cfg["output_root"]), merges=(cfg.get("render") or {}).get("merges") or {},
+                figures_root=os.path.abspath(acfg["output_root"]) if acfg.get("output_root") else None,
+                combined_dir=acfg.get("combined_dir") or "analysis_ALL")
+
+
+def longest_output(r, out_root: str, merges=(), **places) -> int:
+    """The larger one of longest_outputs()."""
+    return max(longest_outputs(r, out_root, merges, **places))
+
+
+def longest_outputs(r, out_root: str, merges=(), figures_root=None, combined_dir="analysis_ALL") -> tuple:
+    """(characters of the longest path below out_root, the same below figures_root or 0 without one) that render, analyse or
+    convert writes for this catalogue row (r.out_folder, r.out_base): the PNG names with the names of its own channels, the
+    longest name of an analysis file, and the longest name in meta/. Up to 1.3.1 every channel counted as one with a name
+    of 30 characters in a time series. figures_root, combined_dir: analysis.output_root (None: the figures are below
+    out_root) and analysis.combined_dir. The two roots can be one folder; each has its own key, so each gets its number."""
+    try:
+        chans = json.loads(r.channels)
+    except (AttributeError, TypeError, ValueError):
+        chans = None
+    if r.file_class == "cs_projection" or not chans:      # the names can come from the parent image (lmproc/csmip.py)
+        chans = [dict(index=0, name="x" * 30, colour="magenta")]
+    variants = ["rgb", *map(str, merges)] + [
+        f"ch{int(c.get('index') or 0):02d}_{nm.safe(c.get('name') or 'unnamed', 30)}_{c.get('colour') or 'grey'}" for c in chans]
+    size_t = getattr(r, "size_t", None)
+    end = ".png" if size_t in (0, 1) else "__Tmax.png"    # an unknown number of time points counts as several
+    images = [("png", f"__{v}{end}") for v in variants] + [("meta", ".original_metadata.json")]
+    figures = [("analysis", "__flim_lasx_components_ch00.json"), (combined_dir, "__analysis_ALL.pdf")]
+
+    def length(root, names):
+        return max(len(os.path.join(root, r.out_folder, sub, r.out_base + ending)) for sub, ending in names)
+    if not figures_root:
+        return length(out_root, images + figures), 0
+    return length(out_root, images), length(figures_root, figures)
+
+
+def how_to_shorten(held: pd.DataFrame, places: dict) -> str:
+    """What to do about these series (rows of the catalogue): which folder to shorten, and by how much."""
+    below_root, below_figures = map(max, zip(*(longest_outputs(r, **places) for r in held.itertuples())))
+    return nm.how_to_shorten([("output_root", places["out_root"], below_root),
+                              ("analysis.output_root", places["figures_root"], below_figures)])
+
+
+def path_too_long_table(series: pd.DataFrame) -> pd.DataFrame:
+    """path_too_long.csv: the series that are held because of the length of their output paths."""
+    cols = ["session", "path", "series", "name", "out_folder", "out_base", "max_path_len"]
+    if series.empty or "action" not in series:
+        return pd.DataFrame(columns=cols + ["characters_too_many"])
+    held = series[series.action == PATH_TOO_LONG]
+    return held.reindex(columns=cols).assign(characters_too_many=held.max_path_len.astype(int) - nm.MAX_OUTPUT_PATH)
 
 
 def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> pd.DataFrame:
@@ -1375,7 +1529,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
         if (r.dates_in_name and r.acq_local_date is not None) else None, axis=1)
     # 4. sessions: (session folder, date) -> organism, description
     sess_path = os.path.join(cfg["config_dir"], "sessions.csv")
-    old = pd.read_csv(sess_path, dtype=str).fillna("") if os.path.exists(sess_path) else pd.DataFrame()
+    old = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
     # Which session folder's words describe an image?
     #   a) its own folder, if that folder's name carries the acquisition date;
     #   b) if its own folder is dated but with a DIFFERENT date (misfiled or
@@ -1398,6 +1552,9 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
     ns = [name_session(r) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
     prop = []
+    # what an earlier catalogue proposed stays, so that an archive keeps its output folders (KNOWN_ISSUES 28)
+    proposed_before = set() if old.empty or "description_proposed" not in old else {
+        (r.session, r.date) for r in old.itertuples() if r.description_proposed == nm.NO_WORDS}
     conv = s[s.action == "convert"]
     vocab = nm.vocabulary(cfg)            # config section `naming` (lmproc.naming)
     for (sess, d), g in conv.groupby(["name_session", "date_key"]):
@@ -1414,6 +1571,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
                 else:
                     break
             desc = "_".join([desc] + common) if common else desc
+        if desc == nm.NO_WORDS and (sess, d) not in proposed_before:      # a folder named by a number only
+            desc = nm.number_description(sess, dated=d != NODATE) or desc
         prop.append(dict(session=sess, date=d, organism_proposed=org, organism_evidence=ev,
                          description_proposed=desc, n_series=len(g)))
     cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
@@ -1504,23 +1663,22 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
             tag = r.session_container if isinstance(r.get("session_container", ""), str) and \
                 r.get("session_container", "") else os.path.basename(str(r.root))
             s.at[i, "out_base"] = r.out_base + "__" + nm.safe(tag, 30)
+    for i in s.index[(s.action == "convert") & s.out_base.isin(nm.READ_AS_MISSING)]:
+        s.at[i, "out_base"] = nm.stand_in(s.at[i, "stem"])
     s = unique_out_bases(s)
     s["out_tif"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "tif", r.out_base + ".ome.tif")
                            if r.action == "convert" else "", axis=1)
     s["out_png_dir"] = s.apply(lambda r: os.path.join(out_root, r.out_folder, "png")
                                if r.action == "convert" else "", axis=1)
     # Windows MAX_PATH guard (260): longest file this series will produce
-    s["max_path_len"] = s.apply(lambda r: max(
-        len(os.path.join(r.out_png_dir, r.out_base + "__ch00_" + "x" * 30 + "_magenta__Tmax.png")),
-        len(os.path.join(out_root, r.out_folder, "meta", r.out_base + ".original_metadata.json")))
-        if r.action == "convert" else 0, axis=1)
-    too_long = s[s.max_path_len > nm.MAX_OUTPUT_PATH]
-    if len(too_long):
-        longest = int(too_long.max_path_len.max())
+    places = output_places(cfg)
+    s["max_path_len"] = s.apply(lambda r: longest_output(r, **places) if r.action == "convert" else 0, axis=1)
+    too_long = s.max_path_len > nm.MAX_OUTPUT_PATH
+    if too_long.any() and too_long.sum() == (s.action == "convert").sum():
         raise nm.OutputPathTooLong(
-            f"{len(too_long)} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
-            f"(Windows allows 260); the longest is {longest} characters, with an output_root of {len(out_root)} "
-            f"characters. Shorten output_root by at least {longest - nm.MAX_OUTPUT_PATH} characters, or shorten the "
-            "descriptions of these sessions in sessions.csv (description_confirmed), and run the catalog step again. "
-            "Output base names of these series:\n" + "\n".join(too_long.out_base))
+            f"{int(too_long.sum())} series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters "
+            f"(Windows allows 260), which is every series to convert; {how_to_shorten(s[too_long], places)}. "
+            "Output base names of these series:\n" + "\n".join(s.out_base[too_long]))
+    s.loc[too_long, "action"] = PATH_TOO_LONG             # the names stay, for path_too_long.csv; no output path does
+    s.loc[too_long, ["out_tif", "out_png_dir"]] = ""
     return s

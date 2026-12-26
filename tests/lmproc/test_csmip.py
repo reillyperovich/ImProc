@@ -104,6 +104,23 @@ class TestInheritNames(unittest.TestCase):
             self.assertTrue(all(c["role"] == "UNKNOWN" and c["colour"] is None for c in new))   # PNGs stay grey
             self.assertTrue(all(c["name_source"].startswith("inherited from parent") for c in new))
 
+    def test_the_parent_file_is_read_where_it_is_now(self):
+        # the record names the place where it was written: another folder, or a path of Windows
+        st = _stack()
+        with tempfile.TemporaryDirectory() as d:
+            tif, names = self._fake_parent(d, st)
+            rp = os.path.join(d, "meta", "parent.conversion.json")
+            with open(rp) as fh:
+                rec = json.load(fh)
+            for was in ("D:\\archive\\out\\tif\\parent.ome.tif", "/old/disk/out/tif/parent.ome.tif"):
+                with open(rp, "w") as fh:
+                    json.dump(dict(rec, output=was), fh)
+                info = dict(size_x=20, size_y=16, size_z=1, size_c=3, size_t=1, rgb_channel_count=1)
+                chans = [dict(index=c, name=None, role="UNKNOWN", colour=None, rule="no-name") for c in range(3)]
+                new, got = csmip.inherit_names(self._row(tif), info, lambda c: st.max(axis=0)[c], chans, {})
+                self.assertEqual(got["status"], "inherited", got["reason"])
+                self.assertEqual([c["name"] for c in new], names)
+
     def test_parent_not_converted(self):
         with tempfile.TemporaryDirectory() as d:
             tif = os.path.join(d, "tif", "parent.ome.tif")

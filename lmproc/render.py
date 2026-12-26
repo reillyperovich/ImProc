@@ -82,6 +82,8 @@ SCALE BAR (every PNG; lmproc.scalebar, config render.scale_bar)
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import os
 
@@ -174,9 +176,17 @@ def check_display_groups(groups) -> list:
 
 
 def _projection(row: dict):
-    """(npz, projection meta) of a converted series (meta/<base>.proj.npz)."""
+    """(npz, projection meta) of a converted series (meta/<base>.proj.npz). A file that is not the one that `convert`
+    wrote with the OME-TIFF is refused: its picture would not show the image that was verified (KNOWN_ISSUES 87)."""
+    from .convert import projection_changed, recorded_conversion
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
-    d = np.load(os.path.join(meta_dir, row["out_base"] + ".proj.npz"))
+    path = os.path.join(meta_dir, row["out_base"] + ".proj.npz")
+    with open(nm.lp(path), "rb") as fh:           # read once: what is compared is what is drawn
+        data = fh.read()
+    why = projection_changed(recorded_conversion(row)[1], hashlib.sha256(data).hexdigest())
+    if why:
+        raise ValueError(f"{os.path.basename(path)} is not the file that convert wrote ({why}): run convert")
+    d = np.load(io.BytesIO(data))
     return d, json.loads(bytes(d["meta"]).decode())
 
 
@@ -194,13 +204,31 @@ def _range_channels(chans):
     return [c for c in chans if c.get("role") in RANGE_ROLES]
 
 
+def _slots(chans) -> dict:
+    """{channel index: (name, role, k)} of the channels that have a display range; k = 0, 1, ... counts those of one
+    name and role in the order of the file. Two channels can carry one name (unnamed channels, one dye on two
+    detectors), and each needs its own range (KNOWN_ISSUES 30)."""
+    out, n = {}, {}
+    for c in sorted(_range_channels(chans), key=lambda c: c["index"]):
+        key = (c["name"], c["role"])
+        n[key] = n.get(key, -1) + 1
+        out[c["index"]] = (*key, n[key])
+    return out
+
+
+def _slot_name(slot) -> str:
+    """How a channel is named in a message: "name (role)", with its number when it is not the first of that name."""
+    name, role, k = slot
+    return f"{name} ({role})" if k == 0 else f"{name} ({role}) no. {k + 1}"
+
+
 def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
     """Resolve render.display_groups against the converted series.
     `rows`: {member_id: catalogue row} of every series to convert (not only those selected for this run).
     Returns {member_id: plan}; a plan is a dict with 'group', 'reference' (member id or None), 'fixed'
-    ({channel name: (lo, hi)}), 'ranges' ({projection tag: {(name, role): (lo, hi, percentiles)}} of the
-    reference), 'channels' (the (name, role) pairs the group sets), 'pixel_type' (that of the reference or of
-    the first member) and, when the member cannot be rendered on the group's range, 'skip' (the reason)."""
+    ({channel name: (lo, hi)}), 'ranges' ({projection tag: {(name, role, k): (lo, hi, percentiles)}} of the
+    reference; k: see _slots), 'channels' (the (name, role, k) the group sets), 'pixel_type' (that of the reference
+    or of the first member) and, when the member cannot be rendered on the group's range, 'skip' (the reason)."""
     plans = {}
     for g, spec in (groups or {}).items():
         members, ref = list(spec["members"]), spec.get("reference")
@@ -221,13 +249,13 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
                 d, pm = _projection(rows[ref])
             except (OSError, ValueError, KeyError) as e:
                 d, pm = None, None
-                why = f"the projection of the reference {ref} cannot be read ({type(e).__name__})"
+                why = f"the projection of the reference {ref} cannot be used ({e})"
         if why is None and ref:
             if any(c.get("role") == "RGB" for c in pm["channels"]):
                 why = f"the reference {ref} is a colour-camera image (native values, no display range)"
             else:
-                chans = _range_channels(pm["channels"])
-                base["channels"] = [(c["name"], c["role"]) for c in chans]
+                chans, slots = _range_channels(pm["channels"]), _slots(pm["channels"])
+                base["channels"] = list(slots.values())
                 for tag in ("t0", "tmax"):
                     if tag not in d.files:
                         continue
@@ -237,9 +265,9 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
                         if c["index"] < P.shape[0]:
                             pct = cfg_render["tl_percentiles"] if c["role"] == "TL" else cfg_render["fl_percentiles"]
                             lo, hi = display_range(P[c["index"]], pct)
-                            rng_[(c["name"], c["role"])] = (lo, hi, list(pct))
+                            rng_[slots[c["index"]]] = (lo, hi, list(pct))
                     base["ranges"][tag] = rng_
-                unknown = [n for n in fixed if n not in {nm_ for nm_, _ in base["channels"]}]
+                unknown = [n for n in fixed if n not in {slot[0] for slot in base["channels"]}]
                 if unknown:
                     why = f"fixed grey values for channel(s) {unknown} that the reference {ref} does not have"
         for m in members:
@@ -256,10 +284,10 @@ def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
     if ptype != plan["pixel_type"]:
         return (f"display group {g}: pixel type {ptype or 'not recorded'} differs from {plan['pixel_type']} of "
                 f"{plan['reference'] or 'the first member'}")
-    have = [(c["name"], c["role"]) for c in _range_channels(chans)]
+    have = list(_slots(chans).values())
     if plan["channels"] is not None:                       # a reference sets the channels of the group
-        missing = [f"{n} ({r})" for n, r in plan["channels"] if (n, r) not in have]
-        extra = [f"{n} ({r})" for n, r in have if (n, r) not in plan["channels"]]
+        missing = [_slot_name(x) for x in plan["channels"] if x not in have]
+        extra = [_slot_name(x) for x in have if x not in plan["channels"]]
         if missing:
             return f"display group {g}: lacks channel(s) {', '.join(missing)} of the reference {plan['reference']}"
         if extra:
@@ -269,7 +297,7 @@ def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
             return (f"display group {g}: the reference {plan['reference']} has no maximum-over-time projection "
                     "(Tmax) to take the range from")
     else:                                                  # fixed grey values only
-        names = [n for n, _ in have]
+        names = [slot[0] for slot in have]
         missing = [n for n in plan["fixed"] if n not in names]
         extra = [n for n in names if n not in plan["fixed"]]
         if missing:
@@ -333,6 +361,52 @@ def save_png(path, arr, text: dict):
     _prov.embed_png(nm.lp(path), "lmproc", "render")      # iTXt chunk only; IDAT unchanged
 
 
+class EarlierPngs:
+    """The PNGs that earlier runs left in the PNG folders. Under the name of a series only the PNGs may stay that this
+    run made for it: one of an image that is not verified any more, of a channel or a variant that the series no longer
+    has, or on another display range than its group's looks like a current output (KNOWN_ISSUES 31)."""
+
+    def __init__(self):
+        self._names = {}                         # folder -> names, read once (a folder can hold thousands)
+        self._aside = {}                         # folder -> convert.superseded_names, also read once
+
+    def set_aside(self, row: dict, made=()) -> tuple:
+        """Move the PNGs of this series that are not in `made` (paths) to png/_superseded/; nothing is deleted. A PNG
+        belongs to the series when it says so: its text "OME-TIFF" names the file of this series. Every other file
+        stays. Returns (number moved, [names that could not be moved]). A PNG of the series that is not there and lies in
+        png/_superseded/ from an earlier run is noted for the manifest of this run: a run that was stopped can have moved
+        it (improc.provenance.note_absent)."""
+        from .convert import move_aside, note_absent, superseded_names
+        folder = row["out_png_dir"]
+        if folder not in self._names:
+            self._names[folder] = dict.fromkeys(os.listdir(nm.lp(folder)) if os.path.isdir(nm.lp(folder)) else ())
+            self._aside[folder] = superseded_names(folder)
+        made = {os.path.basename(p) for p in made}
+
+        def of_this_series(f, path):
+            if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
+                return False
+            try:
+                with Image.open(path) as im:
+                    of = str(im.info.get("OME-TIFF") or "")
+            except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
+                return False
+            return of.replace("\\", "/").rsplit("/", 1)[-1] == os.path.basename(row["out_tif"])
+        n, held = 0, []
+        for f in self._names[folder]:
+            p = nm.lp(os.path.join(folder, f))
+            if not of_this_series(f, p):
+                continue
+            try:
+                n += move_aside(p) is not None
+            except OSError:                       # on Windows, a file that another program holds open
+                held.append(f)
+        for f, p in self._aside[folder].items():
+            if f not in self._names[folder] and of_this_series(f, nm.lp(p)):
+                note_absent(os.path.join(folder, f), p)
+        return n, held
+
+
 def _num_or_none(v):
     try:
         v = float(v)
@@ -351,20 +425,16 @@ NOT_VERIFIED_VARIANT = "all (conversion not verified)"   # `variant` of the png_
 
 def conversion_status(row: dict):
     """Status recorded by STEP 2 in meta/<base>.conversion.json ("ok", "FAILED_VERIFICATION", ...);
-    None when the series has no conversion record, "UNREADABLE" when the record cannot be parsed."""
-    meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
-    p = os.path.join(meta_dir, row["out_base"] + ".conversion.json")
-    if not os.path.exists(p):
-        return None
-    try:
-        with open(p, encoding="utf8") as fh:
-            return json.load(fh).get("status")
-    except (ValueError, OSError):
-        return "UNREADABLE"
+    None when the series has no conversion record, "UNREADABLE" when the record cannot be parsed,
+    "RECORD_OF_ANOTHER_SOURCE" when it is the record of another source file or series
+    (lmproc.convert.recorded_conversion)."""
+    from .convert import recorded_conversion
+    return recorded_conversion(row)[0]
 
 
 def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None,
-                  bars_missing: list | None = None, display: dict | None = None) -> tuple[list, list]:
+                  bars_missing: list | None = None, display: dict | None = None,
+                  made: list | None = None) -> tuple[list, list]:
     """Write all PNG variants for one converted series.
     Returns (png_rows, skipped_rows) for the manifest. When `bars` /
     `bars_missing` lists are given, one row per PNG is appended to them
@@ -372,7 +442,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     series' display group (plan_display_groups), or None for a series in no
     group (rendered on its own percentiles, as before). A member that cannot
     be rendered on its group's range returns no PNG and one skipped row with
-    variant GROUP_SKIP_VARIANT."""
+    variant GROUP_SKIP_VARIANT. `made`: a list that receives the path of every
+    PNG as soon as it is written, also when a later one fails."""
     rc = cfg["render"]
     base = row["out_base"]
     # A conversion that failed verification is never rendered: its PNG would look like a good one. STEP 2
@@ -381,6 +452,8 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     if cst is not None and cst != "ok":
         return [], [dict(base=base, variant=NOT_VERIFIED_VARIANT,
                          reason=f"conversion not verified (status {cst}): no PNG rendered")]
+    if cst is None:                               # `convert` was stopped before it wrote the record, or never ran
+        raise FileNotFoundError(f"no conversion record of {base}")
     d, pmeta = _projection(row)
     chans = pmeta["channels"]
     if display is not None:
@@ -444,8 +517,6 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
             rec["physical_size_x_source"] = px_src            # scale_bars.csv and scale_bar_missing.csv
             if why:
                 sb_txt = {"ScaleBar": "none", "ScaleBar_missing_reason": why}
-                bars_missing.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
-                                         png=fn, reason=why, **rec))
             else:
                 sb_txt = {"ScaleBar": "burned in (display copy only)",
                           "ScaleBar_um": f"{rec['scale_bar_um']:g}",
@@ -455,9 +526,13 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                                                    f" ({px_src_txt})"
                                                    f" x bin {binf}" + ("; X/Y anisotropic, X used"
                                                                         if rec.get("anisotropic") else ""))}
-                bars.append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx, png=fn, **rec))
             save_png(fn, arr, {**common, "Variant": variant, "Projection": proj_txt,
                                "Channels": used, **sb_txt, **more})
+            # after the write: scale_bars.csv and scale_bar_missing.csv have a row only for a PNG that is there
+            (bars_missing if why else bars).append(dict(out_folder=row["out_folder"], base=base, variant=variant + sfx,
+                                                        png=fn, **({"reason": why} if why else {}), **rec))
+            if made is not None:
+                made.append(fn)
             sb_cols = dict(scale_bar_um=rec.get("scale_bar_um"), scale_bar_px=rec.get("scale_bar_px"),
                            um_per_px_png=rec.get("um_per_px_png"))
             for u, x in zip(used, how):
@@ -478,7 +553,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
 
         # per-channel display ranges (shared by all variants of this projection): the image's own percentiles,
         # or, for a member of a display group, the range of the group's reference or its fixed grey values
-        v, rng = {}, {}
+        v, rng, slots = {}, {}, _slots(chans)
         for chn in chans:
             c = chn["index"]
             if chn["role"] in RANGE_ROLES and c < P.shape[0]:
@@ -489,7 +564,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 elif chn["name"] in display["fixed"]:
                     (lo, hi), used_pct, how_, ref_ = display["fixed"][chn["name"]], None, RANGE_FIXED, ""
                 else:
-                    lo, hi, used_pct = display["ranges"][tag][(chn["name"], chn["role"])]
+                    lo, hi, used_pct = display["ranges"][tag][slots[c]]
                     how_, ref_ = RANGE_REFERENCE, display["reference"]
                 v[c] = scale(P[c], lo, hi)
                 rng[c] = dict(channel=c, name=chn["name"], role=chn["role"], lo=lo, hi=hi,

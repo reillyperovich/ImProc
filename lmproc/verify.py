@@ -58,9 +58,13 @@ FUNCTIONS (inputs, outputs, parameters)
     lif_series_occurrence(src, series) -> (occurrence, n_series)
     second_decode_nd2(path, info, zct, bf_hashes, nd=None) -> record
     nd2_layout(nd, info) -> (layout, reason)
-        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, and for a Nikon .nd2
-        (since 1.2.0), the nd2 package, which share no code with Bio-Formats (see READERS below), decode
-        every plane again (one at a time) and each must give the SHA-256 that Bio-Formats gave. Record
+    second_decode_ims(path, info, zct, bf_hashes, h5=None) -> record
+    ims_layout(h5, info) -> (layout, reason)
+    ims_chunks_not_stored(dataset, region) -> (not stored, in region)
+        The second decode of the source (since after 1.1.0): for a Leica .lif, liffile, for a Nikon .nd2 (since
+        1.2.0) the nd2 package, and for an Imaris .ims (since after 1.3.1) h5py, which share no code with
+        Bio-Formats (see READERS below), decode every plane again and each must give the SHA-256 that Bio-Formats
+        gave. Record
         {"decoder", "status" ("identical" | "MISMATCH" | "not compared"), "passed" (True | False | None),
         "reason", ...}; any other format, an image or series that the second decoder does not give as the same
         planes, or enabled=False is "not compared" (passed None). `convert` fails on "MISMATCH";
@@ -104,6 +108,16 @@ READERS (what they share; checked 2026-12-13 in the pinned LmProc environment, L
         definitions have a namesake in tifffile, none identical); two run on every frame (create_output,
         product). It imports imagecodecs when installed but uses it, and tifffile, only for XLIF files; a traced
         frame read of a .lif ran no tifffile or imagecodecs code.
+    h5py 3.16.0 with HDF5 2.0.0, and hdf5plugin 7.1.0 for the LZ4 filter 32004 (second decode of an Imaris .ims,
+        when installed): Python bindings of the HDF5 C library (h5py BSD-3-Clause; its wheels bundle HDF5,
+        licence of The HDF Group); hdf5plugin (MIT; each filter it bundles keeps its own open-source licence, as
+        its documentation lists) registers compression filters that HDF5 itself lacks. Checked
+        on 2026-12-23 in the pinned LmProc environment with these two added by pip. Bio-Formats 8.0.0 reads an
+        .ims with ImarisHDFReader through its NetCDFService, that is the pure-Java HDF5 reader of netCDF-Java
+        (Unidata) bundled in bioformats_package.jar (its jhdf5 copy of the C library is not used for .ims): the
+        two readers share no HDF5 code. Shared with Bio-Formats: the format as Imaris writes it, and for
+        Deflate-compressed chunks the zlib lineage (java.util.zip there). Bio-Formats 8.0.0 cannot read the LZ4
+        filter (KNOWN_ISSUES 27), so for such a file nothing is converted and nothing is compared.
     Shared by every comparison: ImProc's own code (SHA-256 from hashlib over NumPy arrays in C order; the pairing
     of planes by Z, C and T) and the operating system's file reads. liffile and Bio-Formats (and nd2 and
     Bio-Formats) interpret the same format as the vendor writes it, so a misreading of the format that both make
@@ -234,14 +248,14 @@ PIXEL_FACTS = ("dimension_order", "significant_bits", "time_increment_s", "units
 
 def expected_pixel_facts(source_facts: dict | None, written: dict | None = None) -> dict | None:
     """The facts that the written OME-XML must hold: those of the source (`lmproc.bf.Source.pixel_facts`), with
-    the unit of an axis whose pixel size was filled from the vendor metadata set to the unit it was written in
+    the unit of an axis whose pixel size was filled or replaced from the vendor metadata set to the unit it was written in
     (micrometres; `written` = pixel_sizes_written()). None when the source gives no facts."""
     if source_facts is None:
         return None
     want = {k: source_facts.get(k) for k in PIXEL_FACTS}
     units = dict(source_facts.get("units") or {})
     for ax, v in (written or {}).items():
-        if v.get("source") == "vendor":
+        if v.get("source") in ("vendor", "vendor_on_mismatch"):       # Bio-Formats gives a very small length in nm
             units[ax] = "µm"
     want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
     return want
@@ -343,14 +357,15 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
     """The layout of the planes of an OME-TIFF as its OME-XML describes it.
 
     Returns {"images": number of Image elements, "binary_only": True when the OME-XML is in a companion file,
-    "other_files": file names (or UUIDs) of other files that TiffData refers to, "dimension_order",
+    "other_files": file names (or UUIDs) of other files that TiffData refers to, "renamed_from": the name that the
+    file gives itself (the UUID is its own) when that is not file_name, else "", "dimension_order",
     "plane_ifd": {(z, c, t): IFD index} for the first image, "planes": number of planes, "error": text or ""}.
     TiffData rules of the OME-TIFF specification: IFD defaults to 0, FirstZ/C/T to 0; PlaneCount defaults to 1
     when IFD is given, else to every remaining plane; without TiffData, IFD i holds plane i in DimensionOrder.
     C counts channels (an RGB channel with three samples is one)."""
     import xml.etree.ElementTree as ET
-    out = {"images": 0, "binary_only": False, "other_files": [], "dimension_order": None, "plane_ifd": {},
-           "planes": 0, "error": ""}
+    out = {"images": 0, "binary_only": False, "other_files": [], "renamed_from": "", "dimension_order": None,
+           "plane_ifd": {}, "planes": 0, "error": ""}
     try:
         root = ET.fromstring(xml)
     except Exception as err:
@@ -376,12 +391,15 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
     if not tds:
         out["plane_ifd"] = {_zct_of_index(i, order, sizes): i for i in range(n)}
         return out
+    own_names = set()
     for td in tds:
         uu = next((e for e in td if tag(e) == "UUID"), None)
         if uu is not None:
             fn = (uu.get("FileName") or "").strip()
             val = (uu.text or "").strip()
-            if fn and file_name and fn != file_name:
+            if fn and file_name and fn != file_name and val and val == root_uuid:
+                own_names.add(fn)                              # its own UUID under another name: it was renamed
+            elif fn and file_name and fn != file_name:
                 out["other_files"].append(fn)
             elif not fn and val and root_uuid and val != root_uuid:
                 out["other_files"].append(val)
@@ -393,6 +411,10 @@ def ome_plane_layout(xml: str, file_name: str | None = None) -> dict:
         for k in range(pc):
             if start + k < n:
                 out["plane_ifd"][_zct_of_index(start + k, order, sizes)] = ifd + k
+    if len(own_names) == 1:
+        out["renamed_from"] = own_names.pop()
+    else:                                                      # one UUID for files of several names: not one file
+        out["other_files"] += own_names
     out["other_files"] = sorted(set(out["other_files"]))
     return out
 
@@ -690,7 +712,7 @@ def verify_with_bioformats(path: str, info: dict, plane_hashes: list, band_rows:
 # each frame's offset); it is by the author of tifffile and carries adapted copies of some tifffile helpers. nd2 is
 # pure Python as well (its own parse of the chunk map; raw or inflated bytes of each frame). A misreading of the
 # format that both decoders make is not found. What the readers share: the module docstring, READERS.
-SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2"}   # file extension -> library; other formats: "not compared"
+SECOND_DECODERS = {".lif": "liffile", ".nd2": "nd2", ".ims": "h5py"}   # file extension -> library; other formats: "not compared"
 BF_NUMPY_DTYPES = {"uint8": "uint8", "int8": "int8", "uint16": "uint16", "int16": "int16", "uint32": "uint32",
                    "int32": "int32", "float": "float32", "double": "float64"}
 
@@ -703,8 +725,12 @@ def _open_lif(path: str):
 
 def lif_tiles(image) -> int:
     """Number of Bio-Formats series that one liffile image gives: the size of its tile dimension 'M' (a tile
-    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure)."""
-    dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    scan), else 1 (as `tiles` of lmproc.catalog.lif_structure). Also 1 for an image whose sizes liffile refuses: then
+    the other images of the file are still found."""
+    try:
+        dims, shape = tuple(getattr(image, "dims", ()) or ()), tuple(getattr(image, "shape", ()) or ())
+    except ValueError:
+        return 1
     if "M" in dims and len(shape) == len(dims):
         return max(1, int(shape[dims.index("M")]))
     return 1
@@ -725,7 +751,7 @@ def lif_series_occurrence(src, series: int) -> tuple:
 
 
 def lif_image_for_series(images: list, info: dict, uid: str | None = None, occurrence: int = 0,
-                         n_series: int | None = None) -> tuple:
+                         n_series: int | None = None, spelling=None) -> tuple:
     """(image, how, reason): the liffile image that holds a Bio-Formats series of a .lif.
 
     By its LAS X UniqueID when `uid` is given and exactly one image carries it (how "uuid"); else by the
@@ -737,13 +763,16 @@ def lif_image_for_series(images: list, info: dict, uid: str | None = None, occur
     the tiles (up to 1.2.0 every image took one occurrence, so the second tile was paired with the later
     image: KNOWN_ISSUES 32). `n_series`: the number of series of the file with that name
     (lif_series_occurrence); when given and the tile counts do not add up to it, every image takes one
-    occurrence. (None, "none", reason) when neither finds an image."""
+    occurrence. `spelling`: a function that gives the path of an image as `info` spells it (naming.as_bioformats_spells).
+    (None, "none", reason) when neither finds an image."""
     from . import naming as nm
     if isinstance(uid, str) and uid.strip():
         by_uid = [im for im in images if str(getattr(im, "uuid", "") or "") == uid]
         if len(by_uid) == 1:
             return by_uid[0], "uuid", ""
     paths = [getattr(im, "path", None) for im in images]
+    if spelling is not None:
+        paths = [spelling(p) for p in paths]
     hit = nm.resolve_image(paths, info.get("name"), occurrence, [lif_tiles(im) for im in images], n_series)
     if hit is not None:
         return images[hit[0]], "name+occurrence", ""
@@ -1039,11 +1068,434 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
                 pass
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Second decode of an Imaris .ims with h5py (added after 1.3.1)
+# ---------------------------------------------------------------------------------------------------------------
+# An Imaris file (format 5.5) is HDF5. The full-resolution planes are the data sets
+#   DataSet/ResolutionLevel 0/TimePoint <t>/Channel <c>/Data      shape (Z, Y, X), C order
+# padded at the far end of each axis (often to a multiple of the chunk size); the image itself is the corner
+# [:size_z, :size_y, :size_x]. The size of the image is stated by the attributes ImageSizeX/Y/Z of each channel group
+# (stored as text, one byte per element) and by DataSetInfo/Image X, Y and Z. A chunk that the file never stored is
+# read by HDF5 as the fill value (normally 0) without an error, so two readers would agree on zeros there: such chunks
+# are counted in the record ("chunks_not_stored"), and the caller decides what to do with them.
+IMS_LEVEL0 = "DataSet/ResolutionLevel 0"
+IMS_FILTER_NAMES = {1: "Deflate", 2: "shuffle", 3: "Fletcher32", 32004: "LZ4", 32008: "bitshuffle", 32015: "Zstandard"}
+IMS_SLAB_BYTES = 256 * 2 ** 20      # read at most this many bytes of one channel and time point at a time
+
+
+def h5py_installed() -> bool:
+    try:
+        import h5py  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _open_ims(path: str):
+    """h5py.File(path, "r"), with the filters of hdf5plugin registered when it is installed (a function so that tests
+    can put a stand-in in its place). Raises ImportError when h5py is not installed."""
+    import h5py
+    try:
+        import hdf5plugin  # noqa: F401  (registers LZ4 32004 and other filters with HDF5)
+    except ImportError:
+        pass
+    return h5py.File(path, "r", locking=False)      # read only: no lock on a source file or on a network folder
+
+
+def _ims_text(attrs, key):
+    """An Imaris attribute stored as text (an array of single bytes, or a string; UTF-8 or Latin-1), or None."""
+    if key not in attrs:
+        return None
+    v = attrs[key]
+    if isinstance(v, str):
+        return v
+    try:
+        v = v if isinstance(v, bytes) else b"".join(bytes(x) for x in np.asarray(v).ravel())
+    except Exception:
+        return str(v)
+    try:
+        return v.decode("utf-8")
+    except UnicodeDecodeError:
+        return v.decode("latin-1")
+
+
+def _ims_int(attrs, key):
+    t = _ims_text(attrs, key)
+    try:
+        return int(float(t.strip())) if t is not None and t.strip() else None
+    except ValueError:
+        return None
+
+
+# Imaris DataSetInfo/Image "Unit" -> micrometres. An empty or absent unit is um, as Imaris takes it.
+IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron": 1.0, "microns": 1.0,
+                   "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6,
+                   **{prefix + word: um for prefix, um in (("micro", 1.0), ("nano", 1e-3), ("milli", 1e3), ("centi", 1e4),
+                                                           ("", 1e6)) for word in ("meter", "meters", "metre", "metres")}}
+
+
+def ims_extent(path: str) -> dict:
+    """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
+    to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
+    "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
+    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
+    here, so that no pixel size in micrometres can be taken from it."""
+    try:
+        with _open_ims(path) as f:
+            a = f["DataSetInfo/Image"].attrs
+            unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
+            corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
+    except ImportError:
+        return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
+    except Exception as err:                       # another layout
+        return {"reason": f"the length of the image could not be read from the file: {type(err).__name__}: {err}"[:300]}
+    if unit.lower() not in IMS_UM_PER_UNIT:
+        return {"no_length_unit": True, "reason": f"the file gives the size of its image in the unit {unit[:40]!r}, which is "
+                                                  "no unit of length that ImProc knows: no pixel size in micrometres is taken "
+                                                  "from it"}
+    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()]}
+    for ax, (lo, hi) in zip("xyz", corners):
+        try:
+            size = abs(float(hi) - float(lo)) * out["um_per_unit"]
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(size) and size > 0:
+            out[ax] = size
+    return out
+
+
+def _ims_numbered(group, prefix: str) -> dict:
+    """{n: member} of the members of `group` named '<prefix> <n>'."""
+    out = {}
+    for name in group.keys():
+        head, _, num = str(name).rpartition(" ")
+        if head == prefix and num.isdigit():
+            out[int(num)] = group[name]
+    return out
+
+
+def ims_layout(h5, info: dict) -> tuple:
+    """(layout, reason): where the planes of one Bio-Formats series of an .ims lie among the HDF5 data sets, or
+    (None, reason) when they cannot be paired. When the file agrees with itself about the size of the image and
+    Bio-Formats gives another one, `layout` has no "data", only "sizes" and "disagrees": the axes that differ. When the
+    file does not agree with itself about it, `layout` has only "warning".
+
+    `h5`: an open h5py.File (or a stand-in with the same mapping interface). `info`: the Bio-Formats series
+    (lmproc.bf.Source.series_info). Bio-Formats 8.0.0 gives an .ims whose channels share one size as one series
+    (resolution levels collapsed); its plane (z, c, t) is data set TimePoint t / Channel c at index z, cropped to
+    the image size. Paired only when: series 0; every channel group states the same ImageSizeX/Y/Z, which equal those of
+    Bio-Formats (and DataSetInfo/Image where it states them); every data set is three-dimensional, at least that large,
+    of one data type; and Bio-Formats gives one sample per pixel. Otherwise the reason says what differs and nothing is
+    compared. A time point or channel that Bio-Formats gives and that has no data set (the acquisition was stopped, also
+    inside a time point) is not in "data": the caller compares the others."""
+    level = h5.get(IMS_LEVEL0) if hasattr(h5, "get") else None
+    if level is None:
+        return None, f"the file has no {IMS_LEVEL0!r} group, so it is not an Imaris 5.5 file as Imaris writes it"
+    series = int(info.get("series", 0) or 0)
+    if series != 0:
+        return None, (f"Bio-Formats series {series} is a smaller resolution level of the image, which Bio-Formats gives as a "
+                      "series of its own because Z, C or T differ; only the image itself (series 0) is compared")
+    if int(info.get("rgb_channel_count", 1) or 1) != 1:
+        return None, "Bio-Formats gives several samples per pixel; Imaris stores one per channel, so nothing is paired"
+    tps = _ims_numbered(level, "TimePoint")
+    if not tps:
+        return None, f"the group {IMS_LEVEL0!r} holds no time point"
+    want = {"Z": int(info["size_z"]), "Y": int(info["size_y"]), "X": int(info["size_x"]),
+            "C": int(info["size_c"]), "T": int(info["size_t"])}
+    data, dtypes, stated = {}, set(), set()
+    for t, tg in sorted(tps.items()):
+        for c, cg in sorted(_ims_numbered(tg, "Channel").items()):
+            if "Data" not in cg:                   # as a channel that is not there
+                continue
+            d = cg["Data"]
+            size = (_ims_int(cg.attrs, "ImageSizeZ"), _ims_int(cg.attrs, "ImageSizeY"), _ims_int(cg.attrs, "ImageSizeX"))
+            if None in size:
+                return None, f"time point {t}, channel {c} does not state ImageSizeX, ImageSizeY and ImageSizeZ"
+            stated.add(size)
+            if len(d.shape) != 3:
+                return None, f"time point {t}, channel {c}: data set of shape {tuple(d.shape)}, not (Z, Y, X)"
+            if any(int(a) < int(b) for a, b in zip(d.shape, size)):
+                return None, (f"time point {t}, channel {c}: data set of shape {tuple(d.shape)} is smaller than the "
+                              f"stated size (Z, Y, X) {size}")
+            dtypes.add(np.dtype(d.dtype).newbyteorder("="))
+            data[(t, c)] = d
+    if not data:
+        return None, f"no channel of the group {IMS_LEVEL0!r} has a data set 'Data'"
+    bf = (want["Z"], want["Y"], want["X"])
+    if len(stated) != 1:
+        why = f"the channels state different sizes (Z, Y, X): {sorted(stated)}; Bio-Formats gives {bf}"
+        return {"warning": f"{why}. A part of a channel can be missing in the output"}, why
+    z, y, x = stated.pop()
+    image = h5.get("DataSetInfo/Image")
+    if image is not None:
+        dsi = (_ims_int(image.attrs, "Z"), _ims_int(image.attrs, "Y"), _ims_int(image.attrs, "X"))
+        if None not in dsi and dsi != (z, y, x):
+            why = f"DataSetInfo/Image states (Z, Y, X) {dsi}, the channel groups {(z, y, x)}"
+            if bf == (z, y, x):
+                return None, why
+            why += f"; Bio-Formats gives {bf}"
+            return {"warning": f"{why}. A part of the image can be missing in the output"}, why
+    if len(dtypes) != 1:
+        return None, f"the data sets have different data types: {sorted(str(d) for d in dtypes)}"
+    got = {"Z": z, "Y": y, "X": x, "C": 1 + max(c for _, c in data), "T": 1 + max(t for t, _ in data)}
+    disagrees = {ax: (want[ax], got[ax]) for ax in "TCZYX"
+                 if (want[ax] < got[ax] if ax in "TC" else want[ax] != got[ax])}
+    if disagrees:
+        return {"sizes": got, "disagrees": disagrees}, (
+            f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}; "
+            f"the Imaris data sets give {got}")
+    return {"data": data, "sizes": got, "dtype": dtypes.pop()}, ""
+
+
+def ims_size_verdict(disagrees: dict) -> str:
+    """What it means for the output that Bio-Formats gives another size than the data sets, their attributes and
+    DataSetInfo/Image together (ims_layout), on the axes {axis: (Bio-Formats, Imaris)}. Bio-Formats 8.0.0 takes X, Y and Z
+    from the last attribute of these names in the file, so a second data set can set the size of the first.
+      A smaller axis: a part of the image is not in the output. A larger X, Y or Z: pixels that the file does not hold.
+    Both are wrong images. More time points or channels than the file holds are no such case: every recorded plane is
+    there, and second_decode_ims compares it."""
+    short = [ax for ax, (bf, ims) in disagrees.items() if bf < ims]
+    if short:
+        return f"a part of the image is not in the output (axis {', '.join(short)})"
+    return f"the output has pixels that the file does not hold (axis {', '.join(disagrees)})"
+
+
+def ims_chunks_not_stored(dataset, region) -> tuple:
+    """(n_not_stored, n_in_region): of the chunks of an HDF5 data set that hold part of `region` (the image corner,
+    a tuple of lengths per axis), how many the file never stored (HDF5 reads them as the fill value without an
+    error). A data set that is not chunked counts as one chunk. (None, n) when the library cannot list the chunks."""
+    chunks = getattr(dataset, "chunks", None)
+    dsid = getattr(dataset, "id", None)
+    if not chunks:
+        try:
+            return (0 if dsid.get_storage_size() > 0 else 1), 1
+        except Exception:
+            return None, 1
+    per_axis = [math.ceil(int(r) / int(k)) for r, k in zip(region, chunks)]
+    n_in_region = math.prod(per_axis)
+    stored = set()
+
+    def keep(info_):
+        off = tuple(int(o) for o in info_.chunk_offset)
+        if all(o < int(r) for o, r in zip(off, region)):
+            stored.add(off)
+    try:
+        if hasattr(dsid, "chunk_iter"):           # HDF5 1.12.3 or later: one pass over the chunk index
+            dsid.chunk_iter(keep)
+        else:
+            for i in range(int(dsid.get_num_chunks())):
+                keep(dsid.get_chunk_info(i))
+    except Exception:
+        return None, n_in_region
+    return n_in_region - len(stored), n_in_region
+
+
+def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None, max_listed: int = 20) -> dict:
+    """Decode the planes of one series of an Imaris .ims with h5py and compare their SHA-256 with `bf_hashes` (the
+    digests of the same planes as Bio-Formats decodes them, C order; zct: the (z, c, t) of each). `h5`: an open
+    h5py.File (else the file is opened here, with hdf5plugin's filters when it is installed). At most
+    IMS_SLAB_BYTES of one channel and time point are in memory at a time, or one row of chunks when that is more.
+
+    Returns {"decoder", "status", "passed", "reason", "match", "ims_sizes", "filters", "chunks_not_stored",
+    "chunks_in_planes", "planes", "n_mismatched", "mismatched_planes", "seconds"}:
+      status "identical", passed True: every plane gives the same digest, with the same data type;
+      status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
+          digests, at most `max_listed`), or Bio-Formats gives an image of another size than the file states
+          (ims_size_verdict; no plane is listed);
+      status "not compared", passed None, with the reason: h5py is not installed; a data set needs a compression
+          filter that this HDF5 cannot use (hdf5plugin not installed, for example); the two readers do not cut
+          the file alike (ims_layout); they give other data types; or h5py cannot open or decode the file
+          ("exception" holds its text). A disagreement found before such an exception still fails.
+    A time point or channel that Bio-Formats gives and the file has no data set for was never recorded. Bio-Formats
+    gives zeros for its planes; they are counted in "planes_not_recorded", with a "warning", and are not among "planes".
+    When Bio-Formats gives anything else for one of them, the series fails.
+    "chunks_not_stored": the number of chunks of the level-0 data sets that hold part of the image and that the file
+    never stored (both readers give the fill value there, normally zeros, and agree), out of "chunks_in_planes"; None
+    when the library could not list them. It is given with every status once the layout is known."""
+    import time
+    t0 = time.time()
+    try:
+        import h5py as _h5py
+        version = f"h5py {_h5py.__version__} (HDF5 {_h5py.version.hdf5_version})"
+    except ImportError:
+        _h5py = None
+        version = "h5py not installed"
+    try:
+        import hdf5plugin as _plugin
+        version += f", hdf5plugin {getattr(_plugin, 'version', 'unknown version')}"
+    except ImportError:
+        version += ", without hdf5plugin"
+    rec = {"decoder": version, "status": "not compared", "passed": None, "reason": "",
+           "match": "none", "planes": 0, "n_mismatched": 0, "mismatched_planes": []}
+
+    def done(**kw):
+        rec.update(kw)
+        rec["seconds"] = round(time.time() - t0, 3)
+        return rec
+    own = h5 is None
+    try:
+        f = _open_ims(path) if own else h5
+    except ImportError:
+        return done(reason="h5py is not installed, so the .ims is not decoded a second time (pip install h5py "
+                           "hdf5plugin)")
+    except Exception as err:
+        return done(reason=f"h5py cannot open the file: {type(err).__name__}: {err}"[:300],
+                    exception=f"{type(err).__name__}: {err}"[:300])
+    try:
+        layout, why = ims_layout(f, info)
+        if layout is None:
+            return done(reason=why)
+        if "warning" in layout:
+            return done(reason=why, warning=layout["warning"])
+        if "disagrees" in layout:
+            return done(status="MISMATCH", passed=False, reason=f"{ims_size_verdict(layout['disagrees'])}: {why}",
+                        ims_sizes=layout["sizes"])
+        sizes = layout["sizes"]
+        rec.update(match="position", ims_sizes=sizes)
+        # every compression filter of every data set must be usable by this HDF5, else it is not compared
+        filters, missing = set(), set()
+        for d in layout["data"].values():
+            try:
+                plist = d.id.get_create_plist()
+                for k in range(plist.get_nfilters()):
+                    fid = int(plist.get_filter(k)[0])
+                    filters.add(fid)
+                    if _h5py is not None and not _h5py.h5z.filter_avail(fid):
+                        missing.add(fid)
+            except AttributeError:
+                break                              # a stand-in without a property list: nothing to check
+        rec["filters"] = [f"{IMS_FILTER_NAMES.get(x, 'filter')} ({x})" for x in sorted(filters)]
+        region = (sizes["Z"], sizes["Y"], sizes["X"])
+        not_stored, in_planes, unknown = 0, 0, False
+        for d in layout["data"].values():
+            n, m = ims_chunks_not_stored(d, region)
+            in_planes += m
+            if n is None:
+                unknown = True
+            else:
+                not_stored += n
+        rec.update(chunks_not_stored=None if unknown else not_stored, chunks_in_planes=in_planes)
+        if missing:
+            names = ", ".join(f"{IMS_FILTER_NAMES.get(x, 'filter')} ({x})" for x in sorted(missing))
+            return done(reason=(f"the data sets need the compression filter(s) {names}, which this HDF5 cannot use "
+                                "(pip install hdf5plugin)"))
+        want_dtype = np.dtype(BF_NUMPY_DTYPES.get(info.get("pixel_type"), str(info.get("pixel_type"))))
+        if len(zct) != len(bf_hashes):
+            return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
+        if layout["dtype"] != want_dtype:
+            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, h5py "
+                                f"{layout['dtype']}), so the planes are not paired"))
+        # Planes are read channel by channel and time point by time point, in slabs of whole chunks along Z (at most
+        # IMS_SLAB_BYTES), so that every compressed chunk is decoded once whatever order Bio-Formats lists the
+        # planes in; the digests are then compared in Bio-Formats' order. When one layer of chunks is larger than that
+        # (a stitched image: 32 planes of 8192 x 8192 pixels are 4 GiB), it is read in bands of whole chunks along Y, and
+        # the rows go into one running digest per plane: the bytes, and so the digest, are those of the whole plane.
+        plane_bytes = sizes["Y"] * sizes["X"] * layout["dtype"].itemsize
+        by_key = {}
+        for i, (z, c, t) in enumerate(zct):
+            by_key.setdefault((int(t), int(c)), []).append((int(z), i))
+        absent = sorted(key for key in by_key if key not in layout["data"])
+        if absent:
+            n_absent = sum(len(by_key[key]) for key in absent)
+            names = [f"T {t} C {c}" for t, c in absent]
+            rec.update(planes_not_recorded=n_absent, warning=(
+                f"{n_absent:,} of the {len(zct):,} planes were never recorded: the .ims has no data for "
+                + ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+                + " (counted from 0). They are zeros in the output"))
+            zeros = hashlib.sha256()                   # of a plane of zeros, in parts of 1 MiB
+            for k in range(0, plane_bytes, 2 ** 20):
+                zeros.update(bytes(min(2 ** 20, plane_bytes - k)))
+            made_up = [dict(plane=i, zct=[int(v) for v in zct[i]], bioformats_sha256=bf_hashes[i], h5py_sha256=None)
+                       for key in absent for _, i in sorted(by_key.pop(key)) if bf_hashes[i] != zeros.hexdigest()]
+            if made_up:
+                return done(status="MISMATCH", passed=False, n_mismatched=len(made_up), mismatched_planes=made_up[:max_listed],
+                            reason=f"Bio-Formats gives pixels for {len(made_up)} plane(s) that the file does not hold")
+        digests = [None] * len(zct)
+        error = None
+        try:
+            for key in sorted(by_key):
+                d = layout["data"][key]
+                chunk_z, chunk_y = (int(k) for k in d.chunks[:2]) if getattr(d, "chunks", None) else (1, 1)
+                depth = max(chunk_z, (IMS_SLAB_BYTES // max(1, plane_bytes)) // chunk_z * chunk_z)
+                layers = {}
+                for z, i in sorted(by_key[key]):
+                    if not 0 <= z < sizes["Z"]:
+                        raise IndexError(f"plane {i}: Z index {z} outside 0 to {sizes['Z'] - 1}")
+                    layers.setdefault((z // depth) * depth, []).append((z, i))
+                for z0, planes in layers.items():
+                    z1 = min(z0 + depth, sizes["Z"])
+                    row_bytes = max(1, (z1 - z0) * sizes["X"] * layout["dtype"].itemsize)
+                    band = max(chunk_y, (IMS_SLAB_BYTES // row_bytes) // chunk_y * chunk_y)
+                    running = {i: hashlib.sha256() for _, i in planes}
+                    for y0 in range(0, sizes["Y"], band):
+                        slab = np.asarray(d[z0: z1, y0: min(y0 + band, sizes["Y"]), : sizes["X"]])
+                        for z, i in planes:
+                            pl = np.ascontiguousarray(slab[z - z0])
+                            running[i].update(pl.astype(pl.dtype.newbyteorder("="), copy=False).tobytes())
+                        del slab
+                    for i, h in running.items():
+                        digests[i] = h.hexdigest()
+        except Exception as err:
+            error = f"{type(err).__name__}: {err}"[:300]
+        n = sum(x is not None for x in digests)
+        bad = []
+        for i, (z, c, t) in enumerate(zct):
+            if digests[i] is not None and digests[i] != bf_hashes[i]:
+                bad.append({"plane": i, "zct": [int(z), int(c), int(t)], "bioformats_sha256": bf_hashes[i],
+                            "h5py_sha256": digests[i]})
+        if error is not None:
+            if bad:                               # a disagreement already found stands
+                return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                            mismatched_planes=bad[:max_listed], exception=error,
+                            reason=f"{len(bad)} plane(s) differ before h5py stopped: {error}")
+            return done(reason=f"h5py cannot decode this series: {error}", exception=error, planes=n)
+        if bad:
+            return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
+                        mismatched_planes=bad[:max_listed],
+                        reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and h5py")
+        return done(status="identical", passed=True, planes=n)
+    except Exception as err:
+        text = f"{type(err).__name__}: {err}"[:300]
+        return done(reason=f"h5py cannot decode this series: {text}", exception=text)
+    finally:
+        if own:
+            try:
+                f.close()
+            except Exception:
+                pass
+
+
+TESTED_BIOFORMATS = "8.0.0"            # the release that the environment files install
+
+
+def ims_zeros_possible(version) -> str:
+    """"" for the release of Bio-Formats that ImProc is tested with, else why an .ims read by it is not trusted unseen:
+    8.1.0 to 9.0.0 give planes of zeros, without an error, for some .ims (LZ4, or blocks of one plane)."""
+    if str(version) == TESTED_BIOFORMATS:
+        return ""
+    return (f"Bio-Formats {version} is not the release that this version of ImProc is tested with ({TESTED_BIOFORMATS}): 8.1.0 to "
+            "9.0.0 can give planes of zeros for an .ims without an error")
+
+
+def ims_without_second_reader(rec: dict, version, enabled: bool) -> dict:
+    """The record of the second decode of an .ims (`rec`). With another release of Bio-Formats than the tested one, a
+    series that no second reader compared (passed None) fails; with second_decoder.enabled: false (`enabled` False), given
+    up on purpose, it gets a "warning". With the tested release the record is returned as it is."""
+    why = ims_zeros_possible(version)
+    if why and rec.get("passed") is None:
+        if enabled:
+            rec.update(passed=False, reason=f"not compared ({rec.get('reason')}), and {why}")
+        else:
+            rec["warning"] = ". Also, ".join(filter(None, (rec.get("warning"), f"not compared, and {why}")))
+    return rec
+
+
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,
                          uid: str | None = None, occurrence: int = 0, enabled: bool = True,
                          n_series: int | None = None) -> dict:
     """The second decode of `convert` for one series: second_decode_lif() for a .lif source, second_decode_nd2()
-    for a .nd2 source (since 1.2.0); for any other format, or when switched off by the configuration
+    for a .nd2 source (since 1.2.0), second_decode_ims() for an .ims source (since after 1.3.1; "warning" says when the
+    file does not hold every block of the image, because both readers then agree on zeros); for any other format, or when switched off by the configuration
     (second_decoder.enabled: false), a record with status "not compared" and the reason. Never "passed" without a
     comparison (passed None)."""
     ext = (ext if isinstance(ext, str) and ext else os.path.splitext(str(path))[1]).lower()
@@ -1057,6 +1509,14 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
                 "reason": "switched off by the configuration (second_decoder.enabled: false)"}
     if ext == ".nd2":
         return second_decode_nd2(path, info, zct, bf_hashes)
+    if ext == ".ims":
+        rec = second_decode_ims(path, info, zct, bf_hashes)
+        if rec.get("chunks_not_stored"):
+            text = (f"{rec['chunks_not_stored']:,} of the {rec['chunks_in_planes']:,} blocks of the image are not stored in the "
+                    ".ims: every reader gives zeros for them. They can be black pixels that were left out, or data that "
+                    "were never written")
+            rec["warning"] = f"{rec['warning']}. Also, {text}" if rec.get("warning") else text
+        return rec
     return second_decode_lif(path, info, zct, bf_hashes, uid, occurrence, n_series=n_series)
 
 
@@ -1079,6 +1539,7 @@ PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_m
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
+    ".ims": 0.05,
 }
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
@@ -1094,6 +1555,11 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "value, X and Y agreed with a relative difference of 0. The licence of these files was not "
              "established, so they are in no fetch script and the measurement is not repeatable from this "
              "repository. TODO: repeat on a public .vsi whose licence allows it."),
+    ".ims": ("the length of the image that the file states / the number of pixels of the series. Bio-Formats 8.0.0 can give a "
+             "smaller resolution level the pixel size of the full image (wrong by a factor of 2 or more), can take the "
+             "length of another image in the file, and does not look at the unit. 0.05 finds each of these and leaves "
+             "room for corners that are stored as text with six digits (stage coordinates: on 5 public files the "
+             "values were equal, because Bio-Formats reads the same text). It does not check the calibration."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
@@ -1120,7 +1586,7 @@ _NOT_CHECKED_BY_FORMAT = {
 }
 
 
-def _relative_difference(a: float, b: float) -> float:
+def relative_difference(a: float, b: float) -> float:
     """|a - b| / max(|a|, |b|): symmetric, 0 for equal values."""
     m = max(abs(a), abs(b))
     return 0.0 if m == 0 else abs(a - b) / m
@@ -1164,7 +1630,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
             a.update(outcome="not_checked", reason="Bio-Formats gives no value for this axis (where the vendor value "
                                                    "fills the empty field, it is the only value)")
         else:
-            d = _relative_difference(float(bf), float(v))
+            d = relative_difference(float(bf), float(v))
             a.update(relative_difference=d, outcome="ok" if d <= tolerance else "mismatch", reason="")
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]

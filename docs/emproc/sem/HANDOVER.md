@@ -1,6 +1,6 @@
 # SEmProc handover — state, gaps, roadmap
 
-Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.sem 1.3.1.
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.sem 1.4.0.
 
 ## State
 
@@ -10,7 +10,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 - Steps: catalog, convert, render, analyse, report (WORKFLOW.md).
 - Readers: Zeiss SmartSEM CZ_SEM tag (tifffile parser plus an independent raw parser) and Hitachi
   `[SemImageFile]` sidecars (line by line, split at the first `=`).
-- Tests: `tests/emproc/sem/` — 113, offline, synthetic data only
+- Tests: `tests/emproc/sem/` — 114, offline, synthetic data only
   (`python -m unittest discover -s tests/emproc/sem -t . -v`).
 - Real-data validation is done outside this repository; only generic conclusions are recorded
   here. 0.1.0 was validated on real micrographs of both vendor families: Zeiss SmartSEM

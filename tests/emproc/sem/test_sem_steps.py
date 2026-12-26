@@ -287,6 +287,31 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             errs = read_csv(Path(d) / "w" / "catalog" / "errors.csv")
             self.assertTrue(any("not supported" in e["message"] for e in errs))
 
+    def test_an_ome_tiff_changed_after_convert_gives_no_png_and_no_measures(self):
+        """`render` and `analyse`, run by themselves, made the picture and the measures of the changed file with status ok."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif")
+            synth.write_zeiss(src / "b.tif", frame=synth.content(seed=5))
+            cfg = str(H.write_config(Path(d) / "c.yaml", [src], w))
+            self.assertEqual(H.run_cli(["--config", cfg, "--steps", "catalog,convert"])[0], 0)
+            conv = read_csv(w / "convert" / "conversion.csv")
+            tif = w / conv[0]["out_file"]
+            whole = tif.read_bytes()
+            with tifffile.TiffFile(tif) as t:
+                at = t.pages.first.dataoffsets[0] + 3
+            tif.write_bytes(whole[:at] + bytes([whole[at] ^ 1]) + whole[at + 1:])
+            for step, table in (("render", "display_ranges.csv"), ("analyse", "image_quality.csv")):
+                code, _o, err = H.run_cli(["--config", cfg, "--steps", step])
+                self.assertEqual(code, 1, err)
+                rows = {r["id"]: r for r in read_csv(w / step / table)}
+                self.assertEqual([rows[c["id"]]["status"] for c in conv], ["failed", "ok"])
+                self.assertIn("the OME-TIFF is not the file that convert verified", rows[conv[0]["id"]]["message"])
+                self.assertEqual([e["id"] for e in read_csv(w / step / "errors.csv")], [conv[0]["id"]])
+            self.assertFalse(list((w / "render" / "png").glob(conv[0]["id"] + "*")))
+            self.assertEqual(H.run_cli(["--config", cfg, "--steps", "convert,render,analyse"])[0], 0)    # convert makes it again
+            self.assertEqual({r["status"] for r in read_csv(w / "render" / "display_ranges.csv")}, {"ok"})
+
     def test_twin_keys_differ_not_paired(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"

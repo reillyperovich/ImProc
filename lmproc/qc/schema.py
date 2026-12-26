@@ -294,7 +294,7 @@ def validate(qc: str, steps=None, cfg=None) -> list:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc validate", description="Check the input tables of a QC folder.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc validate", allow_abbrev=False, description="Check the input tables of a QC folder.")
     ap.add_argument("--qc", required=True, help="QC folder with tables 01, 03, 04")
     ap.add_argument("--steps", default=None, help="comma-separated step names (default: every step)")
     ap.add_argument("--config", default=None, help="YAML configuration (reference-class vocabulary)")

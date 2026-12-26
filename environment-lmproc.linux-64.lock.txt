@@ -8,11 +8,13 @@
 # (annotated-types, dask, fsspec, importlib_metadata, lazy-importer, locket, ome-types, partd, pydantic,
 # pydantic_core, pydantic-extra-types, resource-backed-dask-array, toolz, typing-inspection, xsdata, zipp), and
 # the same suites passed in it; the export of its conda packages equals the list below.
+# On 2026-12-23 h5py 3.16.0 (since after 1.3.1; it requires numpy only) was installed with pip into an environment
+# created from this file, and the same suites passed in it.
 # Create:   conda create --name lmproc --file environment-lmproc.linux-64.lock.txt
 #      or:  micromamba create --name lmproc --file environment-lmproc.linux-64.lock.txt
 # then, in the new environment, the packages that pip installed from PyPI (listed below as comments, by name and
 # version only: their download addresses and hashes are not recorded here):
-#   python -m pip install --no-deps annotated-types==0.8.0 click==8.5.1 cloudpickle==3.1.3 dask==2026.11.0 donfig==0.8.1.post1 fsspec==2026.9.0 google-crc32c==1.9.1 ImageIO==2.38.2 importlib_metadata==10.2.0 joblib==1.6.0 lazy-importer==0.1.0 lazy-loader==0.6 liffile==2026.2.16 locket==1.0.0 narwhals==2.31.0 nd2==0.12.1 networkx==3.6.1 numcodecs==0.16.6 ome-types==0.7.0 partd==1.4.2 phasorpy==0.7 platformdirs==4.14.10 pooch==1.9.0 pydantic==2.14.4 pydantic_core==2.50.5 pydantic-extra-types==2.11.1 pypdf==7.1.0 resource-backed-dask-array==0.1.0 scikit-image==0.26.0 scikit-learn==1.9.1 scipy==1.17.1 threadpoolctl==3.8.0 toolz==1.2.0 tqdm==4.70.1 typing_extensions==4.16.0 typing-inspection==0.4.5 xarray==2026.9.0 xsdata==26.12 zarr==3.1.6 zipp==4.1.2
+#   python -m pip install --no-deps annotated-types==0.8.0 click==8.5.1 cloudpickle==3.1.3 dask==2026.11.0 donfig==0.8.1.post1 fsspec==2026.9.0 google-crc32c==1.9.1 h5py==3.16.0 ImageIO==2.38.2 importlib_metadata==10.2.0 joblib==1.6.0 lazy-importer==0.1.0 lazy-loader==0.6 liffile==2026.2.16 locket==1.0.0 narwhals==2.31.0 nd2==0.12.1 networkx==3.6.1 numcodecs==0.16.6 ome-types==0.7.0 partd==1.4.2 phasorpy==0.7 platformdirs==4.14.10 pooch==1.9.0 pydantic==2.14.4 pydantic_core==2.50.5 pydantic-extra-types==2.11.1 pypdf==7.1.0 resource-backed-dask-array==0.1.0 scikit-image==0.26.0 scikit-learn==1.9.1 scipy==1.17.1 threadpoolctl==3.8.0 toolz==1.2.0 tqdm==4.70.1 typing_extensions==4.16.0 typing-inspection==0.4.5 xarray==2026.9.0 xsdata==26.12 zarr==3.1.6 zipp==4.1.2
 # This file is a record of a tested environment; environment-lmproc.yml stays the input for a new build.
 @EXPLICIT
 https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_8.conda#67bdb8e76d3bec81156cb2c710969894
@@ -200,6 +202,7 @@ https://conda.anaconda.org/conda-forge/noarch/tifffile-2026.3.3-pyhd8ed1ab_0.con
 # pip: cloudpickle==3.1.3
 # pip: donfig==0.8.1.post1
 # pip: google-crc32c==1.9.1
+# pip: h5py==3.16.0
 # pip: ImageIO==2.38.2
 # pip: joblib==1.6.0
 # pip: lazy-loader==0.6

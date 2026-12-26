@@ -107,6 +107,57 @@ class TestCombine(unittest.TestCase):
         with self.assertRaises(ValueError):
             cb.combined_dir_of(self.d, "analysis")
 
+    def test_a_cover_that_would_say_something_else_is_made_again(self):
+        """KNOWN_ISSUES 118: after a construct or an organism was corrected, the PDF stayed `up-to-date` with the earlier one."""
+        from pypdf import PdfReader, PdfWriter
+        from lmproc import combine as cb
+        meta = dict(out_folder="F", source="/a/x.lif", source_series=3, instrument="A", organism="Xx", construct="GeneX1",
+                    acquisition_date=float("nan"), pixel_size="0.1 um/px", figures_code="tree 1")
+
+        def combined(**changed):
+            q = cb.combine_item(self.d, self.base, {**meta, **changed}, cb.item_bases(self.d), combine_code="c")
+            self.assertEqual(q["detail"], "")
+            return q["status"], PdfReader(q["combined_pdf"]).pages[0].extract_text()
+        self.assertEqual(combined()[0], "ok")
+        for same in ({}, dict(source_series="3"), dict(acquisition_date=None), dict(acquisition_date=""),
+                     dict(source="/b/x.lif", figures_code="tree 2")):               # the archive was moved; another version
+            self.assertEqual(combined(**same)[0], "up-to-date", same)
+        for k, v in (("construct", "GeneX2"), ("construct", "GeneX2 \u0394N \u2013 FP1"), ("organism", "Yy"), ("out_folder", "G"),
+                     ("instrument", "B"), ("pixel_size", "0.2 um/px"), ("acquisition_date", "2030-01-01")):
+            meta[k] = v
+            status, cover = combined()
+            self.assertEqual((status, v.isascii() and v not in cover), ("ok", False), (k, cover))
+            self.assertEqual(combined()[0], "up-to-date", (k, v))
+        out = os.path.join(self.root, "analysis_ALL", self.base + cb.ALL_SUFFIX)       # as 1.3.1 or earlier wrote it
+        r = PdfReader(out)
+        w = PdfWriter()
+        for p in r.pages:
+            w.add_page(p)
+        w.add_metadata({k: v for k, v in r.metadata.items() if k != "/LmprocCover"})
+        w.write(out)
+        self.assertEqual([combined()[0] for _ in range(3)], ["ok", "up-to-date", "up-to-date"])
+
+    def test_a_construct_window_that_is_a_number(self):
+        """With one empty cell in its column 2024 was read as 2024.0: another cover, although nothing about the image changed."""
+        import pandas as pd
+        from lmproc import combine as cb
+        from lmproc.report import read_catalog_csv
+        f = os.path.join(self.d, "catalog_series.csv")
+        rows = [dict(out_base="x", construct="", construct_window=2024, construct_fp_channel=488),
+                dict(out_base="y", construct="", construct_window="", construct_fp_channel="")]
+        for n in (2, 1):
+            pd.DataFrame(rows[:n]).to_csv(f, index=False)
+            self.assertEqual(cb.item_meta(read_catalog_csv(f).iloc[0].to_dict(), {})["construct"], "2024")
+
+    def test_a_pdf_that_another_program_holds_open(self):
+        from unittest import mock
+        from lmproc import combine as cb
+        self.assertEqual(cb.combine_item(self.d, self.base, {}, cb.item_bases(self.d), combine_code="c")["status"], "ok")
+        with mock.patch("lmproc.convert.move_aside", side_effect=PermissionError(13, "in use")):
+            q = cb.combine_item(self.d, self.base, dict(construct="another"), cb.item_bases(self.d), combine_code="c")
+        self.assertEqual(q["status"], "write-failed")
+        self.assertIn("is it open in another program?", q["detail"])
+
     def test_unreadable_input_listed(self):
         from lmproc import combine as cb
         with open(os.path.join(self.d, f"{self.base}__emission_profile.pdf"), "wb") as fh:

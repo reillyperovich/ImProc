@@ -199,6 +199,20 @@ class TestIntensity(unittest.TestCase):
         np.testing.assert_allclose(tp["mean"], m)
         self.assertAlmostEqual(tp.bleach_ratio_last_first_raw.iloc[0], m[-1] / m[0])
 
+    def test_a_unit_that_is_no_length(self):
+        """Its number was taken for micrometres, and the figure had a scale bar where `render` draws none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for unit, um, step, seconds in (("pixel", None, "reference frame", None), ("nm", 0.00025, "ms", 0.002),
+                                            ("\u00c5", 0.000025, "d", 172800.0)):
+                path = os.path.join(tmp, "a.ome.tif")
+                write_ome(path, np.zeros((2, 8, 8), np.uint16), "TYX", PhysicalSizeX=0.25, PhysicalSizeXUnit=unit,
+                          PhysicalSizeY=0.25, PhysicalSizeYUnit=unit, TimeIncrement=2, TimeIncrementUnit=step)
+                st = an.OmeStack(path)
+                st.close()
+                self.assertEqual((st.px_z, st.time_increment_s), (None, seconds), unit)
+                for px in (st.px_x, st.px_y):
+                    self.assertEqual(px and round(px, 12), um, unit)
+
     def test_uncalibrated(self):
         d = (np.arange(40 * 50).reshape(1, 40, 50) % 300).astype(np.uint16)
         r = row_for(self.tmp, "nocal", chans=[dict(index=0, name="GFP", role="FL", colour="green")])

@@ -39,6 +39,11 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
+    Two exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
+    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
+    the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
+    file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
+    are not compared, and a line says so.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -50,13 +55,14 @@ LAYOUTS THAT `convert` NEVER WRITES
     handled:  sub-resolution pyramids in SubIFDs (only the full resolution is compared, and the record says so);
               BigTIFF; RGB samples stored planar or interleaved.
     refused (exit code 2, the layout named): a data set spread over several OME-TIFF files (TiffData that names
-              another file, or the OME-XML in a companion file); several series (Image elements) in one file;
+              another file, or the OME-XML in a companion file; a file that was renamed names itself, by its own
+              UUID, and is compared, unless a file with its earlier name lies beside it); several series (Image elements) in one file;
               reduced-resolution copies in the main chain of image file directories; an RGB source stored as
               single-sample planes.
 
 EXIT CODE
-    0 verified; 1 not verified (at least one check failed, or the checked file changed during the run), or the run
-    manifest could not be written;
+    0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
+    the checked file changed during the run), or the run manifest could not be written;
     2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a
     refused layout, or an output folder that is refused; nothing is verified.
 
@@ -78,6 +84,7 @@ import numpy as np
 
 from . import __version__
 from . import verify as V
+from .bf import ends_after_ctrl_c
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -145,9 +152,13 @@ def inspect_layout(path: str) -> dict:
         }
 
 
-def refusal(layout: dict, info: dict) -> str:
-    """'' when the layout can be compared, else the name of the refused layout and why."""
+def refusal(layout: dict, info: dict, folder: str = "") -> str:
+    """'' when the layout can be compared, else the name of the refused layout and why. folder: that of the file."""
     lay = layout.get("ome") or {}
+    earlier = lay.get("renamed_from")
+    if earlier and folder and os.path.exists(os.path.join(folder, os.path.basename(earlier))):
+        return (f"the file was renamed, its OME-XML gives its name as {earlier}, and a file of that name lies beside it: "
+                "Bio-Formats would read that one in its place. Check a copy in a folder of its own")
     if lay.get("binary_only"):
         return "a data set spread over several files: the OME-XML is in a companion file (BinaryOnly)"
     if lay.get("other_files"):
@@ -196,8 +207,9 @@ def _fmt(v):
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
 
 
-def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict) -> list:
-    """One row per check of a read-back record."""
+def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict,
+             no_name: str = "the source has no name for them") -> list:
+    """One row per check of a read-back record. no_name: why a channel has no name to compare."""
     c, rows = rec.get("checks", {}), []
 
     def row(fact, src_v, file_v, outcome):
@@ -232,7 +244,7 @@ def _rows_of(reader: str, rec: dict, info: dict, names: list, want_px: dict) -> 
     if "channel_names" in c:
         gaps = c.get("channel_names_not_compared") or []
         row("channel names", names, c["channel_names"], pf(c.get("channel_names_same")) +
-            ("" if not gaps else f"; channels {gaps} not compared: the source has no name for them"))
+            ("" if not gaps else f"; channels {gaps} not compared: {no_name}"))
     for ax, x in (c.get("physical_size_um") or {}).items():
         row(f"pixel size {ax.upper()} (um)", x.get("expected_um"), x.get("read_back_um"),
             pf(x.get("same")) if x.get("expected_um") is not None else
@@ -284,10 +296,46 @@ def check_out_folder(out: str, source: str, repo: str) -> None:
                       "choose a folder outside every source folder")
 
 
+def pages_of_another_size(ome_tiff: str, info: dict) -> str:
+    """The first page of the file whose directory states another height, width or number of samples than the source has
+    ("page 1 states 2147483647 x 400 x 1 (Y, X, samples), ..."); "" when all agree. A damaged number of this kind makes a
+    reader ask for more memory than there is, which is no lack of memory."""
+    import tifffile
+    want = (int(info["size_y"]), int(info["size_x"]), int(info.get("rgb_channel_count", 1) or 1))
+    with tifffile.TiffFile(ome_tiff) as tf:
+        for n, page in enumerate(tf.pages):
+            page = page.aspage()
+            found = (int(page.imagelength), int(page.imagewidth), int(page.samplesperpixel))
+            if found != want:
+                return (f"page {n} states {' x '.join(map(str, found))} (Y, X, samples), the source has "
+                        f"{' x '.join(map(str, want))}")
+    return ""
+
+
+def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
+    """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
+    it). It is the one that Bio-Formats gives for the source. For an .ims it is compared with the length that the file
+    states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
+    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65)."""
+    sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
+    if source.lower().endswith(".ims"):
+        from .catalog import ims_pixel_size
+        first = info if info["series"] == 0 else src.series_info(0)
+        check = V.check_pixel_size(info, ims_pixel_size(info, V.ims_extent(source), first), ".ims")
+        for ax, c in check["axes"].items():
+            if c["outcome"] == "mismatch":
+                sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
+                rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
+                                 source_value=_fmt(c["vendor_um"]), file_value="",
+                                 outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
+                                         "is wrong; the file is compared with the stated value"))
+    return sizes, check, rows
+
+
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
-    from .bf import Source
+    from .bf import Source, bf_version, out_of_java_heap
     t0 = time.time()
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
@@ -309,7 +357,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                           f"{src.series_count - 1})")
         info = src.series_info(series)
         layout = inspect_layout(ome_tiff)
-        why = refusal(layout, info)
+        why = refusal(layout, info, os.path.dirname(os.path.abspath(ome_tiff)))
         if why:
             raise Refused(f"layout refused: {why}")
         used = {}
@@ -318,25 +366,72 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                 used[f] = _sha256_file(f)
         except OSError:
             used = {source: _sha256_file(source)}
-        hashes, zct, band = decode_source(src, series)
-        written = V.pixel_sizes_written(info)                  # no vendor enrichment: the Bio-Formats values
+        try:
+            hashes, zct, band = decode_source(src, series)
+        except Exception as err:
+            raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
+                          [:400]) from None
+        release = bf_version().get("bioformats") if source.lower().endswith(".ims") else None
+        if release is not None and V.ims_zeros_possible(release):
+            # another release of Bio-Formats than the tested one: the file would be compared with planes that can be zeros
+            second = V.ims_without_second_reader(V.second_decoder_check(source, ".ims", info, zct, hashes,
+                                                                       n_series=src.series_count), release, True)
+            if second["passed"] is False:
+                raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
+                              f"second reader, so nothing was compared with them: {second['reason']}"[:700])
+        written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+        lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
     names = list(info["ome_channel_names"])
+    no_name = "the source has no name for them"
+    if lif.get("reason"):
+        no_name = f"the setting in the source does not confirm the names that Bio-Formats gives ({lif['reason']})"
+    elif any(lif.get("dyes") or []) and not any(names):
+        no_name = "Bio-Formats gives no name for them; the setting in the source states " + ", ".join(
+            f"{c}: {dye or 'no dye'}" for c, dye in enumerate(lif["dyes"]))
     t_src = time.time() - t0
-    ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
-                                 plane_zct=zct, source_gaps_not_compared=True)
+    broken = []                                            # readers that cannot decode the pixel data of the file
+    try:
+        ver = V.verify_with_tifffile(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
+                                     plane_zct=zct, source_gaps_not_compared=True)
+    except MemoryError as err:                             # says nothing about the file, unless its own numbers are wrong
+        wrong = pages_of_another_size(ome_tiff, info)
+        if not wrong:
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while tifffile read it ({err})"
+                          [:400]) from None
+        ver = {"passed": False, "checks": {}, "error": f"{wrong}: {type(err).__name__}: {err}"[:400]}
+        broken.append(("tifffile", ver["error"]))
+    except Exception as err:                               # the header was read above: damaged pixel data
+        ver = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
+        broken.append(("tifffile", ver["error"]))
     try:
         ver_bf = V.verify_with_bioformats(ome_tiff, info, hashes, band, names, want_px, pixel_facts=want_facts,
                                           plane_zct=zct, source_gaps_not_compared=True)
     except Exception as err:
-        raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
-            from None
+        if ver["passed"] and out_of_java_heap(err):        # says nothing about the file: nothing was verified
+            raise Refused(f"--ome-tiff {ome_tiff}: the Java heap ran out while Bio-Formats read it; run again with a "
+                          f"larger --jvm-heap ({type(err).__name__}: {err})"[:400]) from None
+        if ver["passed"] and isinstance(err, MemoryError):
+            raise Refused(f"--ome-tiff {ome_tiff}: the memory of the computer ran out while Bio-Formats read it ({err})"
+                          [:400]) from None
+        if not broken:                                     # a file that it cannot open: nothing was compared with it
+            try:                                           # a file that it opens has damaged pixel data
+                with Source(ome_tiff):
+                    pass
+            except Exception:
+                raise Refused(f"--ome-tiff {ome_tiff}: Bio-Formats cannot read it: {type(err).__name__}: {err}"[:400]) \
+                    from None
+        ver_bf = {"passed": False, "checks": {}, "error": f"{type(err).__name__}: {err}"[:400]}
+        broken.append(("Bio-Formats", ver_bf["error"]))
     schema = _schema_valid(ome_tiff)
     after = _sha256_file(ome_tiff)
     unchanged = before == after
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
-    rows = (_rows_of("tifffile", ver, info, names, want_px) + _rows_of("Bio-Formats", ver_bf, info, names, want_px)
+    rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
+             for reader, error in broken]
+            + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
+            + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
@@ -359,8 +454,10 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
         "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
-                                  "does not state is not compared",
-                     "channel_names": names, "physical_size": written, "pixel_facts": want_facts},
+                                  "does not state is not compared. The pixel size of an .ims is the one that the "
+                                  "file states where Bio-Formats gives another",
+                     "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
+                     "pixel_size_check": size_check},
         "layout": layout,
         "resolution_compared": "full resolution only" + (f" ({sub} reduced copies in SubIFDs not compared)"
                                                          if sub else ""),
@@ -410,6 +507,7 @@ def write_outputs(rec: dict, out: str) -> list:
     return [jp, cp]
 
 
+@ends_after_ctrl_c()
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="lmproc verify", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -424,6 +522,7 @@ def main(argv=None) -> int:
         a = ap.parse_args(argv)
     except SystemExit as e:                                # argparse: 0 for --help, 2 for a wrong command line
         return int(e.code or 0)
+    _prov.show_every_name()
     try:
         _prov.identical_bytes_switch(a.identical_bytes)
     except ValueError as e:
@@ -459,7 +558,7 @@ def main(argv=None) -> int:
         print(f"lmproc verify: refused, nothing verified: {e}", file=sys.stderr)
     rec.update(started_utc=started, versions=versions, provenance=_prov.record("lmproc", "verify"))
     paths = write_outputs(rec, out)
-    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify")
+    manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
@@ -467,6 +566,9 @@ def main(argv=None) -> int:
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:
             print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+        gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
+        for text in sorted(gaps):
+            print(f"  channel names: {text}")
     if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
         # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
         print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",

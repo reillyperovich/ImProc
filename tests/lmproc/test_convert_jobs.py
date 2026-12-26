@@ -29,6 +29,7 @@ import re
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -44,10 +45,18 @@ from lmproc import cli  # noqa: E402
 from lmproc import jobs  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
 
-SLOW, END, KILL, BAD, TRACE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
-                               "LMPROC_TEST_TRACE")
-ORDERS = (SLOW, END, KILL, BAD, TRACE)
+SLOW, END, KILL, BAD, TRACE, IDLE = ("LMPROC_TEST_SLOW", "LMPROC_TEST_END", "LMPROC_TEST_KILL", "LMPROC_TEST_BAD",
+                                     "LMPROC_TEST_TRACE", "LMPROC_TEST_IDLE")
+FAIL, STOP, STOP_AT_OPEN = "LMPROC_TEST_FAIL", "LMPROC_TEST_STOP", "LMPROC_TEST_STOP_AT_OPEN"
+TERM, OTHER = "LMPROC_TEST_TERM", "LMPROC_TEST_OTHER"
+ORDERS = (SLOW, END, KILL, BAD, TRACE, IDLE, FAIL, STOP, STOP_AT_OPEN, TERM, OTHER)
 _patches = []
+_java_ended = []                                  # not empty: Ctrl+C has ended the Java virtual machine of this process
+
+
+def _java_ends():
+    _java_ended.append(True)
+    raise RuntimeError("Java Virtual Machine is not running")
 
 
 def _ordered(var, path) -> bool:
@@ -80,7 +89,11 @@ def _trace(event) -> None:
 
 class Src(core.FakeVendorSource):
     """lmproc.bf.Source stand-in. Orders by file name: SLOW waits before the file is opened, BAD fails to open it,
-    END ends the process and KILL kills it when the second series of the file is read."""
+    END ends the process and KILL kills it when the second series of the file is read, IDLE ends it a moment after the
+    file is closed, when the worker waits for its next file. FAIL gives an error for the first series. STOP is Ctrl+C when
+    the second series is read, STOP_AT_OPEN when the file is opened: Java ends first, and every call of it fails. TERM is a
+    signal to this process alone when the second series is read: Java ends too, and then the process with exit code 143.
+    OTHER gives other pixels, so that a second conversion has other bytes, as the time of the run gives a real one."""
 
     def __init__(self, path):
         self.path = str(path)
@@ -92,10 +105,14 @@ class Src(core.FakeVendorSource):
             time.sleep(1.5)
         if _ordered(BAD, self.path):
             raise OSError("this file cannot be opened")
+        if _java_ended or _ordered(STOP_AT_OPEN, self.path):
+            _java_ends()
         return self
 
     def __exit__(self, *a):
         _trace(f"close {os.path.basename(self.path)}")
+        if _ordered(IDLE, self.path):
+            threading.Timer(0.6, os._exit, (4,)).start()
         return False
 
     def used_files(self):
@@ -103,6 +120,13 @@ class Src(core.FakeVendorSource):
 
     def series_info(self, s):
         self.read.add(s)
+        if len(self.read) == 1 and _ordered(FAIL, self.path):
+            raise RuntimeError("a damaged plane")
+        if len(self.read) == 2 and _ordered(TERM, self.path):
+            threading.Timer(0.3, os._exit, (143,)).start()
+            _java_ends()
+        if _java_ended or (len(self.read) == 2 and _ordered(STOP, self.path)):
+            _java_ends()
         if len(self.read) == 2:
             if _ordered(END, self.path):
                 os._exit(3)
@@ -110,6 +134,9 @@ class Src(core.FakeVendorSource):
                 os.kill(os.getpid(), signal.SIGTERM)
                 time.sleep(30)
         return super().series_info(s)
+
+    def read_plane(self, s, i, *a):
+        return super().read_plane(s, i, *a) ^ (1 if _ordered(OTHER, self.path) else 0)
 
 
 def worker_setup():
@@ -119,6 +146,9 @@ def worker_setup():
     ctx.enter_context(core.bioformats_replaced())
     ctx.enter_context(mock.patch.object(bf, "start_jvm", lambda *a, **k: None))
     ctx.enter_context(mock.patch.object(bf, "Source", Src))
+    _java_ended.clear()
+    ctx.enter_context(mock.patch.object(bf, "jvm_gone", lambda: bool(_java_ended)))
+    ctx.enter_context(mock.patch.object(jobs, "WAIT_FOR_JAVA", 2))
     _patches.append(ctx)
     return ctx
 
@@ -156,8 +186,9 @@ class JobsCase(unittest.TestCase):
                 out.append(row)
         return out
 
-    def run_convert(self, name, n_jobs, rows=None, force=False):
-        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root)."""
+    def run_convert(self, name, n_jobs, rows=None, force=False, notes=False):
+        """The convert step into <tmp>/<name>; returns (failed, lines of the log, output root). notes: it notes what it has
+        finished, as a run of the command line does."""
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, self.rows(root) if rows is None else rows(root))
@@ -168,6 +199,8 @@ class JobsCase(unittest.TestCase):
 
         cfg = dict(core.CONVERT_CFG, output_root=root)
         pv.start_run(None)
+        if notes:
+            pv.snapshot_roots([root], "lmproc", "convert")
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
         return failed, logs, root
@@ -331,11 +364,31 @@ class TestWorkerThatFails(JobsCase):
         _, _, ref = self.run_convert("one", 1)
         self.assertEqual(self.outputs(ref), again)                    # and the result is that of one job
 
+    def test_what_a_worker_moved_aside_is_in_the_manifest_of_the_run(self):
+        """`python -m improc verify` needs it: a file that a run moved to _superseded/ is not a lost one."""
+        lists = []
+        for name, n in (("one", 1), ("two", 2)):
+            _, _, root = self.run_convert(name, n)
+            before = pv.snapshot_roots([root])
+            self.run_convert(name, n, force=True)
+            self.assertEqual(pv.write_run_manifests([root], before, "lmproc", "convert").failed, [])
+            with open(os.path.join(root, pv.MANIFEST_NAME), encoding="utf8") as fh:
+                moved = json.load(fh)["moved_aside"]
+            self.assertEqual([m for m in moved if not os.path.exists(os.path.join(root, m["to"]))], [])
+            lists.append(sorted(m["path"] for m in moved))
+        self.assertEqual(lists[0], lists[1])
+        for f in ("tif/a_01.ome.tif", "meta/a_01.conversion.json", "tif/c_02.ome.tif"):
+            self.assertIn(f"2030_01_01_Ab_test/{f}", lists[1])
+
     def test_worker_that_ends_its_process(self):
         self.check_lost_file(END)
 
     def test_worker_that_is_killed(self):
         self.check_lost_file(KILL)
+
+    def test_worker_that_gets_a_signal_to_end(self):
+        """Not Ctrl+C, although Java ends first here too: the other files go on."""
+        self.check_lost_file(TERM)
 
     def test_file_that_cannot_be_opened_fails_its_series_only(self):
         os.environ[BAD] = "a.vsi"
@@ -416,6 +469,23 @@ class TestParentBeforeProjection(JobsCase):
             seen = fh.read().split("\n")
         self.assertLess(seen.index("close parent.vsi"), seen.index("open proj.vsi"), seen)
         self.assertLess(seen.index("open other.vsi"), seen.index("close parent.vsi"), seen)   # others do not wait
+
+    def test_a_worker_that_was_ended_while_it_waited_gets_no_file(self):
+        """KNOWN_ISSUES 42: it was given its next file all the same, whose series were then counted as failed."""
+        os.environ[SLOW], os.environ[IDLE] = "parent.vsi", "other.vsi"
+
+        def rows(root):
+            parent, other, proj = self.rows(root)
+            proj.update(file_class="cs_projection", raw_parent=parent["path"])
+            return [dict(r, raw_parent=r.get("raw_parent", "")) for r in (other, parent, proj)]
+        failed, logs, _ = self.run_convert("two", 2, rows=rows)
+        self.assertEqual(failed["convert"], 0, logs)
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 3, failed 0")], logs)
+
+    def test_more_jobs_than_source_files_is_said(self):
+        note = "convert: note: 5 jobs were asked for; a source file is converted by one process, and there are 3"
+        self.assertIn(note, self.run_convert("five", 5)[1])
+        self.assertFalse([x for x in self.run_convert("three", 3)[1] if "were asked for" in x])
 
 
 class TestDigestsForTheManifest(JobsCase):

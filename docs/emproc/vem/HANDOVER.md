@@ -4,7 +4,7 @@ Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. vEmProc (`emproc.vem`, emproc 1.3.1): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
+1. vEmProc (`emproc.vem`, emproc 1.4.0): ten steps (see `WORKFLOW.md`), run as `python -m emproc.vem`; the former
    command `python -m emproc` is kept as a deprecated alias. Readers for MRC, the depth-resampling sidecar,
    the Dragonfly session container and binary STL.
 2. Tests: 171 unit tests on synthetic inputs only (`tests/emproc/vem`, generators in `synth.py`), all passing in the
@@ -21,7 +21,7 @@ Read this first. Last updated 2026-12-23.
    (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
    `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 18, one of them skipped without
    `mrcfile`); findings of the failure-path review (`docs/FAILURE_REVIEW.md`, `test_failure_review`, 8).
-   The tests of the repository tools are in `tests/tools` (47).
+   The tests of the repository tools are in `tests/tools` (52).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic

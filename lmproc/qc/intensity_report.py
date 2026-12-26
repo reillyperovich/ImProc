@@ -203,7 +203,7 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", description="Checks of the intensity tables and INTENSITY_METHODS.md.")
+    ap = argparse.ArgumentParser(prog="python -m lmproc.qc intensity-report", allow_abbrev=False, description="Checks of the intensity tables and INTENSITY_METHODS.md.")
     ap.add_argument("--qc", required=True, help="QC folder with table 04")
     ap.add_argument("--out", default=None, help="folder of the intensity tables (default <qc>/intensity)")
     ap.add_argument("--config", default=None, help="YAML configuration (lmproc.qc.config)")
@@ -412,8 +412,8 @@ the flagging without any mask. Mask diagnostics: `mask_fraction`, `mask_eta` (Ot
 the frame", "mask covers > 95 % of the frame", "weak separation: Otsu eta < 0.5"). A mask below 0.1 % of the frame is treated as failed
 (image not assessable, never used as reference).
 
-**Per channel and population.** Raw n, min, max, mean, median, p99, p99.9; saturation value (dtype maximum, or 2^SignificantBits - 1) and
-saturated fraction (value >= saturation value) for the whole frame and inside the mask; in-mask background-subtracted mean, median, p99,
+**Per channel and population.** Raw n, min, max, mean, median, p99, p99.9; saturation value (that of the lmproc table: the highest value
+that the stated bits allow) and saturated fraction (value >= saturation value) for the whole frame and inside the mask; in-mask background-subtracted mean, median, p99,
 p99.9 and SD; whole-frame background-subtracted mean, p99, p99.9; exposure time and in-mask counts per second where the exposure is
 recorded (camera systems).
 
@@ -643,7 +643,7 @@ Verification against lmproc, maximum absolute deviation per statistic:
     for f in ("intensity_metrics.py", "intensity_flags.py", "intensity_report.py"):
         src = os.path.join(here, f)
         if os.path.exists(src) and os.path.abspath(src) != os.path.abspath(os.path.join(out, f)):
-            shutil.copy2(src, os.path.join(out, f))
+            shutil.copyfile(src, os.path.join(out, f))              # with the time of now, so that the manifest lists it
     with open(os.path.join(out, "report_key_numbers.json"), "w", encoding="utf8") as fh:
         json.dump(key, fh, indent=1, default=str)
     print("wrote INTENSITY_METHODS.md")

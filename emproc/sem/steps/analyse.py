@@ -21,7 +21,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 from emproc.sem import quality
-from emproc.sem.steps._common import Errors, need_table, read_frame
+from emproc.sem.steps._common import Errors, need_table, read_converted
 from emproc.sem.tables import write_csv
 
 COLUMNS = ["id", "rows_analysed", "cols", "dtype", "min", "max", "mean", "std", "saturated_count",
@@ -46,7 +46,7 @@ def run(cfg) -> int:
         row = {"id": rid, "status": "failed", "message": "", "noise_method": cfg.get("analyse", "noise"),
                "sharpness_method": cfg.get("analyse", "sharpness"), "stripe_method": cfg.get("analyse", "stripe")}
         try:
-            frame = read_frame(cfg.work_dir / c["out_file"])
+            frame = read_converted(cfg, c)
             m = micro[rid]
             valid = int(m["valid_rows"]) if m["valid_rows"] else frame.shape[0]
             region = frame[:valid]

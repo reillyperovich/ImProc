@@ -22,9 +22,9 @@ reported as success (exit code 0 or status 'ok'). Each test fails on the code be
   C5   cli       the missing-template hint clones the release of the installed code
   M1   cli       a run manifest (improc_manifest.json) that cannot be written: exit code 1, also when every
                  step succeeded (since 1.2.0; until 1.1.0 the run ended with exit code 0)
-  P1   catalog   output paths over 250 characters: OutputPathTooLong (a ValueError) with the longest length, the
-                 characters to cut from output_root and the series; cli ends with exit code 1, the message in
-                 run.log and no traceback (until then: an uncaught ValueError and its traceback)
+  P1   catalog   output paths over 250 characters: the series concerned are held and listed, the others are converted,
+                 exit code 1; when every series is concerned, OutputPathTooLong (a ValueError) with the longest
+                 length, the characters to cut from output_root and the series, without a traceback
 
 Synthetic data only, generated here; no network. One test (B11, Bio-Formats units) needs Java and skips cleanly
 without it; every other test runs without Java (Bio-Formats objects are replaced by small stand-ins).
@@ -88,11 +88,13 @@ def write_cfg(tmp, c=None):
 
 
 def run_main(argv, start_jvm=None, steps_result=None):
-    """cli.main with Java and the steps replaced; returns (code, run_steps mock, stderr text)."""
+    """cli.main with Java and the steps replaced; returns (code, run_steps mock, stderr text). start_jvm, steps_result: an
+    exception is raised."""
     err = io.StringIO()
     with mock.patch("lmproc.bf.start_jvm", side_effect=start_jvm), \
             mock.patch.object(cli, "collect_versions", return_value={"lmproc": "test"}), \
-            mock.patch.object(cli, "run_steps", return_value=steps_result or {}) as rs, \
+            mock.patch.object(cli, "run_steps", return_value=steps_result or {},
+                              side_effect=steps_result if isinstance(steps_result, BaseException) else None) as rs, \
             contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
         code = cli.main(argv)
     return code, rs, err.getvalue()
@@ -235,8 +237,8 @@ NO_SPECTRAL = {"index": [], "skipped": [], "missing": []}
 
 
 class TestOutputPathTooLong(unittest.TestCase):
-    """P1. A catalogue whose output paths would pass the Windows limit stops with a message that says what to do,
-    without a traceback."""
+    """P1. Series whose output paths would pass the Windows limit are held, and the others are converted; a catalogue
+    in which every series would pass it stops with a message that says what to do, without a traceback."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="lmproc_longpath_")
@@ -251,25 +253,84 @@ class TestOutputPathTooLong(unittest.TestCase):
         self.cfg["output_root"] = root
         return cat.assign_dates_and_names(pd.DataFrame(self.rows), self.cfg, all_sessions=["2030_01_05_assay"])
 
-    def test_the_message_gives_the_longest_path_the_characters_to_cut_and_the_series(self):
-        ok = self.names(self.short_root)                     # the same names with a short root: no stop
-        conv = ok[ok.action == "convert"]
-        lengths = dict(zip(conv.out_base, conv.max_path_len))
+    def lengths(self):
+        """{output base name: longest path} with a short output_root, where nothing is too long."""
+        ok = self.names(self.short_root)
+        self.assertEqual(set(ok.action), {"convert"})
+        return dict(zip(ok.out_base, ok.max_path_len))
+
+    def test_only_the_series_that_are_too_long_are_held(self):
+        lengths = self.lengths()
         long_root = self.short_root + os.sep + "x" * (nm.MAX_OUTPUT_PATH - max(lengths.values()) + 20)
         grow = len(long_root) - len(self.short_root)         # every path grows by the root's extra characters
         over = sorted(b for b, n in lengths.items() if n + grow > nm.MAX_OUTPUT_PATH)
         self.assertEqual(len(over), 2, lengths)              # the two long names pass the limit, "short" does not
-        longest = max(lengths.values()) + grow
+        s = self.names(long_root)
+        held = s[s.action == cat.PATH_TOO_LONG]
+        self.assertEqual(sorted(held.out_base), over)
+        self.assertEqual(set(held.out_tif) | set(held.out_png_dir), {""})             # no file is made for them
+        self.assertEqual(s.out_base[s.action == "convert"].tolist(), ["short"])
+        t = cat.path_too_long_table(s)
+        self.assertEqual(sorted(t.out_base), over)
+        self.assertEqual(int(t.characters_too_many.max()), max(lengths.values()) + grow - nm.MAX_OUTPUT_PATH)
+        cut = long_root[:len(long_root) - int(t.characters_too_many.max())]
+        self.assertEqual(set(self.names(cut).action), {"convert"})                    # cut by exactly that much
+        self.assertEqual(len(cat.path_too_long_table(self.names(cut))), 0)
+
+    def test_when_every_series_is_too_long_the_message_gives_the_longest_path_and_the_characters_to_cut(self):
+        lengths = self.lengths()
+        long_root = self.short_root + os.sep + "x" * (nm.MAX_OUTPUT_PATH - min(lengths.values()) + 20)
+        longest = max(lengths.values()) + len(long_root) - len(self.short_root)
         with self.assertRaises(nm.OutputPathTooLong) as cm:
             self.names(long_root)
         self.assertIsInstance(cm.exception, ValueError)      # callers that caught ValueError still do
         msg = str(cm.exception)
-        self.assertIn(f"2 series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters", msg)
+        self.assertIn(f"3 series would write output paths longer than {nm.MAX_OUTPUT_PATH} characters", msg)
         self.assertIn(f"the longest is {longest} characters, with an output_root of {len(long_root)} characters", msg)
         self.assertIn(f"Shorten output_root by at least {longest - nm.MAX_OUTPUT_PATH} characters", msg)
-        self.assertEqual(msg.split("Output base names of these series:\n")[1].splitlines(), over)
-        cut = long_root[:len(long_root) - (longest - nm.MAX_OUTPUT_PATH)]
-        self.names(cut)                                       # cut by exactly that much: no stop
+        self.assertEqual(sorted(msg.split("Output base names of these series:\n")[1].splitlines()), sorted(lengths))
+
+    def test_the_length_is_that_of_the_names_that_can_be_written(self):
+        """Up to 1.3.1 each image counted as a time series with a channel name of 30 characters."""
+        chans = json.dumps([dict(index=0, name="GFP", role="FL", colour="green")])
+        row = dict(out_folder="F", out_base="b", channels=chans, file_class="raw", size_t=1)
+        length = lambda **kw: cat.longest_output(types.SimpleNamespace(**{**row, **kw}), "R", ("merge_all",))   # noqa: E731
+        name = lambda *p: len(os.path.join("R", "F", *p))                                                 # noqa: E731
+        self.assertEqual(length(), name("analysis", "b__flim_lasx_components_ch00.json"))
+        long = json.dumps([dict(index=1, name="Alexa Fluor 647 antibody no. 12345", role="FL", colour="magenta")])
+        self.assertEqual(length(channels=long), name("png", "b__ch01_Alexa_Fluor_647_antibody_no._1_magenta.png"))
+        self.assertEqual(length(channels=long, size_t=5), length(channels=long) + len("__Tmax"))
+        unknown = name("png", "b__ch00_" + "x" * 30 + "_magenta.png")
+        for kw in (dict(channels="[]"), dict(channels=None), dict(file_class="cs_projection")):
+            self.assertEqual(length(**kw), unknown, kw)      # the names are known only at the conversion
+
+    def test_a_run_converts_the_others_and_says_so(self):
+        """In every run, also without the step catalog; --match selects among the held series too."""
+        with tempfile.TemporaryDirectory() as tmp:
+            wd = os.path.join(tmp, "_pipeline")
+            held = dict(converted_row(tmp), action=cat.PATH_TOO_LONG, out_base="long_name", out_tif="", out_png_dir="",
+                        path="/src/long.vsi", max_path_len=263, channels="[]", size_t=1)
+            as_row = lambda: types.SimpleNamespace(**held)                                                # noqa: E731
+            held["out_folder"] = "F" * (263 - cat.longest_output(types.SimpleNamespace(**dict(held, out_folder="F")),
+                                                                 os.path.abspath(tmp)) + 1)
+            self.assertEqual(cat.longest_output(as_row(), os.path.abspath(tmp)), 263)
+            write_catalog(wd, [converted_row(tmp), held])
+            for opts, n in (({}, 1), (dict(match_base="long_name"), 1), (dict(match="no-such-source"), 0)):
+                logs = []
+                failed = cli.run_steps(ns(**opts), dict(template_cfg(tmp), output_root=tmp), wd, ["render"], VERSIONS,
+                                       lambda *x: logs.append(" ".join(map(str, x))))
+                said = [x for x in logs if x.startswith("NOT CONVERTED: 1 series would write output paths longer than 250")]
+                self.assertEqual((failed.get("path_too_long", 0), len(said)), (n, n), opts)
+                if n:
+                    self.assertIn("Shorten output_root by at least 13 characters", said[0])
+                    self.assertIn("that are converted already", said[0])     # they get a new folder too
+                    self.assertIn("long_name", said[0])
+                self.assertEqual(failed.get("nothing_selected", 0), 1 if opts else 0)
+            write_catalog(wd, [converted_row(tmp), dict(held, out_folder="F")])      # a configuration that was changed since
+            logs = []
+            cli.run_steps(ns(), dict(template_cfg(tmp), output_root=tmp), wd, ["render"], VERSIONS,
+                          lambda *x: logs.append(" ".join(map(str, x))))
+            self.assertIn("their paths are short enough: run the catalog step again", [x for x in logs if "NOT CONV" in x][0])
 
     def test_cli_ends_with_exit_code_1_and_the_message_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -570,6 +631,29 @@ class TestFailedReconversion(unittest.TestCase):
             self.assertEqual(read_bytes(os.path.join(sup, kept[0])), good)
 
 
+class TestTwoSourceFilesOfOneName(unittest.TestCase):
+    """Known issue 29: a .vsi with several stack folders has one frame_t_0.ets in each. The record in the OME-TIFF lists
+    every file, and a change in any of them changes the conversion identifier."""
+
+    def test_both_files_are_listed_and_both_count(self):
+        ids = []
+        for digest in ("d" * 64, "e" * 64):
+            with tempfile.TemporaryDirectory() as tmp:
+                used = {os.path.join(tmp, "img.vsi"): "a" * 64,
+                        os.path.join(tmp, "_img_", "stack1", "frame_t_0.ets"): digest,
+                        os.path.join(tmp, "_img_", "stack2", "frame_t_0.ets"): "f" * 64}
+                row = two_channel_row(tmp)
+                with bioformats_replaced(True) as cv:
+                    rep = cv.convert_series(FakeVendorSource(), row, CONVERT_CFG, used, VERSIONS)
+                    embedded = cv.enrich_metadata.call_args[0][4]            # the record that goes into the OME-TIFF
+                self.assertEqual(rep["status"], "ok")
+                self.assertEqual(rep["source_used_files_sha256"], used)
+                self.assertEqual(embedded["source_sha256"], {
+                    "img.vsi": "a" * 64, "_img_/stack1/frame_t_0.ets": digest, "_img_/stack2/frame_t_0.ets": "f" * 64})
+                ids.append(rep["conversion_id"])
+        self.assertNotEqual(*ids)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 class TestResumeChecksTheOutput(unittest.TestCase):
     """A re-run takes a series as done only while its output is the file that was verified: same size AND same
@@ -636,12 +720,21 @@ class TestResumeChecksTheOutput(unittest.TestCase):
         with open(self.record_path, encoding="utf8") as fh:
             self.assertNotEqual(files["img.ome.tif"]["sha256"], json.load(fh).get("output_sha256"))
 
-    def test_the_resume_check_keeps_no_digest_for_the_manifest(self):
+    def test_the_digest_of_the_resume_check_is_that_of_the_file_as_it_is(self):
+        """A manifest that lists an image of a run that was stopped does not read it again (KNOWN_ISSUES 75), unless it was
+        changed after the check."""
         from improc import provenance as pv
         from lmproc.convert import resume_state
         pv.start_run(None)                                               # a later run
-        resume_state(self.row, self.tmp)                                 # hashes the output where a digest is known
-        self.assertEqual(pv._hashed, {})
+        self.assertTrue(resume_state(self.row, self.tmp)[0])
+        tif, want = self.row["out_tif"], hashlib.sha256(read_bytes(self.row["out_tif"])).hexdigest()
+        with mock.patch.object(pv, "file_sha256", side_effect=AssertionError("read again")):
+            self.assertEqual(pv._sha256_for_manifest(tif), (os.path.getsize(tif), want))
+        st = os.stat(tif)
+        self.flip_one_byte()
+        os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+        self.assertEqual(pv._sha256_for_manifest(tif)[1], hashlib.sha256(read_bytes(tif)).hexdigest())
+        self.assertNotEqual(pv._sha256_for_manifest(tif)[1], want)
 
     def test_one_changed_byte_of_the_same_size_is_not_done(self):
         from lmproc.convert import RESUME_CHANGED, already_done, resume_state
@@ -857,8 +950,10 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         return dict(path=os.path.relpath(path, self.tmp).replace(os.sep, "/"), size=len(data),
                     sha256=sha or hashlib.sha256(data).hexdigest(), embedded=None)
 
-    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1"):
-        start = self.converted + dt.timedelta(seconds=-5 if started_before_conversion else 5)
+    def write_manifest(self, started_before_conversion=True, where="improc_manifest.json", files=None, run_id="run-1",
+                       seconds=None):
+        start = self.converted + dt.timedelta(
+            seconds=(-5 if started_before_conversion else 5) if seconds is None else seconds)
         m = dict(manifest_schema="improc-manifest/2", hash_algorithm="sha256",
                  run=dict(run_id=run_id, created_utc=start.isoformat(timespec="seconds")),
                  files=[self.entry(self.record_path), self.entry(self.row["out_tif"])] if files is None else files)
@@ -879,6 +974,7 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
     test_rerun_skips_an_unchanged_output_without_a_message = None
     test_rerun_converts_a_changed_output_again_and_says_so = None
     test_rerun_converts_a_record_without_a_digest_again_and_says_so = None
+    test_the_digest_of_the_resume_check_is_that_of_the_file_as_it_is = None
 
     def test_unchanged_output_listed_by_the_manifest_of_its_run_is_done_and_the_digest_recorded(self):
         from lmproc.convert import RESUME_ADOPTED, resume_state
@@ -925,6 +1021,32 @@ class TestRecordWithoutDigestAndRunManifest(TestResumeChecksTheOutput):
         self.flip_one_byte()
         self.write_manifest(started_before_conversion=False)             # lists the changed file: it would match
         self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+
+    def test_a_run_that_started_in_the_second_of_the_conversion_is_no_evidence(self):
+        """KNOWN_ISSUES 51: whole seconds cannot tell a run that started just after the conversion from its own."""
+        from lmproc.convert import RESUME_NO_HASH
+        self.flip_one_byte()
+        self.write_manifest(seconds=0)
+        self.assertEqual(self.state(), (False, RESUME_NO_HASH))
+        self.write_manifest(seconds=-1)                                   # the second before: evidence, and it matches
+        self.assertTrue(self.state()[0])
+
+    def test_a_manifest_of_1_1_0_is_evidence_too(self):
+        """KNOWN_ISSUES 49: 1.0.0 to 1.1.0 wrote the start of the run into "record", so their series were converted again."""
+        from lmproc.convert import RESUME_ADOPTED, RESUME_NO_HASH
+        p = self.write_manifest(started_before_conversion=False)
+        for seconds, done in ((5, False), (-5, True)):
+            with open(p, encoding="utf8") as fh:
+                m = json.load(fh)
+            start = (self.converted + dt.timedelta(seconds=seconds)).isoformat(timespec="seconds")
+            m.pop("run", None)
+            m["record"] = dict(tool="ImProc", version="1.1.0", run_id="run-0", created_utc=start)
+            with open(p, "w", encoding="utf8") as fh:
+                json.dump(m, fh)
+            got, why = self.state()
+            self.assertEqual((got, why.startswith(RESUME_ADOPTED if done else RESUME_NO_HASH)), (done, True), why)
+        with open(self.record_path, encoding="utf8") as fh:
+            self.assertEqual(json.load(fh)["output_sha256_from"]["run_id"], "run-0")
 
     def test_the_manifest_of_the_converting_run_is_found_in_superseded(self):
         from lmproc.convert import RESUME_ADOPTED
@@ -1307,7 +1429,7 @@ class TestRenderMissingFile(unittest.TestCase):
             sk = pd.read_csv(os.path.join(wd, "png_skipped.csv"))
             self.assertEqual(sk.base.tolist(), ["converted"])
             self.assertIn("render failed", sk.reason.iloc[0])
-            self.assertTrue([x for x in logs if "never_converted (not converted)" in x])
+            self.assertTrue([x for x in logs if "never_converted (not converted: it has no conversion record)" in x])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1423,6 +1545,38 @@ class TestCatalogFailures(unittest.TestCase):
             self.assertEqual(res["n_unreadable"], 1)
             self.assertEqual(len(res["denied"]), 1)
 
+    def test_a_file_that_was_cut_short_is_called_incomplete_and_an_oif_without_its_folder_header_only(self):
+        """The reason in catalog_files.csv comes from the file itself first (KNOWN_ISSUES 54, 57)."""
+        from test_complete import czi, ets, lif
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(template_cfg(tmp), sources=[os.path.join(tmp, "src")])
+            stack = os.path.join(cfg["sources"][0], "_slide_", "stack1")
+            os.makedirs(stack)
+            os.makedirs(cfg["work_dir"])
+            os.makedirs(cfg["config_dir"])
+            for name, data in (("cut.lif", lif()[:-10]), ("zeros.czi", czi()[:-1] + bytes(9000)), ("odd.oib", b"x" * 99),
+                               ("lone.oif", b"[FileInformation]" * 9), ("slide.vsi", b"II*\0" + bytes(60)),
+                               (os.path.join("_slide_", "stack1", "frame_t_0.ets"), ets()[:-40])):
+                with open(os.path.join(cfg["sources"][0], name), "wb") as fh:
+                    fh.write(data)
+            logs = []
+            with mock.patch.object(cat, "start_jvm"), \
+                    mock.patch.object(cat, "probe_file", side_effect=RuntimeError("java.io.EOFException")):
+                res = cat.build_catalog(cfg, log=lambda *x: logs.append(" ".join(map(str, x))))
+            f = res["files"].set_index("name")
+            self.assertEqual(f.file_class.to_dict(), {"cut.lif": "unreadable", "zeros.czi": "unreadable",
+                                                      "odd.oib": "unreadable", "lone.oif": "header_only",
+                                                      "slide.vsi": "unreadable", "frame_t_0.ets": "sidecar"})
+            self.assertEqual(res["n_unreadable"], 4)
+            for name in ("cut.lif", "slide.vsi"):            # of a .vsi, one of its .ets files was cut short
+                self.assertRegex(f.reason[name], r"^the source file is incomplete: .+; Bio-Formats: .*EOFException")
+            self.assertEqual(f.reason["odd.oib"], "RuntimeError('java.io.EOFException')")
+            self.assertTrue(f.reason["lone.oif"].startswith("no .oif.files companion folder; Bio-Formats: "))
+            for name in ("cut.lif", "slide.vsi"):
+                self.assertEqual(len([x for x in logs if x.startswith("INCOMPLETE ") and name in x]), 1, logs)
+            lost = pd.read_csv(os.path.join(cfg["work_dir"], "missing_pixel_data.csv"))
+            self.assertEqual([os.path.basename(p) for p in lost.path], ["lone.oif"])
+
     def test_catalog_failures_reach_the_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = template_cfg(tmp)
@@ -1498,6 +1652,7 @@ class TestReport(unittest.TestCase):
                 rows.append(r)
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
+            open(rows[0]["out_tif"], "wb").close()             # only a series whose OME-TIFF is there counts as ok
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
@@ -1516,6 +1671,9 @@ class TestReport(unittest.TestCase):
             log_csv = pd.read_csv(os.path.join(rd, "conversion_log.csv"), keep_default_na=False)
             self.assertEqual(dict(zip(log_csv.image, log_csv.second_decoder)),
                              {"ok_img": "not compared", "failed_img": "not recorded", "not_run_img": ""})
+            said = dict(zip(log_csv.image, log_csv.status_reason))
+            self.assertIn("no record of a conversion", said["not_run_img"])      # an error leaves one (KNOWN_ISSUES 73)
+            self.assertEqual(said["ok_img"], "")
             wu = pd.read_csv(os.path.join(rd, "worked_up_images.csv"))
             other = pd.read_csv(os.path.join(rd, "worked_up_images_not_ok.csv"))
             self.assertEqual(wu.image.tolist(), ["ok_img"])
@@ -1526,6 +1684,84 @@ class TestReport(unittest.TestCase):
             self.assertIn("1 series failed verification and 1 series were not run", text)
             clean = " ".join(rp.methods_text(dict(s, series_failed=0, series_not_run=0), cfg).split())
             self.assertNotIn("failed verification and", clean)
+
+    def test_the_pixel_size_is_that_of_the_ome_tiff(self):
+        """convert.on_pixel_size_mismatch: vendor writes the size of the vendor metadata; the catalogue keeps that of
+        Bio-Formats. The table and the cover of the combined PDF took the second (KNOWN_ISSUES 65)."""
+        from lmproc import combine as cb
+        from lmproc import report as rp
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = template_cfg(tmp)
+            rows = []
+            for b in ("vendor", "no_length", "before_1_2_0"):
+                r = converted_row(cfg["output_root"], base=b, path=os.path.join("R", "s", b + ".ims"))
+                r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                         physical_size_x_um=0.5, physical_size_z_um=1.5, acq_local_date="2030-01-01",
+                         date_source="metadata", rel=os.path.join("s", b + ".ims"), root="R", session="s",
+                         construct_window="", naming_status="CONFIRMED", size_x=8, size_y=8, size_z=3, size_c=1,
+                         size_t=1, pixel_type="uint16", ext=".ims", series_class="raw")
+                rows.append(r)
+                size = {"vendor": 0.25, "no_length": None}
+                written = {"physical_size_written": {ax: dict(um=size[b], source="x") for ax in "xyz"}} if b in size else {}
+                write_record(r, status="ok", output=r["out_tif"], output_bytes=100, uncompressed_bytes=200,
+                             verification={}, **written)
+                open(r["out_tif"], "wb").close()
+            write_catalog(cfg["work_dir"], rows)
+            pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                               converted_copy="") for r in rows]).to_csv(
+                os.path.join(cfg["work_dir"], "catalog_files.csv"), index=False)
+            rp.build_reports(cfg, VERSIONS, log=lambda *x: None)
+            wu = pd.read_csv(os.path.join(cfg["work_dir"], "reports", "worked_up_images.csv")).set_index("image")
+            self.assertEqual(wu.pixel_size_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 0.5})
+            self.assertEqual(wu.z_step_um.fillna(-1).to_dict(), {"vendor": 0.25, "no_length": -1, "before_1_2_0": 1.5})
+            words = "{} um/px (OME PhysicalSizeX)".format
+            self.assertEqual({r["out_base"]: cb.item_meta(r)["pixel_size"] for r in rows},
+                             {"vendor": words(0.25), "no_length": None, "before_1_2_0": words(0.5)})
+            for size, said in ((0.75, words(0.75)), (None, None)):       # what the figures were made with comes first
+                record = {"inputs": {"pixel_size_um": {"x": size}}}
+                self.assertEqual(cb.item_meta(rows[0], record)["pixel_size"], said)
+
+    def test_the_versions_are_those_of_the_conversions(self):
+        """Known issue 48: the methods paragraph names the versions that made the OME-TIFFs, not those of the report."""
+        from lmproc import report as rp
+        now = {"lmproc": "9.9.9", "git_commit": "c" * 40, "bioformats": "8.9.9", "jpype": "1.9", "liffile": "2099.9.9",
+               "tifffile": "2099.1.1", "imagecodecs": "2099.2.2", "pillow": "99.0"}
+        old = dict(now, lmproc="1.2.0", git_commit="a" * 40, bioformats="8.0.0", tifffile="2026.1.1")
+
+        def text_of(made, statuses=("ok", "ok", "ok")):
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg = template_cfg(tmp)
+                wd, rows = cfg["work_dir"], []
+                for i, (v, st) in enumerate(zip(made, statuses)):
+                    r = converted_row(cfg["output_root"], base=f"img_{i}", path=os.path.join("R", "s", "a.lif"), series=i)
+                    r.update(channels=json.dumps([dict(index=0, name="GFP", role="FL", colour="green")]), enrich="{}",
+                             physical_size_x_um=0.5, physical_size_z_um=float("nan"), acq_local_date="2030-01-01",
+                             date_source="metadata", rel="s/a.lif", root="R", session="s", construct_window="",
+                             naming_status="CONFIRMED", size_x=8, size_y=8, size_z=1, size_c=1, size_t=1,
+                             pixel_type="uint16", ext=".lif", series_class="raw")
+                    write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
+                                 **({} if v is None else {"versions": v}))
+                    open(r["out_tif"], "wb").close()
+                    rows.append(r)
+                write_catalog(wd, rows)
+                pd.DataFrame([dict(path=rows[0]["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
+                                   converted_copy="")]).to_csv(os.path.join(wd, "catalog_files.csv"), index=False)
+                s = rp.build_reports(cfg, now, log=lambda *x: None)
+                with open(os.path.join(wd, "reports", "METHODS_batch_conversion.md"), encoding="utf8") as fh:
+                    return s, " ".join(fh.read().split())
+        s, text = text_of((old, old, old))
+        self.assertIn(f"(ImProc `lmproc` 1.2.0, git {'a' * 40})", text)
+        self.assertIn("Files were read with Bio-Formats 8.0.0 (", text)
+        self.assertIn("by tifffile 2026.1.1 with", text)
+        self.assertNotIn("9.9.9)", text)
+        self.assertIn("Pillow 99.0", text)                                   # the PNGs are those of this run
+        self.assertEqual((s["versions"]["lmproc"], s["versions_of_conversions"]["lmproc"]), ("9.9.9", {"1.2.0": 3}))
+        s, text = text_of((old, now, None))                                  # a series each; one record without versions
+        self.assertIn("`lmproc` 1.2.0 (1 series), 9.9.9 (1 series) and not recorded (1 series), git", text)
+        s, text = text_of((old, now, now), ("FAILED_VERIFICATION", "ok", "ok"))          # only what was converted ok
+        self.assertEqual(s["versions_of_conversions"]["bioformats"], {"8.9.9": 2})
+        s, text = text_of((old,), ("FAILED_VERIFICATION",))                  # nothing converted: the versions of this run
+        self.assertIn("(ImProc `lmproc` 9.9.9,", text)
 
     def test_no_microscope_is_named(self):
         """Known issue 47: the texts name the format of the source files and never a microscope model."""
@@ -1543,6 +1779,8 @@ class TestReport(unittest.TestCase):
                          size_t=1, pixel_type="uint16", ext=os.path.splitext(name)[1], series_class="raw")
                 write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
                              output_bytes=100, uncompressed_bytes=200)
+                if name != "failed.nd2":
+                    open(r["out_tif"], "wb").close()           # only a series whose OME-TIFF is there counts as ok
                 rows.append(r)
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")
@@ -1582,6 +1820,8 @@ class TestQaAnalysisRoot(unittest.TestCase):
             with open(os.path.join(adir, row["out_base"] + "__analysis.json"), "w", encoding="utf8") as fh:
                 json.dump({"status": "ok"}, fh)
             write_record(row, status="ok")
+            os.makedirs(os.path.dirname(row["out_tif"]), exist_ok=True)
+            open(row["out_tif"], "wb").close()
             write_catalog(wd, [row])
             pd.DataFrame([dict(series=row["out_base"], kind="intensity", file=fig, scale_bar_um=10.0, notes="")]
                          ).to_csv(os.path.join(wd, "reports", "analysis_index.csv"), index=False)

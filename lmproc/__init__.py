@@ -10,5 +10,5 @@ Template: config/lmproc/pipeline.example.yaml; analysis/FLIM blocks in config/lm
 Tests:    python -m unittest discover -s tests/lmproc
 Credit:   Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 version = __version__   # the same value; `python -c "import lmproc; print(lmproc.version)"` also works

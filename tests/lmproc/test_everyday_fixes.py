@@ -270,6 +270,38 @@ class TestRootFiles(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestFoldersNamedByANumber(unittest.TestCase):
+    """KNOWN_ISSUES 28: several session folders whose names are numbers shared the output folder ..._images."""
+
+    def folders(self, tmp, rows):
+        with open(TEMPLATE, encoding="utf8") as fh:
+            cfg = yaml.safe_load(fh)
+        cfg.update(timezone="Etc/GMT+8", config_dir=tmp, output_root=os.path.splitdrive(tmp)[0] + os.sep + "o",
+                   work_dir=os.path.join(tmp, "wd"))
+        cfg.setdefault("undated", {})["action"] = "convert"
+        s = cat.assign_dates_and_names(pd.DataFrame(
+            [dict(root_row("img", i), session=x, rel=f"{x}/img.lif", path=os.path.join("R", x, "img.lif"), acquisition_date=d)
+             for i, (x, d) in enumerate(rows)]), cfg)
+        return s.sort_values("series").out_folder.tolist()
+
+    def test_each_has_its_output_folder(self):
+        day = "2030-01-05T18:00:00"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.folders(tmp, [("20453349", None), ("20459999", None), ("2027_09_09", None),
+                                                ("20453350", day), ("2030_01_05", day), ("leaf_20453349", day)]),
+                             ["NODATE_Xx_20453349", "NODATE_Xx_20459999", "NODATE_Xx_2027_09_09", "2030_01_05_Xx_20453350",
+                              "2030_01_05_Xx_images", "2030_01_05_Xx_leaf"])           # a date or a word: as before
+
+    def test_what_an_earlier_version_proposed_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pd.DataFrame([dict(session="20453349", date="NODATE", organism_proposed="Xx", description_proposed="images",
+                               organism_confirmed="", description_confirmed="")]).to_csv(
+                os.path.join(tmp, "sessions.csv"), index=False)
+            for _ in range(2):
+                self.assertEqual(self.folders(tmp, [("20453349", None), ("20459999", None)]),
+                                 ["NODATE_Xx_images", "NODATE_Xx_20459999"])
+
+
 # --------------------------------------------------------------------------------------------------------------
 class TestOutputFolders(unittest.TestCase):
     def setUp(self):

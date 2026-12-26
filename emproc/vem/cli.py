@@ -143,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     """Entry point; returns the process exit code (see the module header)."""
     ap = build_parser()
     args = ap.parse_args(argv)
+    _prov.show_every_name()
     try:                                         # --identical-bytes / IMPROC_IDENTICAL_BYTES
         _prov.identical_bytes_switch(args.identical_bytes)
     except ValueError as err:

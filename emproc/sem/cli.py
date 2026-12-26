@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as err:                      # argparse error -> 2, --help/--version -> 0
         return int(err.code or 0)
+    _prov.show_every_name()
     try:                                           # --identical-bytes / IMPROC_IDENTICAL_BYTES
         _prov.identical_bytes_switch(args.identical_bytes)
     except ValueError as err:
