@@ -33,7 +33,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi` or `.ims`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
-| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
+| Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF and, since 1.4.0, the same `.lif`; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
 | The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
@@ -78,8 +78,9 @@ cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header witho
 outcomes and do not count); an analysis whose spectral or FLIM part raised an error (`__analysis.json` then records
 `status: partial`, and the series is analysed again on the next run); a combined PDF that could not be built;
 failed series counted by `report`; a member of a display group that cannot be rendered on the group's range
-(`render`, since 1.2.0; section 3.3); and a selection that holds no series (`NOT VERIFIED`: nothing was checked). An
-exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
+(`render`, since 1.2.0; section 3.3); a selection that holds no series (`NOT VERIFIED`: nothing was checked); and, since 1.4.0,
+`convert`, `render` or `analyse` without `catalog` when the catalogue gives another place than `output_root` for the images,
+as in a copy of an archive (nothing is done). An exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
 requested step ran and no item failed or was left unverified. Every run writes `<work_dir>/run_config.used.yaml` (configuration,
 command line, software versions, `git_commit`, `git_tree_lmproc`) and appends everything it prints to
 `<work_dir>/run.log`. `git_commit` is the commit of the checkout, with `-dirty` when `lmproc/` or `config/lmproc/`
@@ -720,8 +721,8 @@ a `proj.npz` that is not the file of the conversion record (size, SHA-256) is an
 t-profiles, RGB histograms, detection windows and the coarse emission profile, and, for Leica acquisitions with a raw
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
-while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
-`ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
+while these are of an earlier conversion (other planes, another pixel size, other channel names, or for an image of a `.lif` another state of
+that file; status `not-verified`, `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
 `analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
 did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all since 1.4.0). When the conversion or the analysis of the series failed, the combined PDF of an

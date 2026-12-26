@@ -25,6 +25,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -557,6 +558,106 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(self.step(row)[2].status, "ok")
             self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
             first = row
+
+    def test_a_lif_that_was_saved_again_with_the_same_planes(self):
+        """KNOWN_ISSUES 115: a new fit in LAS X changes the lifetimes in the .lif and not the planes, and `analyse` kept the
+        tables of the earlier state. record: of 1.3.1, which holds the SHA-256 of the source too."""
+        def converted_from(sha, folder="/a", name="x.lif", **more):
+            row = dict(self.image(2), path=f"{folder}/{name}")
+            with open(cv.record_path(row), encoding="utf8") as fh:
+                conv = json.load(fh)
+            conv.update(source=row["path"], source_used_files_sha256={row["path"]: sha, **more})
+            with open(cv.record_path(row), "w", encoding="utf8") as fh:
+                json.dump(conv, fh)
+            return row
+        for name, other in (("x.lif", True), ("x.LIF", True), ("x.czi", False)):    # only of a .lif it reads more than the planes
+            with self.subTest(name):
+                row = converted_from("a" * 64, name=name)
+                rec = dict(status="ok", inputs=an.input_identity(row))
+                self.assertFalse(an.of_another_conversion(row, rec))
+                self.assertFalse(an.of_another_conversion(converted_from("a" * 64, "/moved", name), rec))   # the archive was moved
+                self.assertEqual(an.of_another_conversion(converted_from("b" * 64, name=name), rec), other)
+                for nothing in ({}, None, {"x": None}):                             # not known: shows nothing
+                    old = dict(rec, inputs=dict(rec["inputs"], source_sha256=nothing))
+                    self.assertFalse(an.of_another_conversion(row, old), nothing)
+                self.assertFalse(an.of_another_conversion(converted_from(None, name=name), rec))
+
+    def test_the_figures_of_a_lif_that_was_saved_again_are_made_again(self):
+        """The whole step: only `why` it is analysed, not what the synthetic file cannot give (FLIM)."""
+        row = self.image(2)
+        self.step(row)
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        record, conv = os.path.join(folder, "x__analysis.json"), cv.record_path(row)
+
+        def source(path, sha):
+            with open(path, encoding="utf8") as fh:
+                d = json.load(fh)
+            (d["inputs"] if path == record else d)["source_sha256" if path == record else "source_used_files_sha256"] = {"x.lif": sha}
+            with open(path, "w", encoding="utf8") as fh:
+                json.dump(d, fh)
+        can_be_read = mock.patch.object(an, "inputs_can_be_read", return_value=True)
+        with mock.patch.object(an, "file_type", return_value=".lif"), mock.patch.object(an, "of_an_earlier_reading", return_value=False), \
+                can_be_read as readable:
+            source(record, "a")
+            source(conv, "a")
+            self.assertEqual(an.why_again(row, an.settings(self.cfg)).partition(" ")[0], "its")
+            self.assertTrue(an.already_analysed(row, an.settings(self.cfg)))
+            source(conv, "b")
+            self.assertFalse(an.already_analysed(row, an.settings(self.cfg)))
+            self.assertEqual(an.analysis_status(row, an.settings(self.cfg))[0], an.STATUS_OF_ANOTHER_CONVERSION)
+            self.assertIn("its .lif was changed since", an.why_again(row, an.settings(self.cfg)))
+            _, logs, pdfs = self.step(row, combine=True)
+            self.assertEqual(pdfs.status, "not-verified", logs)
+            readable.return_value = False             # the .lif, or the PTU export of its lifetimes, is not there: nothing is lost
+            there = self.figures("analysis")
+            for _ in range(2):
+                failed, logs, pdfs = self.step(row)
+                self.assertEqual((failed["analyse"], pdfs.status, self.figures("analysis")), (1, "not-verified", there), logs)
+                self.assertTrue([x for x in logs if "its .lif was changed since" in x and "stay as they are" in x], logs)
+            another = row["path"]
+            row = dict(self.image(3), path=another)   # other planes too: the figures are of another image and do not stay
+            source(conv, "b")
+            self.assertFalse(an.waits_for_its_lif(row, an.settings(self.cfg)))
+            row = self.image(2)
+            source(conv, "b")
+            self.assertTrue(an.waits_for_its_lif(row, an.settings(self.cfg)))
+            readable.return_value = True
+            _, logs, pdfs = self.step(row)
+            self.assertTrue([x for x in logs if "its .lif was changed since" in x and x.endswith("analysed again")], logs)
+            self.assertEqual(pdfs.status, "ok", logs)
+            self.assertTrue([x for x in self.step(row)[1] if "already analysed 1;" in x])
+
+    def test_the_catalogue_of_another_place(self):
+        """A copy of an archive without a new `catalog`: its steps worked in the original, whose files they changed."""
+        row = self.image(2)
+        self.step(row)
+        copy = tempfile.TemporaryDirectory()
+        self.addCleanup(copy.cleanup)
+        new = os.path.join(os.path.realpath(copy.name), "archive")
+        shutil.copytree(self.tmp, new)
+        was = {f: os.stat(os.path.join(d, f)).st_mtime_ns for d, _, files in os.walk(self.tmp) for f in files}
+        self.cfg.update(output_root=new, work_dir=os.path.join(new, "_pipeline"))
+        self.wd, wd = self.cfg["work_dir"], self.wd
+        for steps, opts in ((["analyse"], dict(combine=True)), (["analyse"], dict(force=True)), (["render", "analyse", "report"], {})):
+            logs = []
+            failed = cli.run_steps(core.ns(**opts), self.cfg, self.wd, steps, ta.VERSIONS, lambda *x, at=None: logs.append(" ".join(map(str, x))))
+            self.assertEqual(failed, {"catalogue_of_another_place": 1}, logs)
+            self.assertIn("Run all steps, or catalog before these steps", logs[-1])
+        self.assertEqual({f: os.stat(os.path.join(d, f)).st_mtime_ns for d, _, files in os.walk(self.tmp) for f in files}, was)
+        # one place: as it is, a folder that is not there yet, and another spelling of the folder (a link here, a mapped drive on Windows)
+        rows = pd.DataFrame([row, dict(row, out_tif=""), dict(row, out_tif=float("nan"))])
+        for root in (self.tmp, self.tmp + os.sep, os.path.join(self.tmp, "x", "..")):
+            self.assertEqual(cli.place_outside(rows, root), "", root)
+        self.assertEqual(cli.place_outside(rows.assign(out_tif=os.path.join(self.tmp, "new", "tif", "x.ome.tif")), self.tmp), "")
+        self.assertEqual(cli.place_outside(rows, new), os.path.join(self.tmp, FOLDER))
+        self.assertEqual(cli.place_outside(rows, os.path.join(self.tmp, "deeper")), os.path.join(self.tmp, FOLDER))
+        try:
+            os.symlink(self.tmp, os.path.join(copy.name, "link"), target_is_directory=True)
+        except OSError:                               # Windows without the right to make links
+            return
+        self.assertEqual(cli.place_outside(rows, os.path.join(copy.name, "link")), "")
+        self.assertEqual(cli.place_outside(rows.assign(out_tif=os.path.join(copy.name, "link", FOLDER, "tif", "x.ome.tif")), self.tmp), "")
+        self.wd = wd
 
     def test_the_size_of_an_axis_of_length_one_says_nothing(self):
         """A .lsm with one plane has 1e-4 fm in Z, which 1.3.1 wrote into the side files as 1e-4 um."""

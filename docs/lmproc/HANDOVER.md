@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,025 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 904 for the core package and 121 for `lmproc.qc`.
+5. Tests: 1,043 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 910 for the core package and 133 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -33,7 +33,7 @@ Read this first. Last updated 2026-12-23.
    | `test_lmproc` | 10 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
    | `test_flim_lasers` | 11 | excitation lines read from LAS X settings (one per wavelength), satellite note for two, one or no recorded lines |
    | `test_cli_strict` | 10 | unknown configuration keys and step names refused (exit code 2), exit code 1 when a series failed |
-   | `test_combine` | 3 | combined PDF (skipped without pypdf) |
+   | `test_combine` | 6 | combined PDF, and what its cover says (skipped without pypdf) |
    | `test_qa_no_flim` | 12 | `qa_full_run` on a run without FLIM, or whose FLIM acquisitions have no decay to fit; two output folders that hold a series of one name; figures that are gone or not in the table, a record that cannot be read |
    | `test_core_failure_reporting` | 79 | failures that must not pass silently: output-name collisions, a series that failed in `analyse`, `crosscheck_lif` and `qa_full_run` exit codes, damaged or partial tables, resume after an interrupted run |
    | `test_installed_layout` | 5 | a run started from an installed package without a clone: the installed template, the placeholder refusal, the installed analysis block, the clone's own files first |
@@ -43,7 +43,7 @@ Read this first. Last updated 2026-12-23.
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_second_decoder` | 35 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
    | `test_second_decoder_ims` | 46 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
-   | `test_names_and_leftovers` | 59 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
+   | `test_names_and_leftovers` | 62 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 33 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
    | `test_display_groups` | 23 | renders of a set of images on one stated display range |
    | `test_identical_bytes` | 14 | two runs on one synthetic source: identical data outputs with `--identical-bytes`, run keys in every record without it |
@@ -68,14 +68,14 @@ Read this first. Last updated 2026-12-23.
    | `qc/test_schema_cli` | 11 | input-table validator, configuration, command line |
    | `qc/test_lifetime_references` | 10 | lifetime rules (single-pulse fit, phasor, prediction region, permutation test) and reference tables (columns, DOIs, offline use) |
    | `qc/test_pipeline` | 9 | the QC steps in order on a synthetic QC folder |
-   | `qc/test_qc_failure_reporting` | 26 | QC failures that must not pass silently: a thumbnail of another image, rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
-   | `qc/test_failure_review_flim` | 17 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5); its caches are not used for another decay, another IRF or a decay that is gone |
+   | `qc/test_qc_failure_reporting` | 28 | QC failures that must not pass silently: a thumbnail of another image, rows that were not compared, missing or unreadable inputs, duplicate-scan gaps, lifetime flags without a recorded excitation line, exit codes of every step |
+   | `qc/test_failure_review_flim` | 27 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5); its caches are not used for another decay, another IRF or a decay that is gone, nor a flag of the step `reference` for another lifetime, baseline, treatment or objective |
    | `qc/test_run_manifest` | 34 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
 
    `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository at 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,025, `tests/emproc` 303
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 204 (1 skipped), `tests/tools` 52; and the wheel
+6. Whole repository at 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,043, `tests/emproc` 303
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 208 (1 skipped), `tests/tools` 52; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

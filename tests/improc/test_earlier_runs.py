@@ -33,6 +33,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -931,8 +932,8 @@ class TestAFileThatAManifestListsOtherwise(Case):
         self.assertEqual(read.call_args_list, [])
         self.assertEqual(self.verify()[0], 0)
 
-    def test_a_file_that_a_run_moved_aside_and_a_later_one_made_again(self):
-        """No manifest lists the present file, and `improc verify` does not look for the one that was moved."""
+    def moved_aside(self):
+        """A run that lists s/p.png, and a later one that moves it aside and makes none; returns the moved file."""
         self.run_of({IMAGE: b"image", RECORD: b"record", "s/p.png": b"1"})
         pv.start_run(None)
         before = pv.snapshot_roots([self.out])
@@ -941,9 +942,66 @@ class TestAFileThatAManifestListsOtherwise(Case):
         (self.out / "s/p.png").rename(to)
         pv.note_moved(self.out / "s/p.png", to)
         pv.write_run_manifests([self.out], before, "lmproc", "render")
+        return to
+
+    def test_a_file_that_was_moved_aside_and_is_put_back_is_not_listed_as_it_is_now(self):
+        """KNOWN_ISSUES 114: it was CHANGED for `improc verify`, and after the next run it was right."""
+        to = self.moved_aside()
+        shutil.copy2(to, self.out / "s/p.png")
+        self.run_of(kept=[("s/p.png", [])])                                  # with the bytes that a manifest lists
+        self.assertEqual(self.verify()[0], 0)
+        (self.out / "s/p.png").write_bytes(b"changed by hand")
+        for _ in range(3):
+            code, said = self.verify()
+            self.assertEqual(code, 1, said)
+            self.assertRegex(said, r"CHANGED +data +s/p\.png")
+            self.run_of(kept=[("s/p.png", [])])
+        self.run_of({"s/p.png": b"made again"})
+        self.assertEqual(self.verify()[0], 0, self.verify()[1])
+
+    def test_a_file_that_was_put_back_and_is_changed_while_a_run_goes_on(self):
+        """The same file, changed during a run that does not write it: it was listed as made by that run, without a message."""
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                self.setUp()
+                to = self.moved_aside()
+                shutil.copy2(to, self.out / "s/p.png")
+                self.run_of(kept=[("s/p.png", [])])
+                pv.start_run(None)
+                before = pv.snapshot_roots([self.out])
+                (self.out / "s/p.png").write_bytes(b"9" if changed else b"1")
+                os.utime(self.out / "s/p.png", (4e9, 4e9))
+                self.write(self.out, {"new.csv": b"n"})
+                with contextlib.redirect_stderr(io.StringIO()) as err:
+                    got = pv.write_run_manifests([self.out], before, "lmproc", "render", lambda rel, steps: rel != "new.csv")
+                self.assertEqual((got.failed, "p.png was changed by something else while this run went on" in err.getvalue()), ([], changed))
+                self.assertEqual(self.verify()[0], int(changed), self.verify()[1])
+
+    def test_a_table_that_was_put_back_is_compared_with_what_was_listed(self):
+        """changed_since_listed: a table that a run would go on with."""
+        to, p = self.moved_aside(), self.out / "s/p.png"
+        shutil.copy2(to, p)
+        self.assertEqual(pv.changed_since_listed([p], self.out), [])
+        p.write_bytes(b"changed by hand")
+        self.assertEqual(pv.changed_since_listed([p], self.out), [p])
+        self.run_of({"s/p.png": b"made again"})
+        self.assertEqual(pv.changed_since_listed([p], self.out), [])
+
+    def test_a_file_that_a_run_moved_aside_and_a_stopped_one_made_again(self):
+        """A run since 1.4.0 leaves notes: the next one lists its file. One of 1.3.1 or earlier leaves none, and then nothing
+        tells its file from one that was put back by hand: CHANGED until a run has made it again, as in 1.3.1."""
+        self.moved_aside()
+        self.run_of({"s/p.png": b"2"}, stop=True, notes=True)
+        self.run_of(kept=[("s/p.png", [])])
+        self.assertEqual(self.verify()[0], 0, self.verify()[1])
+
+    def test_a_file_that_a_run_moved_aside_and_a_stopped_one_of_131_made_again(self):
+        self.moved_aside()
         self.run_of({"s/p.png": b"2"}, stop=True)
         self.run_of(kept=[("s/p.png", [])])
-        self.assertEqual((self.doc(self.out)["from_earlier_runs"], self.verify()[0]), (["s/p.png"], 0))
+        self.assertRegex(self.verify()[1], r"CHANGED +data +s/p\.png")
+        self.run_of({"s/p.png": b"3"})
+        self.assertEqual(self.verify()[0], 0, self.verify()[1])
 
 
 class TestFilesThatCannotBeListed(Case):

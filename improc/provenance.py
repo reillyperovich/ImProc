@@ -1627,11 +1627,11 @@ def _copy_in(folder, name: str, entry: dict, read: dict):
     return next((copy for copy in read[folder].get(name, ()) if _is(copy, entry)), None)
 
 
-def _listed_as_files(root, strict: bool = False, of_step: str | None = None) -> dict:
+def _listed_as_files(root, strict: bool = False, of_step: str | None = None, ever: bool = False) -> dict:
     """{path (normalised, absolute): its entry} of what the manifests in `root` list as files, without those that a later
     one says were moved aside. "steps" and "arms" in an entry: those of every manifest that lists the file; "created": when
     the run of the last one began. A manifest that cannot be read is passed over; strict: ValueError or OSError. of_step: only
-    the manifests of this step."""
+    the manifests of this step. ever: also what was moved aside."""
     docs, made_by = [], {}
     for m in [Path(root) / MANIFEST_NAME, *manifests_below(Path(root) / "_superseded", strict)]:
         try:
@@ -1653,7 +1653,7 @@ def _listed_as_files(root, strict: bool = False, of_step: str | None = None) -> 
                 raise ValueError(f"{m} cannot be read: {type(err).__name__}: {err}") from err
     there: dict = {}
     for (_, created, _), moved, files in sorted(docs, key=lambda d: d[0]):             # the present manifest is the last one
-        for k in moved:
+        for k in () if ever else moved:
             there.pop(k, None)
         there.update({k: {**e, "created": created} for k, e in files.items()})
     return {k: {**e, "steps": made_by[k][0], "arms": made_by[k][1]} for k, e in there.items()}
@@ -1681,7 +1681,7 @@ def changed_since_listed(paths, *folders) -> list:
     them. More than one folder: a step can have run with the one and with the other as its output folder, and the manifest of
     the last run counts. A file that is not there, or that no such manifest lists, is not among them."""
     there = [p for p in paths if os.path.isfile(long_path(p))]
-    listed = [_listed_as_files(f) for f in dict.fromkeys(_plain(*folders))] if there else []
+    listed = [_listed_as_files(f, ever=True) for f in dict.fromkeys(_plain(*folders))] if there else []
     entries = [(p, [d[k] for d in listed if k in d]) for p in there for k in [os.path.normcase(_plain(p)[0])]]
     last = [(p, [e for e in found if e["created"] == max(x["created"] for x in found)]) for p, found in entries if found]
     return [p for p, found in last if all(check_entry(p, e)["status"] == "changed" for e in found)]
@@ -1701,8 +1701,10 @@ def listed_beginning(path, folder) -> int | None:
 
 def _listed_anywhere(root) -> set:
     """The files (normalised, absolute) that a manifest lists which lies in `root`, below it or above it: `improc verify` of a
-    folder reads them all, and output folders can lie inside each other. Those that a run noted (note_finished) too. Raises
-    OSError or ValueError when one of them cannot be read: then nothing shows that a file is in none."""
+    folder reads them all, and output folders can lie inside each other. Those that a run noted (note_finished) too, and those
+    that a run moved aside: when one is there again, nothing shows who put it there, and a file that was changed on the way
+    would be listed as right (KNOWN_ISSUES 114). Raises OSError or ValueError when one of them cannot be read: then nothing
+    shows that a file is in none."""
     base = Path(os.path.abspath(str(root)))
     folders = {base, *(f for f in base.parents
                        if any(os.path.lexists(long_path(f / n)) for n in (MANIFEST_NAME, "_superseded", NOTES_DIR)))}
@@ -1710,7 +1712,7 @@ def _listed_anywhere(root) -> set:
     snapshot(base, notes := [])
     out = set()
     for f in folders | {Path(n) for n in notes}:
-        out.update(_listed_as_files(f, strict=True))
+        out.update(_listed_as_files(f, strict=True, ever=True))
         out.update(os.path.normcase(os.path.abspath(f / rel)) for _, files, _ in _read_notes(f, strict=True).values() for rel in files)
     return out
 
@@ -1744,13 +1746,13 @@ def _in_no_manifest(root, kept: list, usable, listed) -> dict:
     return out
 
 
-def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, not_ours, listed, by_another, arm: str) -> tuple:
+def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, not_ours, listed, ever_listed, by_another, arm: str) -> tuple:
     """What something else changed while this run went on, of the `files` that are new or changed in `root`; was: what lay
     there when it began (snapshot); noted: what it had noted there ({path: [entries]}, _read_notes).
       - {file: (size, SHA-256)} as this run had made it, of a file that has other bytes than it noted when the file had its
         name ("mtime_ns" is in the other notes: a name can be refused), or that is gone, unless this run moved that very file
         aside: a copy with the same bytes that lay there when it began is another one;
-      - the files with data that a manifest lists with other bytes, that this run neither noted nor moved aside, and that it
+      - the files with data that a manifest lists with other bytes, or listed before a run moved them aside, that this run neither noted nor moved aside, and that it
         does not write without a note or a move: not_ours(path, steps), see write_run_manifests; also those that only a
         manifest in another output folder lists (by_another: _listed_by_another), and those that another arm made there;
       - of all these files, those that have the very bytes that are listed: only the time is another, the run did not make
@@ -1777,7 +1779,7 @@ def _changed_meanwhile(root, files: list, was: dict, noted: dict, moved: list, n
             continue
         if k in aside or output_class(rel) != DATA:
             continue
-        entry = listed().get(k) if not_ours and rel in was else None
+        entry = ever_listed().get(k) if not_ours and rel in was else None
         if entry and not_ours(rel, entry["steps"]):
             (elsewhere if _sha256_for_manifest(f)[1] == entry.get("sha256") else strange).append(f)
             continue
@@ -1853,6 +1855,11 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                     lists[k] = _listed_as_files(root)
                 return lists[k]
 
+            def ever_listed():                    # with what was moved aside: a file that was put back (KNOWN_ISSUES 114)
+                if (k, "ever") not in lists:
+                    lists[k, "ever"] = _listed_as_files(root, ever=True)
+                return lists[k, "ever"]
+
             above = [os.path.dirname(p) for p, _ in spellings.values() if k.startswith(p)]
 
             def by_another(f):
@@ -1883,7 +1890,8 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
                            for line in n["waiting"] for e in line["files"]]
             for e in waiting:
                 noted.setdefault(e["path"], []).append(e)
-            as_noted, strange, elsewhere, right = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed, by_another, arm)
+            as_noted, strange, elsewhere, right = _changed_meanwhile(root, files, was, noted, moved, not_ours, listed, ever_listed,
+                                                                      by_another, arm)
             there, left_out = set(files), {*strange, *elsewhere}
             gone = {f for f in as_noted if f not in there}
             files = [f for f in files if f not in left_out] + sorted(gone)
