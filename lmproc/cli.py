@@ -935,6 +935,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_blind:
             log(f"render: the projections of {n_blind} series could not be compared with what convert wrote: their conversion "
                 "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
+        no_number = sorted({f"{x['out_folder']}/{x['base']}" for x in allp if x.get("not_finite_px")})
+        if no_number:
+            log(f"WARNING render: {len(no_number)} image(s) hold pixels without a finite number (NaN or infinite). They are left out of the "
+                "display range; NaN is drawn black. How many: column not_finite_px of display_ranges.csv: "
+                + ", ".join(no_number[:20]) + (f", and {len(no_number) - 20} more" if len(no_number) > 20 else ""))
         if n_rskip:
             log(f"render: {n_rskip} series NOT rendered because their conversion is not verified (png_skipped.csv)")
         if n_gskip:

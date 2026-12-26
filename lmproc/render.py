@@ -114,6 +114,10 @@ PIXEL_SIZE_SOURCE_TEXT = {
 
 
 def display_range(img: np.ndarray, pct):
+    """(lo, hi): the percentiles of the pixels that have a finite number. One NaN would make both NaN (known issue 137)."""
+    ok = np.isfinite(img)
+    if not ok.all():
+        img = img[ok] if ok.any() else np.zeros(1)
     lo, hi = np.percentile(img, pct)
     if not hi > lo:
         hi = lo + 1.0
@@ -121,7 +125,8 @@ def display_range(img: np.ndarray, pct):
 
 
 def scale(img, lo, hi):
-    return np.clip((img.astype(np.float32) - lo) / (hi - lo), 0.0, 1.0)
+    """0 to 1 over the display range; a pixel without a number (NaN) is 0, black."""
+    return np.nan_to_num(np.clip((img.astype(np.float32) - lo) / (hi - lo), 0.0, 1.0), copy=False, nan=0.0)
 
 
 # ---- display groups (render.display_groups) -------------------------------------------------------------------
@@ -180,15 +185,19 @@ def check_display_groups(groups) -> list:
 def _projection(row: dict):
     """(npz, projection meta) of a converted series (meta/<base>.proj.npz). A file that is not the one that `convert`
     wrote with the OME-TIFF is refused: its picture would not show the image that was verified (KNOWN_ISSUES 87)."""
-    from .convert import projection_changed, recorded_conversion
+    from .convert import projection_changed, projection_cut_at_zero, recorded_conversion
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     path = os.path.join(meta_dir, row["out_base"] + ".proj.npz")
     with open(nm.lp(path), "rb") as fh:           # read once: what is compared is what is drawn
         data = fh.read()
-    why = projection_changed(recorded_conversion(row)[1], hashlib.sha256(data).hexdigest())
+    rec = recorded_conversion(row)[1]
+    why = projection_changed(rec, hashlib.sha256(data).hexdigest())
     if why:
         raise ValueError(f"{os.path.basename(path)} is not the file that convert wrote ({why}): run convert")
     d = np.load(io.BytesIO(data))
+    why = projection_cut_at_zero(rec, d)
+    if why:
+        raise ValueError(f"{os.path.basename(path)}: {why}: run convert, with the source file in its place")
     return d, json.loads(bytes(d["meta"]).decode())
 
 
@@ -575,6 +584,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                 v[c] = scale(P[c], lo, hi)
                 rng[c] = dict(channel=c, name=chn["name"], role=chn["role"], lo=lo, hi=hi,
                               percentiles=used_pct, saturated_fraction=float((P[c] >= hi).mean()))
+                n_not = P[c].size - int(np.isfinite(P[c]).sum())
+                if n_not:                        # said only when there are any (display_ranges.csv, text of the PNG)
+                    rng[c]["not_finite_px"] = n_not
                 extra[c] = dict(display_group="" if display is None else display["group"], range_source=how_,
                                 range_reference=ref_, own_lo=own_lo, own_hi=own_hi, own_percentiles=list(pct))
         fl = [ch for ch in chans if ch["role"] == "FL" and ch["index"] in v]

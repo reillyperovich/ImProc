@@ -661,7 +661,10 @@ What follows from this:
 ### 3.3 `render` (`lmproc/render.py`, `scalebar.py`)
 
 Reads `meta/<base>.proj.npz` (the projections of the verified pixels). A file that does not have the SHA-256 of the
-conversion record (`projection.sha256`, since 1.4.0) is an error of the series, and no PNG is made of it. One linear display range per channel and
+conversion record (`projection.sha256`, since 1.4.0) is an error of the series, and no PNG is made of it. So is a projection of
+1.4.0 or earlier of a signed or floating image that can show negative values as 0 (known issue 137): `convert` makes it again.
+Pixels without a finite number (NaN, infinite) do not count for the range; NaN is drawn black, the run says so, and
+`display_ranges.csv` has their number (`not_finite_px`, a column that is there only when an image holds any). One linear display range per channel and
 projection, shared by every PNG of that image so that a channel looks the same alone and in merges: lo, hi =
 percentiles of the projection (`render.fl_percentiles` 1 / 99.99 for FL and UNKNOWN, `render.tl_percentiles`
 0.5 / 99.5 for TL); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black while

@@ -106,6 +106,7 @@ import os
 import re
 import threading
 import time
+from contextlib import nullcontext
 
 import numpy as np
 
@@ -343,7 +344,11 @@ def enrich_metadata(meta, row, chans: list, enrich: dict, provenance: dict, corr
 # projections (for PNG rendering)
 # ---------------------------------------------------------------------------
 class Projector:
-    """Per-channel running max over Z (t=0) and over Z,T, optionally binned."""
+    """Per-channel running max over Z (t=0) and over Z,T, optionally binned.
+
+    Both start as "no value yet" (NaN, which np.fmax passes over), not as 0: from 0 every negative grey value came out as 0
+    (known issue 137), and with np.maximum one NaN in one plane replaced the values of all others. A pixel that has no
+    number in any plane stays NaN; render draws it black and says how many there are."""
 
     def __init__(self, info: dict, max_px: int):
         self.f = max(1, math.ceil(max(info["size_x"], info["size_y"]) / max_px))
@@ -352,9 +357,8 @@ class Projector:
         self.nc = info["size_c"] // self.spp if self.spp > 1 else info["size_c"]
         self.nt = info["size_t"]
         shape = (self.nc, self.ny, self.nx) + ((self.spp,) if self.spp > 1 else ())
-        self.t0 = np.zeros(shape, np.float32)
-        self.tmax = np.zeros(shape, np.float32) if self.nt > 1 else None
-        self._first = np.ones(self.nc, bool)
+        self.t0 = np.full(shape, np.nan, np.float32)
+        self.tmax = np.full(shape, np.nan, np.float32) if self.nt > 1 else None
 
     def add_band(self, band: np.ndarray, y0: int, c: int, t: int):
         f = self.f
@@ -372,9 +376,9 @@ class Projector:
         y1 = min(y0 + a.shape[0], self.ny)
         a = a[: y1 - y0]
         if t == 0:
-            np.maximum(self.t0[c, y0:y1], a, out=self.t0[c, y0:y1])
+            np.fmax(self.t0[c, y0:y1], a, out=self.t0[c, y0:y1])
         if self.tmax is not None:
-            np.maximum(self.tmax[c, y0:y1], a, out=self.tmax[c, y0:y1])
+            np.fmax(self.tmax[c, y0:y1], a, out=self.tmax[c, y0:y1])
 
     def save(self, path: str, meta: dict):
         d = {"t0": self.t0, "bin": np.int32(self.f)}
@@ -721,6 +725,31 @@ def projection_unproven(row: dict, record: dict) -> bool:
         lp(series_records(os.path.dirname(record_path(row)), row["out_base"])[2]))
 
 
+PROJECTION_VALUES = "maximum of the planes"        # "projection": {"values": ...} of a record since 1.4.1
+SIGNED_PIXEL_TYPES = ("int8", "int16", "int32", "float", "double")
+
+
+def projection_cut_at_zero(record: dict, projection) -> str:
+    """Why the projection of an earlier version can show negative values as 0, or "" when it does not (known issue 137).
+
+    Up to 1.4.0 it was the maximum of 0 and the planes. That is the same for unsigned images. For signed and floating ones a
+    pixel above 0 is right too, so only a projection that holds a 0, or a NaN, is doubted. The OME-TIFF is right in any case.
+    projection: the path of proj.npz, or the open one."""
+    made = record.get("projection")
+    if (isinstance(made, dict) and made.get("values")) or (
+            (record.get("series_info") or {}).get("pixel_type") not in SIGNED_PIXEL_TYPES):
+        return ""
+    try:
+        with (np.load(lp(projection)) if isinstance(projection, str) else nullcontext(projection)) as d:
+            if all((d[k] > 0).all() for k in ("t0", "tmax") if k in d.files):
+                return ""
+    except FileNotFoundError:
+        return ""
+    except Exception as e:                        # damaged: whatever its reader raises
+        return f"{RESUME_CUT_AT_ZERO} (it cannot be read: {type(e).__name__})"
+    return RESUME_CUT_AT_ZERO
+
+
 def projection_changed(record: dict, sha256: str) -> str:
     """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
     (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
@@ -1043,7 +1072,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "plane_order": "Bio-Formats plane index (DimensionOrder %s)" % info["dimension_order"],
         "plane_zct": zct, "plane_sha256": plane_hashes,
         "verification": ver,
-        "projection": {"file": proj_path, "bin_factor": proj.f, "sha256": file_sha256_remembered(proj_path)},
+        "projection": {"file": proj_path, "bin_factor": proj.f, "sha256": file_sha256_remembered(proj_path),
+                       "values": PROJECTION_VALUES},
         "seconds": {"read_write": round(t_write, 1), "total": round(time.time() - t_start, 1)},
         "versions": versions,
     }
@@ -1239,6 +1269,9 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         if why:
             return False, f"{RESUME_PROJECTION}: {why}"
+        why = projection_cut_at_zero(r, proj)
+        if why:
+            return False, why
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1328,6 +1361,7 @@ RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
+RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

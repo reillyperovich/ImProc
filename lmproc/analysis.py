@@ -392,7 +392,7 @@ class Hist:
 
     def add(self, a: np.ndarray):
         a = np.asarray(a)
-        self.n += a.size
+        self.n += finite(a).size if a.dtype.kind == "f" else a.size
         if self.is_int:
             v = a.ravel().astype(np.int64) - self.offset if self.offset else a.ravel()
             c = np.bincount(v, minlength=0)
@@ -483,8 +483,15 @@ def percentile_counts(v, c, p) -> float:
     return float(v[np.searchsorted(cdf, p / 100.0 * cdf[-1] - 1e-9 * cdf[-1], side="left")])
 
 
+def finite(a: np.ndarray) -> np.ndarray:
+    """The pixels that have a finite number, in one row: all of an integer image; without NaN and infinite ones of a float image."""
+    a = np.asarray(a).ravel()
+    return a[np.isfinite(a)] if a.dtype.kind == "f" else a
+
+
 def percentile_exact(a: np.ndarray, p) -> float:
-    return float(np.percentile(np.asarray(a).ravel(), p, method="inverted_cdf"))
+    a = finite(a)
+    return float(np.percentile(a, p, method="inverted_cdf")) if a.size else float("nan")
 
 
 def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
@@ -492,8 +499,7 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     images use one bin per integer value (same result as
     skimage.filters.threshold_otsu on integer input); float images use
     float_bins bins (bin centres). Foreground = img > threshold."""
-    a = np.asarray(img).ravel()
-    a = a[np.isfinite(a)] if a.dtype.kind == "f" else a
+    a = finite(img)
     if a.size == 0 or a.min() == a.max():
         return float(a.min()) if a.size else float("nan")
     if a.dtype.kind in "ui":
@@ -1196,10 +1202,13 @@ def load_projection(row: dict, st: OmeStack, mode: str):
     (proj.npz: t0 = MIP over Z at t=0, tmax = over Z and T) so display ranges
     are identical to the PNGs; recomputed from the OME-TIFF if absent or damaged (a file whose SHA-256 convert recorded, since
     after 1.3.1, is compared before, and refused when it was changed)."""
+    from .convert import projection_cut_at_zero, recorded_conversion
     p = os.path.join(meta_dir_of(row), row["out_base"] + ".proj.npz")
     if os.path.exists(p):
         try:
             with np.load(p) as d:
+                if projection_cut_at_zero(recorded_conversion(row)[1], d):
+                    return None, 1, "recomputed from OME-TIFF (proj.npz of 1.4.0 or earlier shows negative values as 0)"
                 key = "tmax" if (mode == "z_and_t" and "tmax" in d.files) else "t0"
                 return d[key], int(d["bin"]), f"{os.path.basename(p)}[{key}]"
         except Exception as e:                    # damaged: whatever its reader raises
@@ -1283,18 +1292,18 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 for z in range(st.sz):
                     a = st.plane(z, c, t)
                     h.add(a)
-                    af = a.astype(np.float64)
+                    af = finite(a).astype(np.float64)
                     s_ = float(af.sum())
                     tsum += s_
-                    tn += a.size
+                    tn += af.size
                     if t == 0:
-                        zprof.append(dict(z_index=z, mean=s_ / a.size,
-                                          p_hi=percentile_exact(a, icfg["z_profile_percentile"]), n_pixels=a.size))
-                        mip0 = a.copy() if mip0 is None else np.maximum(mip0, a)
-                    mipall = a.copy() if mipall is None else np.maximum(mipall, a)
+                        zprof.append(dict(z_index=z, mean=s_ / af.size if af.size else float("nan"),
+                                          p_hi=percentile_exact(a, icfg["z_profile_percentile"]), n_pixels=af.size))
+                        mip0 = a.copy() if mip0 is None else np.fmax(mip0, a)      # fmax: a NaN hides no number
+                    mipall = a.copy() if mipall is None else np.fmax(mipall, a)
                 dtv = [st.planes.get((z, c, t), {}).get("delta_t_s") for z in range(st.sz)]
                 dtv = [v for v in dtv if v is not None]
-                tprof.append(dict(t_index=t, mean=tsum / tn, n_pixels=tn,
+                tprof.append(dict(t_index=t, mean=tsum / tn if tn else float("nan"), n_pixels=tn,
                                   time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None)))
             mip = mipall if (icfg["projection"] == "z_and_t" and timeseries) else mip0
             per_ch[c] = dict(hist=h, mip=mip, zprof=zprof, tprof=tprof)
