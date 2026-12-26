@@ -7,8 +7,7 @@ tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What 
 
 - From 1.4.0: read [From 1.4.0 to the version after it](#from-140-to-the-version-after-it) (entries 63 and 64 so far). These changes are
   not released yet.
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 74). These changes are not
-  released yet.
+- From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 74) first.
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
@@ -63,10 +62,10 @@ public `.oir` files whose heads were read, all agree with their head but one, wh
 
 **What to do.** Copy the file again from the microscope computer, with all its further files, and run `convert`.
 
-# From 1.3.1 to the next version
+# From 1.3.1 to 1.4.0
 
-Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), and one
-check in SEmProc (entry 56). No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
+Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), one
+check in SEmProc (entry 56), and the version (entry 57). No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one more package, h5py**
 (entry 41).
 
@@ -94,11 +93,12 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
+| 57 | all | [The version, and the identifiers made from it](#57-the-version-and-the-identifiers-made-from-it) | | | other file SHA-256, same planes |
 | 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
-| 71 | LmProc `catalog`, `convert` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
+| 71 | LmProc `catalog`, `convert`, `verify` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file; 0 → 2 with `python -m lmproc verify` | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 | 72 | LmProc `analyse`, `lmproc.qc flim-flags` | [Lifetimes: one of two solutions with the same curve, and the decay of the whole image](#72-lifetimes-one-of-two-solutions-with-the-same-curve-and-the-decay-of-the-whole-image) | 0 → 1 with `--combine` alone or `qa_full_run` for FLIM images of a `.lif` until `analyse` has run once | | other lifetimes for some FLIM images; those of 1.3.1 or earlier are fitted again once |
 | 73 | LmProc `convert`, `verify` | [An `.ims` that was not compared is refused with another release of Bio-Formats](#73-an-ims-that-was-not-compared-is-refused-with-another-release-of-bio-formats) | only with another Bio-Formats than 8.0.0: 0 → 1 for such a file, 0 → 2 with `python -m lmproc verify` | | `FAILED_VERIFICATION` where it was `ok` without a second reading |
-| 74 | LmProc `catalog`, `convert` | [A `.czi` of which Bio-Formats gives one tile only is refused](#74-a-czi-of-which-bio-formats-gives-one-tile-only-is-refused) | 0 → 1 for such a file | | the file is `unreadable`, with the reason, where the output was `ok` with one tile, or black |
+| 74 | LmProc `catalog`, `convert`, `verify` | [A `.czi` of which Bio-Formats gives one tile only is refused](#74-a-czi-of-which-bio-formats-gives-one-tile-only-is-refused) | 0 → 1 for such a file; 0 → 2 with `python -m lmproc verify` | | the file is `unreadable`, with the reason, where the output was `ok` with one tile, or black |
 
 ### 35. Files under an output name are used only for the series they were made from
 
@@ -193,7 +193,7 @@ applies to every channel of that name.
 name that occurs twice, such as `frame_t_0.ets` in two `stack` folders of a `.vsi`, is listed with its folder.
 
 **What you see.** Another `conversion_id` and OME UUID for these sources, and `source_sha256` in the embedded record with one
-entry per file. The identifiers of all other sources are those of 1.3.1, apart from the version in them (entry 33). Series
+entry per file. The identifiers of all other sources are those of 1.3.1, apart from the version in them (entry 57). Series
 that are done stay done.
 
 **What to do.** Nothing.
@@ -712,7 +712,8 @@ one or a typographic apostrophe: these could be those of another channel too.
   `analyse` takes 4095 or 16383 as the saturation value, not 65535, unless the image holds a higher value or the file states different
   bits for its channels.
 - **Dye names and excitation wavelengths inside the OME-TIFF** (`.lif`), which Fiji, napari or QuPath show. Bio-Formats gives them to
-  the wrong channels in many confocal images, mostly in sequential scans. `convert` replaces them by those of the file. It
+  the wrong channels in many confocal images, mostly in sequential scans, or takes them from a stored setting that was not used, also in
+  an image with one channel. `convert` replaces them by those of the file. It
   leaves both out where the file does not show which channel is which, and a wavelength also where more than one laser line was
   on, as in many STED images. The link to a laser with its attenuation (`LightSourceSettings`) is taken out with a wrong wavelength.
 - **Laser lines** in `<base>__spectral_windows.*` (`.lif`): each channel of a sequential scan has those of its own sequence. Files that
@@ -774,6 +775,8 @@ place of another part, is refused.
   the images of an earlier version that are in the catalogue, with their output folders. A new `catalog` leaves out the images of a file
   that it refuses, so only `--steps convert` with the earlier catalogue names all of them. The exit code does not change for them. Where
   the source file or one of the others is not there, or has another name now, the parts of one recording are named too.
+- `python -m lmproc verify` refuses such a source with exit code 2 and the same reason. Earlier it could say `VERIFIED` for a wrong image that
+  was made from it.
 
 **What to do.**
 1. Before anything else, run `--steps convert` and keep the names that the `WARNING` gives. If you have run `catalog` already, look for
@@ -837,7 +840,14 @@ series that it did not compare is not accepted now. With 8.0.0 nothing changes.
   Of 45 series in 24 public `.ims` that 9.0.0 reads well, 26 are refused for this reason.
 - `python -m lmproc verify` refuses such a source with exit code 2, because it would compare the file with planes that can be zeros.
 
-**What to do.** Use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
+**Not found:** an output that 1.3.1 or earlier made with such a release. It stays `ok` and counts as already done, also when you use 8.0.0
+again, and its planes can be zeros. The line `WARNING convert: N .ims file(s) are ok without the second decode ...` (entry 41) counts it, but
+speaks of scale bars only.
+
+**What to do.** If you ever converted `.ims` files with a release from 8.1.0 to 9.0.0, run `--steps catalog,convert --match "[.]ims$" --force`
+with the Bio-Formats of the environment files, and then `--steps render,analyse,report`.
+
+From now on, use the Bio-Formats of the environment files. For files packed with LZ4, which 8.0.0 cannot open, `pip install
 hdf5plugin` in the lmproc environment lets the second decoder read the image itself. With `second_decoder.enabled: false` these series are
 accepted, each with a `WARNING`: then look at every image.
 
@@ -846,7 +856,7 @@ accepted, each with a `WARNING`: then look at every image.
 **What changed.** A `.czi` can hold several tiles in a plane and no smaller copies of its image (pyramid). When it has as many scenes as tiles
 in a scene, for example 4 regions of 2 × 2 tiles, Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the
 image of the first scene; the images of the other scenes are black. It also keeps one tile in some files without a pyramid whose channels or
-Z planes do not begin at 0 or have gaps in their numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics whose tiles are
+Z planes do not begin at 0 or have gaps in their numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are
 not all of one size and whose first tile is stored last in the file. LmProc now compares the size that Bio-Formats gives with the places of
 the tiles in the file. This is rare: one of 805 public files is concerned.
 
@@ -858,6 +868,8 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
   catalogue, with their output folders. A new `catalog` leaves out the images of a file that it refuses, so only `--steps convert` with the
   earlier catalogue names them. The exit code does not change for them. Images whose `.czi` is not there now, or has another name, are not
   named.
+- `python -m lmproc verify` refuses such a source with exit code 2 and the same reason. Earlier it could say `VERIFIED` for a wrong image that
+  was made from it.
 
 **What to do.**
 1. Before anything else, put the `.czi` files back where they were, run `--steps convert`, and keep the names that the `WARNING` gives. If you
@@ -872,6 +884,18 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
 4. Move away the images of step 1, with their files in `tif/`, `meta/`, `png/`, `png/_superseded/`, `analysis/` and `analysis_ALL/`.
    `python -m improc verify` then reports them as MISSING, and tables such as `analysis_index.csv`, `display_ranges.csv` and
    `qa_combined_pdfs.csv` keep their rows: leave these rows out. Do not use figures or numbers that were made of these images.
+
+### 57. The version, and the identifiers made from it
+
+**What changed.** The version in every record is 1.4.0. As in entries 17 and 33, the `conversion_id` of a conversion (LmProc
+and SEmProc) and the OME `UUID` of an LmProc file are computed from it, so both differ from those of 1.3.1.
+
+**What you see.** An OME-TIFF, PNG or PDF that 1.4.0 writes never has the same SHA-256 as the one that 1.3.1 wrote from the
+same source, also with `--identical-bytes`. The planes are the same. A re-run with 1.4.0 takes an output of 1.3.1 as
+done by the SHA-256 in its record, as before.
+
+**What to do.** Compare the planes, not the files: `plane_sha256` in the `<name>.conversion.json` of both versions holds
+one SHA-256 per plane.
 
 # From 1.3.0 to 1.3.1
 

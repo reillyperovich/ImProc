@@ -4,15 +4,15 @@ Read this first. Last updated 2026-12-23.
 
 ## State
 
-1. `lmproc` 1.3.1: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
+1. `lmproc` 1.4.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
    `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
    `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`,
-   `verify` and `verify_cli` (the checks of an output), `second_decode` (the second decoders for `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`),
-   `czi_names` and `czi_tiles` (`.czi` files that Bio-Formats reads wrongly), `lif_channels`, `tables`, and `tools/`.
-3. `lmproc.qc` 1.3.1: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
+   `verify` and `verify_cli` (the checks, and `python -m lmproc verify`), `second_decode` (the second decoders for `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`), `tables` (reading and writing the tables), `lif_channels` (dyes and laser lines of a `.lif`), `czi_names` and `czi_tiles`
+   (does Bio-Formats read the right `.czi`, and all of its tiles?), and `tools/`.
+3. `lmproc.qc` 1.4.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
    `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`, `references`. Input tables:
    `qc/INPUT_SCHEMA.md`; methods: `qc/METHODS.md`; configuration template: `config/lmproc/qc/qc.example.yaml`.
@@ -75,7 +75,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository after 1.3.1, each arm in its own pinned environment: `tests/lmproc` 1,198, `tests/emproc` 303
+6. Whole repository after 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,198, `tests/emproc` 303
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 204 (1 skipped), `tests/tools` 52; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
@@ -117,7 +117,7 @@ Validation on real data is done outside this repository; only the generic conclu
 - FLIM fits of `analyse` are screening estimates: the IRF is modelled, not measured, and the unit tests simulate decays
   with the same IRF families the fit assumes (`FLIM_METHODS.md`, "What the results are"). Since 1.2.0 the
   fit captions, the fits table notes and `<base>__flim_summary.json` (key `interpretation`) say so. TODO: that text has
-  not been checked on an output written from a real `.lif` (no FLIM test runs `analyse_lif_flim` end to end).
+  not been checked on an output written from a real `.lif` (the tests run `analyse_lif_flim` on a stand-in for the `.lif` only).
 - The reference tables in `lmproc/qc/references/` ship verified, but the cache of source pages they were built from is
   not redistributed; `references --online --refresh-open-sources` re-downloads the open-access part of it (publisher
   PDFs cannot be re-downloaded by the step; see `../../lmproc/qc/references/REFERENCES_NOTES.md`).
