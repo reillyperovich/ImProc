@@ -27,8 +27,8 @@ The job "build" of `publish.yml` runs on Linux with Python 3.11 and stops the ru
 4. The wheel installs with `[all]` into a new virtual environment, `pip check` finds no conflict, and
    `tools/check_install.py --repo` passes from outside the clone (every command of INSTALL.md "Check the
    installation", the templates byte-identical to the tag).
-5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata. Without a Java
-   runtime the four LmProc tests that start Bio-Formats are skipped. The pinned conda environments are tested
+5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata. Without
+   Bio-Formats the LmProc tests that start it are skipped. The pinned conda environments are tested
    separately on Windows by `tests.yml`.
 
 The SHA-256 of both files is written to the run summary, and the files are kept as the artifact `dist` for

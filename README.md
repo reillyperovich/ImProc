@@ -15,7 +15,7 @@ read.
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, two tools and 14 QC steps; 1,025 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, four tools and 14 QC steps; 1,025 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 114 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/emproc/sem/HANDOVER.md)) |
@@ -30,14 +30,14 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - Source folders are opened read-only; every output goes to folders you configure, and the pipeline commands, the
   quality-control steps and the lmproc tools refuse an output folder inside the repository.
 - Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the X and Y pixel
-  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files and, by default, does not verify a
+  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files, X, Y and Z for `.ims` files, and, by default, does not verify a
   conversion whose two values differ.
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
   Nikon `.nd2` and Imaris `.ims` sources, a second decoder independent of Bio-Formats (liffile, nd2, h5py) must also
   give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
-  of Bio-Formats itself are outside ImProc's control; those known for the pinned version are entries 25 to 27 of
+  of Bio-Formats itself are outside ImProc's control; those known for the pinned version are in
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/KNOWN_ISSUES.md), and `convert` refuses
-  or reports each of them.
+  or reports entries 25 to 27. No check finds the wrong metadata of entries 93 and 103 to 106, nor the rare wrong `.czi` images of entry 110.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
@@ -121,7 +121,7 @@ Every package and build of an environment in which the tests passed is recorded 
 [environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.3.1/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
 pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
 records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
-declares lower bounds instead of exact versions (`pyproject.toml`); it is not the tested route. A test
+declares lower bounds instead of exact versions, and a zarr below 3.5 (`pyproject.toml`); it is not the tested route. A test
 (`tests/tools/test_readme_reviewer_sections.py`) keeps this table equal to the environment files and checks that
 each lock file holds the pinned versions.
 
@@ -133,9 +133,9 @@ project. ImProc can be installed in three ways, which give the same packages and
 
 | Route | Package versions | Java and Bio-Formats (LmProc needs them to read vendor files) | Available |
 |---|---|---|---|
-| pip, from PyPI | lower bounds (`pyproject.toml`) | not included | yes, version 1.3.1 |
+| pip, from PyPI | lower bounds, and zarr below 3.5 (`pyproject.toml`) | not included | yes, version 1.3.1 |
 | conda, from a clone of this repository, with the pinned environment of each arm | exact, as tested | included | yes; the route this release was tested with |
-| conda, from conda-forge | lower bounds | not included | not yet: submitted, under review |
+| conda, from conda-forge | lower bounds, and zarr below 3.5 | not included | not yet: submitted, under review |
 
 Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.3.1/docs/INSTALL.md).
 

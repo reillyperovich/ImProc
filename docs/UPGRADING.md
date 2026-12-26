@@ -143,7 +143,7 @@ applies to every channel of that name.
 name that occurs twice, such as `frame_t_0.ets` in two `stack` folders of a `.vsi`, is listed with its folder.
 
 **What you see.** Another `conversion_id` and OME UUID for these sources, and `source_sha256` in the embedded record with one
-entry per file. The identifiers of all other sources are those of 1.3.1, apart from the version in them (entry 33). Series
+entry per file. The identifiers of all other sources are those of 1.3.1, apart from the version in them (entry 57). Series
 that are done stay done.
 
 **What to do.** Nothing.
@@ -662,7 +662,8 @@ one or a typographic apostrophe: these could be those of another channel too.
   `analyse` takes 4095 or 16383 as the saturation value, not 65535, unless the image holds a higher value or the file states different
   bits for its channels.
 - **Dye names and excitation wavelengths inside the OME-TIFF** (`.lif`), which Fiji, napari or QuPath show. Bio-Formats gives them to
-  the wrong channels in many confocal images, mostly in sequential scans. `convert` replaces them by those of the file. It
+  the wrong channels in many confocal images, mostly in sequential scans, or takes them from a stored setting that was not used, also in
+  an image with one channel. `convert` replaces them by those of the file. It
   leaves both out where the file does not show which channel is which, and a wavelength also where more than one laser line was
   on, as in many STED images. The link to a laser with its attenuation (`LightSourceSettings`) is taken out with a wrong wavelength.
 - **Laser lines** in `<base>__spectral_windows.*` (`.lif`): each channel of a sequential scan has those of its own sequence. Files that
@@ -805,7 +806,7 @@ accepted, each with a `WARNING`: then look at every image.
 **What changed.** A `.czi` can hold several tiles in a plane and no smaller copies of its image (pyramid). When it has as many scenes as tiles
 in a scene, for example 4 regions of 2 × 2 tiles, Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the
 image of the first scene; the images of the other scenes are black. It also keeps one tile in some files without a pyramid whose channels or
-Z planes do not begin at 0 or have gaps in their numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics whose tiles are
+Z planes do not begin at 0 or have gaps in their numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are
 not all of one size and whose first tile is stored last in the file. LmProc now compares the size that Bio-Formats gives with the places of
 the tiles in the file. This is rare: one of 805 public files is concerned.
 

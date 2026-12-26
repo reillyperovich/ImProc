@@ -325,6 +325,41 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - What the user sees: `time_s` of `<base>__t_profile.csv` is empty, and the axis of that figure is "Time point index (uncalibrated)".
 - Until fixed: read the times in the acquisition software. A newer Bio-Formats is planned for a later release.
 
+#### 110. Zeiss `.czi`: rare mosaics and files with several scenes can give a wrong image
+
+Found after the release of 1.3.1. Also in 1.3.1 and earlier. Another part of this issue is closed: see 110 under "Closed in this release".
+
+- Four faults of Bio-Formats 8.0.0, also in 9.0.0, outside ImProc's control. They were found in files made for the test. None of 805 public
+  files has one of them.
+- What happens:
+  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
+    has no copies, is black (in a colour image white), or moved and cut;
+  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
+    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
+    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
+  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
+    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
+    a pyramid;
+  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
+    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
+- What the user sees: the status `ok`, with no message.
+- Until fixed: of a `.czi` with several scenes, or with tiles that are not all of one size, compare each image and its width and height with what
+  ZEN shows. When one is wrong, export that image from ZEN. Converting again changes nothing in this release.
+
+#### 112. Imaris shows an `.ims` mirrored top to bottom, compared with the pictures of ImProc
+
+Also in 1.3.1 and earlier.
+
+- What happens: Imaris Viewer draws the first stored row of an image at the bottom. ImProc draws it at the top, in its PNGs and figures, and so does
+  Fiji with the Bio-Formats importer. So the two pictures are mirror images of each other, top to bottom; left and right are the same. This was
+  seen with both public `.ims` files that were compared.
+- Not affected: the pixels (the rows of the OME-TIFF are those of the `.ims`, in the same order), the pixel size, the scale bar, intensities,
+  lengths and areas.
+- Affected: what depends on the direction. A structure that turns to the right in one picture, such as a helix or a spiral, turns to the left in the other.
+- What to do: before you compare a picture with Imaris, flip a copy of one of them (in Fiji: `Image > Transform > Flip Vertically`). Do not flip
+  a file in an output folder of ImProc. The file does not say which of the two views shows the sample as it lay on the microscope: before
+  you report a direction of rotation, check it with a sample of which you know it.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -506,7 +541,7 @@ entry given.
   to another source file or series than before. Until `convert` ran again, `render`, `analyse`, `report` and
   `qa_full_run` took the files under that name for the new series: a PNG with the new name showed the other image, and
   the tables gave the new series as `ok`. Now a record counts only for the source file and series that it names (entry
-  35). A run with `convert` before the other steps, as in the default order, was concerned only as entries 31 and 60 say.
+  35). A run with `convert` before the other steps, as in the default order, was concerned only as known issues 31 and 60 say.
 - **59.** LmProc `convert --force`, found in the same way: an output under the name that was not the image of the series, or
   not the file that was verified, kept its record with status `ok` when the new conversion failed. Now it is moved to
   `_superseded/` before the new conversion, as without `--force` (entry 38).
@@ -594,7 +629,7 @@ entry given.
   `work_dir` of 195 or more characters, every run after the first ended with exit code 2 and `could not start`. (From 224
   characters on, the tables in `reports/` are still too long, and the run stops with a `FileNotFoundError`: choose a
   shorter `work_dir`.) And `improc verify` gave files with a path of 260 or more characters as `MISSING`, for example
-  after a copy to a longer place. The length that `catalog` checks (entry 61) counts the folder of `analysis.output_root`
+  after a copy to a longer place. The length that `catalog` checks (known issue 61) counts the folder of `analysis.output_root`
   too. For 1.3.1 and earlier: choose an `output_root` so short that no path has more than 221 characters. To add the
   missing records with the next version: LmProc `--steps render,analyse --force`, SEmProc its step `render` again,
   `lmproc.qc` the same step again.
@@ -780,7 +815,8 @@ entry given.
   `.ims` no number is read: most state none, and one that Imaris made from a `.lif` can hold that of the `.lif`. For `.vsi` only
   the reading was tested, on two public files without a saturated voxel.
 - **101.** LmProc `convert`, also in 1.3.1 and earlier: the dye names (`Name`) and excitation wavelengths inside the OME-TIFF of a
-  confocal `.lif` could be those of another channel: a nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
+  confocal `.lif` could be those of another channel, or of a setting that is stored with the image and was not used for it. So an image with one
+  channel could have a wrong wavelength too. A nuclear stain was named `Leica/SiR` where the file says `Leica/DAPI`. The
   status was `ok`, and no message said so. Bio-Formats gives them so (8.0.0, and also 9.0.0). It puts the dye of the setting that was
   open when the image was saved before those of the sequences, and drops a dye that comes twice. The names, roles and
   colours that LmProc itself uses, in its PNGs, figures and tables, come from another part of the file and were right, but for images that LmProc could not
@@ -839,37 +875,28 @@ entry given.
   numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are not all of one size and whose
   first tile is stored last in the file. The status was `ok`. The same in Bio-Formats 9.0.0. Of 805 public files one is concerned, by the last
   of these: a scene of two tiles, of which Bio-Formats gives 1002 x 856 of 1002 x 1106 pixels. Earlier versions did not accept that file either,
-  because of entry 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
+  because of known issue 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
   public files with several scenes of several tiles hold a pyramid.
   Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
   `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place.
-  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and four more faults of Bio-Formats,
-  which give a wrong image with the status `ok`. None of the 805 public files has one of them:
-  - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
-    has no copies, is black (in a colour image white), or moved and cut;
-  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
-    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
-    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
-  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
-    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
-    a pyramid;
-  - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
-    position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off. Four more faults of Bio-Formats stay
+  open; they are under 110 above.
   Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
   smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
   or below is black, in a colour image (RGB) white, and every recorded pixel is there.
 - **111.** LmProc `convert` and `verify` after an installation with pip on Python 3.12 or later, in every version up to 1.3.1: **an image with
   a plane of more than 64 million pixels fails**, with `NotImplementedError: byte_range=RangeByteRequest(...) not supported` and exit code 1. No
   output is wrong. zarr 3.5.0, released on 23 December 2026, reads parts of a file in a way that tifffile (2026.12.12 and earlier) does not
-  serve. The pip extra `bioformats` now takes a zarr below 3.5. For 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that
-  environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
+  serve. The pip extras `bioformats` and `all` now take a zarr below 3.5. An upgrade without an extra (`pip install --upgrade improc-microscopy`)
+  leaves a zarr 3.5.0 in place. In that case, and for 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
   `check_sources` on one file of another kind ends with exit code 1, and an output of an incomplete file that could not be
   moved to `_superseded/` is moved by the next run (entry 47).
 - In part: **42** (a worker process that was ended while it waited is given no file, and a note says when there are fewer
-  source files than jobs), **45** (the files that a stopped conversion leaves in `tif/_staging/` are named) and **54** (an
+  source files than jobs), **45** (the files that a stopped conversion leaves in `tif/_staging/` are named), **110** (a `.czi` of which
+  one tile only is given is refused; described above in this part) and **54** (an
   `.ims` that was cut short is refused, a setting refuses the files that end in zeros, and `catalog` says of a file that
   Bio-Formats cannot open that it was cut short). What stays open is under each number above.
 
@@ -999,7 +1026,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
-  them, and nothing corrects them. What entries 100 and 101 name is corrected from what the source file states.
+  them, and nothing corrects them. So are entries 107 and 110: the files that they name are
+  refused, but no check finds the four faults of 110 that are open. What entries 100 and 101 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.

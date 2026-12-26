@@ -21,7 +21,7 @@ Read this first. Last updated 2026-12-23.
    (against a stand-in; the test with the library `mrcfile` itself is skipped where it is not installed) and
    `session_read.controls` under `enforce` and `report` (`test_mrc_reader`, 18, one of them skipped without
    `mrcfile`); findings of the failure-path review (`docs/FAILURE_REVIEW.md`, `test_failure_review`, 8).
-   The tests of the repository tools are in `tests/tools` (47).
+   The tests of the repository tools are in `tests/tools` (52).
 3. Validation on real data is done outside this repository. What may be said here: before 1.0.0, all steps except
    `export-compare` were run on real acquisition files and sessions, and their tables were identical to those of the
    earlier implementation from which this package was ported, apart from intended changes (file names, generic

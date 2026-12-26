@@ -656,7 +656,7 @@ sparse bright structures are not clipped. Merge = additive RGB of v × colour, c
 Variants (`render.merges`; a variant whose colours are absent is not made and is listed in `png_skipped.csv`):
 `merge_all` (every FL channel + TL), `merge_noTL`, `green_red`, `green_magenta`, `green_magenta_red`, `red_magenta`;
 every FL channel alone in its colour and in grey, TL and UNKNOWN channels in grey (`render.single_channels`); colour
-camera images once, unscaled (`rgb`). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
+camera images once, unscaled (`rgb`). The first stored row is at the top; Imaris draws it at the bottom (known issue 112). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
 and a maximum-over-time (`__Tmax`) version.
 
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
