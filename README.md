@@ -362,7 +362,7 @@ listed under "How to cite").
 
 ## How to cite
 
-If you use ImProc in published work, please cite the release you used. Machine-readable citation metadata are in
+If you use ImProc in published work, please cite the software, with the release you used. Machine-readable citation metadata are in
 [CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.4.0/CITATION.cff) (GitHub shows them as "Cite this repository"). For version 1.4.0:
 
 > Perovich, R. J. (2026). *ImProc: checked, repeatable processing of light- and electron-microscopy image data*
@@ -379,11 +379,11 @@ on Zenodo, listed on the record of the DOI above: version 1.4.0 is
 [10.5281/zenodo.24947972](https://doi.org/10.5281/zenodo.24947972). To record exactly which software you used, cite
 the DOI of that version.
 
-A manuscript describing ImProc is in preparation. Once it is published, please cite it as well; its reference will be
-added here and to [CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.4.0/CITATION.cff).
+A preprint that describes ImProc is in preparation. Once it is public, please cite it as well as the software; its reference
+will be added here and to [CITATION.cff](https://github.com/reillyperovich/ImProc/blob/v1.4.0/CITATION.cff).
 
-If ImProc is the only quantitative analysis of your microscopy research, consider inviting Reilly Perovich as a
-co-author on your paper or other output, in addition to citing ImProc.
+If ImProc is the only analysis of your microscopy images, or the only way you made figures from them, please consider
+inviting Reilly Perovich as a co-author on your paper or other output, in addition to citing ImProc.
 
 These are requests, not conditions of the Apache License, Version 2.0 ([LICENSE](https://github.com/reillyperovich/ImProc/blob/v1.4.0/LICENSE), [NOTICE](https://github.com/reillyperovich/ImProc/blob/v1.4.0/NOTICE)).
 

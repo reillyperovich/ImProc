@@ -14,10 +14,10 @@ that of version 1.2.0 is https://doi.org/10.5281/zenodo.25260313, that of versio
 https://doi.org/10.5281/zenodo.24957132, that of version 1.0.1 is https://doi.org/10.5281/zenodo.24954176, and that of
 version 1.0.0 is https://doi.org/10.5281/zenodo.24947972.
 
-A manuscript describing ImProc is in preparation. Once it is published, please cite it as well
+A preprint that describes ImProc is in preparation. Once it is public, please cite it as well as the software
 (see "How to cite" in README.md, and CITATION.cff).
 
-If ImProc is the only quantitative analysis of your microscopy research, consider inviting Reilly Perovich as
-a co-author on your paper or other output, in addition to citing ImProc.
+If ImProc is the only analysis of your microscopy images, or the only way you made figures from them, please
+consider inviting Reilly Perovich as a co-author on your paper or other output, in addition to citing ImProc.
 
 These requests are not conditions of the Apache License, Version 2.0.
