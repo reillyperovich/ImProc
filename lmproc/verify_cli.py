@@ -39,10 +39,10 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    Three exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
-    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). The same holds
-    for a .czi (KNOWN_ISSUES 128), and a picture of the label or of the whole slide in a .czi that has the pixel size of
-    the scan fails (KNOWN_ISSUES 127). Bio-Formats can give
+    Three exceptions. Bio-Formats 8.0.0 can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
+    from the one that `catalog` reads in the file without Bio-Formats, the stated size is expected (expected_pixel_sizes).
+    An image that has the size of Bio-Formats on an axis that is no length, or for which the file states none, fails
+    (rows_of_sizes_not_given; KNOWN_ISSUES 127, 132, 133). Bio-Formats can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
     are not compared, and a line says so.
@@ -316,38 +316,45 @@ def pages_of_another_size(ome_tiff: str, info: dict) -> str:
 
 def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
-    it). It is the one that Bio-Formats gives for the source. For an .ims and a .czi it is compared with what the file
-    states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
-    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65, 128)."""
-    sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
-    ext, vendor = os.path.splitext(source)[1].lower(), None
-    if ext == ".ims":
-        from .catalog import ims_pixel_size
-        first = info if info["series"] == 0 else src.series_info(0)
-        vendor = ims_pixel_size(info, V.ims_extent(source), first)
-    elif ext == ".czi":
-        vendor = src.czi_pixel_sizes.vendor(info["series"])
-    if vendor:
-        check = V.check_pixel_size(info, vendor, ext)
-        for ax, c in check["axes"].items():
-            if c["outcome"] == "mismatch":
-                sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
-                rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
-                                 source_value=_fmt(c["vendor_um"]), file_value="",
-                                 outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
-                                         "is wrong; the file is compared with the stated value"))
+    it). It is the one that Bio-Formats gives for the source. It is compared with the second reading that `catalog` makes of the
+    source (lmproc.catalog.stated_pixel_size), as `convert` does (check: lmproc.verify.check_pixel_size), and where the two differ
+    the stated one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65,
+    128, 146, 147). An axis that is no length, or for which the source states none, has no expected size."""
+    from .catalog import stated_pixel_size
+    sizes, rows = V.pixel_sizes_written(info), []                        # no vendor value fills an empty field
+    check = V.check_pixel_size(info, stated_pixel_size(src, info["series"]), os.path.splitext(source)[1])
+    for ax, c in check["axes"].items():
+        if c["outcome"] == "mismatch":
+            sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
+            rows.append(dict(reader="source", fact=f"pixel size {ax.upper()} (um) that the source states",
+                             source_value=_fmt(c["vendor_um"]), file_value="",
+                             outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
+                                     "is wrong; the file is compared with the stated value"))
+        elif c["outcome"] == "no_length":
+            sizes[ax] = {"um": None, "source": "none", "removed": c["reason"]}
     return sizes, check, rows
 
 
-def size_of_the_scan_rows(czi, series: int, ver: dict) -> list:
-    """A row that fails for a picture of the label or of the slide in a .czi when the file gives it the pixel size that Bio-Formats
-    gives it, that of the scan (KNOWN_ISSUES 127). czi: Source.czi_pixel_sizes, or None. Another size was put in by somebody."""
+def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
+    """Rows on the axes for which Bio-Formats gives no size, or one that is none (check["axes"]: no_length). FAIL where the file has
+    the size of Bio-Formats all the same: a picture of the label in a .czi with the pixel size of the scan (KNOWN_ISSUES 127), or time
+    as Y (KNOWN_ISSUES 132); in Z only for a stack, because nothing is measured with it in a single plane. Where the source states a
+    size, the one in the file is compared with it. Another size was put in by somebody, and nothing can be said of it."""
     from .czi_pixel_size import PICTURE
-    wrong = czi.removed[series] if czi and czi.none.get(series) == PICTURE else {}
-    found = {ax: x.get("read_back_um") for ax, x in ((ver.get("checks") or {}).get("physical_size_um") or {}).items()}
-    same = [ax for ax in "xy" if ax in wrong and V._same_size(found.get(ax), wrong[ax])]
-    return [dict(reader="source", fact=f"pixel size {ax.upper()} (um) of an image for which none is known", source_value="",
-                 file_value=_fmt(found[ax]), outcome=f"FAIL: {czi.none[series]}") for ax in same]
+    czi, wrong, rows = src.czi_pixel_sizes, {}, []
+    if czi and czi.none.get(info["series"]) == PICTURE:
+        wrong = {ax: (um, PICTURE) for ax, um in czi.removed[info["series"]].items()}
+    wrong.update({ax: (c["bioformats_um"], c["reason"]) for ax, c in check["axes"].items() if c["outcome"] == "no_length"})
+    for ax, x in ((ver.get("checks") or {}).get("physical_size_um") or {}).items():
+        found, stated = x.get("read_back_um"), (check["axes"].get(ax) or {}).get("vendor_um")
+        row = dict(reader="source", source_value="", file_value=_fmt(found))
+        if ax in wrong and (ax != "z" or info["size_z"] > 1) and V._same_size(found, wrong[ax][0]):
+            rows.append({**row, "fact": f"pixel size {ax.upper()} (um) of an image for which none is known", "outcome": f"FAIL: {wrong[ax][1]}"})
+        elif ax not in wrong and found is not None and x.get("expected_um") is None and stated is not None:
+            same = V.relative_difference(found, stated) <= check["tolerance_relative"]
+            rows.append({**row, "fact": f"pixel size {ax.upper()} (um) that the source states", "source_value": _fmt(stated),
+                         "outcome": "pass" if same else "FAIL"})
+    return rows
 
 
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
@@ -448,7 +455,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + size_rows + size_of_the_scan_rows(src.czi_pixel_sizes, series, ver)
+            + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
             + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
@@ -473,9 +480,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
         "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
-                                  "does not state is not compared. The pixel size of an .ims or a .czi is the one that "
-                                  "the file states where Bio-Formats gives another; a picture of the label or of "
-                                  "the slide in a .czi has none",
+                                  "does not state is not compared. The pixel size is the one that the source states "
+                                  "where Bio-Formats gives another; an axis that is no length has none, nor a picture "
+                                  "of the label or of the slide",
                      "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
                      "pixel_size_check": size_check},
         "layout": layout,
@@ -589,6 +596,12 @@ def main(argv=None) -> int:
         gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
         for text in sorted(gaps):
             print(f"  channel names: {text}")
+        stated = {r["fact"].split(" (um)")[0] for r in rec["rows"] if r["reader"] == "source"}
+        for r in rec["rows"]:                              # a size that somebody put in, or that no reader of the source gives
+            axis = r["fact"].split(" (um)")[0]
+            if r["reader"] == "tifffile" and axis.startswith("pixel size ") and axis not in stated and r["file_value"] \
+                    and r["outcome"].startswith("not compared"):
+                print(f"  {axis}: NOT CHECKED: the source states none that ImProc can read; the file says {r['file_value']} um")
     if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
         # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
         print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",

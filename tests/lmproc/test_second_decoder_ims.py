@@ -579,15 +579,19 @@ class PixelSizeOfAnIms(unittest.TestCase):
         from lmproc import verify_cli as VC
         first = dict(info_of(5, 3, 2, 6, 7), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
         level = dict(info_of(2, 3, 2, 3, 3, series=1), **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", self.FULL)})
-        src = mock.Mock(**{"series_info.return_value": first})
+        from lmproc import catalog as cat
+        stated = [cat.ims_pixel_size(info, V.ims_extent(self.path), first) for info in (first, level)] + [None]
+        src, reader = mock.Mock(), mock.patch.object(cat, "stated_pixel_size", side_effect=stated)
+        reader.start()
+        self.addCleanup(reader.stop)
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, first)
         self.assertEqual((check["outcome"], rows, {v["source"] for v in sizes.values()}), ("ok", [], {"bioformats"}))
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, level)
         self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.9333, "y": 0.8, "z": 1.25})
         self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
         self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
-        sizes, check, rows = VC.expected_pixel_sizes("x.nd2", src, level)              # any other format: Bio-Formats
-        self.assertEqual(([v["um"] for v in sizes.values()], check, rows), (list(self.FULL), None, []))
+        sizes, check, rows = VC.expected_pixel_sizes("x.tif", src, level)              # no second reading: Bio-Formats
+        self.assertEqual(([v["um"] for v in sizes.values()], check["outcome"], rows), (list(self.FULL), "not_checked", []))
 
 
 @unittest.skipIf(h5py is None, "h5py is not installed")

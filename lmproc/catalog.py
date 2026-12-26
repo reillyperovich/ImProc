@@ -138,6 +138,7 @@ UNDATED SERIES (never crash, never invent a date)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -835,8 +836,20 @@ def is_thumbnail(info: dict) -> bool:
         max(info["size_x"], info["size_y"]) <= 1024 and info["size_z"] == 1 and info["size_t"] == 1
 
 
-def probe_file(row, cfg) -> tuple[list, dict]:
-    """Series rows for one vendor file + file-level facts."""
+def stated_pixel_size(src: Source, series: int) -> dict | None:
+    """The second reading of the pixel size of this series as `catalog` makes it (enrich["vendor_pixel_size"]; None: there is none for
+    this format), for `lmproc verify`, which has no catalogue."""
+    path = str(src.path)
+    row = pd.Series(dict(path=path, name=os.path.basename(path), ext=os.path.splitext(path)[1].lower()))
+    cfg = {"lasx_derived": {"enabled": False}, "cs_projection": {"enabled": False}, "deconvolved_suffixes": []}
+    try:
+        return json.loads(probe_file(row, cfg, src)[0][series]["enrich"]).get("vendor_pixel_size")
+    except Exception as err:                       # a file that the second reader refuses
+        return {"not_checked": dict.fromkeys("xyz", f"the source could not be read a second time: {type(err).__name__}: {err}"[:300])}
+
+
+def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
+    """Series rows for one vendor file + file-level facts. src: the file, if it is open already; it stays open."""
     series_rows, facts = [], {}
     lifp = lif_structure(row.path, cfg) if row.ext == ".lif" else {}
     # every LAS X image in file order, for the one name resolver (lmproc.naming.resolve_image)
@@ -845,7 +858,7 @@ def probe_file(row, cfg) -> tuple[list, dict]:
     lif_spans = [e.get("tiles", 1) for e in lif_flat]
     lif_seen = defaultdict(int)
     dcfg = cfg.get("lasx_derived") or {}
-    with Source(row.path) as src:
+    with Source(row.path) if src is None else contextlib.nullcontext(src) as src:
         facts["reader"] = src.format_name()
         facts["used_files"] = len(src.used_files())
         infos = [src.series_info(s) for s in range(src.series_count)]

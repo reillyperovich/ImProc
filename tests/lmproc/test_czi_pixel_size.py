@@ -88,8 +88,8 @@ class PixelSize(unittest.TestCase):
                     check = verify.check_pixel_size(r, json.loads(r["enrich"]).get("vendor_pixel_size"), ".czi")
                     sizes, again, said = verify_cli.expected_pixel_sizes(sys.argv[2], src, src.series_info(s))
                     for of_the_scan in (0.25, 0.3):                  # a file with the size of the scan, and one with another size
-                        got = {"checks": {"physical_size_um": {"x": {"read_back_um": of_the_scan}, "y": {"read_back_um": None}}}}
-                        said = said + verify_cli.size_of_the_scan_rows(src.czi_pixel_sizes, s, got)
+                        got = {"checks": {"physical_size_um": {"x": {"read_back_um": of_the_scan, "expected_um": sizes["x"]["um"]}, "y": {"read_back_um": None}}}}
+                        said = said + verify_cli.rows_of_sizes_not_given(src, src.series_info(s), again, got)
                     written = verify.pixel_sizes_written(src.series_info(s), {}, src.czi_pixel_sizes.changes.get(s, {}))
                     assert written["x"]["source"] in render.PIXEL_SIZE_SOURCE_TEXT
                     assert (written["x"]["source"] == "bioformats_corrected") == ("Pixels.PhysicalSizeX(corrected)" in src.czi_pixel_sizes.changes.get(s, {}))
