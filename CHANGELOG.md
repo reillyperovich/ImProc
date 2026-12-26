@@ -3,10 +3,10 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.4.0 - 2026-12-26
 
-Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 74. Each fix has tests that fail without it.
+Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 57 and 70 to 74. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -39,6 +39,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
 - `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
   column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
 
+### Changed
+- The version is 1.4.0. It enters the `conversion_id` and the OME `UUID`, so a file written by 1.4.0 never has the
+  same SHA-256 as the one written by 1.3.1; the planes are the same (UPGRADING, entry 57).
+- The LmProc environment has one more package, h5py 3.16.0 (UPGRADING, entry 41).
+
 ### Fixed
 - **LmProc: a Zeiss `.czi` is no longer converted from another file because of its name** (known issue 107; UPGRADING, entry 71). For
   `Exp (control).czi` Bio-Formats opens `Exp.czi` when both are in one folder, and it reads `Exp.czi`, `Exp (1).czi` ... as one image.
@@ -52,6 +57,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   scene, and black images for the others. The new module `lmproc/czi_tiles.py` compares the size that Bio-Formats gives with the places of the
   tiles in the file. The file is `unreadable` with the reason, and the exit code is 1. A `WARNING` of `convert` names the images of an earlier
   version.
+- **The pip extra `bioformats` takes a zarr below 3.5** (known issue 111). zarr 3.5.0, released on 23 December 2026, reads parts of a file in a
+  way that tifffile does not serve, so with pip on Python 3.12 or later every image with a plane of more than 64 million pixels failed,
+  with exit code 1 and without a wrong output. The conda environments (zarr 3.1.6) are not concerned.
+- **Known issue 112 says why Imaris shows an `.ims` mirrored top to bottom**, compared with ImProc and Fiji. The pixels and the measurements
+  are the same.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
   UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of
