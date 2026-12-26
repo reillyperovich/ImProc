@@ -73,6 +73,8 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
   kept the construct, the organism or the output folder of the time when the PDF was made.
 - **Known issues 119 to 122** name four cases that stay: the phasor spread of `flim-flags` after new maps in a `.lif`, a file that is changed while a run
   goes on, `avg-build` after a step was left out, and a changed setting under `analysis:`.
+- **Known issue 123**: on Windows, a run in a conda environment that is not activated ends at the first figure of `analyse`, without a message. INSTALL says how
+  to start it.
 - **Known issue 112 says why Imaris shows an `.ims` mirrored top to bottom**, compared with ImProc and Fiji. The pixels and the measurements
   are the same.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;

@@ -468,6 +468,23 @@ Also in 1.3.1 and earlier.
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
 
+#### 123. Windows: a run ends without a message when its conda environment is not activated
+
+Also in 1.3.1 and earlier.
+
+- What happens: on Windows, conda gives numpy with the Intel library MKL. At the first matrix calculation, also of a matrix of 3 x 3 numbers, it needs
+  a file (`libomp.dll`) that lies in `<environment>\Library\bin`. Windows finds it there only when the environment is activated. So the process ends at
+  this calculation when `<environment>\python.exe`, or a program in `<environment>\Scripts`, is started by its path, for example from a scheduled task, an
+  editor or another program. It goes on when the `PATH` holds a `libomp.dll` that fits, as
+  that of LLVM does, so the same command can work on one computer and not on another.
+- What the user sees: exit code 3228369023 (0xC06D007F) and no message. In LmProc, `analyse` ends at its first figure, for every kind of image, because
+  matplotlib inverts a matrix for the axes; `catalog`, `convert`, `render` and `python -m improc quickstart --arm lm` run to their end. In SEmProc, `analyse` ends
+  too (it fits a line), and `quickstart --arm sem` says `FAILED`. No output is wrong, and the next run goes on where this one ended.
+- Not affected: an activated environment, `micromamba run` and `conda run`, with all processes that ImProc starts itself (they get the same `PATH`); Linux; and
+  an installation with pip outside conda, whose numpy has another library.
+- What to do: activate the environment, or start the command with `micromamba run -n lmproc python -m lmproc ...` (or `conda run -n lmproc ...`). Where neither is
+  possible, put `<environment>\Library\bin` on the `PATH`, in front of everything else.
+
 #### 54. LmProc `convert`: a source file that was cut short can give wrong images with status `ok`
 
 Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` and `.czi`; earlier versions were not tried.
