@@ -154,6 +154,7 @@ from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
+from .nd2_pixel_size import nd2_pixel_sizes
 from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
 
@@ -663,8 +664,8 @@ def lif_vendor_pixel_size(xml_element) -> dict:
     gives its Z as the image Y; "y_dimension" names the one used). Not checked, with the reason: an axis without
     a description, with fewer than two elements or a non-positive length. No length (the value of Bio-Formats is left
     out, see lmproc.verify.check_pixel_size): a Y that is time (an XT scan), and a unit not in _LIF_UM_PER_UNIT.
-    Z is not checked: Bio-Formats 8.0.0 takes it from the separate entry dblStepSize when it is present
-    (TODO: compare Z after a measurement that covers it)."""
+    Z ("z_um", with "z_planes", its number of elements; since 1.4.1): the dimension that Bio-Formats takes for the image Z, DimID 3
+    where Y comes first, and DimID 2 in an XZ scan. Bio-Formats takes its size from the separate entry dblStepSize when that is there."""
     out = {"source": "LAS X DimensionDescription (Length, NumberOfElements, Unit) read with liffile",
            "convention": LIF_PIXEL_SIZE_CONVENTION, "not_checked": {}, "no_length": {}}
     dims, order = {}, []
@@ -704,9 +705,29 @@ def lif_vendor_pixel_size(xml_element) -> dict:
             out["not_checked"][ax] = f"length {length} {unit} is not positive"
         else:
             out[f"{ax}_um"] = length * _LIF_UM_PER_UNIT[unit] / (n - 1)
-    out["not_checked"]["z"] = ("Bio-Formats 8.0.0 takes the Z step of a .lif from the entry dblStepSize when it is "
-                               "present, not from the Z dimension; TODO: compare Z after a measurement that "
-                               "covers it")
+    d = dims.get(3 if y_id == 2 else 2) if y_id in (2, 3) else None
+    try:
+        n, length = int(d.attrib["NumberOfElements"]), abs(float(d.attrib["Length"]))
+        unit = d.attrib.get("Unit", "")
+    except (AttributeError, KeyError, ValueError):
+        out["not_checked"]["z"] = "no Z dimension description that can be read"
+    else:
+        out["z_planes"] = n
+        if n < 2 or unit not in _LIF_UM_PER_UNIT or not length > 0:
+            out["not_checked"]["z"] = f"{n} planes, length {length} {unit}: no distance of two planes can be taken from it"
+        else:
+            out["z_um"] = length * _LIF_UM_PER_UNIT[unit] / (n - 1)
+    return out
+
+
+def lif_size_of_series(stated: dict, info: dict) -> dict:
+    """The entry of lif_vendor_pixel_size for a Bio-Formats series: Z only where it describes the planes of this series."""
+    out = {k: v for k, v in stated.items() if k != "z_planes"}
+    n, planes = stated.get("z_planes"), info["size_z"]
+    if "z_um" in out and n != planes:
+        del out["z_um"]
+        out["not_checked"] = {**out["not_checked"], "z": "a single plane" if planes < 2 else
+                              f"the file describes {n} planes, and the image has {planes}"}
     return out
 
 
@@ -716,35 +737,54 @@ def lif_channel_props(path: str) -> dict:
             for k, v in lif_structure(path).items()}
 
 
+_VSI_NUMBER = re.compile(r"[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?")
+
+
+def vsi_unit_um(text) -> float | None:
+    """Micrometres of one unit as cellSens writes it: 1.0 for "10^-6m^1", 0.001 for "10^-9m^1" (also twice, for X and Y); None when it is
+    no length."""
+    units = {u.strip() for u in (text or "").split(",")}
+    m = re.fullmatch(r"(?:10\^([-+]?\d+)\s*)?m(?:\^1)?", units.pop()) if len(units) == 1 else None
+    exponent = int(m.group(1) or 0) + 6 if m else None
+    return None if m is None else 1.0 if exponent == 0 else 10.0 ** exponent
+
+
 def vsi_enrichment(info: dict, smd: dict) -> dict:
     """Vendor values for OME fields Bio-Formats left empty (cellSens), and the vendor pixel size for the check of the
     pixel size against the vendor metadata (key "vendor_pixel_size"; lmproc.verify.check_pixel_size; since after
     1.1.0). `smd` is Bio-Formats' original metadata of the series: the "Calibration" entry is read by Bio-Formats
-    (CellSensReader), from the numbers that in Bio-Formats 8.0.0 also set its pixel size."""
+    (CellSensReader), from the numbers that in Bio-Formats 8.0.0 also set its pixel size. Bio-Formats does not look at the unit of
+    the entry and takes the number for micrometres; the unit is read here (since 1.4.1)."""
     e = {}
-    cal = smd.get("Calibration")
-    units = smd.get("Calibration units", "")
-    if cal:
-        m = re.findall(r"[-+0-9.eE]+", cal)
-        if len(m) >= 2 and "10^-6m" in units:
-            # since after 1.1.0 the entry is returned whenever it is present, for the independent check of the
-            # pixel size (lmproc.verify.check_pixel_size); it still fills the OME fields only when Bio-Formats
-            # gives no X value, as before
-            e["vendor_pixel_size"] = {
-                "x_um": float(m[0]), "y_um": float(m[1]),
-                "source": "cellSens 'Calibration' entry (units 10^-6m)",
-                "convention": "the size of one pixel, as the entry stores it",
-                "not_checked": {"z": "the Calibration entry holds X and Y only"}}
+    cal = _VSI_NUMBER.findall(smd.get("Calibration") or "")
+    if len(cal) >= 2:
+        # since after 1.1.0 the entry is returned whenever it is present, for the independent check of the
+        # pixel size (lmproc.verify.check_pixel_size); it still fills the OME fields only when Bio-Formats
+        # gives no X value, as before
+        units = smd.get("Calibration units", "")
+        um, v = vsi_unit_um(units), {"source": f"cellSens 'Calibration' entry (units {units.removesuffix('^1') or 'not given'})",
+                                     "convention": "the size of one pixel, as the entry stores it",
+                                     "not_checked": {"z": "the Calibration entry holds X and Y only"}, "no_length": {}}
+        if um:
+            v["x_um"], v["y_um"] = (float(n) * um for n in cal[:2])
             if info["physical_size_x_um"] is None:
-                e["physical_size_x_um"], e["physical_size_y_um"] = float(m[0]), float(m[1])
+                e["physical_size_x_um"], e["physical_size_y_um"] = v["x_um"], v["y_um"]
+        else:
+            v["no_length"] = dict.fromkeys("xy", f"the unit of the calibration is {units!r}, which is no length")
+        step, um = _VSI_NUMBER.findall(smd.get("Z incrementValue") or ""), vsi_unit_um(smd.get("Z incrementUnits"))
+        if info["size_z"] > 1 and step and um and float(step[0]):
+            v["z_um"] = abs(float(step[0])) * um
+            v["not_checked"] = {}
+        e["vendor_pixel_size"] = v
     # z step: cellSens stores it as 'Z increment' / 'Z step' in some versions
     for k, v in smd.items():
-        if info["size_z"] > 1 and info["physical_size_z_um"] is None and \
+        if info["size_z"] > 1 and info["physical_size_z_um"] is None and "unit" not in k.lower() and \
                 re.search(r"^(Z (increment|step)|Z-Step|z spacing)", k, re.I):
+            units = smd.get(re.sub("Value$", "", k) + "Units")
             try:
-                e["physical_size_z_um"] = abs(float(re.findall(r"[-+0-9.eE]+", v)[0]))
+                e["physical_size_z_um"] = abs(float(re.findall(r"[-+0-9.eE]+", v)[0])) * (vsi_unit_um(units) if units else 1)
                 e["physical_size_z_key"] = k
-            except (IndexError, ValueError):
+            except (IndexError, ValueError, TypeError):            # no number, or a unit that is no length
                 pass
     wl, k = [], 1
     while f"Channel Wavelength Value #{k}" in smd:
@@ -812,6 +852,7 @@ def probe_file(row, cfg) -> tuple[list, dict]:
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
         czi_sizes = [src.czi_pixel_sizes.vendor(s) for s in range(src.series_count)] if row.ext == ".czi" else []
+        nd2_sizes = nd2_pixel_sizes(row.path, infos) if row.ext == ".nd2" else []
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -865,13 +906,15 @@ def probe_file(row, cfg) -> tuple[list, dict]:
                         for c in chans:
                             c["rule"] += f";lif-tile({tile + 1} of {ent.get('tiles', 1)}; channel descriptions of tile 1)"
                 # no OME field is filled for a .lif; the vendor pixel size is only compared (convert)
-                enrich = {"vendor_pixel_size": ent["vendor_pixel_size"]} if ent and ent.get("vendor_pixel_size") \
-                    else {}
+                enrich = {"vendor_pixel_size": lif_size_of_series(ent["vendor_pixel_size"], info)} \
+                    if ent and ent.get("vendor_pixel_size") else {}
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
                 if row.ext == ".ims":
                     enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
+                elif row.ext == ".nd2":
+                    enrich = {"vendor_pixel_size": nd2_sizes[s]}
                 elif czi_sizes:                    # with the reason instead of a value for the pictures of the label and of the slide
                     enrich = {"vendor_pixel_size": czi_sizes[s]}
             if thumbs[s] and not only_thumbs:

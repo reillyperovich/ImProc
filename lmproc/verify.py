@@ -190,6 +190,8 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
         elif bf is not None:
             corrected = f"Pixels.PhysicalSize{ax.upper()}(corrected)" in (filled or {})
             out[ax] = {"um": bf, "source": "bioformats_corrected" if corrected else "bioformats"}
+        elif "Pixels.PhysicalSize(removed)" in (filled or {}):       # when the file was opened (lmproc.bf, lmproc.czi_pixel_size)
+            out[ax] = {"um": None, "source": "none", "removed": filled["Pixels.PhysicalSize(removed)"]}
         else:
             out[ax] = {"um": None, "source": "none"}
     return out
@@ -1550,6 +1552,14 @@ PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".vsi": 1e-9,
     ".ims": 0.05,
     ".czi": 1e-9,
+    ".nd2": 1e-9,
+}
+# Z of a .lif: Bio-Formats takes it from another entry than the second reading, with other digits
+PIXEL_SIZE_Z_TOLERANCE_BY_FORMAT = {".lif": 1e-5}
+PIXEL_SIZE_Z_TOLERANCE_REASON_BY_FORMAT = {
+    ".lif": ("measured on 803 stacks of 45 public .lif files (2026-12-26): at most 4.4e-7 for the 55 with the entry dblStepSize, because the "
+             "length of the stack is stored with seven digits, and at most 2.2e-16 for the others. 1e-5 is below 1 / N for every stack of "
+             "fewer than 100,000 planes, so the other convention (length / N) always shows."),
 }
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
@@ -1573,6 +1583,8 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".czi": ("measured on 119 images of 80 public .czi files that state a pixel size (2026-12-26): the relative difference is 0 on all "
              "295 axes, because both readers multiply the same text by 10^6. 1e-9 is the tolerance of the read-back comparison of "
              "pixel sizes."),
+    ".nd2": ("measured on 42 public .nd2 files (2026-12-26): the relative difference is 0 on every axis, because both readers give the "
+             "stored number. 1e-9 is the tolerance of the read-back comparison of pixel sizes."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by
@@ -1630,11 +1642,13 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
     ext = (ext or "").lower()
+    z_tolerance = PIXEL_SIZE_Z_TOLERANCE_BY_FORMAT.get(ext) if tolerance is None else None
     if tolerance is None:
         tolerance, reason = pixel_size_tolerance(ext)
     else:
         tolerance, reason = float(tolerance), "given by the caller"
     rec = {"tolerance_relative": tolerance, "tolerance_reason": reason,
+           **({"tolerance_relative_z": z_tolerance, "tolerance_reason_z": PIXEL_SIZE_Z_TOLERANCE_REASON_BY_FORMAT[ext]} if z_tolerance else {}),
            "vendor_source": (vendor or {}).get("source"), "convention": (vendor or {}).get("convention"),
            "y_dimension": (vendor or {}).get("y_dimension"), "axes": {}}
     gaps, no_length = (vendor or {}).get("not_checked") or {}, dict((vendor or {}).get("no_length") or {})
@@ -1660,7 +1674,8 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "fills the empty field, it is the only value)")
         else:
             d = relative_difference(float(bf), float(v))
-            a.update(relative_difference=d, outcome="ok" if d <= tolerance else "mismatch", reason="")
+            allowed = z_tolerance if ax == "z" and z_tolerance else tolerance
+            a.update(relative_difference=d, outcome="ok" if d <= allowed else "mismatch", reason="")
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]
     rec["outcome"] = "mismatch" if "mismatch" in outs else ("ok" if "ok" in outs else "not_checked")

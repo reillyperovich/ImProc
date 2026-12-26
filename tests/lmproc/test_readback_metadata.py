@@ -746,11 +746,11 @@ class VendorPixelSizeReaders(unittest.TestCase):
                                                (3, 10, 9 * 1e-6, "m")]))
         self.assertAlmostEqual(v["x_um"], 0.2, places=12)
         self.assertEqual(v["convention"], LIF_PIXEL_SIZE_CONVENTION)
-        self.assertIn("z", v["not_checked"])                         # Z: Bio-Formats uses another entry
+        self.assertAlmostEqual(v["z_um"], 1.0, places=12)
         info = {"physical_size_x_um": 0.2, "physical_size_y_um": 0.2, "physical_size_z_um": 1.0}
         chk = check_pixel_size(info, v, ".lif")
         self.assertEqual(chk["outcome"], "ok")
-        self.assertEqual([chk["axes"][a]["outcome"] for a in "xyz"], ["ok", "ok", "not_checked"])
+        self.assertEqual([chk["axes"][a]["outcome"] for a in "xyz"], ["ok", "ok", "ok"])
         # the other convention (length / N) differs by 1 / (N - 1), about 0.2 % at 512 pixels: a mismatch
         other = dict(v, x_um=511 * 0.2 / 512, y_um=511 * 0.2 / 512)
         chk = check_pixel_size(info, other, ".lif")
@@ -823,6 +823,36 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertNotIn("physical_size_x_um", e)                   # Bio-Formats has X: nothing is filled
         e = vsi_enrichment({"physical_size_x_um": None, "physical_size_z_um": None, "size_z": 1}, smd)
         self.assertEqual((e["physical_size_x_um"], e["physical_size_y_um"]), (0.3225, 0.3226))   # as before
+
+    def test_the_unit_of_a_vsi_calibration_is_read(self):
+        """Bio-Formats 8.0.0 takes the number for micrometres, whatever the unit (KNOWN_ISSUES 146)."""
+        from lmproc.catalog import vsi_enrichment
+        info = {"physical_size_x_um": 322.5, "physical_size_z_um": 200.0, "size_z": 5}
+        for unit, um in (("10^-6m^1", 1.0), ("10^-9m^1", 1e-3), ("10^-3m^1", 1e3), ("m", 1e6)):
+            v = vsi_enrichment(info, {"Calibration": "(322.5, 322.5)", "Calibration units": unit, "Z incrementValue": "-200.0",
+                                      "Z incrementUnits": unit})["vendor_pixel_size"]
+            self.assertEqual((v["x_um"], v["y_um"], v["z_um"]), (322.5 * um, 322.5 * um, 200.0 * um), unit)
+        for unit in ("pixel", "s", ""):
+            v = vsi_enrichment(info, {"Calibration": "(322.5, 322.5)", "Calibration units": unit})["vendor_pixel_size"]
+            self.assertEqual(sorted(v["no_length"]), ["x", "y"], unit)
+            self.assertNotIn("x_um", v)
+        # an empty Z is filled from the number and its unit, never from the digits of the unit
+        empty = {**info, "physical_size_z_um": None}
+        self.assertEqual(vsi_enrichment(empty, {"Z incrementValue": "200", "Z incrementUnits": "10^-9m^1"})["physical_size_z_um"], 0.2)
+        self.assertNotIn("physical_size_z_um", vsi_enrichment(empty, {"Z incrementValue": "200", "Z incrementUnits": "pixel"}))
+
+    def test_z_of_a_lif_is_compared_only_with_the_planes_that_it_describes(self):
+        from lmproc.catalog import lif_size_of_series, lif_vendor_pixel_size
+        from lmproc.verify import check_pixel_size
+        stated = lif_vendor_pixel_size(las_x_image([(1, 64, 63e-7, "m"), (2, 64, 63e-7, "m"), (3, 10, -9e-6, "m")]))
+        info = {"physical_size_x_um": 0.1, "physical_size_y_um": 0.1, "physical_size_z_um": 1.0000004, "size_z": 10}
+        self.assertEqual(check_pixel_size(info, lif_size_of_series(stated, info), ".lif")["axes"]["z"]["outcome"], "ok")
+        info["physical_size_z_um"] = 0.9                                     # length / N
+        self.assertEqual(check_pixel_size(info, lif_size_of_series(stated, info), ".lif")["axes"]["z"]["outcome"], "mismatch")
+        for planes, why in ((1, "a single plane"), (4, "describes 10 planes")):
+            v = lif_size_of_series(stated, {**info, "size_z": planes})
+            self.assertNotIn("z_um", v)
+            self.assertIn(why, v["not_checked"]["z"])
 
     def test_every_outcome_of_the_comparison(self):
         from lmproc.verify import check_pixel_size, pixel_size_tolerance

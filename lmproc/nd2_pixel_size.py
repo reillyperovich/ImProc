@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""The pixel size that a Nikon .nd2 states, read a second time without Bio-Formats (since 1.4.1).
+
+The library nd2 follows the map of the file to the valid metadata. Bio-Formats 8.0.0 searches the file from its beginning instead, and differs in
+two cases, both seen on changed copies of public files:
+  - NIS-Elements leaves the former metadata in a file that it saves again. Bio-Formats takes X from the first entry it finds, which can be the
+    former calibration, and Y from the last;
+  - an image that was never calibrated holds the number 1.0 and says that it is not calibrated (bCalibrated is false). Bio-Formats gives 1.0 um.
+
+Usage:   sizes = nd2_pixel_sizes(path, infos)    infos: lmproc.bf.Source.series_info of every series
+         one dict per series, as lmproc.verify.check_pixel_size takes it: {"x_um", "y_um", "z_um", "source", "convention",
+         "not_checked": {axis: reason}, "no_length": {axis: reason}}
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import math
+
+
+def nd2_pixel_sizes(path: str, infos: list) -> list:
+    """X and Y: dCalibration (um per pixel), if the file says that it is calibrated. Z: the step of the Z loop. All series of an .nd2 are
+    positions of one recording with one calibration."""
+    out = {"source": "NIS-Elements metadata (dCalibration, bCalibrated, step of the Z loop) read with nd2",
+           "convention": "the size of one pixel, and the distance of two planes, as the file stores them"}
+
+    def none_read(reason):
+        return [{**out, "not_checked": dict.fromkeys("xyz", reason), "no_length": {}} for _ in infos]
+    try:
+        import nd2
+        with nd2.ND2File(path) as f:
+            legacy = bool(f.is_legacy)
+            volume = f.metadata.channels[0].volume
+            size = {k: int(v) for k, v in f.sizes.items()}
+            steps = [abs(float(loop.parameters.stepUm)) for loop in f.experiment if loop.type == "ZStackLoop"]
+    except ImportError:
+        return none_read("nd2 is not installed, so the calibration was not read from the file")
+    except Exception as err:                       # for example a TIFF with the name .nd2
+        return none_read(f"the calibration could not be read with nd2: {type(err).__name__}: {err}".replace(str(path), "the file")[:300])
+    rows = []
+    for info in infos:
+        r = {**out, "not_checked": {}, "no_length": {}}
+        rows.append(r)
+        if (size.get("X"), size.get("Y")) != (info["size_x"], info["size_y"]):
+            r["not_checked"] = dict.fromkeys("xyz", f"nd2 gives an image of {size.get('X')} x {size.get('Y')} pixels, another than this series")
+            continue
+        for i, ax in enumerate("xy"):
+            value, axis = volume.axesCalibration[i], str(volume.axesInterpretation[i])
+            if axis != "distance":
+                r["no_length"][ax] = f"the axis is {axis}, not a length"
+            elif not volume.axesCalibrated[i]:
+                r["no_length"][ax] = "the file says that the image is not calibrated (bCalibrated is false)"
+            elif not (math.isfinite(value) and value > 0):
+                r["not_checked"][ax] = "the file holds no positive calibration"
+            else:
+                r[f"{ax}_um"] = float(value)
+        if info["size_z"] < 2:
+            r["not_checked"]["z"] = "a single plane"
+        elif legacy or not steps or not (math.isfinite(steps[0]) and steps[0] > 0):
+            r["not_checked"]["z"] = "the file states no step of a Z loop"
+        else:
+            r["z_um"] = steps[0]
+    return rows
