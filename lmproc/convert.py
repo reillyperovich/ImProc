@@ -422,8 +422,8 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
                      verify_with_tifffile)
-from .verify import (REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE,  # noqa: E402
-                     SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
+from .verify import (REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+                     SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
 
 def final_names(meta) -> list:
@@ -858,6 +858,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 enrich[f"physical_size_{ax}_um"] = float(a["vendor_um"])
                 filled[REPLACED_ON_MISMATCH.format(AX=ax.upper())] = (
                     f"{a['bioformats_um']} um -> {a['vendor_um']} um (convert.on_pixel_size_mismatch: vendor)")
+    # a value of Bio-Formats for an axis that is no length in this image, or for which the file states none, is left out (since 1.4.1)
+    if px_check["policy"] != "ome":
+        for ax, a in px_check["axes"].items():
+            if a["outcome"] == "no_length":
+                getattr(meta, f"setPixelsPhysicalSize{ax.upper()}")(None, 0)
+                filled[REMOVED_NO_LENGTH.format(AX=ax.upper())] = f"{a['bioformats_um']} um -> none: {a['reason']}"
 
     spp = info["rgb_channel_count"]
     dtype = np.dtype({"uint8": np.uint8, "int8": np.int8, "uint16": np.uint16, "int16": np.int16,
@@ -1308,14 +1314,14 @@ RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-25
 
 def written_size_now(row: dict, rec: dict) -> tuple:
     """(written, check): the pixel size in the OME-TIFF as its record holds it, and verify.check_pixel_size of it against the second
-    reading in the catalogue row; check is None when the row holds none (a file without one, or a catalogue of an earlier version)."""
+    reading in the catalogue row (which holds none for some formats, or when an earlier version wrote it)."""
     try:
         enrich = row.get("enrich")
         enrich = json.loads(enrich) if isinstance(enrich, str) and enrich.strip() else enrich if isinstance(enrich, dict) else {}
         written = rec.get("physical_size_written") or pixel_sizes_written(rec.get("series_info") or {}, enrich)
         vendor = enrich.get("vendor_pixel_size")
         sizes = {f"physical_size_{ax}_um": (written.get(ax) or {}).get("um") for ax in "xyz"}
-        return written, check_pixel_size(sizes, vendor, os.path.splitext(str(row["path"]))[1]) if isinstance(vendor, dict) else None
+        return written, check_pixel_size(sizes, vendor, os.path.splitext(str(row["path"]))[1])
     except (KeyError, TypeError, ValueError, AttributeError):
         return {}, None
 
@@ -1338,9 +1344,11 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
     check = written_size_now(row, rec)[1] if rec.get("status") == "ok" and recorded.get("policy") != "ome" else None
     if check is None:
         return ""
-    wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, stated {a['vendor_um']:.6g} um" for ax, a in check["axes"].items()
-             if a["outcome"] == "mismatch"]
-    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)} ({check['vendor_source']})" if wrong else ""
+    # a size in Z that the file does not state is no reason to make an image of one plane again: nothing is measured with it
+    planes = (rec.get("series_info") or {}).get("size_z") or 0
+    wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, " + (f"stated {a['vendor_um']:.6g} um" if a["outcome"] == "mismatch" else a["reason"])
+             for ax, a in check["axes"].items() if a["outcome"] == "mismatch" or a["outcome"] == "no_length" and (ax != "z" or planes > 1)]
+    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else ""
 
 
 def recorded_bar_size_check(row: dict) -> tuple | None:
@@ -1359,11 +1367,13 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
 def pixel_size_lines(rows: list) -> tuple:
     """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed by a second reading of the file, and
     the names of those whose scale bar is wrong, or rests on Bio-Formats alone. Nobody can see either in the picture."""
-    found, wrong = {}, []
+    found, wrong, own_line = {}, [], set()
     for r in rows:
         got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
         if got:
             found.setdefault(got[0], []).append((name, got[1]))
+            if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):
+                own_line.add(name)                 # the line on .ims files says what helps
         elif pixel_size_wrong(r):
             wrong.append(name)
 
@@ -1382,7 +1392,7 @@ def pixel_size_lines(rows: list) -> tuple:
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
-    alone = found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, [])
+    alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
                      f"scale bars rest on Bio-Formats alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "

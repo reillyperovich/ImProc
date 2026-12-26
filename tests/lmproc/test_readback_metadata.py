@@ -764,7 +764,7 @@ class VendorPixelSizeReaders(unittest.TestCase):
         self.assertIn("element", v["not_checked"]["x"])
         self.assertIn("no Y, Z or T", v["not_checked"]["y"])
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1.0, "Ks"), (2, 64, -1e-5, "m")]))
-        self.assertIn("unit", v["not_checked"]["x"])
+        self.assertIn("unit", v["no_length"]["x"])
         self.assertIn("not positive", v["not_checked"]["y"])
 
     def test_an_xz_scan_takes_its_y_from_z_as_bio_formats_does(self):
@@ -784,7 +784,7 @@ class VendorPixelSizeReaders(unittest.TestCase):
         # taking DimID 2 (the stack axis of this scan) as Y would give 5.039354e-06 m / 22: 39 % off
         self.assertNotAlmostEqual(v["y_um"], 5.039354e-06 * 1e6 / 22, places=3)
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1e-5, "m"), (4, 20, 10.07, "s")]))     # XT scan
-        self.assertIn("XT scan", v["not_checked"]["y"])
+        self.assertIn("XT scan", v["no_length"]["y"])
         self.assertNotIn("y_um", v)
         v = lif_vendor_pixel_size(las_x_image([(1, 64, 1e-5, "m"), (2, 64, 1e-5, "m"), (3, 5, 4e-6, "m")]))
         self.assertEqual(v["y_dimension"], "DimID 2 (Y)")                       # an XY image: Y is DimID 2

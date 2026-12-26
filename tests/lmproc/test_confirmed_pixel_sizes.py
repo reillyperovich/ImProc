@@ -60,6 +60,18 @@ class WhatTheCheckSays(unittest.TestCase):
         self.assertEqual(self.said(0.5, None)[0], V.SIZE_NOT_COMPARED)
 
 
+    def test_the_resolution_of_a_screen_is_no_pixel_size(self):
+        """72 and 96 dots per inch, which programs write into a file when they know no size, with or without a second reading."""
+        for um, outcome in ((25400 / 72, "no_length"), (352.77734375, "no_length"), (25400 / 96, "no_length"), (352.0, "ok"), (0.5, "ok")):
+            for vendor in (None, second_reading(um)["vendor_pixel_size"]):
+                with self.subTest(um=um, vendor=bool(vendor)):
+                    sizes = {"physical_size_x_um": um, "physical_size_y_um": um, "physical_size_z_um": 1.0}
+                    axes = V.check_pixel_size(sizes, vendor, ".ims")["axes"]
+                    self.assertEqual(axes["x"]["outcome"], outcome if vendor or outcome != "ok" else "not_checked")
+                    self.assertEqual(axes["z"]["outcome"], "not_checked")
+                    self.assertEqual("resolution of a screen" in axes["x"]["reason"], outcome == "no_length")
+
+
 class ThroughTheCommandLine(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -162,6 +174,21 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("already done 1", log)
         self.assertIn("confirmed by a second reading of the file 1, not compared 0", log)
         self.assertNotIn("WARNING convert: the pixel size", log)
+
+    def test_an_axis_that_is_no_length_gets_no_size(self):
+        """A line scan: Bio-Formats gives a length for Y, which is time."""
+        import tifffile
+        no_length = {"vendor_pixel_size": {"x_um": 0.5, "source": "a second reader", "no_length": {"y": "the image Y is time"}, "not_checked": {}}}
+        self.archive("line")
+        self.lmproc("convert", {})                                                    # an earlier version: 0.5 um in Y too
+        code, log = self.lmproc("convert,render", no_length)
+        self.assertEqual(code, 0, log)
+        self.assertIn(f"{cv.RESUME_PIXEL_SIZE}: Y 0.5 um, the image Y is time", log)
+        with tifffile.TiffFile(self.row["out_tif"]) as tf:
+            self.assertNotIn("PhysicalSizeY", tf.ome_metadata)
+            self.assertTrue(V._same_size(cv.ome_xml_facts(tf.ome_metadata)["physical_um"]["x"], 0.5))
+        self.assertTrue(self.pngs())
+        self.assertIn("already done 1", self.lmproc("convert", no_length)[1])
 
     def test_the_choice_of_the_user_stays(self):
         self.archive("ome", policy="ome")

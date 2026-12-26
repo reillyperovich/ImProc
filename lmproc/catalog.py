@@ -658,14 +658,15 @@ _LIF_DIM_NAMES = {1: "X", 2: "Y", 3: "Z", 4: "T"}
 def lif_vendor_pixel_size(xml_element) -> dict:
     """The pixel size of a LAS X image read from its own dimension description (DimensionDescription elements:
     DimID, NumberOfElements, Length, Unit), independently of Bio-Formats' pixel-size code:
-    {"x_um", "y_um", "source", "convention", "y_dimension", "not_checked": {axis: reason}}.
+    {"x_um", "y_um", "source", "convention", "y_dimension", "not_checked": {axis: reason}, "no_length": {axis: reason}}.
     X is DimID 1; Y is the first of DimID 2, 3 and 4 in the listed order, as Bio-Formats assigns it (an XZ scan
     gives its Z as the image Y; "y_dimension" names the one used). Not checked, with the reason: an axis without
-    a description, with fewer than two elements, a unit not in _LIF_UM_PER_UNIT or a non-positive length; a Y
-    that is time (an XT scan); and Z, which Bio-Formats 8.0.0 takes from the separate entry dblStepSize when it is
-    present (TODO: compare Z after a measurement that covers it)."""
+    a description, with fewer than two elements or a non-positive length. No length (the value of Bio-Formats is left
+    out, see lmproc.verify.check_pixel_size): a Y that is time (an XT scan), and a unit not in _LIF_UM_PER_UNIT.
+    Z is not checked: Bio-Formats 8.0.0 takes it from the separate entry dblStepSize when it is present
+    (TODO: compare Z after a measurement that covers it)."""
     out = {"source": "LAS X DimensionDescription (Length, NumberOfElements, Unit) read with liffile",
-           "convention": LIF_PIXEL_SIZE_CONVENTION, "not_checked": {}}
+           "convention": LIF_PIXEL_SIZE_CONVENTION, "not_checked": {}, "no_length": {}}
     dims, order = {}, []
     for d in (xml_element.findall("./Data/Image/ImageDescription/Dimensions/DimensionDescription")
               if xml_element is not None else []):
@@ -687,7 +688,7 @@ def lif_vendor_pixel_size(xml_element) -> dict:
                                       if ax == "y" else "no X dimension description")
             continue
         if ax == "y" and dim_id == 4:
-            out["not_checked"][ax] = "an XT scan: the image Y is time (DimID 4), not a length"
+            out["no_length"][ax] = "an XT scan: the image Y is time (DimID 4), not a length"
             continue
         try:
             n, length, unit = int(d.attrib["NumberOfElements"]), float(d.attrib["Length"]), d.attrib.get("Unit", "")
@@ -697,7 +698,8 @@ def lif_vendor_pixel_size(xml_element) -> dict:
         if n < 2:
             out["not_checked"][ax] = f"{n} element(s): no pixel size from the length"
         elif unit not in _LIF_UM_PER_UNIT:
-            out["not_checked"][ax] = f"unit {unit!r} is not a length unit known here"
+            # display snapshots state their size in the unit "Pixel"; Bio-Formats 8.0.0 takes every unit but "m" for micrometres
+            out["no_length"][ax] = f"the file states the size in the unit {unit!r}, which is no length"
         elif length <= 0:
             out["not_checked"][ax] = f"length {length} {unit} is not positive"
         else:

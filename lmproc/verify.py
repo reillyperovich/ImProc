@@ -150,6 +150,9 @@ PIXEL_SIZE_SOURCES = ("bioformats", "bioformats_corrected", "vendor", "vendor_on
 # filled-record key of an axis whose Bio-Formats value was replaced by the vendor value on a mismatch
 # (convert.on_pixel_size_mismatch: vendor; see check_pixel_size)
 REPLACED_ON_MISMATCH = "Pixels.PhysicalSize{AX}(replaced on mismatch)"
+# filled-record key of an axis whose Bio-Formats value was left out, because the axis is no length in this image (time in a line scan, for
+# example) or the file states none (vendor_pixel_size["no_length"]; see check_pixel_size)
+REMOVED_NO_LENGTH = "Pixels.PhysicalSize{AX}(removed)"
 
 
 def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | None = None) -> dict:
@@ -174,6 +177,9 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
         bf = info.get(key)
         if filled is not None and REPLACED_ON_MISMATCH.format(AX=ax.upper()) in filled:
             out[ax] = {"um": float(enrich[key]), "source": "vendor_on_mismatch"}
+            continue
+        if filled is not None and REMOVED_NO_LENGTH.format(AX=ax.upper()) in filled:
+            out[ax] = {"um": None, "source": "none", "removed": filled[REMOVED_NO_LENGTH.format(AX=ax.upper())]}
             continue
         if filled is not None:
             vendor = f"Pixels.PhysicalSize{ax.upper()}" in filled
@@ -258,6 +264,8 @@ def expected_pixel_facts(source_facts: dict | None, written: dict | None = None)
     for ax, v in (written or {}).items():
         if v.get("source") in ("vendor", "vendor_on_mismatch"):       # Bio-Formats gives a very small length in nm
             units[ax] = "µm"
+        elif v.get("removed"):
+            units[ax] = None
     want["units"] = {k: units.get(k) for k in ("x", "y", "z", "t")}
     return want
 
@@ -1597,6 +1605,15 @@ def relative_difference(a: float, b: float) -> float:
     return 0.0 if m == 0 else abs(a - b) / m
 
 
+def screen_resolution(um) -> str:
+    """Why a pixel size is no measurement: 25,400 um / 72 or / 96 is the resolution of a screen, which a program writes when it knows no
+    size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value."""
+    for dpi in (72, 96):
+        if um is not None and relative_difference(float(um), 25400.0 / dpi) <= 1e-4:
+            return f"{float(um):.6g} um is 25.4 mm / {dpi}, the resolution of a screen that a program writes when it knows no pixel size"
+    return ""
+
+
 def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                      tolerance: float | None = None) -> dict:
     """Compare, per axis (X, Y, Z), the Bio-Formats pixel size of a series with the vendor value.
@@ -1606,7 +1623,9 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     Returns {"outcome": "ok" | "mismatch" | "not_checked", "tolerance_relative", "tolerance_reason",
     "vendor_source", "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference",
     "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
-    "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing. The outcome is
+    "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing, "no_length" when Bio-Formats gives a
+    value although the axis is no length, or the file states none (vendor["no_length"] = {axis: reason}), and when X or Y is the
+    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The outcome is
     "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
@@ -1618,12 +1637,17 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     rec = {"tolerance_relative": tolerance, "tolerance_reason": reason,
            "vendor_source": (vendor or {}).get("source"), "convention": (vendor or {}).get("convention"),
            "y_dimension": (vendor or {}).get("y_dimension"), "axes": {}}
-    gaps = (vendor or {}).get("not_checked") or {}
+    gaps, no_length = (vendor or {}).get("not_checked") or {}, dict((vendor or {}).get("no_length") or {})
+    screen = {ax: screen_resolution(info.get(f"physical_size_{ax}_um")) for ax in ("x", "y", "z")}
+    if screen["x"] or screen["y"]:
+        no_length = {**{ax: why for ax, why in screen.items() if why}, **no_length}
     for ax in ("x", "y", "z"):
         bf = info.get(f"physical_size_{ax}_um")
         v = (vendor or {}).get(f"{ax}_um")
         a = {"bioformats_um": bf, "vendor_um": v, "relative_difference": None}
-        if vendor is None:
+        if ax in no_length:
+            a.update(outcome="no_length" if bf is not None else "not_checked", reason=no_length[ax])
+        elif vendor is None:
             a.update(outcome="not_checked", reason=_NOT_CHECKED_BY_FORMAT.get(
                 ext, "no vendor value in the catalogue row (no vendor reader of the pixel size for this format, "
                      "the vendor metadata hold none, or the catalogue was written before this check)"))
@@ -1656,7 +1680,7 @@ def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
     image has no pixel size, so no scale bar. SIZE_CHECK_NOT_RECORDED: the record was written before the check."""
     x = (written or {}).get("x") or {}
     if written and x.get("um") is None:
-        return SIZE_NONE, "the OME-TIFF holds no pixel size in micrometres"
+        return SIZE_NONE, x.get("removed") or "the OME-TIFF holds no pixel size in micrometres"
     if not isinstance(check, dict) or not isinstance((check.get("axes") or {}).get("x"), dict):
         return SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"
     a, source = check["axes"]["x"], check.get("vendor_source") or "a second reading of the file"
