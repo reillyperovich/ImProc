@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
+- Known issues 127 and 128 in `KNOWN_ISSUES.md`, found after the release of 1.4.0 and also in earlier releases: the pixel size and the scale bar
+  are wrong for PALM images in Zeiss `.czi` files, and for the photos of the label and of the slide in them. Documents only; the program is
+  not changed. The entries say how to find such images and how to correct them.
 - Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
 

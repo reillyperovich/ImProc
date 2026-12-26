@@ -418,6 +418,35 @@ Also in 1.3.1 and earlier.
 - What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
   For the annotation in the OME-TIFF, run `--steps catalog,convert --force`, then all steps.
 
+#### 127. Zeiss `.czi`: the pictures of the label and of the whole slide have a wrong pixel size and scale bar
+
+Found after the release of 1.4.0. Also in earlier releases.
+
+- What happens: a slide scanner stores a photo of the label and one of the whole slide in the `.czi`, and ImProc converts them as images of their own
+  (`..._label_image`, `..._macro_image`). Bio-Formats (8.0.0 and 9.0.0) gives them the pixel size of the scan. Their pixels are much larger: 81 to 268 times
+  in the six public files that state it.
+- What the user sees: the status `ok`, and a scale bar on these photos that is much too long for its label, such as `100 µm` where it should say 8 mm.
+- Not affected: the scans themselves, and all pixels.
+- Until fixed: do not use the pixel size or the scale bar of these photos, and measure nothing on them.
+- The next version gives them no pixel size and no scale bar.
+
+#### 128. Zeiss `.czi`: PALM images have a pixel size and a scale bar that are too large
+
+Found after the release of 1.4.0. Also in earlier releases.
+
+- What happens: a localization microscope (PALM) calculates an image with much smaller pixels than those of its camera. The `.czi` states only the pixel size of
+  the camera. The calculated image covers, for example, 256 x 256 pixels of the camera and is stored with 2,560 x 2,560, so each of its pixels is 10 times smaller
+  than the file says. Bio-Formats (every release from 8.0.0 to 9.0.0) gives this image the pixel size of the camera.
+- What the user sees: the status `ok`, with a pixel size that is too large in the OME-TIFF and in the tables (`pixel_size_um`, `scale_bars.csv`), and scale bars on the PNGs and figures that are
+  labelled with too large a length: 10 times in one of three public files, 2.4 times in the two others. ImProc measures no lengths or areas; those that you measure on the OME-TIFF in another program, such as
+  Fiji, are too large too (areas 100 and 5.5 times). Two of the three files also hold an image of the camera. In one of them both images have a signal, and they show the same field.
+- Not affected: the pixels; the image of the camera in the same file; `.czi` files without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
+- How to find them: look at the `.czi` files of a localization microscope. A PALM image has more pixels (`size_x` in `catalog_series.csv`) than `Information|Image|SizeX` in `meta/<base>.original_metadata.json`
+  says, and that file has no entry `Information|Image|SizeM`. An image with this entry is a mosaic: it can have more pixels too, and its pixel size is right, so do not change it. (All 7 such mosaics among 70 public
+  files have the entry, and none of the three PALM files has it.)
+- Until fixed: do not use the scale bar, and correct the pixel size before you measure. The right one is the written one times `Information|Image|SizeX` / `size_x`; for Y, times `Information|Image|SizeY` / `size_y`.
+- The next version takes the size of a pixel from the list of blocks in the file.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
