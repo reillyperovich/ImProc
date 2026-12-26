@@ -134,7 +134,8 @@ class HeapCase(cj.JobsCase):
         pv.start_run(None)
         with mock.patch.object(jobs, "worker_init", worker_setup), worker_setup():
             failed = cli.run_steps(core.ns(jobs=n_jobs, force=force), cfg, wd, ["convert"], core.VERSIONS, log)
-        return failed, logs, root
+        # these sources have no second reading of the pixel size: the two lines on that are not looked at here (test_confirmed_pixel_sizes)
+        return failed, [x for x in logs if not x.startswith(("convert: pixel size of the ", "WARNING convert: the pixel size of "))], root
 
     @staticmethod
     def delivered(root):

@@ -42,12 +42,13 @@ def second_reading(um, **more):
 
 
 class WhatTheCheckSays(unittest.TestCase):
-    def said(self, bf, vendor, written=None):
-        check = V.check_pixel_size({"physical_size_x_um": bf, "physical_size_y_um": bf}, vendor and vendor["vendor_pixel_size"], ".czi")
+    def said(self, bf, vendor, written=None, ext=".czi"):
+        check = V.check_pixel_size({"physical_size_x_um": bf, "physical_size_y_um": bf}, vendor and vendor["vendor_pixel_size"], ext)
         return V.bar_size_check(check, written or {"x": {"um": bf, "source": "bioformats" if bf else "none"}})
 
     def test_each_outcome(self):
         self.assertEqual(self.said(0.5, second_reading(0.5)), (V.SIZE_CONFIRMED, "equal to a second reader"))
+        self.assertEqual(self.said(0.143, second_reading(0.14282), ext=".ims"), (V.SIZE_CONFIRMED, "0.13 % from a second reader"))
         self.assertEqual(self.said(0.5, second_reading(5.0))[0], V.SIZE_MISMATCH)
         self.assertEqual(self.said(0.5, second_reading(5.0), {"x": {"um": 5.0, "source": "vendor_on_mismatch"}})[0], V.SIZE_REPLACED)
         self.assertEqual(self.said(None, None)[0], V.SIZE_NONE)

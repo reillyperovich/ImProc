@@ -1717,7 +1717,8 @@ def what_the_check_says(check: dict | None, written: dict | None = None) -> tupl
         return SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"
     a, source = check["axes"]["x"], check.get("vendor_source") or "a second reading of the file"
     if a.get("outcome") == "ok":
-        return SIZE_CONFIRMED, f"equal to {source}"
+        apart = a.get("relative_difference") or 0.0            # an .ims can store its size rounded: up to 5 % are accepted
+        return SIZE_CONFIRMED, f"{'equal to' if apart < 1e-6 else f'{100 * apart:.2g} % from'} {source}"
     if a.get("outcome") == "mismatch":
         text = f"Bio-Formats gives {a['bioformats_um']:.6g} um, the file states {a['vendor_um']:.6g} um ({source})"
         return (SIZE_REPLACED, text + "; the stated size is used") if x.get("source") == "vendor_on_mismatch" else (SIZE_MISMATCH, text)
