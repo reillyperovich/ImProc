@@ -70,6 +70,9 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
   entry 75). After a laser line, a setting under `flim`, an emission class or an exposure time had been corrected, the earlier fits, classes
   and counts per second stayed, without a message. A flag that the step `flim-flags reference` gave from another lifetime is pending until
   that step runs again.
+- **`lmproc.qc flim-flags reference`: the baseline is that of the same objective** (known issue 125; UPGRADING, entry 75). With untreated images of two
+  objectives, the unmixing fraction and the flag of a treated image could be computed from the baseline of the other one, without a message.
+  `sensitivity` after `reference` no longer marks every shifted lifetime as different between the settings.
 - **LmProc `--combine`: a combined PDF is made again when its cover page would say something else** (known issue 118; UPGRADING, entry 75). The cover
   kept the construct, the organism or the output folder of the time when the PDF was made.
 - **LmProc: `convert`, `render` and `analyse` without `catalog` are refused in a copied or moved archive** (known issue 124;
@@ -204,7 +207,7 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
   the analysis fails; `render` counts only PNGs that were written; `qa_full_run` finds the scale bars of an archive that was
   moved; the last line of `run.log` says that the run ended, or `exit code 1`, also for a run manifest that is not written.
 - LmProc `analyse` gives a `WARNING` with the number of series whose converted image is not where the catalogue says, for
-  example after the archive was moved (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
+  example after it was deleted (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
 - **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An
   OME-TIFF with the wrong size of Bio-Formats was verified, and one with the right size was not.
 - LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when

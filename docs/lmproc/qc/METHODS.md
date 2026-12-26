@@ -91,7 +91,8 @@ uninformative.
   exists the test is not run, or is run against a substitute that is labelled low-confidence.
 * **Flags.** "lifetime consistent with fluorophore", "lifetime shifted, not toward fluorophore" (or the substitute
   wording), "not distinguishable from autofluorescence", "not assessable" with the reason. Cross-date comparisons are
-  marked in `comparison_strength`; a flag that changes under the alternative settings (`sensitivity`) is provisional.
+  marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative
+  settings (`sensitivity`). The comparison with the published lifetime is made with the reported setting only.
 * **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
 
 ## 5. Blinded visual review (review-select, review-sheets)

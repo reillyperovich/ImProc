@@ -975,8 +975,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   not be read for example, and somebody puts it back by hand, its listed content is accepted, and a changed one is CHANGED, also
   after later runs, until a run makes it again. A build of 1.4.0 before the release listed such a file as it was then, as if a stopped run had
   made it. The same rule holds after a run of 1.3.1 or earlier that was stopped: what it had made again in the place of a file that an earlier run
-  had moved aside stays CHANGED. In both cases, for a file in `analysis/` or `analysis_ALL/`: `--steps analyse --combine --force` with `--match`
-  for the image. For one in another folder, such as `tif/` or `meta/`: `--force` with all steps and `--match`.
+  had moved aside stays CHANGED. In both cases, for a file in `analysis/` or `analysis_ALL/`: `--steps analyse --force` with `--match`
+  for the image (not with `--combine`, which makes the combined PDF only). For one in another folder, such as `tif/` or `meta/`: `--force` with all steps and `--match`.
 - **115.** LmProc `analyse`, in every version up to 1.3.1: **after a FLIM image was fitted or analysed again in LAS X, the lifetimes and maps of
   the earlier state could stay**, with the status `ok` and without a message. Such work changes the `.lif`, but not the pixels of its images.
   `convert` noticed the changed file, and `analyse` said `already analysed`. The laser lines in `<base>__spectral_windows.*` could stay in
@@ -1002,7 +1002,17 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   exit code 0. `catalog_series.csv` holds the full paths of the images, and only `catalog` writes them anew. So `--steps render` in the copy
   wrote the PNGs of the original again, and `improc verify` there said CHANGED. In an archive that was moved, `--combine` made nothing and said
   `no-inputs`. Now such a run stops before it does anything, with exit code 1 (UPGRADING, entry 47). For 1.3.1 and earlier: run all steps, or
-  `catalog` first, in an archive that was copied or moved.
+  `catalog` first, in an archive that was copied or moved. `report` alone is not stopped, in no version, and its tables describe the images
+  of the original, or none when it is gone: here too, run `catalog` first.
+- **125.** `lmproc.qc flim-flags`, two faults of the comparison with the published lifetimes, in every version up to 1.3.1. (1) **When untreated
+  FLIM images were taken with two objectives, and with the same detector, band and laser line, the step `reference` could use the baseline of the
+  other objective for a treated image.** The unmixing fraction, the residual and the flag (`lifetime consistent with fluorophore` or
+  `lifetime shifted, not toward fluorophore`) could be wrong then, without a message. The lifetimes and the shift against the baseline were right.
+  (2) When `sensitivity` ran after `reference`, `flag_differs_between_settings` was `True` for every treated image with a shifted lifetime, and
+  `consolidate` called its flag provisional, because `reference` is not run with the alternative settings. Now the baseline is that of the same
+  objective, and `sensitivity` compares the class of the shift, which every setting has (UPGRADING, entry 75). After the upgrade, run `reference`
+  once more when (1) concerns you. For 1.3.1 and earlier: for (1), run `flim-flags` on tables that hold the images of one objective only; for (2),
+  move `flim_fluorophore_consistency.csv` out of the output folder, then run `all`, `sensitivity` and `reference`, in this order.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

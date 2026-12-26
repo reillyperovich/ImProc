@@ -699,7 +699,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if place:
         log(f"STOPPED: the catalogue in {wd} gives {place} as the place of converted images, and that is not in output_root "
             f"({cfg['output_root']}): the archive was copied or moved, or output_root was changed, since catalog ran. The steps "
-            f"{', '.join(steps)} would work in that other folder. Nothing was done. Run all steps, or catalog before these steps")
+            f"{', '.join(steps)} would work in that other folder. Nothing was done. Run all steps, or catalog before these steps, "
+            "with the source files in the folders that 'sources' names (without them catalog finds no image)")
         failed["catalogue_of_another_place"] = len(todo)
         return failed
     # `report` can say something without a series to convert, but nothing about a catalogue without any series

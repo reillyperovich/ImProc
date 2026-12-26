@@ -116,7 +116,7 @@ REFERENCE_RULES = {}
 CROSS_DATE_NOTE = ""                     # flim.cross_date_note: appended in brackets to the cross-date comparison text
 SPAN_GRID = 61                           # lifetimes evaluated across a substitute reference span (inclusive ends)
 PENDING = "pending (reference_lifetimes.csv not yet received)"
-PENDING_AGAIN = "pending (another lifetime or baseline since the step reference, or a new image: run that step again)"
+PENDING_AGAIN = "pending (another lifetime, baseline or treatment since the step reference, or a new image: run that step again)"
 
 _FIT_CONSTANTS = ("REP_RATE_MHZ", "T_NS", "BIN_NS", "OMEGA", "SUBBIN_NS", "TAU_BOUNDS", "DELTA_SEED", "DELTA_HALF_RANGE")
 
@@ -1321,7 +1321,8 @@ def select_reference(treatment, ref):
         out["rows"] = ref[ref["fluorophore"] == rule["exact"]]
     elif rule["mode"] == "substitute":
         out["rows"] = ref[ref["fluorophore"].str.startswith(rule["prefix"])]
-    if rule["mode"] != "none" and not np.isfinite(out["rows"][["tau_ns", "tau_low_ns", "tau_high_ns"]].to_numpy(float)).any():
+    used = ["tau_ns"] if rule["mode"] == "direct" else ["tau_ns", "tau_low_ns", "tau_high_ns"]
+    if rule["mode"] != "none" and not np.isfinite(out["rows"][used].to_numpy(float)).any():
         out.update(mode="none", why="the reference rows of this treatment hold no numeric lifetime")
     if rule.get("context_prefix"):
         ctx = ref[ref["fluorophore"].str.startswith(rule["context_prefix"])]
@@ -1389,12 +1390,13 @@ def step_reference(qc_dir, out_dir, table=None, synthetic=False):
     ca, st, flim = load_phase1(qc_dir)
     ev, pl, both = _layer_tables(out_dir)
     _, _, reg = build_baselines(both)
-    pts_of = {}
-    for e in reg.values():
+    pts_of = {}                                  # the name of a baseline does not hold its objective
+    for (*_, obj), e in reg.items():
         for v in list(e["sub"].values()) + list(e["subr"].values()) + list(e["date"].values()) + ([e["pooled"]] if e["pooled"] else []):
-            pts_of[v[0]] = v[1]
+            pts_of[v[0], obj] = v[1]
+    objective = dict(zip(zip(both["item_id"], both["intensity_channel_index"], both["layer"]), both["objective"]))
     sh = read_csv(os.path.join(out_dir, "flim_shift_vs_baseline.csv"))
-    keep = ["item_id", "treatment", "acq_date", "detector", "band", "intensity_channel_index", "excitation_config", "excitation",
+    keep = ["item_id", "acq_date", "detector", "band", "intensity_channel_index", "excitation_config", "excitation",
             "baseline_id", "baseline_match", "baseline_n", "tau_ns", "baseline_tau_mean_ns", "g", "s", "baseline_g_mean",
             "baseline_s_mean", "mahalanobis_d", "d_crit_95", "phasor_p", "phasor_outside_95", "combo_shifted"]
     opt = lambda r, k: r[k] if k in r.index else np.nan       # optional columns of the reference table
@@ -1422,7 +1424,7 @@ def step_reference(qc_dir, out_dir, table=None, synthetic=False):
             swc = sw[sw["status"] == "compared"]
             wpts = None
             if len(swc):
-                w0 = swc.iloc[0]; wpts = pts_of[w0["baseline_id"]]
+                w0 = swc.iloc[0]; wpts = pts_of[w0["baseline_id"], objective[it["item_id"], ch, "W"]]
                 wh.update(wh_status="compared with the baseline of the identical excitation configuration", wh_baseline_id=w0["baseline_id"],
                           wh_baseline_n=int(w0["baseline_n"]), wh_mahalanobis_d=w0["mahalanobis_d"], wh_d_crit_95=w0["d_crit_95"],
                           wh_phasor_outside_95=_b(w0["phasor_outside_95"]), wh_tau_z=w0["tau_z"])
@@ -1463,7 +1465,7 @@ def step_reference(qc_dir, out_dir, table=None, synthetic=False):
                                  rows=";".join(str(int(x)) for x in sel["rows"]["row_in_table"]),
                                  confidence="low (substitute: parent dye in solution)", mono="see the single rows", grid=True))
             for _, c in comp.iterrows():
-                pts = pts_of[c["baseline_id"]]
+                pts = pts_of[c["baseline_id"], objective[it["item_id"], ch, "P"]]
                 P = np.array([c["g"], c["s"]]); shifted = _b(c["phasor_outside_95"])
                 for v in vals:
                     d = dict(base0); d.update({k: c[k] for k in keep}); d.update(wh)
@@ -1570,7 +1572,7 @@ def _reference_columns(r, c_it, det, exc, shifted):
 
 def compared_before(consistency, sh, flim) -> set:
     """Treated acquisitions whose comparison with the published lifetimes (flim_fluorophore_consistency.csv, step reference) was
-    made with another lifetime or another baseline than flim_shift_vs_baseline.csv holds now, or that it lacks: `all` does not run
+    made with another lifetime, baseline or treatment than the tables hold now, or that it lacks: `all` does not run
     `reference`. Below 0.001 (ns, or of g and s) it is the same fit on another computer. Nothing was compared for a
     treatment without a published lifetime (mode "none")."""
     on = ["detector", "excitation", "baseline_id"]
@@ -1578,14 +1580,26 @@ def compared_before(consistency, sh, flim) -> set:
 
     def of(t):
         return {tuple(r.get(k) for k in on): [float(r.get(k, np.nan)) for k in values] for _, r in t.iterrows()}
+
+    def name(v):                                 # one treatment can be 1, 1.0 or "01" in the two tables, or TRUE and True
+        v = "" if pd.isna(v) else str(v)
+        try:
+            return float(v)
+        except ValueError:
+            return v.lower() if v.lower() in ("true", "false") else v
     other = set()
     for _, it in flim[~flim["reference_class"].isin(REFERENCE_CLASSES)].iterrows():
         exp, was = parse_expected(it["expected_channels"]), consistency[consistency["item_id"] == it["item_id"]]
-        if not exp or set(was["reference_mode"]) == {"none"}:
+        if not exp:
+            continue
+        if {name(v) for v in was["treatment"]} != {name(it["treatment"])}:
+            other.add(it["item_id"])
+            continue
+        if set(was["reference_mode"]) == {"none"}:
             continue
         s = sh[(sh["item_id"] == it["item_id"]) & (sh["layer"] == "pulse-resolved") & (sh["status"] == "compared")]
         now, then = of(s[s["intensity_channel_index"].isin(exp)]), of(was[was["reference_status"] == "evaluated"])
-        if not len(was) or set(now) != set(then) or any(not np.allclose(now[k], then[k], rtol=0, atol=1e-3, equal_nan=True) for k in now):
+        if set(now) != set(then) or any(not np.allclose(now[k], then[k], rtol=0, atol=1e-3, equal_nan=True) for k in now):
             other.add(it["item_id"])
     return other
 
@@ -1601,8 +1615,8 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     any_ref = consistency is not None and len(consistency) > 0
     before = compared_before(consistency, sh, flim) if any_ref else set()
     if before:
-        log(f"[flags] WARNING: {len(before)} acquisition(s) have another lifetime or baseline than the one that the step reference compared "
-            f"with the published lifetimes, or are new (for example {min(before)}): their fluorophore columns are pending. Run the step "
+        log(f"[flags] WARNING: {len(before)} acquisition(s) have another lifetime, baseline or treatment than the one that the step reference "
+            f"compared with the published lifetimes, or are new (for example {min(before)}): their fluorophore columns are pending. Run the step "
             f"reference again (--table {ref_source}); it writes the flags too")
     rows = []
     for _, it in flim.iterrows():
@@ -1899,11 +1913,13 @@ def step_sensitivity(qc_dir, out_dir):
         base[f"flag__{name}"] = base["item_id"].map(f["flim_flag"])
         for c in ("deciding_detector", "deciding_excitation", "baseline_n", "mahalanobis_d", "d_crit_95", "phasor_p", "n_combinations_tested"):
             base[f"{c}__{name}"] = base["item_id"].map(f[c]) if c in f.columns else np.nan
-    fc = [c for c in base.columns if c.startswith("flag__")]
-    base["flag_differs_between_settings"] = base[fc].nunique(axis=1) > 1
+    # the class of the shift: `reference` is not run with the alternative settings, so their flags stay pending
+    shift = pd.DataFrame({name: base["item_id"].map(f.set_index("item_id")["part_a_class"]) for name, f in flags.items()})
+    base["flag_differs_between_settings"] = shift.nunique(axis=1) > 1
     write_csv(base, os.path.join(out_dir, "flim_flags_sensitivity.csv"),
               "flags under the reported setting and under the alternative settings tried during development "
-              "(minor-pulse threshold 5 % instead of 10 %; lifetime upper bound 12.5 ns instead of 6.25 ns)")
+              "(minor-pulse threshold 5 % instead of 10 %; lifetime upper bound 12.5 ns instead of 6.25 ns); "
+              "flag_differs_between_settings compares the class of the shift (part_a_class of the flags tables)")
     log(f"[sensitivity] wrote flim_flags_sensitivity.csv; acquisitions whose flag differs between settings: "
         f"{int(base['flag_differs_between_settings'].sum())} of {len(base)}")
     return base

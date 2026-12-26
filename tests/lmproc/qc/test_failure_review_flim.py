@@ -304,7 +304,7 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.row = pd.read_csv(os.path.join(self.out, "_cache_two_pulse_fits.csv")).iloc[0].to_dict()
         os.remove(os.path.join(self.out, "_cache_two_pulse_fits.csv"))
         self.images(["F-01"])
-        self.tau = {**self.REFERENCES, "F-01": 3.0, "F-02": 3.0}
+        self.tau, self.phasor = {**self.REFERENCES, "F-01": 3.0, "F-02": 3.0}, {}
         self.table = os.path.join(self.d, "ref.csv")
         pd.DataFrame([dict(fluorophore="FP-1", tau_ns=3.0, tau_low_ns=2.9, tau_high_ns=3.1, conditions="made up", doi="10.0/0")]).to_csv(
             self.table, index=False)
@@ -326,7 +326,7 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
     def fit_all_decays(self, decays):
         out = []
         for (i, k), (_, d, _) in decays.items():
-            g, s = lifetime.phasor_of_tau(self.tau[i])
+            g, s = self.phasor.get(i) or lifetime.phasor_of_tau(self.tau[i])
             out.append(dict(self.row, item_id=i, flim_channel=k, p2_photons_hist=d.sum(), pA_photons=d.sum(), pA_tau_int=self.tau[i], pA_tau_amp=self.tau[i],
                             pA_g=float(g), pA_s=float(s), p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0))
         return out
@@ -357,7 +357,7 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.decay("F-01", 2e5)
         flags, txt = self.flags("all")
         self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING})
-        self.assertIn("[flags] WARNING: 1 acquisition(s) have another lifetime or baseline", txt)
+        self.assertIn("[flags] WARNING: 1 acquisition(s) have another lifetime, baseline or treatment", txt)
         self.assertEqual(self.columns.fluorophore_consistency.iloc[0], lifetime.PENDING_AGAIN)
         self.assertIn(lifetime.PENDING_AGAIN, self.columns.flag_reason.iloc[0])
         self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.FAR})
@@ -377,6 +377,58 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.tau["F-01"] = 6.0
         self.assertEqual(self.flags("all", "--refit")[0], {"F-01": lifetime.NO_REF})
 
+    def test_a_published_range_without_a_central_value_is_no_reference(self):
+        """`reference` wrote no row for such an image, so that it would be pending for ever."""
+        pd.read_csv(self.table).assign(tau_ns="not found").to_csv(self.table, index=False)
+        self.flags("all")
+        for step in (["reference", "--table", self.table], ["all"]):
+            flags, txt = self.flags(*step)
+            self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": lifetime.NO_REF}, False), txt)
+
+    def treatment(self, name):
+        f = os.path.join(self.qc, "04_control_assignment.csv")
+        t = pd.read_csv(f)
+        t.assign(treatment=t.treatment.where(t.item_id != "F-01", name)).to_csv(f, index=False)
+
+    def test_a_corrected_treatment_is_pending(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={
+            "construct-A": dict(mode="direct", exact="FP-1", label="FP-1"), "construct-B": dict(mode="none")}))
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        for now, flag, step in (("construct-B", lifetime.NO_REF, "all"), ("construct-A", self.NEAR, "all"), ("construct-B", lifetime.NO_REF, "flags"),
+                                ("construct-A", self.NEAR, "flags"), ("construct-B", lifetime.NO_REF, ""), ("construct-A", self.NEAR, "")):
+            self.treatment(now)
+            if step:                                                                      # "": `reference` directly after the correction
+                flags, txt = self.flags(step)
+                self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING}, (now, step))
+                self.assertIn("another lifetime, baseline or treatment than the one that the step reference compared", txt)
+            for step_ in (["reference", "--table", self.table], ["flags"]):
+                flags, txt = self.flags(*step_)
+                self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": flag}, False), (now, step, txt))
+
+    def test_a_treatment_that_is_a_number_is_one_treatment(self):
+        """Read from two tables it can be 1, 1.0 or 01; a column that holds only TRUE and False is read as truth values."""
+        of = lambda v: pd.DataFrame([dict(item_id="F-01", reference_class="", expected_channels="0", treatment=v, reference_mode="none")])
+        for was, now, other in ((1, "01", set()), (1.0, "1", set()), (float("nan"), None, set()), ("a", "a", set()), (1, "2", {"F-01"}),
+                                (True, "TRUE", set()), (False, "true", {"F-01"}), (True, "1", {"F-01"}),
+                                ("a", float("nan"), {"F-01"})):
+            self.assertEqual(lifetime.compared_before(of(was), None, of(now)), other, (was, now))
+
+    def test_the_baseline_of_another_objective_is_not_used(self):
+        """KNOWN_ISSUES 125: the published lifetime was compared from the baseline of the objective that was read last."""
+        self.tau.update({"F-01": 2.0, **{f"R-{i}": 2.0 + 0.01 * (i - 5) for i in range(5, 10)}})
+        self.phasor["F-01"] = tuple(np.mean([lifetime.phasor_of_tau(1.02), lifetime.phasor_of_tau(3.0)], axis=0))     # half of each
+        self.REFERENCES = {f"R-{i}": 1.0 for i in range(10)}
+        self.images(["F-01"])
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(f)
+        t.assign(objective=["40x" if i in {f"R-{k}" for k in range(5, 10)} else "25x" for i in t.item_id]).to_csv(f, index=False)
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        c = pd.read_csv(os.path.join(self.out, "flim_fluorophore_consistency.csv"), comment="#")
+        self.assertAlmostEqual(float(c.unmix_fraction.iloc[0]), 0.5, 2)
+        self.assertAlmostEqual(float(c.baseline_tau_mean_ns.iloc[0]), 1.02)
+
     def test_sensitivity_says_when_the_reported_flags_are_of_other_fits(self):
         self.flags("all")
         warned = "the fits behind flim_flags.csv, the reported setting, were made from other decays"
@@ -389,6 +441,21 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.assertIn(warned, self.flags("sensitivity")[1])
         self.flags("all")
         self.assertNotIn(warned, self.flags("sensitivity")[1])
+
+    def test_sensitivity_after_reference_compares_the_class_of_the_shift(self):
+        """With the alternative settings `reference` is not run: every shifted image was marked as different, and so as provisional."""
+        self.flags("all")
+        self.flags("reference", "--table", self.table)
+        self.flags("sensitivity")
+        t = pd.read_csv(os.path.join(self.out, "flim_flags_sensitivity.csv"), comment="#").set_index("item_id")
+        self.assertEqual((t.flag__reported["F-01"], t.flag__minor_5pct["F-01"]), (self.NEAR, lifetime.FLAG_PENDING))
+        self.assertFalse(t.flag_differs_between_settings.any())
+        f = os.path.join(self.out, "flim_flags.csv")                                      # the class is another one with the reported setting
+        r = pd.read_csv(f, comment="#")
+        r.assign(part_a_class=r.part_a_class.where(r.item_id != "F-01", lifetime.FLAG_NOT_DISTINGUISHABLE)).to_csv(f, index=False)
+        self.flags("sensitivity")
+        t = pd.read_csv(os.path.join(self.out, "flim_flags_sensitivity.csv"), comment="#").set_index("item_id")
+        self.assertEqual(t.index[t.flag_differs_between_settings].tolist(), ["F-01"])
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):
