@@ -210,11 +210,11 @@ code 0, and only the column `decay_source` said so.
 
 **What you see.** A row for each channel in `analysis_skipped.csv` with the reason, and no `<base>__flim_fits.csv`.
 
-**What to do.** Put the export into a folder of `ptu.search_dirs`, or set `fit.source` to `auto` or `lasx_stored_decay`. If you
-used `ptu` before, look at `decay_source` in the tables that you have: `LAS X whole-image decay histogram` is the stored
-decay. FLIM images of a `.lif` that 1.3.1 or earlier fitted are analysed again once (entry 72), so with `ptu` and without an export
-these fits are then gone: set `fit.source` before you run `analyse`. Later, fits stay after a change of this setting until
-`--steps analyse --force`, because a series that is analysed counts as done.
+**What to do.** Put the export into a folder of `ptu.search_dirs` and run `--steps analyse --force` with `--match` for the image, or set
+`fit.source` to `auto` or `lasx_stored_decay`. If you used `ptu` before, look at `decay_source` in the tables that you have:
+`LAS X whole-image decay histogram` is the stored decay. FLIM images of a `.lif` that 1.3.1 or earlier fitted are analysed again once (entry 72), so with `ptu` and without an export
+these fits are then gone: set `fit.source` before you run `analyse`. Later, fits stay after a change of this setting, and after an export
+was added or replaced, until `--steps analyse --force`, because a series that is analysed counts as done.
 
 ### 44. A series with too long output paths is held, the others are converted
 
@@ -323,6 +323,10 @@ tables list every series and the combined PDFs are built again, then `qa_full_ru
   (known issue 70). It took them from the tables of the run before, so after a source file was replaced they were those of
   the earlier file. The next `--combine` makes every combined PDF of 1.3.1 or earlier again, so that every cover is right, and later
   each one whose cover would say something else (entry 75).
+- **`convert`, `render` and `analyse` without `catalog` are refused in an archive that was copied or moved, or after `output_root` was
+  changed** (known issue 124; `STOPPED: the catalogue in ... gives ... as the place of converted images`, exit code 1, nothing is done).
+  The catalogue holds the full paths of the images. In a copy, such a run changed the files of the original, and `improc verify` there said CHANGED; in an
+  archive that was moved, `--combine` made nothing and ended with exit code 0. Run all steps, or `catalog` before these steps.
 - `analyse` draws no scale bar when the OME-TIFF gives its pixel size in a unit that is no length, such as `pixel` (known
   issue 69), as `render` does. It took the number for micrometres. The same holds for a time in an unknown unit, and Å, dm,
   ps and d are known now. The next `--steps analyse` makes the figures of an earlier version that have such a scale bar again.
@@ -403,7 +407,7 @@ a replaced source file and `analyse` had not run since, `--combine` made a combi
 image and named the present source on its cover, with status `ok`. A figure that the last analysis did not make, such as
 that of a channel that is gone, went into the combined PDF as well, and so did the figures of an analysis that was stopped
 before its end. The record holds the pixel size and the channel names of the image too, because a conversion can change
-them and leave the planes as they are.
+them and leave the planes as they are. For an image of a `.lif` that was saved again, see entry 75.
 
 **What you see.** For such a series, also when only the pixel size or a channel name is another one: no new combined PDF,
 the status `not-verified` in `qa_combined_pdfs.csv` with `ANALYSIS_OF_ANOTHER_CONVERSION, run the step analyse`, the same
@@ -535,7 +539,8 @@ that it did not reach still have their earlier files, and `improc verify` cannot
 that is done is not converted or analysed again, with these exceptions: a series that a stopped `analyse` had finished is
 analysed again when `analysis_index.csv` lacks its rows (entry 52, which also says when `--force` is safer), one whose new
 OME-TIFF has another size, other planes, another pixel size or other channel names than the one that was analysed is analysed
-again, and an OME-TIFF of 1.2.0 or earlier that no manifest lists is converted again, as in 1.3.1. Then run `qa_full_run` once
+again, an image of a `.lif` that was saved again since its analysis is analysed again (entry 75), and an OME-TIFF of 1.2.0 or
+earlier that no manifest lists is converted again, as in 1.3.1. Then run `qa_full_run` once
 more if you used it. From then on `improc verify` checks every file that these commands made.
 
 A file can still be CHANGED after that although it is right: the stopped run of 1.3.1 or earlier had made a series again, also
@@ -650,8 +655,9 @@ every run. The steps after it did not, when they ran without `convert` (known is
   `--match` for the image.
 - SEmProc: when `render` or `analyse` of 1.3.1 or earlier ran without `convert`, run all steps once.
 - When an image was converted again, or table 01 or 03 changed, after the thumbnails had been made, run `analyse` for it and then
-  `intensity-metrics`, `intensity-flags`, `intensity-report`, `consolidate`, `avg-thumbnails`, `avg-build` and `avg-summary` again, in this
-  order. When one of them is left out, `avg-build` puts an earlier picture beside new numbers, or the reverse (known issue 121).
+  `intensity-metrics`, `intensity-flags`, `intensity-report`, for FLIM images `flim-flags all`, `reference` (when you use it) and
+  `sensitivity`, and then `consolidate`, `avg-thumbnails`, `avg-build` and `avg-summary` again, in this order. When one of them is left
+  out, `avg-build` puts an earlier picture beside new numbers, or the reverse (known issue 121).
 
 ### 70. Bits, dyes and laser lines that the source file states
 
@@ -774,9 +780,9 @@ that do not come from these fits are as before. `<base>__flim_phasor.csv` comes 
   another decay or another IRF. Now it computes them again then, and a line of its output says so. `flim-flags qcplot` alone does not
   draw the model of an earlier decay.
 
-**What to do.** Run `--steps analyse` once, then `lmproc.qc flim-flags all` and what you made from its tables. Compare lifetimes that you reported
-before with the new ones. Where `other_solution` is not empty, the choice between the two rests on the assumption that the IRF is faster than
-the sample; only a measured IRF can confirm it.
+**What to do.** Run `--steps analyse` once, then `lmproc.qc flim-flags all`, `flim-flags reference` with its `--table` when you use it, and
+what you made from their tables. Compare lifetimes that you reported before with the new ones. Where
+`other_solution` is not empty, the choice between the two rests on the assumption that the IRF is faster than the sample; only a measured IRF can confirm it.
 
 ### 73. An `.ims` that was not compared is refused with another release of Bio-Formats
 
@@ -843,8 +849,10 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
 115 to 118). They now compare what the result was made from:
 - `analyse` compares the SHA-256 of the `.lif` that the image was converted from with that of the `.lif` that its figures were made from. A new
   FLIM fit or phasor analysis that LAS X saves in the file changes the lifetimes, the maps and sometimes the laser lines, but not the pixels.
-- `lmproc.qc flim-flags` compares the decay, the laser lines with their power in table 03, and the settings under `flim`, with those that the
-  cached fits were made with. The cache `_cache_two_pulse_fits.csv` has one more column for it, `p2_inputs_sha256`.
+- `lmproc.qc flim-flags` compares the decay, the laser lines with their power in table 03, and the settings under `flim` that a fit depends on
+  (repetition rate, bin width, longest lifetime, first value and limits of the delay), with those that the cached fits were made with. The cache
+  `_cache_two_pulse_fits.csv` has one more column for it, `p2_inputs_sha256`. It also compares each lifetime with the one that the step
+  `flim-flags reference` compared with the published lifetimes.
 - `lmproc.qc intensity-metrics` compares the name, the emission class and the exposure time of each channel in table 03 with those that the
   cached result was made with.
 - `--combine` compares what the cover page says of the image: output folder, series, instrument, organism, construct, date and pixel size.
@@ -854,15 +862,29 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
   maps of LAS X are read from it): analysed again`. This concerns all images of the file, because nothing tells which of them LAS X
   changed. Until `analyse` has run, `--combine` alone and `qa_full_run` give `ANALYSIS_OF_ANOTHER_CONVERSION` and exit code 1 for them. The images of
   a `.lif` that is unchanged, also when it lies in another folder now, are not analysed again.
+- When such a `.lif` is not there, or cannot be read, while `analyse` runs, or the PTU export that the lifetimes came from cannot be found or
+  read: `analyse ERROR <folder>/<image>: its .lif was changed since its figures were made, and it cannot be analysed again now`, and exit
+  code 1. The figures and tables stay as they are.
 - `flim-flags` says how many acquisitions `were fitted there from another decay, other laser lines or other settings`, and fits all decays again.
-- After the change of version, once: every decay in `flim-flags`, because the cache of 1.3.1 or earlier does not say what it was made from; and every
+  When the new lifetime of an image, or its baseline, is not the one that `flim-flags reference` used, a `WARNING` says so, and the columns of
+  the published lifetimes are `pending` for it. `flim-flags all` does not run the step `reference`, and 1.3.1 kept the earlier flag.
+- After the change of version, once: every decay in `flim-flags all`, because the cache of 1.3.1 or earlier does not say what it was made from
+  (`flim-flags sensitivity` alone fits them at every run until `all` has run); and every
   combined PDF with the next `--combine`, because the cover of an earlier one can be wrong (entry 47). No image is converted or
   analysed again for this. The earlier PDFs go to `analysis_ALL/_superseded/` and need the same space once more.
 - The results of `intensity-metrics` of 1.3.1 or earlier are kept when they agree with table 03.
 
-**What to do.** Nothing for the results of these steps. After a change of table 03, or after images were analysed again, run the later steps of
-`lmproc.qc` too: they do not notice it themselves (known issue 121). When you have used `lmproc.qc` after LAS X changed a `.lif`, or
-after a correction in table 03, run all its steps once more.
+**What to do.**
+- Before the first run, close the combined PDFs that are open in another program. On Windows such a PDF stays the earlier one, with
+  `write-failed` and exit code 1; the next run makes it.
+- When LAS X has saved a `.lif` again, have it in its place, and a PTU export and the package `ptufile` too when lifetimes came from one, and run
+  all steps. To fit the decay that LAS X stored in place of the export, set `flim.fit.source` to `lasx_stored_decay`.
+- After a change under `constructs` or in `sessions.csv`, run all steps, or `--steps catalog,analyse --combine`: the label comes from the
+  catalogue. In a copied or moved archive too, run `catalog` first (entry 47).
+- When you use `flim-flags reference`, run it again with its `--table` after `flim-flags all`. It writes the flags too.
+- After a change of table 03, or after images were analysed again, run the later steps of `lmproc.qc` too, in the order of entry 56: they do not
+  notice it themselves (known issue 121). When you have used `lmproc.qc` after LAS X changed a `.lif`, or after a correction in table 03, run
+  all its steps once more.
 
 ### 57. The version, and the identifiers made from it
 

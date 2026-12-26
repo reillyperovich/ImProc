@@ -210,7 +210,7 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
-  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, since 1.4.0), or can be those of a changed OME-TIFF that
+  than those of the present conversion, or from another state of the `.lif` (`ANALYSIS_OF_ANOTHER_CONVERSION`, since 1.4.0), or can be those of a changed OME-TIFF that
   `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, since 1.4.0), or are of a source file whose
   bits or laser lines 1.3.1 or earlier did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`, since 1.4.0), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, since 1.4.0), or figures and no `conversion.json`

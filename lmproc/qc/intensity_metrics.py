@@ -35,7 +35,9 @@ Outputs (all inside <out>, default <qc>/intensity)
                                        with a converted item: which raw file the surviving OME-TIFF comes from
     _cache/<item_id>.json, _cache/<item_id>.npz   per-item results + exact in-mask histograms (resumable). The
                                        json records the path, size and modification time of the OME-TIFF and of the
-                                       lmproc statistics file; a cache entry is reused only while both are unchanged.
+                                       lmproc statistics file, and the name, emission class and exposure time of the
+                                       fluorescence channels in table 03; a cache entry is reused only while all of
+                                       these are unchanged.
 Exit code
     0 every item was processed and every recomputed statistic was compared with lmproc and agreed; 1 an item
     failed, a statistic disagreed (MISMATCH), a row could not be compared ('no lmproc row', 'lmproc value missing',
@@ -297,8 +299,13 @@ def _cell(v):
 
 def table_03(acq_item: pd.DataFrame) -> dict:
     """{channel: [name, emission class, exposure time in s]} of the fluorescence channels of an item in table 03, as text:
-    all of that table that the results depend on."""
-    return {str(int(r.channel)): [_cell(getattr(r, k, None)) for k in ("name", "em_class", "exposure_s")] for r in acq_item.itertuples()}
+    all of that table that the results depend on. An exposure time of 0 is none, as in the results, and one text in that column
+    (pandas then reads all of it as text) changes no other channel."""
+    def seconds(v):
+        n = pd.to_numeric(v, errors="coerce")
+        return _cell(v if pd.isna(n) else float(n) or None)
+    return {str(int(r.channel)): [_cell(getattr(r, "name", None)), _cell(getattr(r, "em_class", None)), seconds(getattr(r, "exposure_s", None))]
+            for r in acq_item.itertuples()}
 
 
 def of_another_table_03(cached: dict, now: dict, stats_csv: str) -> bool:

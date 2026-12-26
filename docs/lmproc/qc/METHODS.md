@@ -64,7 +64,7 @@ uninformative.
   consolidate, review-select, avg-thumbnails and avg-build refuse intensity tables whose `qa_checks.json` lists a
   failed hard check. The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
-  the emission class and the exposure time of every channel in table 03 are those that it was made with.
+  the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
 ## 4. Lifetime flag (flim-flags)
 
@@ -73,8 +73,8 @@ uninformative.
   period). Each pulse gives a model phasor (g, s) and an intensity-weighted mean lifetime. Values from fewer than
   10,000 photons, from a component at a fit bound, or from a minor pulse (photon share below 10 %) are excluded or
   compared only with the identical configuration. The fits are kept in `_cache_two_pulse_fits.csv`. Since 1.4.0 the column
-  `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, the settings under `flim`), and
-  all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
+  `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
+  the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
   missing, empty, or not a JSON list of `{"nm": ...}`, or no row of table 03 for the detector) is not assessable: its
   pulses are not attributed to a laser line. Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
   and make flim-flags end with exit code 1.

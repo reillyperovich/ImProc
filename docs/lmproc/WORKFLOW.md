@@ -78,8 +78,9 @@ cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header witho
 outcomes and do not count); an analysis whose spectral or FLIM part raised an error (`__analysis.json` then records
 `status: partial`, and the series is analysed again on the next run); a combined PDF that could not be built;
 failed series counted by `report`; a member of a display group that cannot be rendered on the group's range
-(`render`, since 1.2.0; section 3.3); and a selection that holds no series (`NOT VERIFIED`: nothing was checked). An
-exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
+(`render`, since 1.2.0; section 3.3); a selection that holds no series (`NOT VERIFIED`: nothing was checked); and, since 1.4.0,
+`convert`, `render` or `analyse` without `catalog` when the catalogue gives another place than `output_root` for the images,
+as in a copy of an archive (nothing is done). An exception that stops the run also gives exit code 1 (traceback appended to `run.log`). Exit code 0 means that every
 requested step ran and no item failed or was left unverified. Every run writes `<work_dir>/run_config.used.yaml` (configuration,
 command line, software versions, `git_commit`, `git_tree_lmproc`) and appends everything it prints to
 `<work_dir>/run.log`. `git_commit` is the commit of the checkout, with `-dirty` when `lmproc/` or `config/lmproc/`
@@ -720,8 +721,8 @@ a `proj.npz` that is not the file of the conversion record (size, SHA-256) is an
 t-profiles, RGB histograms, detection windows and the coarse emission profile, and, for Leica acquisitions with a raw
 FLIM image, the LAS X maps, own decay-curve fits, tail fits and phasors; then one combined PDF per micrograph in
 `<folder>/analysis_ALL/`. The combined PDF holds the figures that the last analysis of the series lists, and is not made
-while these are of an earlier conversion (other planes, another pixel size or other channel names; status `not-verified`,
-`ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
+while these are of an earlier conversion (other planes, another pixel size, other channel names, or for an image of a `.lif` another state of
+that file; status `not-verified`, `ANALYSIS_OF_ANOTHER_CONVERSION`), can be those of an OME-TIFF that was changed (1.3.1 or earlier made them, and `convert` has made the image again since, or
 `analyse` found the changed file; `ANALYSIS_OF_A_CHANGED_FILE`), are of a source file whose bits or laser lines 1.3.1 or earlier
 did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`), are of an analysis that was stopped (`NOT_ANALYSED`) or not all there
 (`ANALYSIS_FILES_MISSING`; all since 1.4.0). When the conversion or the analysis of the series failed, the combined PDF of an

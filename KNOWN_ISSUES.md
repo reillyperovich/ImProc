@@ -395,8 +395,10 @@ Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
   `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out.
 - What the user sees: nothing; the status is `ok` and the exit code is 0.
 - What to do: after images were converted again, run the step `analyse` of `lmproc`, and then these steps of `lmproc.qc` in this order:
-  `intensity-metrics`, `intensity-flags`, `intensity-report`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary`.
-  `intensity-metrics` and `avg-thumbnails` find by themselves which images they have to make again.
+  `intensity-metrics`, `intensity-flags`, `intensity-report`; when there are FLIM images `flim-flags all` (1.3.1 and earlier: with
+  `--refit`), `flim-flags reference` with its `--table` when you use it, and `flim-flags sensitivity`; then `consolidate`,
+  `avg-thumbnails`, `avg-build`, `avg-summary`.
+  `intensity-metrics`, `flim-flags` and `avg-thumbnails` find by themselves what they have to make again.
 - One case more was made for a test and is not known from a real file: `avg-thumbnails` compares the bytes of the planes, not their
   width and height, so an image with the same bytes in another arrangement keeps its earlier picture. Delete the folder
   `averages/_thumbs/` before the steps then.
@@ -408,11 +410,13 @@ Also in 1.3.1 and earlier.
 - What happens: `analyse` compares its figures with the image and its conversion, not with the settings. After a change of the
   background, of the percentiles or of the FLIM fit, new images have the new setting, and the others keep the earlier one. In the same way, the label
   in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
-  of `report`, the PNGs and the cover of a combined PDF have the new one.
-- What the user sees: `already analysed`, the status `ok` and exit code 0. Each table and each `<figure>.json` states the setting it was
-  made with (`analysis_config`, or the column `background_method`), but `run_config.used.yaml` already holds the new one.
-- What to do: after a change under `analysis:`, run `--steps analyse --force`. For the annotation in the OME-TIFF, run
-  `--steps catalog,convert --force`, then all steps.
+  of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
+  analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
+- What the user sees: `already analysed`, the status `ok` and exit code 0. Each `<figure>.json` states the settings that it was made with
+  (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
+  `background_method`). The other tables do not, and `run_config.used.yaml` already holds the new setting.
+- What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
+  For the annotation in the OME-TIFF, run `--steps catalog,convert --force`, then all steps.
 
 ### vEmProc (volume EM)
 
@@ -472,18 +476,19 @@ Also in 1.3.1 and earlier.
 
 Also in 1.3.1 and earlier.
 
-- What happens: on Windows, conda gives numpy with the Intel library MKL. At the first matrix calculation, also of a matrix of 3 x 3 numbers, it needs
-  a file (`libomp.dll`) that lies in `<environment>\Library\bin`. Windows finds it there only when the environment is activated. So the process ends at
-  this calculation when `<environment>\python.exe`, or a program in `<environment>\Scripts`, is started by its path, for example from a scheduled task, an
-  editor or another program. It goes on when the `PATH` holds a `libomp.dll` that fits, as
-  that of LLVM does, so the same command can work on one computer and not on another.
-- What the user sees: exit code 3228369023 (0xC06D007F) and no message. In LmProc, `analyse` ends at its first figure, for every kind of image, because
-  matplotlib inverts a matrix for the axes; `catalog`, `convert`, `render` and `python -m improc quickstart --arm lm` run to their end. In SEmProc, `analyse` ends
-  too (it fits a line), and `quickstart --arm sem` says `FAILED`. No output is wrong, and the next run goes on where this one ended.
-- Not affected: an activated environment, `micromamba run` and `conda run`, with all processes that ImProc starts itself (they get the same `PATH`); Linux; and
-  an installation with pip outside conda, whose numpy has another library.
-- What to do: activate the environment, or start the command with `micromamba run -n lmproc python -m lmproc ...` (or `conda run -n lmproc ...`). Where neither is
-  possible, put `<environment>\Library\bin` on the `PATH`, in front of everything else.
+- What happens: on Windows, conda gives numpy with the Intel library MKL. At the first matrix calculation, also of a matrix of 3 x 3
+  numbers, it needs a file (`libomp.dll`) that lies in `<environment>\Library\bin`. Windows finds it there only when the environment is
+  activated. So the process ends at this calculation when `<environment>\python.exe`, or a program in `<environment>\Scripts`, is started
+  by its path, for example from a scheduled task, an editor or another program. It goes on when the `PATH` holds a `libomp.dll` that fits,
+  as that of LLVM does, so the same command can work on one computer and not on another.
+- What the user sees: exit code 3228369023 (0xC06D007F) and no message. In LmProc, `analyse` ends at its first figure, for every kind of
+  image, because matplotlib inverts a matrix for the axes; `catalog`, `convert`, `render` and `python -m improc quickstart --arm lm` run
+  to their end. In SEmProc, `analyse` ends too (it fits a line), and `quickstart --arm sem` says `FAILED`. No output is wrong, and the
+  next run goes on where this one ended.
+- Not affected: an activated environment, `micromamba run` and `conda run`, with all processes that ImProc starts itself (they get the
+  same `PATH`); Linux; and an installation with pip outside conda, whose numpy has another library.
+- What to do: activate the environment, or start the command with `micromamba run -n lmproc python -m lmproc ...` (or with
+  `conda run -n lmproc ...`). Where neither is possible, put `<environment>\Library\bin` on the `PATH`, in front of everything else.
 
 #### 54. LmProc `convert`: a source file that was cut short can give wrong images with status `ok`
 
@@ -970,7 +975,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   not be read for example, and somebody puts it back by hand, its listed content is accepted, and a changed one is CHANGED, also
   after later runs, until a run makes it again. A build of 1.4.0 before the release listed such a file as it was then, as if a stopped run had
   made it. The same rule holds after a run of 1.3.1 or earlier that was stopped: what it had made again in the place of a file that an earlier run
-  had moved aside stays CHANGED. In both cases: `--steps analyse --force` with `--match` for the image, or `--force` with all steps.
+  had moved aside stays CHANGED. In both cases, for a file in `analysis/` or `analysis_ALL/`: `--steps analyse --combine --force` with `--match`
+  for the image. For one in another folder, such as `tif/` or `meta/`: `--force` with all steps and `--match`.
 - **115.** LmProc `analyse`, in every version up to 1.3.1: **after a FLIM image was fitted or analysed again in LAS X, the lifetimes and maps of
   the earlier state could stay**, with the status `ok` and without a message. Such work changes the `.lif`, but not the pixels of its images.
   `convert` noticed the changed file, and `analyse` said `already analysed`. The laser lines in `<base>__spectral_windows.*` could stay in
@@ -981,7 +987,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **116.** `lmproc.qc flim-flags`, in every version up to 1.3.1: **the fits of the decays stayed after a laser line or its power was corrected in table 03, or
   after another repetition rate, bin width or limit was set under `flim`**, without a message, so a lifetime and a flag could be wrong. Now the
   cache of the fits holds the SHA-256 of all that a fit depends on, and the decays are fitted again when it differs (UPGRADING, entry 75).
-  For 1.3.1 and earlier: run the step with `--refit` after such a change.
+  A flag that `flim-flags reference` had given from the earlier lifetime is pending until that step runs again, and a `WARNING` says so.
+  For 1.3.1 and earlier: run `flim-flags all --refit` after such a change, then `flim-flags reference` when you use it, then the steps after it.
 - **117.** `lmproc.qc intensity-metrics`, in every version up to 1.3.1: **the results of an image kept the earlier emission class, exposure time and
   counts per second after a correction in table 03**, with exit code 0 and without a message. The grey values are right, unless a channel was
   given or lost a fluorescence class: then the tissue mask is another one too, and every number inside it. Now such an image is computed
@@ -989,7 +996,13 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **118.** LmProc `analyse --combine`, in every version up to 1.3.1: **the cover page of a combined PDF could keep an earlier construct, organism or
   output folder**, with the status `up-to-date`, because the PDF was made again only when a figure was newer or the list of
   the figures had changed. The figures in it, the PNGs and the tables were right. Now the PDF records what its cover says of the image and is made again when
-  that differs (UPGRADING, entry 75); the path of the source file and the versions on it stay those of the time when it was made. For 1.3.1 and earlier: run all steps, then `--steps catalog,analyse --combine --force`.
+  that differs (UPGRADING, entry 75); the path of the source file and the versions on it stay those of the
+  time when it was made. For 1.3.1 and earlier: run all steps, then `--steps catalog,analyse --combine --force`.
+- **124.** LmProc, in every version up to 1.3.1: **in a copy of an archive, a step without `catalog` changed the files of the original**, with
+  exit code 0. `catalog_series.csv` holds the full paths of the images, and only `catalog` writes them anew. So `--steps render` in the copy
+  wrote the PNGs of the original again, and `improc verify` there said CHANGED. In an archive that was moved, `--combine` made nothing and said
+  `no-inputs`. Now such a run stops before it does anything, with exit code 1 (UPGRADING, entry 47). For 1.3.1 and earlier: run all steps, or
+  `catalog` first, in an archive that was copied or moved.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

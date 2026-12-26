@@ -68,9 +68,13 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
   `already analysed` and kept the figures and tables of the earlier state with the status `ok`.
 - **`lmproc.qc flim-flags` and `intensity-metrics`: a correction in table 03 is not answered from the cache** (known issues 116 and 117; UPGRADING,
   entry 75). After a laser line, a setting under `flim`, an emission class or an exposure time had been corrected, the earlier fits, classes
-  and counts per second stayed, without a message.
+  and counts per second stayed, without a message. A flag that the step `flim-flags reference` gave from another lifetime is pending until
+  that step runs again.
 - **LmProc `--combine`: a combined PDF is made again when its cover page would say something else** (known issue 118; UPGRADING, entry 75). The cover
   kept the construct, the organism or the output folder of the time when the PDF was made.
+- **LmProc: `convert`, `render` and `analyse` without `catalog` are refused in a copied or moved archive** (known issue 124;
+  UPGRADING, entry 47). The catalogue holds the full paths of the images, so such a run changed the files of the original, or did nothing and
+  ended with exit code 0.
 - **Known issues 119 to 122** name four cases that stay: the phasor spread of `flim-flags` after new maps in a `.lif`, a file that is changed while a run
   goes on, `avg-build` after a step was left out, and a changed setting under `analysis:`.
 - **Known issue 123**: on Windows, a run in a conda environment that is not activated ends at the first figure of `analyse`, without a message. INSTALL says how

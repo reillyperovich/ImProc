@@ -863,6 +863,16 @@ def of_another_conversion(row: dict, record: dict) -> bool:
         any(not _same_size(px[ax], px_now[ax]) for ax in px if ax in px_now)
 
 
+def waits_for_its_lif(row: dict, acfg: dict) -> bool:
+    """Whether a .lif that was saved again (of_another_lif) is the only reason to analyse an image again, and that cannot be done
+    without a loss now (inputs_can_be_read): its figures would go, and none with the present laser lines and lifetimes come."""
+    status, record, _ = analysis_status(row, acfg)
+    if status != STATUS_OF_ANOTHER_CONVERSION or not of_another_lif(row, record["inputs"], input_identity(row)):
+        return False
+    rest = {k: v for k, v in record["inputs"].items() if k != "source_sha256"}
+    return not of_another_conversion(row, {**record, "inputs": rest}) and not inputs_can_be_read(row, acfg)
+
+
 def listed_outputs(record: dict):
     """The names of the files that <base>__analysis.json lists; None when it holds no list."""
     try:

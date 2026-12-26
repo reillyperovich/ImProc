@@ -323,7 +323,8 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         _prov.again(lambda: os.replace(tmp_out, out))
         _prov.note_named(noted)
     except Exception as e:
-        row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:300])
+        hint = " (is it open in another program?)" if isinstance(e, PermissionError) else ""
+        row.update(status="write-failed", detail=f"{type(e).__name__}: {e}"[:260] + hint)
         for p in (tmp_out,):
             if os.path.exists(p):
                 try:

@@ -362,6 +362,22 @@ class TestB14Cache(Base):
             again = self.cached()
             self.assertEqual({i for i in first if again[i] != before[i]}, {"IT-06"}, old_cache)
 
+    def test_an_exposure_of_0_or_a_text_in_its_column_is_no_correction(self):
+        """The results have no exposure time for 0; one text in the column gives pandas the others as text too."""
+        self.edit_03("IT-04", 0, exposure_s=0)
+        self.edit_03("IT-05", 0, exposure_s=0.12345678901234567)
+        for old_cache in (False, True):
+            first = self.cached()
+            if old_cache:
+                self.of_131()
+                first = {i: os.stat(os.path.join(self.qc, "intensity", "_cache", i + ".json")).st_mtime_ns for i in first}
+            f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+            t = pd.read_csv(f)
+            pd.concat([t, t.iloc[:1].assign(channel=7, em_class="none", exposure_s="auto")]).to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+            t.to_csv(f, index=False)
+            self.assertEqual(self.cached(), first, old_cache)
+
 
 class TestThumbnailsOfAnotherImage(Base):
     """An existing thumbnail was kept whatever happened to its image: an average showed the picture or the scale bar of the

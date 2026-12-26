@@ -54,7 +54,8 @@ Exit code: 0 = every requested step ran and no item failed; 1 = at least one ite
 render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
 1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
 report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
-at all, since 1.3.1 with a message and no traceback), the run stopped with an exception (counts per
+at all, since 1.3.1 with a message and no traceback), convert, render or analyse was asked for without catalog and the
+catalogue is that of another place (a copied or moved archive; since 1.4.0: nothing is done), the run stopped with an exception (counts per
 step in run.log and the step tables), a run manifest (improc_manifest.json) could not be written (since 1.2.0), or
 an output path would be longer than 250 characters: the series concerned are held, listed in path_too_long.csv and not
 converted, and the run goes on (up to 1.3.1 it stopped); when every series is concerned, the run stops with a message
@@ -632,8 +633,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
     folders), catalog_no_series = 1 when the catalogue holds no image series at all, path_too_long (series held for
     the length of their output paths), convert, render, analyse,
-    combine (series), report (failed series in the report's summary), and
-    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert."""
+    combine (series), report (failed series in the report's summary),
+    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert, and
+    catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive."""
     failed = {}
 
     if "catalog" in steps:
@@ -692,6 +694,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
         failed["path_too_long"] = len(held)
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
+    alone = "catalog" not in steps and set(steps) & {"convert", "render", "analyse", "analyze"}
+    place = place_outside(todo, cfg["output_root"]) if alone and cfg.get("output_root") else ""
+    if place:
+        log(f"STOPPED: the catalogue in {wd} gives {place} as the place of converted images, and that is not in output_root "
+            f"({cfg['output_root']}): the archive was copied or moved, or output_root was changed, since catalog ran. The steps "
+            f"{', '.join(steps)} would work in that other folder. Nothing was done. Run all steps, or catalog before these steps")
+        failed["catalogue_of_another_place"] = len(todo)
+        return failed
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
     series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:
@@ -986,6 +996,31 @@ def staging_files(tif_folders) -> dict:
     return found
 
 
+def place_outside(todo, output_root: str) -> str:
+    """A folder of converted images in these rows of the catalogue that is not in output_root, or "". The catalogue holds
+    absolute paths: in a copy of an archive a step without `catalog` changed the files of the original. Two spellings of one
+    folder (a mapped drive, a link) are one place, and so is a folder that cannot be asked."""
+    root = os.path.abspath(output_root)
+
+    def is_root(folder):
+        try:
+            return os.path.samefile(lp(folder), lp(root))
+        except FileNotFoundError:                 # `convert` makes it
+            return False
+        except OSError:
+            return True
+    tifs = [os.path.abspath(t) for t in todo.get("out_tif", ()) if isinstance(t, str) and t]
+    for folder in dict.fromkeys(os.path.dirname(os.path.dirname(t)) for t in tifs):
+        if os.path.normcase(folder).startswith(os.path.normcase(root).rstrip(os.sep) + os.sep):
+            continue
+        above = folder
+        while not is_root(above):
+            if os.path.dirname(above) == above:
+                return folder
+            above = os.path.dirname(above)
+    return ""
+
+
 def catalogue_keys(series) -> set:
     """{(output folder, base name)} of the series to convert, for naming.SeriesOfRows."""
     t = series[series.action == "convert"] if "action" in series else series
@@ -1114,6 +1149,14 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             log(f"analyse {r['out_folder']}/{base}: the tables in reports/ do not hold its rows (a run was stopped, a table was "
                 "set aside, or two folders hold the name): analysed again")
         elif not (finished or a.force or changed):
+            if an.waits_for_its_lif(r, acfg):
+                n_fail += 1
+                why = f"its .lif was changed since its figures were made, and it cannot be analysed again now, because {an.KEPT_WHY['.lif'][0]}"
+                log(f"analyse ERROR {r['out_folder']}/{base}: {why}. Its figures and tables stay as they are, with the laser lines and "
+                    f"lifetimes of the earlier .lif. {an.KEPT_WHY['.lif'][1]}")
+                skipped.append(dict(series=base, kind="all", channel="", reason=why, out_folder=key[0]))
+                noted.add(key)
+                continue
             why = an.why_again(r, acfg)
             if why:
                 log(f"analyse {r['out_folder']}/{base}: {why[:800]}: analysed again")

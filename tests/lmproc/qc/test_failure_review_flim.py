@@ -246,7 +246,7 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
         self.decay(1e6)
         rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
         self.assertEqual(rc, 0, txt)
-        self.assertIn("WARNING: F-01, HyD NDD 1: another decay, laser line or setting since the fit: run the step evidence", txt)
+        self.assertIn("WARNING: F-01, HyD NDD 1: another decay, laser line or setting since the fit: run flim-flags all", txt)
 
     def settings_03(self, excitation):
         f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
@@ -267,12 +267,12 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
         self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0").replace('"pct"', ' "pct"'))  # the same, written otherwise
         self.assertEqual(self.evidence()[0], (False, False))
         for flim in (dict(rep_rate_mhz=40.0), dict(tcspc_bin_ns=0.125), dict(tau_max_ns=4.0), dict(delta_half_range_ns=0.5),
-                     dict(delta_seed_ns={920: 7.0, 1100: 7.85})):
+                     dict(delta_seed_ns={920: 7.0})):
             self.cfg = qc_synth.write_config(self.d, flim=flim)
             self.assertEqual(self.evidence()[0], (True, False), flim)
             self.assertEqual(self.evidence()[0], (False, False), flim)
-        self.cfg = qc_synth.write_config(self.d, flim=dict(delta_seed_ns={920: 7.0, 1100: 7.85}, n_workers=1, min_photons=5))
-        self.assertEqual(self.evidence()[0], (False, False))                              # no fit depends on these
+        self.cfg = qc_synth.write_config(self.d, flim=dict(delta_seed_ns={920: 7.0, 800: 6.9}, n_workers=1, min_photons=5))
+        self.assertEqual(self.evidence()[0], (False, False))                              # no fit depends on these: 800 nm is of no image
 
     def test_the_fits_of_an_earlier_version_are_made_again_once(self):
         self.evidence()
@@ -281,11 +281,114 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
             p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0).to_csv(f, index=False)
         os.remove(os.path.join(self.out, provenance.MANIFEST_NAME))                       # else it is a changed cache
         rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
-        self.assertEqual((rc, "WARNING" in txt), (0, False), txt)                         # the same decay: its picture is right
+        self.assertEqual((rc, "since the fit" in txt), (0, False), txt)                   # the same decay: its picture is right
+        self.assertIn("WARNING: the cached fits are of version 1.3.1 or earlier and do not say", txt)
         made, _, txt = self.evidence()
         self.assertEqual(made, (True, False))
         self.assertIn("or by version 1.3.1 or earlier, which does not say from what", txt)
         self.assertEqual(self.evidence()[0], (False, False))
+
+
+class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
+    """KNOWN_ISSUES 116: `all` does not run the step reference. After new fits its table was that of the earlier ones, and the flag
+    was made of the new lifetime and the earlier comparison, with exit code 0 and no message."""
+    REFERENCES = {f"R-{i}": 1.0 + 0.01 * i for i in range(5)}
+    FAR, NEAR = "lifetime shifted, not toward fluorophore", "lifetime consistent with fluorophore"
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="lmproc_flim_reference_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="direct", exact="FP-1", label="FP-1")}))
+        self.qc, self.out = flim_archive(self.d, EXCITATION_920, lif_summary=False, px_cache=pd.DataFrame(
+            [dict(item_id="F-01", flim_channel=1, px_n_pixels_recomputed=100)]))
+        self.row = pd.read_csv(os.path.join(self.out, "_cache_two_pulse_fits.csv")).iloc[0].to_dict()
+        os.remove(os.path.join(self.out, "_cache_two_pulse_fits.csv"))
+        self.images(["F-01"])
+        self.tau = {**self.REFERENCES, "F-01": 3.0, "F-02": 3.0}
+        self.table = os.path.join(self.d, "ref.csv")
+        pd.DataFrame([dict(fluorophore="FP-1", tau_ns=3.0, tau_low_ns=2.9, tau_high_ns=3.1, conditions="made up", doi="10.0/0")]).to_csv(
+            self.table, index=False)
+
+    def images(self, treated):
+        """The tables 03 and 04 of these acquisitions and five references; each decay has its own number of photons."""
+        t04, t03 = (pd.read_csv(os.path.join(self.qc, f)).iloc[:1] for f in ("04_control_assignment.csv", "03_acquisition_settings_per_channel.csv"))
+        ids = [*self.REFERENCES, *treated]
+        pd.concat([t04.assign(item_id=i, image_name="img_" + i, **(dict(treatment="none", reference_class="untreated tissue") if i[0] == "R"
+                                                                   else dict(treatment="construct-A", reference_class=np.nan))) for i in ids]
+                  ).to_csv(os.path.join(self.qc, "04_control_assignment.csv"), index=False)
+        pd.concat([t03.assign(item_id=i) for i in ids]).to_csv(os.path.join(self.qc, "03_acquisition_settings_per_channel.csv"), index=False)
+        first = os.path.join(self.d, "analysis", "img_F-01__flim_")
+        for i in ids:
+            for kind in ("fit_ch1.csv", "phasor.csv"):
+                if i != "F-01":
+                    shutil.copy(first + kind, first.replace("F-01", i) + kind)
+
+    def fit_all_decays(self, decays):
+        out = []
+        for (i, k), (_, d, _) in decays.items():
+            g, s = lifetime.phasor_of_tau(self.tau[i])
+            out.append(dict(self.row, item_id=i, flim_channel=k, p2_photons_hist=d.sum(), pA_photons=d.sum(), pA_tau_int=self.tau[i], pA_tau_amp=self.tau[i],
+                            pA_g=float(g), pA_s=float(s), p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0))
+        return out
+
+    def flags(self, *step):
+        """(the flag of each treated acquisition, the text)"""
+        with mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", *step, "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual(rc, 0, txt)
+        t = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#").set_index("item_id")
+        self.columns = t.loc[[i for i in t.index if i[0] == "F"]]
+        return self.columns.flim_flag.to_dict(), txt
+
+    def decay(self, item, photons):
+        f = os.path.join(self.d, "analysis", f"img_{item}__flim_fit_ch1.csv")
+        pd.read_csv(f).assign(counts=photons / 128).to_csv(f, index=False)
+
+    def test_a_flag_is_pending_until_the_reference_is_of_the_present_fits(self):
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_PENDING})           # no table yet, as before
+        self.assertEqual(self.columns.fluorophore_consistency.iloc[0], lifetime.PENDING)
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.NEAR})
+        for step in (["flags"], ["all"], ["all", "--refit"]):                             # nothing changed
+            flags, txt = self.flags(*step)
+            self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": self.NEAR}, False), txt)
+        self.tau["F-01"] = 3.0004                                                         # the same fit on another computer
+        self.assertEqual(self.flags("all", "--refit")[0], {"F-01": self.NEAR})
+        self.tau["F-01"] = 6.0                                                            # `analyse` has written another decay
+        self.decay("F-01", 2e5)
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING})
+        self.assertIn("[flags] WARNING: 1 acquisition(s) have another lifetime or baseline", txt)
+        self.assertEqual(self.columns.fluorophore_consistency.iloc[0], lifetime.PENDING_AGAIN)
+        self.assertIn(lifetime.PENDING_AGAIN, self.columns.flag_reason.iloc[0])
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": self.FAR})
+        self.assertEqual(self.flags("all")[0], {"F-01": self.FAR})
+        self.images(["F-01", "F-02"])                                                     # a new image: only its flag is pending
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": self.FAR, "F-02": lifetime.FLAG_PENDING})
+        self.assertIn("(for example F-02)", txt)
+        self.tau["R-0"] = 1.3                                                             # another baseline: every one
+        self.decay("R-0", 3e5)
+        self.assertEqual(set(self.flags("all")[0].values()), {lifetime.FLAG_PENDING})
+
+    def test_a_treatment_without_a_published_lifetime_is_not_pending(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
+        self.flags("all")
+        self.assertEqual(self.flags("reference", "--table", self.table)[0], {"F-01": lifetime.NO_REF})
+        self.tau["F-01"] = 6.0
+        self.assertEqual(self.flags("all", "--refit")[0], {"F-01": lifetime.NO_REF})
+
+    def test_sensitivity_says_when_the_reported_flags_are_of_other_fits(self):
+        self.flags("all")
+        warned = "the fits behind flim_flags.csv, the reported setting, were made from other decays"
+        self.assertNotIn(warned, self.flags("sensitivity")[1])
+        folder = os.path.join(self.out, "_sensitivity_tau_max_12p5ns")
+        with mock.patch.object(lifetime, "fit_all_decays", self.fit_all_decays):
+            rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", folder, "--config", self.cfg)
+        self.assertEqual((rc, "WARNING" in txt), (0, False), txt)                         # its own upper bound of the lifetimes
+        self.decay("F-01", 2e5)
+        self.assertIn(warned, self.flags("sensitivity")[1])
+        self.flags("all")
+        self.assertNotIn(warned, self.flags("sensitivity")[1])
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):

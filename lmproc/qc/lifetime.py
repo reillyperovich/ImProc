@@ -116,6 +116,7 @@ REFERENCE_RULES = {}
 CROSS_DATE_NOTE = ""                     # flim.cross_date_note: appended in brackets to the cross-date comparison text
 SPAN_GRID = 61                           # lifetimes evaluated across a substitute reference span (inclusive ends)
 PENDING = "pending (reference_lifetimes.csv not yet received)"
+PENDING_AGAIN = "pending (another lifetime or baseline since the step reference, or a new image: run that step again)"
 
 _FIT_CONSTANTS = ("REP_RATE_MHZ", "T_NS", "BIN_NS", "OMEGA", "SUBBIN_NS", "TAU_BOUNDS", "DELTA_SEED", "DELTA_HALF_RANGE")
 
@@ -307,7 +308,7 @@ def fit_two_pulse_channel(t, d, lines):
     dual = bool(lines.get("fixed_nm")) and bool(lines.get("tunable_nm"))
     t_peak = float(t[int(np.argmax(d))])
     t_dom = t_peak - 0.12                                  # seed: just before the largest bin
-    delta0 = DELTA_SEED.get(int(lines.get("tunable_nm") or 920), 7.96)
+    delta0 = seed_of_the_delay(lines)
     z_lag = rise_score(t, d, t_peak + delta0)              # a second pulse delta AFTER the dominant one
     z_lead = rise_score(t, d, t_peak - delta0)             # a second pulse delta BEFORE the dominant one
     out.update(p2_rise_z_lag=z_lag, p2_rise_z_lead=z_lead)
@@ -510,10 +511,18 @@ def fit_lines(ex) -> dict:
     return dict(fixed_nm=ex.get("fixed_nm"), tunable_nm=ex.get("tunable_nm"),
                 fixed_pct=ex.get("fixed_pct", float("nan")), tunable_pct=ex.get("tunable_pct", float("nan")))
 
-def fit_inputs(t, d, lines) -> str:
-    """SHA-256 of all that the fit of one decay depends on: the decay itself, the laser lines and their power (table 03) and the
-    constants of the configuration (fit_constants). Nine digits: the same on every platform."""
-    text = json.dumps([[f"{x:.9g}" for x in t], [f"{x:.9g}" for x in d], lines, fit_constants()], sort_keys=True)
+def seed_of_the_delay(lines) -> float:
+    """The first value of the delay between the two pulses, by the wavelength of the tunable line."""
+    return DELTA_SEED.get(int(lines.get("tunable_nm") or 920), 7.96)
+
+def fit_inputs(t, d, lines, **other) -> str:
+    """SHA-256 of all that the fit of one decay depends on: the decay itself, the laser lines and their power (table 03), the
+    constants of the configuration (fit_constants; of DELTA_SEED only the value for these lines, so that one for a new
+    wavelength changes no other fit) and those of this module. Nine digits: the same on every platform. other: constants that
+    are to have another value than they have now."""
+    constants = {**fit_constants(), "DELTA_SEED": seed_of_the_delay(lines), "SIGMA_BOUNDS": SIGMA_BOUNDS, "RISE_Z_MIN": RISE_Z_MIN,
+                 "BIC_MARGIN": BIC_MARGIN, **other}
+    text = json.dumps([[f"{x:.9g}" for x in t], [f"{x:.9g}" for x in d], lines, constants], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
 
 def fits_of_other_decays(fit_cache, decays):
@@ -701,7 +710,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     if other:
         log(f"[evidence] {len(other)} acquisition(s) are not in the cached fits, or were fitted there from another decay, other laser "
             f"lines or other settings, or by version 1.3.1 or earlier, which does not say from what (for example {other[0]}): all "
-            "decays are fitted again")
+            "decays are fitted again. After the step evidence alone, run baseline, shift and flags too (the step all runs them)")
         fit_cache = None
     if fit_cache is not None and len(fit_cache):                 # rows of decays that are there no more
         there = [(i, int(k)) in decays for i, k in zip(fit_cache["item_id"], fit_cache["flim_channel"])]
@@ -1559,6 +1568,27 @@ def _reference_columns(r, c_it, det, exc, shifted):
                                     f"{'toward the reference with small residual' if geo else 'not along the baseline-to-reference mixing line, or not toward / beyond the reference'}")
     return mode, ("consistent" if geo else "away")
 
+def compared_before(consistency, sh, flim) -> set:
+    """Treated acquisitions whose comparison with the published lifetimes (flim_fluorophore_consistency.csv, step reference) was
+    made with another lifetime or another baseline than flim_shift_vs_baseline.csv holds now, or that it lacks: `all` does not run
+    `reference`. Below 0.001 (ns, or of g and s) it is the same fit on another computer. Nothing was compared for a
+    treatment without a published lifetime (mode "none")."""
+    on = ["detector", "excitation", "baseline_id"]
+    values = ["tau_ns", "g", "s", "baseline_n", "baseline_tau_mean_ns", "baseline_g_mean", "baseline_s_mean"]
+
+    def of(t):
+        return {tuple(r.get(k) for k in on): [float(r.get(k, np.nan)) for k in values] for _, r in t.iterrows()}
+    other = set()
+    for _, it in flim[~flim["reference_class"].isin(REFERENCE_CLASSES)].iterrows():
+        exp, was = parse_expected(it["expected_channels"]), consistency[consistency["item_id"] == it["item_id"]]
+        if not exp or set(was["reference_mode"]) == {"none"}:
+            continue
+        s = sh[(sh["item_id"] == it["item_id"]) & (sh["layer"] == "pulse-resolved") & (sh["status"] == "compared")]
+        now, then = of(s[s["intensity_channel_index"].isin(exp)]), of(was[was["reference_status"] == "evaluated"])
+        if not len(was) or set(now) != set(then) or any(not np.allclose(now[k], then[k], rtol=0, atol=1e-3, equal_nan=True) for k in now):
+            other.add(it["item_id"])
+    return other
+
 def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     ca, st, flim = load_phase1(qc_dir)
     ev = read_csv(os.path.join(out_dir, "flim_evidence_per_channel.csv"))
@@ -1568,9 +1598,15 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     if consistency is None and tag == "" and os.path.exists(real_path):
         consistency = read_csv(real_path)
         ref_source = str(consistency["reference_table"].dropna().iloc[0]) if "reference_table" in consistency.columns and consistency["reference_table"].notna().any() else "flim_fluorophore_consistency.csv (existing)"
-    have_ref = consistency is not None and len(consistency) > 0
+    any_ref = consistency is not None and len(consistency) > 0
+    before = compared_before(consistency, sh, flim) if any_ref else set()
+    if before:
+        log(f"[flags] WARNING: {len(before)} acquisition(s) have another lifetime or baseline than the one that the step reference compared "
+            f"with the published lifetimes, or are new (for example {min(before)}): their fluorophore columns are pending. Run the step "
+            f"reference again (--table {ref_source}); it writes the flags too")
     rows = []
     for _, it in flim.iterrows():
+        have_ref = any_ref and it["item_id"] not in before
         e = ev[ev["item_id"] == it["item_id"]]
         exp = parse_expected(it["expected_channels"])
         e_exp = e[e["intensity_channel_index"].isin(exp)]
@@ -1580,7 +1616,7 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
                  objective=e["objective"].iloc[0],
                  expected_detector_bands="; ".join(f"{a} ({b} nm)" for a, b in zip(e_exp["detector"], e_exp["band"])),
                  evidence_statement=STATEMENT)
-        _fill_fluo(r, "" if have_ref else PENDING)
+        _fill_fluo(r, "" if have_ref else PENDING_AGAIN if any_ref else PENDING)
         s_all = sh[sh["item_id"] == it["item_id"]]
         sp = s_all[s_all["layer"] == "pulse-resolved"]
         sw = s_all[s_all["layer"] == "whole-histogram (lmproc)"]
@@ -1661,7 +1697,7 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
                                  f"excitation-line combination(s) (smallest p = {combos['phasor_p'].min():.3g})")
         if not have_ref:
             if any_shift:
-                r.update(flim_flag=FLAG_PENDING, flag_reason=shift_txt)
+                r.update(flim_flag=FLAG_PENDING, flag_reason=shift_txt + (f" || {PENDING_AGAIN}" if any_ref else ""))
             rows.append(r); continue
         # ---- part (b): fluorophore consistency from the consistency table
         if rule_mode == "none" or c_it is None or not len(c_it):
@@ -1699,7 +1735,7 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     fl = fl[first + [c for c in fl.columns if c not in first]]
     name = f"flim_flags{tag}.csv"
     note = ("SYNTHETIC CODE TEST - fluorophore columns computed from arbitrary lifetimes, NOT findings. " if tag else "") + \
-           "one row per FLIM acquisition; " + STATEMENT + ("; fluorophore consistency from " + str(ref_source) if have_ref
+           "one row per FLIM acquisition; " + STATEMENT + ("; fluorophore consistency from " + str(ref_source) if any_ref
                                                          else "; fluorophore-consistency columns PENDING (step 3b not run on a literature table)")
     write_csv(fl, os.path.join(out_dir, name), note)
     log(f"[flags] wrote {name}: {len(fl)} rows")
@@ -1718,6 +1754,9 @@ def step_qcplot(qc_dir, out_dir):
                          "font.family": "DejaVu Sans"})
     ca, st, flim = load_phase1(qc_dir)
     cache = read_csv(os.path.join(out_dir, "_cache_two_pulse_fits.csv"))
+    if "p2_inputs_sha256" not in cache.columns:
+        log("[qcplot] WARNING: the cached fits are of version 1.3.1 or earlier and do not say with which laser lines and settings they were "
+            "made: if table 03 or the section flim was changed since, run flim-flags all")
     ev = read_csv(os.path.join(out_dir, "flim_evidence_per_channel.csv"))
     path = os.path.join(out_dir, "flim_two_pulse_fit_qc.pdf")
     col = {"data": "#444444", "model": "#D55E00", "A": "#0072B2", "B": "#009E73"}
@@ -1740,10 +1779,12 @@ def step_qcplot(qc_dir, out_dir):
                 dd = pd.read_csv(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
                 s = st[(st["item_id"] == it["item_id"]) & (st["detector"] == er["detector"])]
                 lines = fit_lines(parse_excitation(s.iloc[0]["excitation"]) if len(s) == 1 else {})
-                if not (c["p2_inputs_sha256"] == fit_inputs(t, d, lines) if isinstance(c.get("p2_inputs_sha256"), str)
+                # a folder of the step sensitivity can hold the fits with the longest lifetime that it tries
+                longest = [list(TAU_BOUNDS)] + ([[TAU_BOUNDS[0], T_NS]] if os.path.basename(os.path.abspath(out_dir)).startswith("_sensitivity_") else [])
+                if not (c["p2_inputs_sha256"] in [fit_inputs(t, d, lines, TAU_BOUNDS=x) for x in longest] if isinstance(c.get("p2_inputs_sha256"), str)
                         else abs(c["p2_photons_hist"] - d.sum()) <= 0.5):              # the cache of 1.3.1 or earlier
-                    log(f"[qcplot] WARNING: {it['item_id']}, {er['detector']}: another decay, laser line or setting since the fit: run the step evidence")
-                    ax.text(0.5, 0.5, "another decay, laser line or setting\nsince the fit: run the step evidence", transform=ax.transAxes, ha="center"); continue
+                    log(f"[qcplot] WARNING: {it['item_id']}, {er['detector']}: another decay, laser line or setting since the fit: run flim-flags all")
+                    ax.text(0.5, 0.5, "another decay, laser line or setting\nsince the fit: run flim-flags all", transform=ax.transAxes, ha="center"); continue
                 p = np.array(json.loads(c["p2_params"])); na, nb = int(c["p2_nA"]), int(c["p2_nB"])
                 bkg, ma, mb = model_counts(t, p, na, nb, parts=True)
                 mu = bkg + ma + mb
@@ -1818,6 +1859,10 @@ def selftest():
 # ----------------------------------------------------------------------------------------------
 # sensitivity of the flags to the analysis settings that were varied during development
 # ----------------------------------------------------------------------------------------------
+def _made_from(folder) -> set:
+    t = read_csv(os.path.join(folder, "_cache_two_pulse_fits.csv"))
+    return set(map(tuple, t.reindex(columns=["item_id", "flim_channel", "p2_inputs_sha256"]).astype(str).to_numpy()))
+
 def step_sensitivity(qc_dir, out_dir):
     """Recompute the flags under the alternative settings that were tried while the pulse-resolved layer was
     developed, so that the effect of every such choice is visible (see FLIM_FLAG_METHODS.md, 'Analysis history')."""
@@ -1841,6 +1886,9 @@ def step_sensitivity(qc_dir, out_dir):
             MINOR_PULSE_FRAC = frac; TAU_BOUNDS = (keep[1][0], tmax)
             log(f"[sensitivity] setting '{name}': minor-pulse threshold {frac:g}, lifetime upper bound {tmax:g} ns -> {sub}")
             step_evidence(qc_dir, d, refit=fit_from is None)
+            if fit_from == "main" and _made_from(out_dir) != _made_from(d):
+                log("[sensitivity] WARNING: the fits behind flim_flags.csv, the reported setting, were made from other decays, laser lines or "
+                    "settings, or by version 1.3.1 or earlier: run flim-flags all, then sensitivity again")
             step_baseline(d); step_shift(qc_dir, d)
             flags[name] = step_flags(qc_dir, d)
     finally:
