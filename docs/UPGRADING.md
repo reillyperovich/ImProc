@@ -64,7 +64,7 @@ in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a lin
 
 **What to do.** Run all steps over the output folder of the earlier version, with the source files in their place. `convert` makes the line scans again and names them in `run.log`;
 images of one plane stay as they are. Do not use a length in Y, or an area, that you measured in the OME-TIFF of a line scan. All scale bars of these formats that 1.4.0 and earlier drew are right; for
-strongly zoomed `.oif` and `.oib` images see known issue 149.
+strongly zoomed `.oif` and `.oib` images see known issue 151.
 
 # From 1.3.1 to 1.4.0
 

@@ -59,6 +59,12 @@ class WhatTheCheckSays(unittest.TestCase):
         self.assertEqual(got, (V.SIZE_NOT_COMPARED, "a line scan"))
         self.assertEqual(self.said(0.5, None)[0], V.SIZE_NOT_COMPARED)
 
+    def test_a_size_of_exactly_one_micrometre_gets_a_remark(self):
+        """The default of programs that write a file without knowing a size; it can also be true, so it stays."""
+        for x, y, remark in ((1.0, 1.0, True), (1.0, 0.5, False), (1.0, None, False), (1.0000001, 1.0000001, False)):
+            with self.subTest(x=x, y=y):
+                outcome, text = self.said(x, second_reading(x), {"x": {"um": x, "source": "bioformats"}, "y": {"um": y, "source": "bioformats"}})
+                self.assertEqual((outcome, V.ONE_UM in text), (V.SIZE_CONFIRMED, remark))
 
     def test_the_resolution_of_a_screen_is_no_pixel_size(self):
         """72 and 96 dots per inch, which programs write into a file when they know no size, with or without a second reading."""
@@ -145,6 +151,12 @@ class ThroughTheCommandLine(unittest.TestCase):
                 again = self.lmproc("convert", enrich)[1]
                 self.assertIn("already done 1", again)
                 self.assertEqual("could not be confirmed" in again, name == "no", again)
+
+    def test_an_image_of_exactly_one_micrometre_per_pixel_is_named(self):
+        self.archive("one", policy="vendor")
+        code, log = self.lmproc("convert", second_reading(1.0))
+        self.assertEqual(code, 0, log)
+        self.assertIn(f"WARNING convert: 1 image(s) have {V.ONE_UM}, before you use a scale bar: {self.row['out_folder']}/{self.row['out_base']}", log)
 
     def test_a_wrong_size_of_an_earlier_version_is_made_again(self):
         self.archive("again", policy="vendor")

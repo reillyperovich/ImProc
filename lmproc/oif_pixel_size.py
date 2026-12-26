@@ -9,7 +9,7 @@ it takes WidthConvertValue and HeightConvertValue of [Reference Image Parameter]
     are Z planes; Bio-Formats 8.0.0 gives both the height of a pixel of the reference image. A time has no size here, but the reason.
   - Series 1 holds the reference images (the picture in which the line was drawn), whose size is stated in [Reference Image Parameter] itself.
   - A computer with a decimal comma can write 0,207.0 for 0.207.
-  - The file keeps three decimals and cuts the rest: at 60x, zoom 50 and 256 pixels it states 0.016 um for 0.0166 um (KNOWN_ISSUES 149). The
+  - The file keeps three decimals and cuts the rest: at 60x, zoom 50 and 256 pixels it states 0.016 um for 0.0166 um (KNOWN_ISSUES 151). The
     source of a size below 0.1 um says by how much the true one can be larger.
 The entries come with the global metadata of Bio-Formats, which passes the main text on as it is (ASCII; other characters can be lost).
 

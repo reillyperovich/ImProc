@@ -1693,7 +1693,18 @@ SIZE_CONFIRMED, SIZE_REPLACED, SIZE_NOT_COMPARED = "confirmed", "replaced", "NOT
 SIZE_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_NONE = "MISMATCH", "not recorded", "no pixel size"
 
 
+ONE_UM = "exactly 1 um per pixel, which programs also write into a file when they know no size: make sure that it is the true one"
+
+
 def bar_size_check(check: dict | None, written: dict | None = None) -> tuple:
+    """what_the_check_says(), with a remark on a size of exactly 1 um in X and Y: the file states it, so nothing in it can show that it
+    stands for "not known"."""
+    outcome, text = what_the_check_says(check, written)
+    one = all(((written or {}).get(ax) or {}).get("um") == 1.0 for ax in "xy")
+    return outcome, f"{text}; {ONE_UM}" if one else text
+
+
+def what_the_check_says(check: dict | None, written: dict | None = None) -> tuple:
     """(outcome, text) for the pixel size in X of a converted series, from its record: check = verification["pixel_size_check"], written =
     physical_size_written. SIZE_CONFIRMED: a second reading of the file, not by Bio-Formats, gives the same size. SIZE_REPLACED: the two
     differed, and that of the second reading was written. SIZE_NOT_COMPARED: nothing in the file could confirm the size, so it rests on

@@ -54,7 +54,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
   record it, or compare `scale_bars.csv` with `checks.physical_size_um` in `conversion.json` as before.
 
-#### 149. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
+#### 151. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
 
 - FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
   0.001 µm larger, and the scale bar is too long by as much: at 60x, zoom 50 and 256 pixels the file states 0.016 µm for 0.0166 µm (3.6 %). In 190 of 198 images

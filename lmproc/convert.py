@@ -422,7 +422,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
                      verify_with_tifffile)
-from .verify import (REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
 
@@ -1327,7 +1327,7 @@ RESUME_SOURCE_CHANGED = "the source file is not the file that was converted"
 RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
-RESUME_PIXEL_SIZE = "its pixel size and scale bar are not those that the file states"
+RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
 
@@ -1385,8 +1385,9 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
 
 
 def pixel_size_lines(rows: list) -> tuple:
-    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed by a second reading of the file, and
-    the names of those whose scale bar is wrong, or rests on Bio-Formats alone. Nobody can see either in the picture."""
+    """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
+    by a second reading of the file, and the names of those whose scale bar is wrong, or rests on Bio-Formats alone. Nobody can see either in the
+    picture."""
     found, wrong, own_line = {}, [], set()
     for r in rows:
         got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
@@ -1417,6 +1418,9 @@ def pixel_size_lines(rows: list) -> tuple:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
                      f"scale bars rest on Bio-Formats alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
                      "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
+    one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
+    if one:
+        lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
     return lines, len(wrong)
 
 
