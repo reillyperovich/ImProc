@@ -63,6 +63,7 @@ Credit: Reilly Perovich (ORCID 0009-0002-2767-9060).
 from __future__ import annotations
 
 import functools
+import glob
 import hashlib
 import json
 import math
@@ -836,6 +837,7 @@ def input_identity(row: dict) -> dict:
 STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
 STATUS_OF_A_CHANGED_FILE = "ANALYSIS_OF_A_CHANGED_FILE"
 STATUS_OF_AN_EARLIER_READING = "ANALYSIS_OF_AN_EARLIER_READING"
+STATUS_IN_FALSE_COLOURS = "ANALYSIS_PANEL_IN_FALSE_COLOURS"
 STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
 STATUS_UNREADABLE = "UNREADABLE"
 
@@ -905,6 +907,20 @@ def side_file(folder: str, figure: str) -> dict:
     return side if isinstance(side, dict) else {}
 
 
+PANEL_COLOURS = "gray"             # of the image panels; in their side files since 1.4.1 ("display": {"colours": ...})
+
+
+def in_false_colours(row: dict, acfg: dict) -> bool:
+    """Whether 1.4.0 or earlier drew an image panel of this series without a scale bar: it is in colours from purple to yellow, on
+    its own lowest and highest value, under the words "linear greyscale" (known issue 139)."""
+    folder = analysis_dir(row, acfg)
+    for path in glob.glob(os.path.join(glob.escape(os.path.join(folder, str(row["out_base"]))) + "__ch*_intensity.json")):
+        shown = side_file(folder, os.path.basename(path)).get("display")
+        if isinstance(shown, dict) and shown.get("scale_bar_missing_reason") and "colours" not in shown:
+            return True
+    return False
+
+
 def scale_bar_of(folder: str, figure: str):
     """What the side file of an image panel says of its scale bar: a dict with physical_size_x_um, physical_size_y_um and
     scale_bar_um, {} for a panel without a bar. None for a figure without a panel or side file."""
@@ -942,7 +958,7 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
     "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file),
-    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading) or STATUS_FILES_MISSING (missing_files; `detail` names them). A
+    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading), STATUS_IN_FALSE_COLOURS (in_false_colours) or STATUS_FILES_MISSING (missing_files; `detail` names them). A
     record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
@@ -955,6 +971,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_A_CHANGED_FILE, rec, ""
         if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
             return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
+        if status == "ok" and in_false_colours(row, acfg) and inputs_can_be_read(row, acfg):
+            return STATUS_IN_FALSE_COLOURS, rec, ""
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
@@ -983,6 +1001,8 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
                                           "source file states, or fitted its FLIM decays (known issues 100, 102, 108 and 109), or its "
                                           "table of these fits is damaged",
+            STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
+                                     "grey (known issue 139)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -1527,7 +1547,7 @@ def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py):
     arr = (np.clip(v2, 0, 1) * 255 + 0.5).astype(np.uint8)
     arr, rec, why = sbar.bar_for(arr, px, py, binf * f2, rc)
     return arr, dict(lo=lo, hi=hi, percentiles=list(pct), display_bin_total=binf * f2, proj_bin=binf,
-                     figure_bin=f2, scale_bar=rec, scale_bar_missing_reason=why)
+                     figure_bin=f2, scale_bar=rec, scale_bar_missing_reason=why, colours=PANEL_COLOURS)
 
 
 def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions, common_side, sat, sat_rule,
@@ -1550,7 +1570,9 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
         fig = plt.figure(figsize=(7.4, 3.2))
         gs = fig.add_gridspec(1, 4, width_ratios=[1, 0.045, 0.62, 1.3], wspace=0.05)
         a0, acb, a1 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1]), fig.add_subplot(gs[3])
-        a0.imshow(arr, interpolation="nearest")
+        # a panel without a scale bar has one value per pixel: without these words matplotlib draws it in its own colours, stretched
+        # to the lowest and highest value of the panel (known issue 139)
+        a0.imshow(arr, interpolation="nearest", cmap=PANEL_COLOURS, vmin=0, vmax=255)
         a0.set_xticks([]), a0.set_yticks([])
         for s in a0.spines.values():
             s.set_visible(False)
@@ -1567,8 +1589,8 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
         acb.set_position([pos.x1 + 0.012, pos.y0, 0.018, pos.height])
         cb.set_ticks([disp["lo"], disp["hi"]])
         if disp["scale_bar_missing_reason"]:
-            a0.text(0.01, 0.01, "no scale bar: uncalibrated", transform=a0.transAxes, color="w", fontsize=6,
-                    va="bottom")
+            a0.text(0.01, 0.01, "no scale bar" + ("" if st.px_x else ": uncalibrated"), transform=a0.transAxes, color="w",
+                    fontsize=6, va="bottom")
         width = (hi_e - lo_e + 1) if w != "float" else (hi_e - lo_e)
         dens = cnt / width                         # voxels per grey value
         ybot = dens[dens > 0].min() * 0.5 if (dens > 0).any() else 0.1

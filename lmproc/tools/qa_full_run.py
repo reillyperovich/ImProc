@@ -54,6 +54,8 @@ Writes
                                  (KNOWN_ISSUES 108, 109): run the step analyse; without the .lif that was
                                  converted, the PTU export from which its decays were fitted, or the saved metadata of a
                                  .vsi, this cannot be done: 'ok', and the reason says it;
+                                 ANALYSIS_PANEL_IN_FALSE_COLOURS = 1.4.0 or earlier drew the image panel of a figure
+                                 without a scale bar in colours (KNOWN_ISSUES 139): run the step analyse;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
                                  reason for anything not 'ok', with the names of those files.

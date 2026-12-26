@@ -18,7 +18,7 @@ Covered
      background = 1st percentile of the MIP (camera rule), mean above
      background in the Otsu mask, calibrated scale bar (length/um_per_px)
   D  time series: time from Plane DeltaT, bleaching ratio last/first
-  E  uncalibrated image: no scale bar, reason in analysis_index notes
+  E  uncalibrated image: no scale bar, reason in analysis_index notes; its panel is grey, as that of an image with a bar
   F  RGB (colour camera): histograms only, no image panel
   G  spectral: LIF XML band lookup (Spectro and Spectro_RLD, master-only
      flag for sequence > 0), laser lines; cellSens light-path band accepted
@@ -223,6 +223,34 @@ class TestIntensity(unittest.TestCase):
         self.assertEqual(img[0]["scale_bar_um"], "")
         self.assertIn("no scale bar", img[0]["notes"])
         self.assertIn("uncalibrated", img[0]["notes"])
+
+    def test_the_panel_is_grey_with_and_without_a_scale_bar(self):
+        """Known issue 139: without a bar it was drawn in the colours of matplotlib, stretched to its own lowest and highest value.
+        Such a figure of an earlier version is made again; one with a bar is not."""
+        from PIL import Image
+        plane = np.tile(np.arange(100, 164, dtype=np.uint16), (64, 1))
+        for base, size, bar in (("with", dict(PhysicalSizeX=0.5, PhysicalSizeXUnit="\u00b5m", PhysicalSizeY=0.5, PhysicalSizeYUnit="\u00b5m"), True),
+                                ("without", {}, False)):
+            with self.subTest(base=base):
+                r = row_for(self.tmp, base, "raw/img.ims", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+                write_ome(r["out_tif"], plane[None], "CYX", **size)
+                an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+                stem = os.path.join(an.analysis_dir(r, self.acfg), base + "__ch00_intensity")
+                with Image.open(stem + ".png") as im:
+                    rgb = np.asarray(im.convert("RGB")).astype(int)
+                panel = rgb[:, :rgb.shape[1] // 3]
+                self.assertLessEqual((panel.max(axis=2) - panel.min(axis=2)).max(), 2)
+                self.assertGreater(len(np.unique(panel[panel.shape[0] // 2])), 30)      # the ramp of the image is there
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok")
+                with open(stem + ".json", encoding="utf8") as fh:
+                    side = json.load(fh)
+                self.assertEqual(side["display"].pop("colours"), "gray")
+                with open(stem + ".json", "w", encoding="utf8") as fh:                  # as 1.4.0 wrote it
+                    json.dump(side, fh)
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok" if bar else an.STATUS_IN_FALSE_COLOURS)
+                self.assertEqual(an.already_analysed(r, self.acfg), bar)
+                if not bar:
+                    self.assertIn("known issue 139", an.why_again(r, self.acfg))
 
     def test_rgb(self):
         rng = np.random.default_rng(3)
