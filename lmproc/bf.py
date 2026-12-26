@@ -471,6 +471,7 @@ class Source:
                 self.close()
                 raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
+        self._second_decode_facts = None
         self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
         self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
 
@@ -575,6 +576,14 @@ class Source:
     def used_files(self) -> list:
         """Every file on disk the reader needed (e.g. .vsi + all .ets)."""
         return sorted(str(f) for f in self.reader.getUsedFiles(False))
+
+    def second_decode_facts(self) -> dict:
+        """What the second decode of an .oir or a .czi needs beside the planes (lmproc.second_decode.source_facts), read once:
+        a file can have hundreds of series."""
+        if self._second_decode_facts is None:
+            from .second_decode import source_facts
+            self._second_decode_facts = source_facts(self, os.path.splitext(str(self.path))[1])
+        return self._second_decode_facts
 
     def global_metadata(self) -> dict:
         return {str(k): str(v) for k, v in dict(self.reader.getGlobalMetadata()).items()}

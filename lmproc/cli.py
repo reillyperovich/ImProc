@@ -168,12 +168,14 @@ def collect_versions(repo_dir: str, git_state: dict | None = None) -> dict:
     v = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
     for mod, name in (("numpy", "numpy"), ("tifffile", "tifffile"), ("imagecodecs", "imagecodecs"),
                       ("PIL", "pillow"), ("liffile", "liffile"), ("nd2", "nd2"), ("h5py", "h5py"), ("jpype", "jpype"),
-                      ("pandas", "pandas"), ("zarr", "zarr")):
+                      ("pandas", "pandas"), ("zarr", "zarr"), ("czifile", "czifile"), ("oiffile", "oiffile")):
         try:
             m = __import__(mod)
             v[name] = getattr(m, "__version__", "?")
         except ImportError:
             v[name] = None
+        except Exception as e:                    # installed for another version of a package that it needs, for example
+            v[name] = f"cannot be loaded ({type(e).__name__})"
     try:
         from jpype import java
         v["java"] = str(java.lang.System.getProperty("java.version"))
@@ -723,7 +725,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
-                              lif_other_names_shown, path_key, second_decode_counts)
+                              lif_other_names_shown, path_key, second_decode_counts, second_reader_missing)
+        from .second_decode import how_to_install
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -836,11 +839,24 @@ def run_steps(a, cfg, wd, steps, versions, log):
                   "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
                   "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
                   '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
-        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
+        tile = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
                for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
-        if czi:
-            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, or are black, because Bio-Formats left the "
-                "other tiles out (known issue 110): " + ", ".join(czi) + ". Do not use them. What to do: UPGRADING.md, entry 74")
+        if tile:
+            log(f"WARNING convert: {len(tile)} .czi image(s) hold one tile only of a mosaic, or are black, because Bio-Formats left the "
+                "other tiles out (known issue 110): " + ", ".join(tile) + ". Do not use them. What to do: UPGRADING.md, entry 74")
+        # what the two warnings above name cannot be compared: such a file is refused now, with the pictures of its label and overview too
+        lacks = [(path, {w for w in map(second_reader_missing, (r for r in records if f"{r['out_folder']}/{r['out_base']}" not in czi)) if w})
+                 for path, records in files if not any(f"{r['out_folder']}/{r['out_base']}" in tile for r in records)]
+        lacks = [(path, why) for path, why in lacks if why]
+        if lacks and (cfg.get("second_decoder") or {}).get("enabled", True):
+            need = sorted({w for _, why in lacks for w in why} - {"earlier"})
+            missing = [text for text in map(how_to_install, need) if text]
+            kinds = sorted({os.path.splitext(path)[1].lower()[1:] for path, _ in lacks})
+            log(f"{'WARNING ' if need else ''}convert: {'' if need else 'note: '}{len(lacks)} file(s) ({', '.join('.' + k for k in kinds)}) are ok "
+                "without the second decode, because "
+                + (f"{' and '.join(need)} {'were' if len(need) > 1 else 'was'} not installed or too old" if need else
+                   "an earlier version converted them") + ". " + (f"First: {', '.join(missing)}. " if missing else "")
+                + f'To compare them, run --steps convert --match "[.]({"|".join(kinds)})$" --force, then the other steps')
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

@@ -219,9 +219,9 @@ def output_now(row: dict, record: dict) -> str:
 
 
 def _second_decoder_note(record: dict) -> str:
-    """Why the second decoder did not compare the series, or what it noticed in a series that it found equal."""
+    """Why the second decoder did not compare the series or found a difference, and what it noticed in the source."""
     rec = (record.get("verification") or {}).get("second_decoder") or {}
-    return rec.get("reason") or rec.get("warning") or ""
+    return "; ".join(str(rec[k]) for k in ("reason", "warning") if rec.get(k))
 
 
 def source_checks(wd: str, log=print) -> dict:

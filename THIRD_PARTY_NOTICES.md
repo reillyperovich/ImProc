@@ -102,6 +102,8 @@ redistributes neither.
 | liffile | 2026.2.16 / - | second decoder of Leica `.lif` sources (no code in common with Bio-Formats) | BSD-3-Clause | P |
 | nd2 | 0.12.1 / - | second decoder of Nikon `.nd2` sources (no code in common with Bio-Formats; since 1.2.0) | BSD-3-Clause (P: `BSD 3-Clause License`, licence file in dist-info) | P (Linux) |
 | h5py | 3.16.0 / - | second decoder of Imaris `.ims` sources (no HDF5 code in common with Bio-Formats; since 1.4.0) | BSD-3-Clause; the wheel holds the HDF5 library (2.0.0) and libaec, and the licences of HDF5 and of the code that h5py took over in `licenses/` of its dist-info | P (Linux) |
+| czifile | 2026.12.12 / - | second decoder of Zeiss `.czi` sources (no code in common with Bio-Formats; JPEG and JPEG XR are decoded with the same libraries by both; after 1.4.0) | BSD-3-Clause | P (Linux) |
+| oiffile | 2026.10.15 / - | second decoder of Olympus `.oib` and `.oif` sources (no code in common with Bio-Formats; after 1.4.0) | BSD-3-Clause | P (Linux) |
 | zarr | 3.1.6 / - | tiled read-back of OME-TIFF in `convert` | MIT | P |
 | phasorpy | 0.7 / - | FLIM phasor analysis | MIT | P |
 | pypdf | 7.1.0 / - | combined PDF per micrograph | BSD-3-Clause (P metadata; LICENSE text is a three-clause BSD with "The name of the author may not be used") | P |
@@ -359,6 +361,14 @@ Added with h5py 3.16.0 (since 1.4.0), read on 2026-12-23 in the same way; it req
 | Package | Version | Licence | Verified |
 |---|---|---|---|
 | h5py | 3.16.0 | BSD-3-Clause | P (Linux) |
+
+Added with the second decoders of the Zeiss and Olympus formats (after 1.4.0), read on 2026-12-25 in the same way, in an
+environment with Python 3.12; they require NumPy, imagecodecs (czifile) and tifffile (oiffile) only:
+
+| Package | Version | Licence | Verified |
+|---|---|---|---|
+| czifile | 2026.12.12 | BSD-3-Clause | P (Linux) |
+| oiffile | 2026.10.15 | BSD-3-Clause | P (Linux) |
 
 ## 6. Re-checking this file
 

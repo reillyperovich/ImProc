@@ -10,7 +10,7 @@ Read this first. Last updated 2026-12-23.
    `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
    `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`,
-   `verify` and `verify_cli` (the checks, and `python -m lmproc verify`), `tables` (reading and writing the tables), `lif_channels` (dyes and laser lines of a `.lif`), `czi_names` and `czi_tiles`
+   `verify` and `verify_cli` (the checks, and `python -m lmproc verify`), `second_decode` (the second decoders for `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`), `tables` (reading and writing the tables), `lif_channels` (dyes and laser lines of a `.lif`), `czi_names` and `czi_tiles`
    (does Bio-Formats read the right `.czi`, and all of its tiles?), and `tools/`.
 3. `lmproc.qc` 1.4.0: second-level quality control in 14 steps, run as `python -m lmproc.qc <step>`: `validate`,
    `intensity-metrics`, `dup-hash`, `dup-apply`, `intensity-flags`, `intensity-report`, `flim-flags`, `review-select`,
@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,043 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 910 for the core package and 133 for `lmproc.qc`.
+5. Tests: 1,216 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 1,083 for the core package and 133 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -43,6 +43,7 @@ Read this first. Last updated 2026-12-23.
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
    | `test_second_decoder` | 35 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
    | `test_second_decoder_ims` | 46 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
+   | `test_second_decoder_vendors` | 163 | the second decode of `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, on small files that `vendor_files.py` writes, with the packages czifile and oiffile where they are installed and with stand-ins (`vendor_stand_ins.py`), and the reader of `.oir` against oirfile where that is installed; with Java, the same files converted by `convert` |
    | `test_names_and_leftovers` | 62 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 33 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
    | `test_display_groups` | 23 | renders of a set of images on one stated display range |
@@ -51,8 +52,8 @@ Read this first. Last updated 2026-12-23.
    | `test_flim_interpretation` | 3 | the FLIM documents and report text say what the fitted lifetimes are |
    | `test_convert_jobs` | 19 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
-   | `test_complete` | 33 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
-   | `test_source_state` | 38 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_complete` | 37 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
+   | `test_source_state` | 44 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_czi_names` | 14 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
    | `test_czi_tiles` | 10 | `.czi` mosaics of which Bio-Formats gives one tile only: refused; a single tile that moves, tiles that are images of their own, and files with a pyramid are read; the images of an earlier version that `convert` names |
    | `test_rerun_and_empty_runs` | 19 | an output that a re-run does not accept, also one with the record of another series, and whose new conversion fails is not shown as converted; `catalog` without a readable file and `qa_full_run` without its tables end with a message and exit code 1 |
@@ -74,7 +75,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository at 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,043, `tests/emproc` 303
+6. Whole repository after 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,216, `tests/emproc` 303
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 208 (1 skipped), `tests/tools` 52; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
@@ -154,6 +155,6 @@ done outside this repository; only its generic conclusion is recorded here.
 | FLIM: an option for a measured instrument response | the maintainer's yes |
 | FLIM: comparison with an independent open implementation (candidates FLIMLib, fit2x, FLIMKit) on public reference-dye data | the maintainer's yes; a test-only dependency and a download; licences not established |
 | FLIM: use of the PicoQuant export among the fetched public files | the maintainer's yes |
-| A second decoder in `convert` for formats other than `.lif`, `.nd2` and `.ims` (since after 1.1.0 `.lif` has one, liffile, since 1.2.0 `.nd2`, nd2, and since 1.4.0 `.ims`, h5py; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile and nd2 share: WORKFLOW.md, section 3.2); candidates by their package descriptions, none tried: `oiffile` (`.oif`, `.oib`), `czifile` or `pylibCZIrw` (`.czi`); no open decoder other than Bio-Formats is known for cellSens `.vsi`/`.ets`. Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
+| A second decoder in `convert` for formats other than `.lif`, `.nd2`, `.ims`, `.czi`, `.lsm`, `.oib`, `.oif` and `.oir` (the last five after 1.4.0; every other format is recorded as "not compared") | per format a library that shares no code with Bio-Formats (what liffile and nd2 share: WORKFLOW.md, section 3.2); no open decoder other than Bio-Formats is known for cellSens `.vsi`/`.ets`. Each is a new dependency and needs the maintainer's yes; tests on synthetic data |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
