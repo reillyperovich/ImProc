@@ -163,8 +163,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from .bf import Source
     from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_NO_HASH, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE,
                           RESUME_PROJECTION, RESUME_SOURCE_CHANGED, convert_series, file_sha256, pixel_size_wrong,
-                          recorded_second_decode, recorded_sources, resume_state,
-                          second_decode_status, source_state)
+                          recorded_output_sha256, recorded_second_decode, recorded_sources, resume_state,
+                          second_decode_status, set_aside_pictures, source_state)
 
     def log(text):
         emit("log", dt.datetime.now(), text)
@@ -217,6 +217,8 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
 
     rows, refused = [], []                        # refused: (row, why there is no output to accept)
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
+    before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
+    earlier_pictures = [0, 0]                     # images, files moved aside
     for r in records:
         # --force asks the same questions of the present output: it converts a good one again too, but one that is not
         # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
@@ -350,6 +352,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                             f"{second.get('reason')}")
                     if ok and second.get("warning"):
                         log(f"WARNING {r['out_folder']}/{r['out_base']}: {second['warning']}")
+                    if ok and rep.get("output_sha256") != before[id(r)]:
+                        try:
+                            moved, held = set_aside_pictures(r, cfg)
+                        except OSError as e:
+                            moved, held = 0, [f"{type(e).__name__}: {e}"]
+                        earlier_pictures = [earlier_pictures[0] + bool(moved), earlier_pictures[1] + moved]
+                        if held:
+                            log(f"WARNING {r['out_folder']}/{r['out_base']}: {len(held)} picture(s) or table(s) of the earlier "
+                                f"conversion could not be moved to _superseded/ (open in another program?): {', '.join(held)}. Do not "
+                                "use them")
                     note = cv.lif_channel_note(rep) if ok else ""
                     if note:
                         log(f"note {r['out_folder']}/{r['out_base']}: {note}")
@@ -400,6 +412,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     return
     finally:
         close_source()
+        if earlier_pictures[0]:
+            log(f"{path}: {earlier_pictures[1]} picture(s) and table(s) of the earlier conversion of {earlier_pictures[0]} image(s) are "
+                "moved to _superseded/, because the images were converted again. The steps render and analyse make new ones")
 
 
 def file_blockers(files: list) -> list:

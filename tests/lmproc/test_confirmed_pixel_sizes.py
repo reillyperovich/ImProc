@@ -175,6 +175,27 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("confirmed by a second reading of the file 1, not compared 0", log)
         self.assertNotIn("WARNING convert: the pixel size", log)
 
+    def test_no_picture_of_an_earlier_conversion_stays_beside_the_new_one(self):
+        """`convert` alone: the PNGs with the earlier scale bar stayed in png/, and nothing said so (KNOWN_ISSUES 150)."""
+        self.archive("alone")
+        self.lmproc("convert,render,analyse", {})
+        analysis = os.path.join(os.path.dirname(self.row["out_png_dir"]), "analysis")
+
+        def there(d):
+            return [f for f in os.listdir(d) if os.path.isfile(os.path.join(d, f))]
+        pngs, made = self.pngs(), there(analysis)
+        self.assertTrue(pngs and made)
+        code, log = self.lmproc("convert", {})                                         # already done: they stay
+        self.assertEqual((self.pngs(), there(analysis)), (pngs, made), log)
+        code, log = self.lmproc("convert", second_reading(5.0))                        # refused: the earlier image is out of the way
+        self.assertEqual(code, 1, log)
+        self.cfg.setdefault("convert", {})["on_pixel_size_mismatch"] = "vendor"
+        code, log = self.lmproc("convert", second_reading(5.0))
+        self.assertEqual((code, self.pngs(), there(analysis)), (0, [], []), log)
+        self.assertIn("of the earlier conversion of 1 image(s) are moved to _superseded/", log)
+        self.assertEqual(self.lmproc("render,analyse", second_reading(5.0))[0], 0)
+        self.assertEqual((self.pngs(), sorted(there(analysis))), (pngs, sorted(made)))
+
     def test_an_axis_that_is_no_length_gets_no_size(self):
         """A line scan: Bio-Formats gives a length for Y, which is time."""
         import tifffile

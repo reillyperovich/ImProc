@@ -1248,6 +1248,26 @@ def series_records(meta_dir: str, base: str) -> list:
     return [os.path.join(meta_dir, base + end) for end in (".conversion.json", ".original_metadata.json", ".proj.npz")]
 
 
+def recorded_output_sha256(row: dict) -> str:
+    """The SHA-256 of the OME-TIFF in the conversion record of this series, or "": no record, or one that holds none."""
+    try:
+        with open(lp(record_path(row)), encoding="utf8") as fh:
+            return str(json.load(fh).get("output_sha256") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def set_aside_pictures(row: dict, cfg: dict) -> tuple:
+    """Move the PNGs of this series and its analysis files to _superseded/ (nothing is deleted), because its OME-TIFF is another
+    one now. A run of `convert` alone left them beside the new file, with the earlier pixels and scale bar, and nothing said so
+    (KNOWN_ISSUES 150). Returns (number moved, [names that could not be moved])."""
+    from .analysis import set_aside_products, settings
+    from .render import EarlierPngs
+    n, held = EarlierPngs().set_aside(row) if row.get("out_png_dir") else (0, [])
+    m, more = set_aside_products(row, settings(cfg), combined=True)
+    return n + m, held + more
+
+
 def note_kept_outputs(row: dict) -> None:
     """For a series that resume_state found done: its record, its OME-TIFF and the other files in meta/ are noted for the
     manifest of this run, for the case that no manifest lists them (improc.provenance.note_kept)."""
