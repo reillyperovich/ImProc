@@ -303,6 +303,9 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
 - What the user sees: since 1.4.0, `improc verify` can give right files as CHANGED after such runs, mostly tables, and
   the console can have lines `WARNING: ... was changed by something else`. Up to 1.3.1 nothing says so. No wrong
   image is known to come from it, and `convert` compares each OME-TIFF with the SHA-256 in its record at every run.
+- The other way round, a file that was changed can be listed as right: the second run takes the first one for a stopped run and
+  lists what that one has finished so far. When somebody then changes one of these files before the first run ends, for example a table
+  that is saved in a spreadsheet program, the first run lists it as it is then, without a warning.
 - What to do: use `--jobs` for more speed (known issue 42), or give each run its own output folder. After two such runs, run the
   same steps once more, alone, without `--match` and `--limit`; for a series that is CHANGED after that, with `--force` and
   `--match`. When a step of `lmproc.qc` still says that something else changed a file that is right, move this file to
@@ -436,6 +439,62 @@ Also in 1.3.1 and earlier.
   a file in an output folder of ImProc. The file does not say which of the two views shows the sample as it lay on the microscope: before
   you report a direction of rotation, check it with a sample of which you know it.
 
+#### 119. `lmproc.qc flim-flags`: the spread of the phasor can be that of earlier maps in a `.lif`
+
+Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
+
+- What happens: the centroid and the spread of the phasor of the single pixels (the columns `ph_px_..._recomputed`, `ph_px_sd_G`,
+  `ph_px_sd_S` and `ph_px_cov_GS` of `flim_evidence_per_channel.csv`) are kept in `_cache_perpixel_phasor_spread.csv` while the fitted
+  response of the instrument (IRF) of the image is the same. When LAS X has made the phasor maps in the `.lif` again, with another filter
+  for example, and the stored decay is the same, so is the IRF, and the values of the earlier maps stay. When the maps were made for
+  the first time, the note that the `.lif` has none stays.
+- What the user sees: nothing; the exit code is 0. No lifetime, flag or figure uses these values.
+- What to do: after such work in LAS X, run all steps of `lmproc`, then `python -m lmproc.qc flim-flags all` with `--recompute-pixel-spread`.
+
+#### 120. LmProc: a file that is changed while a run still goes on can be listed as right
+
+Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier. Two rare cases were made for a test:
+
+- The step `render` notes its PNGs when it has made all of them. A PNG that somebody opens in another program and saves under the same
+  name before that is listed as it is then, without a warning, and `python -m improc verify` ends with `OK`.
+- A run has made a file again, and before the run ends somebody copies the earlier version back with its original time: `improc verify`
+  accepts it, because the manifest of the earlier run lists it. A table can then hold the numbers of an earlier source file. An
+  OME-TIFF that was put back is found by the next run of `convert` or `analyse`; a figure or a table is not.
+- What to do: do not change or copy anything in an output folder while a run goes on, and save an annotated picture under another name or
+  in another folder. When it has happened, run the same steps once more with `--force`, and `--match` for the image.
+
+#### 121. `lmproc.qc avg-build` and `avg-summary` do not notice that a step before them was left out
+
+Found by the review before the release of 1.4.0. Also in 1.3.1 and earlier.
+
+- What happens: the two steps put the pictures and the numbers that are there into one document, and compare neither with the present image.
+  After an image was converted again from another source file, the document shows its earlier picture beside the new numbers when
+  `avg-thumbnails` was left out, and the new picture beside the earlier numbers when the `intensity-` steps were left out.
+- What the user sees: nothing; the status is `ok` and the exit code is 0.
+- What to do: after images were converted again, run the step `analyse` of `lmproc`, and then these steps of `lmproc.qc` in this order:
+  `intensity-metrics`, `intensity-flags`, `intensity-report`; when there are FLIM images `flim-flags all` (1.3.1 and earlier: with
+  `--refit`), `flim-flags reference` with its `--table` when you use it, and `flim-flags sensitivity`; then `consolidate`,
+  `avg-thumbnails`, `avg-build`, `avg-summary`.
+  `intensity-metrics`, `flim-flags` and `avg-thumbnails` find by themselves what they have to make again.
+- One case more was made for a test and is not known from a real file: `avg-thumbnails` compares the bytes of the planes, not their
+  width and height, so an image with the same bytes in another arrangement keeps its earlier picture. Delete the folder
+  `averages/_thumbs/` before the steps then.
+
+#### 122. LmProc: a changed setting under `analysis:` does not make figures again that are there
+
+Also in 1.3.1 and earlier.
+
+- What happens: `analyse` compares its figures with the image and its conversion, not with the settings. After a change of the
+  background, of the percentiles or of the FLIM fit, new images have the new setting, and the others keep the earlier one. In the same way, the label
+  in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
+  of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
+  analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
+- What the user sees: `already analysed`, the status `ok` and exit code 0. Each `<figure>.json` states the settings that it was made with
+  (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
+  `background_method`). The other tables do not, and `run_config.used.yaml` already holds the new setting.
+- What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
+  For the annotation in the OME-TIFF, run `--steps catalog,convert --force`, then all steps.
+
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -489,6 +548,24 @@ Also in 1.3.1 and earlier.
 
 - The conda package `bftools` installs only the POSIX script `showinf` on Windows. The optional SEmProc
   cross-read needs the wrapper described in `docs/emproc/sem/WORKFLOW.md` ("EMPROC_SEM_SHOWINF").
+
+#### 123. Windows: a run ends without a message when its conda environment is not activated
+
+Also in 1.3.1 and earlier.
+
+- What happens: on Windows, conda gives numpy with the Intel library MKL. At the first matrix calculation, also of a matrix of 3 x 3
+  numbers, it needs a file (`libomp.dll`) that lies in `<environment>\Library\bin`. Windows finds it there only when the environment is
+  activated. So the process ends at this calculation when `<environment>\python.exe`, or a program in `<environment>\Scripts`, is started
+  by its path, for example from a scheduled task, an editor or another program. It goes on when the `PATH` holds a `libomp.dll` that fits,
+  as that of LLVM does, so the same command can work on one computer and not on another.
+- What the user sees: exit code 3228369023 (0xC06D007F) and no message. In LmProc, `analyse` ends at its first figure, for every kind of
+  image, because matplotlib inverts a matrix for the axes; `catalog`, `convert`, `render` and `python -m improc quickstart --arm lm` run
+  to their end. In SEmProc, `analyse` ends too (it fits a line), and `quickstart --arm sem` says `FAILED`. No output is wrong, and the
+  next run goes on where this one ended.
+- Not affected: an activated environment, `micromamba run` and `conda run`, with all processes that ImProc starts itself (they get the
+  same `PATH`); Linux; and an installation with pip outside conda, whose numpy has another library.
+- What to do: activate the environment, or start the command with `micromamba run -n lmproc python -m lmproc ...` (or with
+  `conda run -n lmproc ...`). Where neither is possible, put `<environment>\Library\bin` on the `PATH`, in front of everything else.
 
 #### 54. LmProc `convert`: a source file that was cut short can give wrong images with status `ok`
 
@@ -966,6 +1043,55 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   output is wrong. zarr 3.5.0, released on 23 December 2026, reads parts of a file in a way that tifffile (2026.12.12 and earlier) does not
   serve. The pip extras `bioformats` and `all` now take a zarr below 3.5. An upgrade without an extra (`pip install --upgrade improc-microscopy`)
   leaves a zarr 3.5.0 in place. In that case, and for 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
+- **113.** LmProc `analyse`, FLIM, after an installation with pip on Python 3.12 or later, in every version up to 1.3.1: **no lifetimes are given for an image
+  with a phasor of every pixel** (from a PTU export, or from the phasor maps that LAS X stored). The analysis of the image ends with
+  `ImportError: cannot import name 'phasor_filter_median' from 'phasorpy.phasor'`, status `partial` and exit code 1, and `<base>__flim_fits.csv`,
+  `<base>__flim_phasor.csv` and `<base>__flim_summary.json` are not written. No output is wrong. phasorpy 0.8, which needs Python 3.12, moved this
+  function to another module. The pip extras `flim` and `all` now take a phasorpy below 0.8. An upgrade without an extra leaves a newer one in
+  place. In that case, and for 1.3.1 and earlier: `python -m pip install "phasorpy<0.8"` in that environment, then the same run again. The conda
+  environments of ImProc (phasorpy 0.7) and installations with Python 3.11 are not concerned.
+- **114.** `python -m improc verify`, a rule that 1.4.0 keeps from 1.3.1: when a run has moved a file to `_superseded/`, because its source file could
+  not be read for example, and somebody puts it back by hand, its listed content is accepted, and a changed one is CHANGED, also
+  after later runs, until a run makes it again. A build of 1.4.0 before the release listed such a file as it was then, as if a stopped run had
+  made it. The same rule holds after a run of 1.3.1 or earlier that was stopped: what it had made again in the place of a file that an earlier run
+  had moved aside stays CHANGED. In both cases, for a file in `analysis/` or `analysis_ALL/`: `--steps analyse --force` with `--match`
+  for the image (not with `--combine`, which makes the combined PDF only). For one in another folder, such as `tif/` or `meta/`: `--force` with all steps and `--match`.
+- **115.** LmProc `analyse`, in every version up to 1.3.1: **after a FLIM image was fitted or analysed again in LAS X, the lifetimes and maps of
+  the earlier state could stay**, with the status `ok` and without a message. Such work changes the `.lif`, but not the pixels of its images.
+  `convert` noticed the changed file, and `analyse` said `already analysed`. The laser lines in `<base>__spectral_windows.*` could stay in
+  the same way. Now the images of a `.lif` that was changed are analysed again (UPGRADING, entry 75), also when an earlier version left them so.
+  For 1.3.1 and earlier: after any work in LAS X on images that are analysed, run all steps, and then `--steps analyse --force` with
+  `--match` for the file. An image is concerned when `source_sha256` in `<base>__analysis.json` is not the SHA-256 in
+  `source_used_files_sha256` of `<base>.conversion.json`.
+- **116.** `lmproc.qc flim-flags`, in every version up to 1.3.1: **the fits of the decays stayed after a laser line or its power was corrected in table 03, or
+  after another repetition rate, bin width or limit was set under `flim`**, without a message, so a lifetime and a flag could be wrong. Now the
+  cache of the fits holds the SHA-256 of all that a fit depends on, and the decays are fitted again when it differs (UPGRADING, entry 75).
+  A flag that `flim-flags reference` had given from the earlier lifetime is pending until that step runs again, and a `WARNING` says so.
+  For 1.3.1 and earlier: run `flim-flags all --refit` after such a change, then `flim-flags reference` when you use it, then the steps after it.
+- **117.** `lmproc.qc intensity-metrics`, in every version up to 1.3.1: **the results of an image kept the earlier emission class, exposure time and
+  counts per second after a correction in table 03**, with exit code 0 and without a message. The grey values are right, unless a channel was
+  given or lost a fluorescence class: then the tissue mask is another one too, and every number inside it. Now such an image is computed
+  again (UPGRADING, entry 75). For 1.3.1 and earlier: run the step with `--force` after every change of table 03, then the steps after it.
+- **118.** LmProc `analyse --combine`, in every version up to 1.3.1: **the cover page of a combined PDF could keep an earlier construct, organism or
+  output folder**, with the status `up-to-date`, because the PDF was made again only when a figure was newer or the list of
+  the figures had changed. The figures in it, the PNGs and the tables were right. Now the PDF records what its cover says of the image and is made again when
+  that differs (UPGRADING, entry 75); the path of the source file and the versions on it stay those of the
+  time when it was made. For 1.3.1 and earlier: run all steps, then `--steps catalog,analyse --combine --force`.
+- **124.** LmProc, in every version up to 1.3.1: **in a copy of an archive, a step without `catalog` changed the files of the original**, with
+  exit code 0. `catalog_series.csv` holds the full paths of the images, and only `catalog` writes them anew. So `--steps render` in the copy
+  wrote the PNGs of the original again, and `improc verify` there said CHANGED. In an archive that was moved, `--combine` made nothing and said
+  `no-inputs`. Now such a run stops before it does anything, with exit code 1 (UPGRADING, entry 47). For 1.3.1 and earlier: run all steps, or
+  `catalog` first, in an archive that was copied or moved. `report` alone is not stopped, in no version, and its tables describe the images
+  of the original, or none when it is gone: here too, run `catalog` first.
+- **125.** `lmproc.qc flim-flags`, two faults of the comparison with the published lifetimes, in every version up to 1.3.1. (1) **When untreated
+  FLIM images were taken with two objectives, and with the same detector, band and laser line, the step `reference` could use the baseline of the
+  other objective for a treated image.** The unmixing fraction, the residual and the flag (`lifetime consistent with fluorophore` or
+  `lifetime shifted, not toward fluorophore`) could be wrong then, without a message. The lifetimes and the shift against the baseline were right.
+  (2) When `sensitivity` ran after `reference`, `flag_differs_between_settings` was `True` for every treated image with a shifted lifetime, and
+  `consolidate` called its flag provisional, because `reference` is not run with the alternative settings. Now the baseline is that of the same
+  objective, and `sensitivity` compares the class of the shift, which every setting has (UPGRADING, entry 75). After the upgrade, run `reference`
+  once more when (1) concerns you. For 1.3.1 and earlier: for (1), run `flim-flags` on tables that hold the images of one objective only; for (2),
+  move `flim_fluorophore_consistency.csv` out of the output folder, then run `all`, `sensitivity` and `reference`, in this order.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
@@ -1107,7 +1233,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
-  by another one, run all steps; when only its settings differ, not its pixels, also `--steps analyse --force` with `--match` for it.
+  by another one, or saved again by LAS X, run all steps: since 1.4.0 `analyse` then makes the figures of its images again, also when only its
+  settings or its FLIM results differ, not its pixels (115).
 - Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`, after it also `.oir`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the

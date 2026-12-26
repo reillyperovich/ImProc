@@ -23,7 +23,8 @@ python -m unittest discover -s tests/lmproc                        # synthetic g
 other than `ok`) is skipped, and the reason is written to `<work_dir>/reports/analysis_skipped.csv`. A series is not
 analysed again when its `<base>__analysis.json` records status `ok` for the same OME-TIFF size in bytes and the same
 digest of the plane SHA-256 list recorded at conversion, and, since 1.4.0, the same pixel size (in Y and Z only for an
-image with more than one row or Z plane) and channel names, and when every file that it lists is there. `run.log` says why
+image with more than one row or Z plane) and channel names, for an image of a `.lif` the same SHA-256 of that file (the laser lines,
+the decays and the maps of LAS X are read from it), and when every file that it lists is there. `run.log` says why
 it is analysed again, and `--force` analyses it in any case. The files of the earlier analysis are first moved to
 `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (since 1.4.0; nothing is deleted or
 overwritten).
@@ -199,15 +200,17 @@ is also collected into `<session folder>/analysis_ALL/<base>__analysis_ALL.pdf` 
   `X__DECON__*.pdf` never lands in item `X`); combined PDFs and `_superseded/` are never inputs. A figure of a kind that
   `analyse` makes and that `<base>__analysis.json` does not list is of an earlier analysis: it is left out and named in the
   column `detail` (since 1.4.0). A PDF of any other kind, `<base>__<your name>.pdf`, is an input.
-* An item is skipped (`up-to-date`) when its combined PDF is newer than every input and the input list is unchanged,
-  unless `--force`. A combined PDF that is rebuilt is moved to `analysis_ALL/_superseded/` first; the new file is
+* An item is skipped (`up-to-date`) when its combined PDF is newer than every input, the input list is unchanged and, since 1.4.0,
+  the cover page would say the same of the image (output folder, series, instrument, organism, construct, date, pixel size; the PDF
+  records them in its metadata as `/LmprocCover`), unless `--force`. The path of the source file and the versions on the cover are those of
+  the time when the PDF was made. A combined PDF that is rebuilt is moved to `analysis_ALL/_superseded/` first; the new file is
   written under a temporary name and renamed.
 * Check: the new file is opened under its temporary name, and its page count must equal the sum of the input page
   counts + 1 before it replaces the combined PDF; on a mismatch the earlier combined PDF is kept. Unreadable or
   locked inputs, a page mismatch or a write failure give a non-ok status with the reason and exit code 1; an item
   with an unreadable input gets no new combined PDF. A series whose `conversion.json` or `__analysis.json` records a
   status other than `ok`, or whose figures were made from other planes, or with another pixel size or other channel names,
-  than those of the present conversion (`ANALYSIS_OF_ANOTHER_CONVERSION`, since 1.4.0), or can be those of a changed OME-TIFF that
+  than those of the present conversion, or from another state of the `.lif` (`ANALYSIS_OF_ANOTHER_CONVERSION`, since 1.4.0), or can be those of a changed OME-TIFF that
   `convert` has made again since (`ANALYSIS_OF_A_CHANGED_FILE`, since 1.4.0), or are of a source file whose
   bits or laser lines 1.3.1 or earlier did not read, or of a `.lif` whose decays it fitted (`ANALYSIS_OF_AN_EARLIER_READING`, since 1.4.0), or which has figures and no
   `__analysis.json` because the analysis was stopped (`NOT_ANALYSED`, since 1.4.0), or figures and no `conversion.json`

@@ -54,6 +54,10 @@ conda env create -f environment-emproc.yml
 supplies `bioformats_package.jar`) and every Python package of `lmproc`, `lmproc.qc` and `lmproc.tools`.
 `environment-emproc.yml` contains the packages of both EM arms.
 
+Always activate the environment, or start each command with `micromamba run -n lmproc` or `conda run -n lmproc` (`emproc` for the EM arms), also in a scheduled
+task or from an editor. On Windows, the steps `analyse` of LmProc and SEmProc end without a message, with the exit code 3228369023 (0xC06D007F), when
+`python.exe` is started by its path from an environment that is not activated (known issue 123).
+
 Then either run the arms from the repository root:
 
 ```bat

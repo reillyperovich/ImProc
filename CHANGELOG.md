@@ -35,7 +35,7 @@ What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING
 ## 1.4.0 - 2026-12-26
 
 Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 57 and 70 to 74. Each fix has tests that fail without it.
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 57 and 70 to 75. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -89,6 +89,28 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
 - **The pip extra `bioformats` takes a zarr below 3.5** (known issue 111). zarr 3.5.0, released on 23 December 2026, reads parts of a file in a
   way that tifffile does not serve, so with pip on Python 3.12 or later every image with a plane of more than 64 million pixels failed,
   with exit code 1 and without a wrong output. The conda environments (zarr 3.1.6) are not concerned.
+- **The pip extra `flim` takes a phasorpy below 0.8** (known issue 113). phasorpy 0.8 moved a function that `lmproc.flim` imports, so with pip on
+  Python 3.12 or later the FLIM analysis of an image with a phasor of every pixel ended with an `ImportError` and exit code 1, without lifetimes and
+  without a wrong output. The conda environments (phasorpy 0.7) are not concerned.
+- **LmProc `analyse`: the images of a `.lif` that LAS X saved again are analysed again** (known issue 115; UPGRADING, entry 75). A new FLIM fit
+  or phasor analysis changes the lifetimes, the maps and the laser lines in the file, but not the pixels. `analyse` compared the pixels, said
+  `already analysed` and kept the figures and tables of the earlier state with the status `ok`.
+- **`lmproc.qc flim-flags` and `intensity-metrics`: a correction in table 03 is not answered from the cache** (known issues 116 and 117; UPGRADING,
+  entry 75). After a laser line, a setting under `flim`, an emission class or an exposure time had been corrected, the earlier fits, classes
+  and counts per second stayed, without a message. A flag that the step `flim-flags reference` gave from another lifetime is pending until
+  that step runs again.
+- **`lmproc.qc flim-flags reference`: the baseline is that of the same objective** (known issue 125; UPGRADING, entry 75). With untreated images of two
+  objectives, the unmixing fraction and the flag of a treated image could be computed from the baseline of the other one, without a message.
+  `sensitivity` after `reference` no longer marks every shifted lifetime as different between the settings.
+- **LmProc `--combine`: a combined PDF is made again when its cover page would say something else** (known issue 118; UPGRADING, entry 75). The cover
+  kept the construct, the organism or the output folder of the time when the PDF was made.
+- **LmProc: `convert`, `render` and `analyse` without `catalog` are refused in a copied or moved archive** (known issue 124;
+  UPGRADING, entry 47). The catalogue holds the full paths of the images, so such a run changed the files of the original, or did nothing and
+  ended with exit code 0.
+- **Known issues 119 to 122** name four cases that stay: the phasor spread of `flim-flags` after new maps in a `.lif`, a file that is changed while a run
+  goes on, `avg-build` after a step was left out, and a changed setting under `analysis:`.
+- **Known issue 123**: on Windows, a run in a conda environment that is not activated ends at the first figure of `analyse`, without a message. INSTALL says how
+  to start it.
 - **Known issue 112 says why Imaris shows an `.ims` mirrored top to bottom**, compared with ImProc and Fiji. The pixels and the measurements
   are the same.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
@@ -214,7 +236,7 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
   the analysis fails; `render` counts only PNGs that were written; `qa_full_run` finds the scale bars of an archive that was
   moved; the last line of `run.log` says that the run ended, or `exit code 1`, also for a run manifest that is not written.
 - LmProc `analyse` gives a `WARNING` with the number of series whose converted image is not where the catalogue says, for
-  example after the archive was moved (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
+  example after it was deleted (UPGRADING, entry 47). `run.log` said only `ok 0`, and the exit code was 0.
 - **LmProc `verify`: the pixel size of an `.ims` is the one that the file states** (known issue 65; UPGRADING, entry 45). An
   OME-TIFF with the wrong size of Bio-Formats was verified, and one with the right size was not.
 - LmProc `report` and the cover of the combined PDF give the pixel size that is in the OME-TIFF, also when

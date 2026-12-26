@@ -15,7 +15,7 @@ read.
 
 | Arm | Covers | State in this release |
 |---|---|---|
-| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, four tools and 14 QC steps; 1,198 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/lmproc/HANDOVER.md)) |
+| [`lmproc/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/lmproc/README.md) **LmProc** | light microscopy: vendor-format reading and verified conversion to OME-TIFF, channel handling, projections, calibrated scale bars, intensity, spectral and FLIM analysis, reports; `lmproc.qc`: treatment flags against reference images, lifetime flags, duplicate scan, blinded review sets, averaged analyses; `python -m lmproc` | five pipeline steps, four tools and 14 QC steps; 1,216 unit tests on synthetic data ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/lmproc/HANDOVER.md)) |
 | [`emproc/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/emproc/README.md) | electron microscopy, in two sub-arms (`python -m emproc --arms` lists them) | |
 | &nbsp;&nbsp;[`emproc/vem/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/emproc/vem/README.md) **vEmProc** | volume electron microscopy (FIB-SEM): stack and MRC handling, Dragonfly session reading, morphometrics; `python -m emproc.vem` | readers and ten checked steps; 171 unit tests on synthetic data; reader voxel-identical to Dragonfly 2027.1 on a real session; registration, denoising, segmentation and evaluation steps are planned, not built ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/vem/HANDOVER.md)) |
 | &nbsp;&nbsp;[`emproc/sem/`](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/sem/README.md) **SEmProc** | two-dimensional scanning electron microscopy: Zeiss SmartSEM and Hitachi SU micrographs to lossless OME-TIFF with pixel size and every vendor key, burned-in data-bar detection, PNGs with scale bars from metadata, image-quality measures, generated methods text; `python -m emproc.sem` | five checked steps; 114 unit tests on synthetic data; validated on real micrographs of both vendor families ([handover](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/emproc/sem/HANDOVER.md)) |
@@ -126,7 +126,7 @@ Every package and build of an environment in which the tests passed is recorded 
 [environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
 pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
 records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
-declares lower bounds instead of exact versions, and a zarr below 3.5 (`pyproject.toml`); it is not the tested route. A test
+declares lower bounds instead of exact versions, and a zarr below 3.5 and a phasorpy below 0.8 (`pyproject.toml`); it is not the tested route. A test
 (`tests/tools/test_readme_reviewer_sections.py`) keeps this table equal to the environment files and checks that
 each lock file holds the pinned versions.
 
@@ -138,9 +138,9 @@ project. ImProc can be installed in three ways, which give the same packages and
 
 | Route | Package versions | Java and Bio-Formats (LmProc needs them to read vendor files) | Available |
 |---|---|---|---|
-| pip, from PyPI | lower bounds, and zarr below 3.5 (`pyproject.toml`) | not included | yes, version 1.4.0 |
+| pip, from PyPI | lower bounds, and zarr below 3.5 and phasorpy below 0.8 (`pyproject.toml`) | not included | yes, version 1.4.0 |
 | conda, from a clone of this repository, with the pinned environment of each arm | exact, as tested | included | yes; the route this release was tested with |
-| conda, from conda-forge | lower bounds, and zarr below 3.5 | not included | not yet: submitted, under review |
+| conda, from conda-forge | lower bounds, and zarr below 3.5 and phasorpy below 0.8 | not included | not yet: submitted, under review |
 
 Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md).
 

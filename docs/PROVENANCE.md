@@ -270,6 +270,9 @@ against the newest manifest that lists it:
   manifest of the stopped one (`stopped`, above). What it had not noted yet, the PNGs of a `render` that was stopped or the
   tables of `report`, for example, is CHANGED until that step has run to its end. A line `NOTE` says so when there are notes
   of a run below the folder: it was stopped, or it goes on. The OME-TIFF and the record of a series are always looked for.
+  When such a file is there again and no run says that it made it, somebody has put it back: its listed content is accepted, and another one
+  is CHANGED, also after later runs, until a run makes the file again (`--force`). A run lists a file that it finds in no manifest
+  only when none lists it, not even as moved aside.
 * The other way round is reported as MISSING: a file that passed was moved aside, and the series now has a failed file or
   none. When the file lies in the `_superseded/` folder beside its place with the listed SHA-256, the line says so:
   `(a later run moved it to ...)`. A copy that the manifests list as moved by the run that wrote the file, or by an

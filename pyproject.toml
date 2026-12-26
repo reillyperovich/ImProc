@@ -94,11 +94,12 @@ bioformats = [
     "nd2>=0.12.1",
     "h5py>=3.16",
 ]
-# Fluorescence-lifetime analysis in lmproc.flim (fits and phasors). phasorpy itself pulls in xarray and
+# Fluorescence-lifetime analysis in lmproc.flim (fits and phasors). phasorpy (below 0.8, because lmproc.flim imports a
+# function that 0.8 moved to another module: known issue 113) itself pulls in xarray and
 # scikit-learn. PTU raw exports additionally need `ptufile`, which is optional, untested on real
 # exports and deliberately not listed (pip install ptufile).
 flim = [
-    "phasorpy>=0.7",
+    "phasorpy>=0.7,<0.8",
     "scipy>=1.17",
 ]
 # Second-level quality control (python -m lmproc.qc): scipy for intensity-metrics and flim-flags (module
