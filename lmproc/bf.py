@@ -20,11 +20,27 @@ WHAT IS GUARANTEED
       exact dtype of the source; no scaling, no type conversion.
 
 VERSION
+    The release of Bio-Formats that this version of ImProc was tested with is
+    BIOFORMATS below: its number, the address of its file on the release page
+    of Bio-Formats, the size and the SHA-256. No Python or conda package
+    holds a release this new, so `python -m lmproc.tools.get_bioformats`
+    fetches the file, checks it against BIOFORMATS and puts it into the
+    environment, in the same way on Windows, Linux and macOS.
     The Bio-Formats version actually used is returned by `bf_version()` and is
     written into every conversion report and the run manifest, with the path
-    of the jar (`bioformats_jar`), the JVM library given to JPype (`jvm`),
-    which step of the lookup below found it (`jvm_found_by`) and the home
-    folder of the Java that runs (`java_home`).
+    of the jar (`bioformats_jar`), its SHA-256 (`bioformats_jar_sha256`), the
+    JVM library given to JPype (`jvm`), which step of the lookup below found
+    it (`jvm_found_by`) and the home folder of the Java that runs
+    (`java_home`). A run with any other file than the tested one is allowed
+    and says so in a WARNING (`not_the_tested_bioformats()`).
+
+THE CACHE OF THE IMARIS READER IS SWITCHED OFF (KNOWN_ISSUES 90)
+    From 8.1.0 on, the .ims reader of Bio-Formats keeps the last block of
+    planes of a Z stack in memory. In every release from 8.1.0 to 9.0.0 that
+    cache gives planes of zeros, without an error, when an image of more than
+    one Z plane is stored in blocks one plane deep. `Source` sets the size limit of the cache to 0
+    (`imaris_cache_off()`), so that every plane is read from the file as in
+    8.0.0, and records that it did.
 
 WHERE THE JAR AND THE JVM ARE TAKEN FROM (changed after 1.2.0, KNOWN_ISSUES 36)
     1. The environment variables LMPROC_BF_JAR (bioformats_package.jar) and
@@ -58,6 +74,7 @@ from __future__ import annotations
 
 import contextlib
 import glob
+import hashlib
 import os
 import signal
 import socket
@@ -76,16 +93,33 @@ _PIXEL_TYPES = {
 }
 
 
-# Places of the Bio-Formats jar and of the JVM library inside a conda environment, relative to its prefix, tried in
-# this order; the first that exists is used. Each is a fixed path or a wildcard within one folder name; none is
-# recursive ('**' is never used).
-# Jar: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0; 8.0.0 is pinned in environment-lmproc.yml)
-# installs bin/bioformats_package.jar, on Windows too. Library/bin/ and share/bftools*/ are kept from the search of
-# 1.2.0 for a jar placed there by hand; no bioconda build uses them.
+# The release of Bio-Formats that this version of ImProc was tested with, as the Open Microscopy Environment publishes it.
+# It decides how every vendor file is decoded: change it only on purpose, after comparing the planes, the pixel sizes and the
+# metadata of the old and the new release (tools/compare_bioformats.py), and write the reason and every difference into
+# CHANGELOG.md.
+#   url     the file on the release page https://github.com/ome/bioformats/releases/tag/v<version>
+#   bytes, sha256   of that file. The file of the same name on Maven Central holds the same classes in another packing, so it
+#           has another SHA-256.
+BIOFORMATS = {
+    "version": "9.0.0",
+    "url": "https://github.com/ome/bioformats/releases/download/v9.0.0/bioformats_package.jar",
+    "bytes": 52385751,
+    "sha256": "3bcb9913d433d1afe7c5b4954ab709d2f323f2f605982d30987d017e73a6e4fb",
+}
+GET_BIOFORMATS = "python -m lmproc.tools.get_bioformats"
+
+# Places of the Bio-Formats jar and of the JVM library inside an environment (conda, or a Python virtual environment for
+# the first), relative to its prefix, tried in this order; the first that exists is used. Each is a fixed path or a wildcard
+# within one folder name; none is recursive ('**' is never used).
+# Jar: first the place where lmproc.tools.get_bioformats puts the tested release, on every system. Then those of an
+# environment made for ImProc 1.4.0 or earlier: every build of bioconda's `bftools` (noarch, 5.7.1 to 8.0.0) installs
+# bin/bioformats_package.jar, on Windows too; Library/bin/ and share/bftools*/ are kept from the search of 1.2.0 for a
+# jar placed there by hand. A jar found there is another release than the tested one, and the run says so.
 # JVM: conda-forge's `openjdk` installs the JDK under Library/lib/jvm (Windows) or lib/jvm (Linux, macOS), and its
 # activation sets JAVA_HOME there; builds made before 2022-07 (openjdk 11 and 17 included) installed it into the
 # prefix itself (JAVA_HOME = <prefix>\Library on Windows, <prefix> on Linux and macOS), hence the last three places.
-_JAR_PATHS = ("bin/bioformats_package.jar",
+_JAR_PATHS = (f"share/bioformats-{BIOFORMATS['version']}/bioformats_package.jar",
+              "bin/bioformats_package.jar",
               "Library/bin/bioformats_package.jar",
               "share/bftools*/bioformats_package.jar")
 _JVM_PATHS = ("Library/lib/jvm/bin/server/jvm.dll",
@@ -174,8 +208,44 @@ def find_bioformats_jar() -> str:
         return hit
     raise FileNotFoundError(
         f"bioformats_package.jar not found in the environment that runs Python ({sys.prefix}; looked in "
-        f"{', '.join(_JAR_PATHS)}). Install bftools into this environment (conda env file environment-lmproc.yml) "
-        "or set LMPROC_BF_JAR to the jar path." + _not_taken_hint(_JAR_PATHS, "LMPROC_BF_JAR"))
+        f"{', '.join(_JAR_PATHS)}). Fetch Bio-Formats {BIOFORMATS['version']} into this environment with "
+        f"`{GET_BIOFORMATS}` (needs the internet once), or set LMPROC_BF_JAR to the jar path."
+        + _not_taken_hint(_JAR_PATHS, "LMPROC_BF_JAR"))
+
+
+def bioformats_jar_target() -> str:
+    """Where lmproc.tools.get_bioformats puts the tested release: the first of _JAR_PATHS in the environment that runs
+    this Python."""
+    return os.path.normpath(os.path.join(sys.prefix, _JAR_PATHS[0]))
+
+
+def jar_sha256(path: str) -> str:
+    """The SHA-256 of a jar, in lower case; read in parts of 1 MiB."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for part in iter(lambda: f.read(2 ** 20), b""):
+            h.update(part)
+    return h.hexdigest()
+
+
+def not_the_tested_bioformats(versions: dict) -> str:
+    """The text of the WARNING for a run whose Bio-Formats is not the tested file (BIOFORMATS), else "". `versions`: the
+    record of bf_version(). Another release can decode a file differently, or give it another pixel size."""
+    if "bioformats_jar_sha256" not in versions:
+        return ""
+    have, jar = versions.get("bioformats"), versions.get("bioformats_jar") or "a file that Java does not name"
+    if have == BIOFORMATS["version"]:
+        if versions["bioformats_jar_sha256"] == BIOFORMATS["sha256"]:
+            return ""
+        if not versions.get("bioformats_jar"):
+            return (f"Java was started by other code, and it does not name its file of Bio-Formats {have}: whether that is the file "
+                    "that this version of ImProc was tested with could not be checked")
+        return (f"the Bio-Formats file {jar} says that it is release {have}, but it is not the file that this version of ImProc "
+                f"was tested with (another SHA-256). `{GET_BIOFORMATS}` fetches that one")
+    return (f"this run reads the files with Bio-Formats {have} ({jar}). This version of ImProc was tested with "
+            f"{BIOFORMATS['version']}; another release can decode a file, or give its pixel size, differently. "
+            f"`{GET_BIOFORMATS}` fetches the tested one into this environment"
+            + (" (LMPROC_BF_JAR is set and wins over it)" if os.environ.get("LMPROC_BF_JAR") else ""))
 
 
 def _conda_env_of(path: str) -> str | None:
@@ -395,17 +465,31 @@ def collect_garbage() -> None:
         pass
 
 
+def _jar_of_running_java(java_class) -> str | None:
+    """The jar from which Java loaded a class, for a Java that other code started (a notebook, another library): the file that
+    find_bioformats_jar() finds need not be the one that decodes. None when Java does not say."""
+    try:
+        from java.nio.file import Paths
+        url = java_class.class_.getProtectionDomain().getCodeSource().getLocation()
+        path = str(Paths.get(url.toURI()).toString())
+        return path if os.path.isfile(path) else None
+    except Exception:
+        return None
+
+
 def bf_version() -> dict:
-    """Bio-Formats version and revision, the jar and the JVM library given to JPype (`jvm`: None if the JVM was
-    started outside start_jvm; the jar is then the one the search finds now), which step of the lookup found that
-    JVM (`jvm_found_by`: "LMPROC_JVM", "sys.prefix" or "jpype default"; None with `jvm`) and the running Java's
-    version and home folder (system properties java.version and java.home)."""
+    """Bio-Formats version and revision, the jar with its SHA-256 and the JVM library given to JPype (`jvm`: None if the JVM was
+    started outside start_jvm; the jar is then the one that Java names, or None when it names none), which step of the
+    lookup found that JVM (`jvm_found_by`: "LMPROC_JVM", "sys.prefix" or "jpype default"; None with `jvm`) and the running
+    Java's version and home folder (system properties java.version and java.home)."""
     start_jvm()
     from loci.formats import FormatTools
     from java.lang import System
+    jar = _JAR_PATH or _jar_of_running_java(FormatTools)
     return {"bioformats": str(FormatTools.VERSION),
             "bioformats_revision": str(FormatTools.VCS_REVISION),
-            "bioformats_jar": _JAR_PATH or find_bioformats_jar(),
+            "bioformats_jar": jar,
+            "bioformats_jar_sha256": jar_sha256(jar) if jar else None,
             "jvm": _JVM_PATH,
             "jvm_found_by": _JVM_FOUND_BY,
             "java": str(System.getProperty("java.version")),
@@ -429,6 +513,46 @@ def length_um(length):
     except Exception:
         return None
     return None if v is None else float(v.doubleValue())
+
+
+# States of the cache of the Imaris reader (imaris_cache_off). A state that starts with IMARIS_CACHE_NOT_OFF makes `convert`
+# refuse every series of the file that the second decoder did not compare (lmproc.verify.second_decoder_check).
+IMARIS_CACHE_OFF = "switched off by ImProc"
+IMARIS_CACHE_NONE = "this reader has none"
+IMARIS_CACHE_NOT_OFF = "could not be switched off"
+
+
+def imaris_cache_off(reader) -> str:
+    """Switch off the cache of Bio-Formats' ImarisHDFReader in an open ImageReader, and say what was done: IMARIS_CACHE_OFF,
+    IMARIS_CACHE_NONE (another reader, or a release before 8.1.0) or IMARIS_CACHE_NOT_OFF with the reason.
+
+    From 8.1.0 on (pull request 4249 of ome/bioformats) the reader keeps the last block of planes of a Z stack in the field
+    `buffer` when that block is smaller than the field `maxBufferSize` (1 GiB). For a Z stack stored in blocks that are one plane
+    deep the library returns two-dimensional arrays, which the code that copies a plane out of the cache does not know: it
+    returns zeros, without an error (8.1.0 to 9.0.0; KNOWN_ISSUES 90). With a limit of 0 no block is smaller, and the reader
+    takes the way without the cache, which is the code of 8.0.0. Both fields are private and there is no setting for it, so
+    Java reflection is used; the value is read back."""
+    try:
+        inner = reader.getReader() if hasattr(reader, "getReader") else reader
+        cls = inner.getClass()
+        if not str(cls.getName()).endswith("ImarisHDFReader"):
+            return IMARIS_CACHE_NONE
+        fields = {str(f.getName()): f for f in cls.getDeclaredFields()}
+    except Exception as err:
+        return f"{IMARIS_CACHE_NOT_OFF}: {type(err).__name__}: {err}"[:300]
+    if not {"buffer", "maxBufferSize"} & set(fields):
+        return IMARIS_CACHE_NONE
+    try:
+        limit = fields["maxBufferSize"]
+        limit.setAccessible(True)
+        limit.setLong(inner, 0)
+        if int(limit.getLong(inner)) == 0:
+            return IMARIS_CACHE_OFF
+        return f"{IMARIS_CACHE_NOT_OFF}: its limit is still {limit.getLong(inner)} bytes"
+    except KeyError:
+        return f"{IMARIS_CACHE_NOT_OFF}: this release of Bio-Formats has the cache, but not the limit that ImProc sets to 0"
+    except Exception as err:
+        return f"{IMARIS_CACHE_NOT_OFF}: {type(err).__name__}: {err}"[:300]
 
 
 class OtherRecording(Exception):
@@ -471,11 +595,13 @@ class Source:
                 self.close()
                 raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
-        self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
+        ims = str(path).lower().endswith(".ims")
+        self.imaris_cache = imaris_cache_off(self.reader) if ims else None      # before any plane is read
+        self.pixel_size_removed = self._remove_pixel_size() if ims else ""
         self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
 
     def _remove_pixel_size(self) -> str:
-        """Bio-Formats 8.0.0 does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
+        """Bio-Formats (8.0.0 and 9.0.0) does not look at the unit of an Imaris .ims and gives the size of its pixels in micrometres.
         When the file states a unit that is no length ("Pixel": the image was never calibrated), that number is taken
         out of the metadata, so that no step uses it: no PhysicalSize in the OME-TIFF, no scale bar. Returns the reason,
         or ""."""

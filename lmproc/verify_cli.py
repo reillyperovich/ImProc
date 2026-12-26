@@ -39,11 +39,13 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    Two exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
+    Two exceptions. Bio-Formats can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
     from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
     are not compared, and a line says so.
+    Bio-Formats can also give zeros for a part of an .ims (KNOWN_ISSUES 90 and 91). The source is therefore decoded
+    a second time with h5py, as `convert` does, and a source that the two do not read alike is refused.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -63,8 +65,9 @@ LAYOUTS THAT `convert` NEVER WRITES
 EXIT CODE
     0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
     the checked file changed during the run), or the run manifest could not be written;
-    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a
-    refused layout, or an output folder that is refused; nothing is verified.
+    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, an .ims
+    that Bio-Formats does not read as h5py does, a refused layout, or an output folder that is refused; nothing is
+    verified.
 
 The comparison is the one `convert` runs on its own output (docs/lmproc/WORKFLOW.md, sections 3.2 and 3.3).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -316,7 +319,7 @@ def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
     it). It is the one that Bio-Formats gives for the source. For an .ims it is compared with the length that the file
     states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
-    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65)."""
+    one is expected, with a row of the table that says so: Bio-Formats can give a wrong one (KNOWN_ISSUES 64, 65)."""
     sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
     if source.lower().endswith(".ims"):
         from .catalog import ims_pixel_size
@@ -332,10 +335,27 @@ def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     return sizes, check, rows
 
 
+def check_ims_source(source: str, src, info: dict, zct: list, hashes: list) -> tuple:
+    """(record, rows): the second decode of an .ims source with h5py (lmproc.verify.second_decoder_check, as `convert` runs
+    it), and one row of the table. Raises Refused when the two readers do not agree, or when the planes of Bio-Formats
+    cannot be trusted without a second reader: the file would be compared with wrong pixels. (None, []) for every other
+    format."""
+    if not source.lower().endswith(".ims"):
+        return None, []
+    from .bf import bf_version
+    rec = V.second_decoder_check(source, ".ims", info, zct, hashes, n_series=src.series_count, imaris_cache=src.imaris_cache,
+                                 bioformats=bf_version().get("bioformats"))
+    if rec["passed"] is False:
+        raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {info['series']} are not confirmed "
+                      f"by a second reader, so nothing was compared with them: {rec['reason']}"[:700])
+    return rec, [dict(reader="h5py", fact="planes of the source decoded a second time", source_value=rec["decoder"],
+                      file_value="", outcome="pass" if rec["passed"] else f"not compared: {rec['reason']}")]
+
+
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
-    from .bf import Source, bf_version, out_of_java_heap
+    from .bf import Source, out_of_java_heap
     t0 = time.time()
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
@@ -371,14 +391,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         except Exception as err:
             raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
                           [:400]) from None
-        release = bf_version().get("bioformats") if source.lower().endswith(".ims") else None
-        if release is not None and V.ims_zeros_possible(release):
-            # another release of Bio-Formats than the tested one: the file would be compared with planes that can be zeros
-            second = V.ims_without_second_reader(V.second_decoder_check(source, ".ims", info, zct, hashes,
-                                                                       n_series=src.series_count), release, True)
-            if second["passed"] is False:
-                raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
-                              f"second reader, so nothing was compared with them: {second['reason']}"[:700])
+        second, second_rows = check_ims_source(source, src, info, zct, hashes)
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
@@ -430,7 +443,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
+            + second_rows + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
@@ -457,7 +470,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                                   "does not state is not compared. The pixel size of an .ims is the one that the "
                                   "file states where Bio-Formats gives another",
                      "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
-                     "pixel_size_check": size_check},
+                     "pixel_size_check": size_check, "source_second_decoder": second},
         "layout": layout,
         "resolution_compared": "full resolution only" + (f" ({sub} reduced copies in SubIFDs not compared)"
                                                          if sub else ""),
@@ -541,9 +554,12 @@ def main(argv=None) -> int:
     before = _prov.snapshot_roots([out])
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     try:
-        from .bf import bf_version, start_jvm
+        from .bf import bf_version, not_the_tested_bioformats, start_jvm
         start_jvm(a.jvm_heap)
         versions = {"lmproc": __version__, "python": sys.version.split()[0], **bf_version()}
+        other_release = not_the_tested_bioformats(versions)
+        if other_release:
+            print(f"lmproc verify: WARNING: {other_release}", file=sys.stderr)
         import tifffile
         versions["tifffile"] = tifffile.__version__
     except Exception as e:
@@ -561,6 +577,11 @@ def main(argv=None) -> int:
     manifests = _prov.write_run_manifests([out], before, "lmproc", "verify", lambda *_: True)      # it moves its earlier files aside
     if rec["status"] != "refused":
         failed = [r for r in rec["rows"] if r["outcome"].startswith("FAIL")]
+        second = rec["expected"]["source_second_decoder"]
+        if second and (second["passed"] is None or second.get("warning")):
+            print("lmproc verify: WARNING: " + (f"the source was not decoded a second time ({second['reason']}), so its planes rest on "
+                                                "Bio-Formats alone, which can give zeros for a part of an .ims"
+                                                if second["passed"] is None else second["warning"]), file=sys.stderr)
         print(("VERIFIED" if rec["exit_code"] == EXIT_VERIFIED else "NOT VERIFIED") +
               f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")

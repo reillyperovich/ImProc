@@ -12,7 +12,7 @@ What is tested (offline; no Java is started; every folder and file is an empty f
       in the running environment the search fails and its message names the activated environment's jar as not used;
     * POSIX layout (<prefix>/bin/python): bin/ is found; a jar deeper in the prefix is not (no recursive search);
       a virtual environment does not take the jar of its base installation;
-    * the order of _JAR_PATHS (bin/, Library/bin/, share/bftools*/) and of _JVM_PATHS (current and pre-2022 openjdk
+    * the order of _JAR_PATHS (share/bioformats-<version>/, bin/, Library/bin/, share/bftools*/) and of _JVM_PATHS (current and pre-2022 openjdk
       layouts), sorted matches of the wildcard, a prefix whose name holds glob characters;
     * JPype's default JVM (JAVA_HOME, emulated by a fake jpype module): refused when it lies inside another conda
       environment (an activated one, or the base installation of a virtual environment), used when it lies inside
@@ -237,6 +237,8 @@ class PosixLayout(LocateCase):
         self.assertEqual(norm(bf.find_bioformats_jar()), norm(library))
         own = touch(self.prefix, "bin", JAR)
         self.assertEqual(norm(bf.find_bioformats_jar()), norm(own))
+        tested = touch(self.prefix, "share", f"bioformats-{bf.BIOFORMATS['version']}", JAR)
+        self.assertEqual(norm(bf.find_bioformats_jar()), norm(tested))       # where lmproc.tools.get_bioformats puts it
 
     def test_a_folder_is_not_a_jar(self):
         os.makedirs(os.path.join(self.prefix, "bin", JAR))

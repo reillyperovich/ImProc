@@ -15,7 +15,7 @@ same in every distribution.
 
 ## What the workflow checks before anything is uploaded
 
-The job "build" of `publish.yml` runs on Linux with Python 3.11 and stops the run at the first failure:
+The job "build" of `publish.yml` runs on Linux with Python 3.12 and stops the run at the first failure:
 
 1. For PyPI, the ref must be the tag `v<version>`, where `<version>` is the version in `pyproject.toml`, and
    the tag on GitHub must name the commit that was checked out.
@@ -29,7 +29,7 @@ The job "build" of `publish.yml` runs on Linux with Python 3.11 and stops the ru
    installation", the templates byte-identical to the tag).
 5. Every test suite passes with the dependencies that pip resolved from the wheel's metadata. Without
    Bio-Formats the LmProc tests that start it are skipped. The pinned conda environments are tested
-   separately on Windows by `tests.yml`.
+   separately on Windows and Linux by `tests.yml`.
 
 The SHA-256 of both files is written to the run summary, and the files are kept as the artifact `dist` for
 90 days. The upload jobs only download that artifact: what was checked is what is uploaded. Each upload also
@@ -115,10 +115,11 @@ it is on PyPI.
 * **Later versions.** A few hours after a new version appears on PyPI, the conda-forge bot opens a pull request
   in the feedstock that updates the version and the SHA-256. A maintainer checks that the dependencies in the
   recipe still match `pyproject.toml` and merges it when the builds pass.
-* **What the conda-forge package does not contain.** `bftools` (the Bio-Formats jar and command-line tools)
-  is on bioconda, not on conda-forge, and a conda-forge package cannot depend on another channel. The
-  conda-forge package therefore installs the core like `pip install improc-microscopy`; the extras and Java are
-  installed alongside it, as INSTALL.md shows. The pinned environment files remain the route for full
-  functionality.
+* **What the conda-forge package does not contain.** Bio-Formats is not on conda-forge (bioconda has older releases, in
+  `bftools`, and a conda-forge package cannot depend on another channel). The conda-forge package therefore installs the
+  core like `pip install improc-microscopy`; the extras and Java are installed alongside it, and
+  `python -m lmproc.tools.get_bioformats` fetches Bio-Formats, as INSTALL.md shows. The pinned environment files remain the
+  route for full functionality.
+* **A new lowest version of Python.** `requires-python` in `pyproject.toml` is 3.12 after 1.4.0: the recipe must say so too.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

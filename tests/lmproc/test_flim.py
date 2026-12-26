@@ -15,6 +15,7 @@ up exactly as on the instrument), histogrammed into 128 bins of 96.97 ps
 as in the LAS X histograms), plus Poisson background.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import csv
 import math
 import os
 import xml.etree.ElementTree as ET
@@ -25,6 +26,7 @@ import tempfile
 import time
 import unittest
 import warnings
+from unittest import mock
 
 import sys
 
@@ -574,7 +576,6 @@ class TestStoredDecays(unittest.TestCase):
     def _run(self, source, folder, search_dirs=(), entries=None):
         """Run the whole of analyse_lif_flim with this `fit.source`; the records, and the rows of the summary."""
         import json
-        from unittest import mock
 
         import liffile
 
@@ -650,6 +651,23 @@ class TestStoredDecays(unittest.TestCase):
             records, _ = self._run("ptu", d, search_dirs=[d])
             self.assertFalse(os.path.exists(os.path.join(d, "a__flim_fits.csv")))
             self.assertIn("could not be used", [r for r in records if r.get("skipped")][0]["skipped"])
+
+    def test_the_phasor_of_every_pixel_from_the_photons_of_an_export(self):
+        """The phasor maps, which only an export (or maps of LAS X in the raw frame) brings: 16 x 16 pixels of 400 photons with
+        one lifetime of 2 ns."""
+        h = simulate([2.0e-9], [1.0], n=200_000)
+        photons = np.random.default_rng(0).poisson(np.broadcast_to(h / h.sum() * 400, (1, 16, 16, NB)))
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(F, "find_ptu_export", return_value="x.ptu"), \
+                mock.patch.object(F, "PtuHistogramSource", return_value=F.ArrayHistogramSource(photons, "CYXH", STEP, T, FREQ)):
+            records, _ = self._run("ptu", d)
+            self.assertEqual([r for r in records if r.get("skipped")], [])
+            with open(os.path.join(d, "a__flim_phasor.csv"), encoding="utf-8") as fh:
+                rows = list(csv.DictReader(x for x in fh if not x.startswith("#")))
+        row = next(r for r in rows if r["what"].startswith("per-pixel maps"))
+        self.assertEqual(int(row["n_pixels"]), 256)
+        for tau in ("tau_phase_ns", "tau_modulation_ns"):
+            self.assertAlmostEqual(float(row[tau]), 2.0, delta=0.1)
 
     def test_auto_and_the_stored_decay_are_fitted_as_before(self):
         for source in ("auto", "lasx_stored_decay"):

@@ -26,7 +26,7 @@ Layout
 Nothing in this package names a dataset: paths, object titles, class names and thresholds are
 read from the configuration.
 
-Requires: Python >= 3.11, numpy, pandas, pyyaml; scipy, scikit-image, zstandard and tifffile for
+Requires: Python >= 3.12, numpy, pandas, pyyaml; scipy, scikit-image, zstandard and tifffile for
 the steps that need them (imported where used).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """

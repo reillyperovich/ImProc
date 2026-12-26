@@ -29,7 +29,7 @@ Layout (self-contained: nothing here imports the volume-EM modules of emproc)
 Inputs / outputs / parameters
     See each module header, docs/emproc/sem/WORKFLOW.md and config/emproc/sem/pipeline.example.yaml.
 
-Requires: Python >= 3.11, numpy, pyyaml, tifffile (pandas is not needed by this sub-package).
+Requires: Python >= 3.12, numpy, pyyaml, tifffile (pandas is not needed by this sub-package).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from emproc import __version__  # noqa: F401  (one version for the whole package, as in emproc.vem)

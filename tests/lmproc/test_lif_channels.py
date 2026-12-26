@@ -543,13 +543,19 @@ class WithBioFormats(unittest.TestCase):
                                                      range(int(src.meta.getChannelCount(s)))]) for s in range(src.series_count)]
 
     def test_an_image_is_not_taken_for_another_one_of_its_name(self):
-        """liffile keeps the last of two images of one name, and Bio-Formats writes the line break of a name in another way."""
+        """liffile before 2026.10.3 keeps the last of two images of one name, then nothing is said of either; a later one keeps
+        both, and each has its own dyes. Bio-Formats writes the line break of a name in another way."""
+        import liffile
         two = lif.image("a b", ("Blue", "Green"), lif.setting({1: ("Leica/HOECHST", "Blue"), 2: ("Leica/EGFP", "Green")}, {405: 1}))
         named, left_out = ["Leica/HOECHST", "Leica/EGFP"], (lc.NOT_CONFIRMED, [None] * 3)
         for name in ("a&#10;b", "a&#xA;b", "a&#9;b", "a&#13;b"):
             self.assertEqual(self.names_of(lif.sequential(name), two), [left_out, (lc.READ, named)], name)
-        self.assertEqual(self.names_of(two, two), [(lc.NOT_CONFIRMED, [None] * 2)] * 2)
-        self.assertEqual(self.names_of(lif.sequential("a b"), two), [left_out, (lc.NOT_CONFIRMED, [None] * 2)])
+        lif.write_lif(os.path.join(self.src, "names.lif"), (two, two))
+        with liffile.LifFile(os.path.join(self.src, "names.lif")) as f:
+            both = len(f.images) == 2
+        self.assertEqual(self.names_of(two, two), [(lc.READ, named) if both else (lc.NOT_CONFIRMED, [None] * 2)] * 2)
+        self.assertEqual(self.names_of(lif.sequential("a b"), two),
+                         [(lc.READ, DYES), (lc.READ, named)] if both else [left_out, (lc.NOT_CONFIRMED, [None] * 2)])
         self.assertEqual(self.names_of(lif.sequential("a  b"), two), [(lc.READ, DYES), (lc.READ, named)])
 
     def test_lmproc_verify_names_the_dyes_that_bio_formats_does_not_give(self):

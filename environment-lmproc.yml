@@ -1,35 +1,39 @@
-# Conda environment for lmproc 1.1.0 (ImProc repository, light-microscopy arm, including lmproc.qc).
+# Conda environment for lmproc (ImProc repository, light-microscopy arm, including lmproc.qc).
 # Purpose : pins every package that lmproc, lmproc.qc, lmproc.tools and their tests import.
 # Create  : conda env create -f environment-lmproc.yml
-# Use     : conda activate lmproc   then, from the repository root,   python -m unittest discover -s tests/lmproc
-# Notes   : The Bio-Formats version decides how vendor files are decoded; change the bftools pin only deliberately and
-#           record why in CHANGELOG.md. bftools supplies bioformats_package.jar (Bio-Formats 8.0.0); openjdk supplies
-#           the JVM that JPype starts in-process. Packages under "pip" are not on conda-forge at these versions.
+# Then    : conda activate lmproc   and, from the repository root, once:   python -m lmproc.tools.get_bioformats
+#           It fetches Bio-Formats 9.0.0 (one file, bioformats_package.jar, 52 MB) from its release page, checks its
+#           SHA-256 against the one fixed in lmproc/bf.py and puts it into this environment, on Windows, Linux and macOS.
+# Use     : from the repository root,   python -m unittest discover -s tests/lmproc
+# Notes   : Bio-Formats is not in this file because no conda channel holds a release after 8.1.1; up to ImProc 1.4.0 the
+#           package bftools 8.0.0 (bioconda) brought it. The Bio-Formats release decides how vendor files are decoded: it
+#           is fixed in lmproc/bf.py (BIOFORMATS); change it only deliberately and record why in CHANGELOG.md. openjdk
+#           supplies the JVM that JPype starts in-process. Packages under "pip" are not on conda-forge at these versions.
 #           scikit-image is used by one test only (Otsu cross-check); xarray and scikit-learn are phasorpy
 #           requirements; requests is used only by `python -m lmproc.qc references --online`; ptufile (PTU raw FLIM
-#           exports) is optional and not pinned. nd2 (since 1.2.0, the second decoder of Nikon .nd2 sources in
+#           exports) is optional and not pinned. nd2 (the second decoder of Nikon .nd2 sources in
 #           convert) is on conda-forge only at 0.12.0; pip installs 0.12.1 with the packages it requires (dask,
-#           ome-types, pydantic and theirs). h5py (since after 1.3.1) is the second decoder of Imaris .ims sources; its
-#           wheel holds its own HDF5 library. hdf5plugin (the LZ4 filter of some .ims) is optional and not pinned:
-#           Bio-Formats 8.0.0 cannot read these files, so nothing is compared. The full list of packages and builds of the environment in which the
-#           tests were last run (Windows, 64-bit) is environment-lmproc.lock.txt.
+#           ome-types, pydantic and theirs). h5py is the second decoder of Imaris .ims sources; its
+#           wheel holds its own HDF5 library, and hdf5plugin adds the compression filters that HDF5 lacks (LZ4 in some .ims).
+#           czifile, oiffile and oirfile (the same author as tifffile and liffile) read Zeiss .czi and Olympus/Evident
+#           .oif, .oib and .oir without Bio-Formats. They need Python 3.12, and they set the lowest versions of tifffile
+#           and imagecodecs. The full list of packages and builds of the environments in which the
+#           tests were last run is environment-lmproc.lock.txt (Windows, 64-bit) and environment-lmproc.linux-64.lock.txt.
 #           This file pins the DIRECT dependencies only. Transitive packages are resolved when the environment is
-#           created, so a new build can get newer ones than the lock file records (at the 1.0.0 release, six
+#           created, so a new build can get newer ones than the lock files record (at the 1.0.0 release, six
 #           transitive packages already differed): this file does not reproduce the locked environment exactly.
 # Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 name: lmproc
 channels:
   - conda-forge
-  - bioconda
 dependencies:
-  - python=3.11.18
-  - bftools=8.0.0
+  - python=3.12.16
   - openjdk=17.0.18
   - jpype1=1.7.1
   - numpy=2.4.6
   - pandas=3.1.0
-  - tifffile=2026.3.3
-  - imagecodecs=2026.3.6
+  - tifffile=2026.12.12
+  - imagecodecs=2026.11.11
   - pillow=13.0.0
   - pyyaml=6.0.3
   - matplotlib=3.11.2
@@ -39,6 +43,10 @@ dependencies:
       - liffile==2026.2.16
       - nd2==0.12.1
       - h5py==3.16.0
+      - hdf5plugin==7.1.0
+      - czifile==2026.12.12
+      - oiffile==2026.10.15
+      - oirfile==2026.12.16
       - zarr==3.1.6
       - tzdata==2026.6
       - scipy==1.17.1
