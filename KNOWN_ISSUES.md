@@ -1,13 +1,13 @@
 # Known issues
 
-This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.4.0
-(its changes are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
+This file lists what is known not to work as documented, or not to be checked yet, in ImProc 1.4.1
+(its changes are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md)). It has two parts.
 **Open in this release**: each entry states what happens, what the user sees, and what to do until it is fixed.
 **Closed in this release**: one or two lines for each entry that this release fixes or decides, with a link to the
 changelog. The numbers never change and are never reused, so that a number quoted elsewhere keeps pointing at the
 same issue.
 
-Upgrading from 1.3.1 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
+Upgrading from 1.4.0 or earlier: [docs/UPGRADING.md](docs/UPGRADING.md) lists every change that alters the result, the
 exit code or an output name of a run that worked in the earlier version, with what the user sees and what to do.
 
 Report a problem that is not listed here at <https://github.com/reillyperovich/ImProc/issues>.
@@ -31,28 +31,20 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-#### 5. The independent check of the pixel size does not cover every format
+#### 5. What the second reading of the pixel size cannot find
 
-- Changed in 1.2.0: the scale bar and the OME-XML take their pixel size from one function
-  (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
-  `conversion.json` (`physical_size_written`), in `scale_bars.csv` and `scale_bar_missing.csv` (column
-  `physical_size_x_source`) and in the PNG text (`PixelSize_source`, `ScaleBar_calibration`). `convert` compares
-  the Bio-Formats X and Y pixel size with the vendor value read without Bio-Formats' pixel-size code (`.lif`: the
-  LAS X dimension description; `.vsi`: the cellSens `Calibration` entry) and records both
-  (`verification.pixel_size_check`, `conversion_log.csv`). On a mismatch, `convert.on_pixel_size_mismatch`
-  decides: `refuse` (default; not verified), `ome` or `vendor`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
-- Still open: the tolerance (1e-9) of `.lif` was measured on public and on the maintainer's own files, that of
-  `.vsi` on the maintainer's own files only (TODO). Public `.vsi` files exist (OME sample archive, folder
-  `CellSens/evident`): three were converted after 1.2.0, and on the 6 of their 11 series with a vendor value X
-  and Y agreed exactly; their licence was not established, so they are in no fetch script. Most FLIM-analysis images of a
-  LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
-  1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. The Z of `.lif` and
-  `.vsi` is not compared (a `.lif` takes it from `dblStepSize`). Since 1.4.0 every series of an `.ims` is checked in X, Y and Z
-  (entries 64 and 65 below), and since 1.4.1 every image of a `.czi` (entries 126 to 128), `.lsm`, `.oif`, `.oib` and `.oir` (entry 148); every other format is not checked (TODO); for a `.lif` both readers
-  apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
-  of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
-  again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
-  record it, or compare `scale_bars.csv` with `checks.physical_size_um` in `conversion.json` as before.
+- Since 1.4.1 `convert` reads the pixel size of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image a second time, and compares it with that of
+  Bio-Formats before the scale bar is drawn. For `.oif` and `.oib` both come from the same text, which Bio-Formats passes on; for the others the second reading does not use Bio-Formats. An
+  image whose size could not be compared is named in `run.log`, in the tables and in its PNGs (`NOT COMPARED`; [docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Up to 1.4.0
+  only `.lif`, `.ims` and in part `.vsi` were compared, nothing said so of the others, and wrong scale bars had the status `ok` (entries 127, 128, 132, 133, 146 and 147 below).
+- Both readings take what the microscope wrote. A wrong calibration, a wrong objective in the settings of the microscope or a wrong adapter of the camera is in both, and no program can see it. Compare
+  a scale bar once with a stage micrometer.
+- Every other format (TIFF and OME-TIFF, for example) has no second reader: `NOT COMPARED`.
+- An image with exactly 1 µm per pixel in X and Y is named in `run.log`, because programs also write this number when they know no size. It can be right, so it stays.
+- `.lif`: the size is the length / (N − 1), in Bio-Formats and in the second reading. Ten merged mosaics in public files confirm it; in four others the length is that of N pixels, so that the
+  size is 0.1 to 0.2 % too large.
+- `.ims`: some files store the size rounded, so a difference of up to 5 % is accepted. `pixel_size_x_note` in `conversion_log.csv` says how large it is.
+- LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
 
 #### 151. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
 
@@ -607,9 +599,24 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
   To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
   `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
+- **132.** Leica `.lif`, in all earlier releases: a picture of the screen ("Snapshot") states its size in pixels (`Unit="Pixel"`) and no length. Bio-Formats took the number for micrometres and
+  lost its exponent, so a picture of 1,117 pixels got 0.001 µm per pixel, with the status `ok`. The rows of a line scan are times, and got a size in µm; its scale bar, which goes by X, was right. Both
+  sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
+- **133.** Every format, in all earlier releases: a program that knows no pixel size often writes the resolution of a screen, 72 or 96 dots per inch, which is 352.8 or 264.6 µm per pixel. In a public
+  `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78).
+- **146.** Olympus `.vsi`, in all earlier releases: the pixels of a `.vsi` lie in the folder `_<name>_` beside it, one folder `stack<number>` for each image. When one of them is missing, for example after
+  an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
+  overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`
+  with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87).
+- **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had saved again after a new calibration could get the
+  former pixel size in X. Both were shown on changed copies of public files; in 926 images of the public files none had it. The size is compared now, and left out when the image is not
+  calibrated (entry 88).
 - **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
   stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
+- **150.** LmProc `convert`, in all earlier releases: when an image was converted again, its earlier PNGs, figures and combined PDF stayed in their folders until `render` and `analyse` ran again, and looked
+  current. They are moved to `_superseded/` together with the earlier OME-TIFF now (entry 91).
+- In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0
 
@@ -1187,7 +1194,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.
-- A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded and not compared.
+- A pixel size given in a unit without a fixed length (`pixel`, `reference frame`) is recorded, not compared and not used for a scale bar.
 - The unit tests use synthetic inputs. Validation on vendor files was done outside this repository, on the
   instruments and software versions listed in [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md); other instrument
   models, software versions and acquisition modes are untested.

@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76).
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 92). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -20,7 +20,11 @@ Corrections of pixel sizes and scale bars in LmProc. No setting was removed or r
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
 | 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
+| 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
+| 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
+| 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
+| 91 | LmProc `convert` | [`convert` moves the pictures of an earlier conversion away](#91-convert-moves-the-pictures-of-an-earlier-conversion-away) | | | PNGs, figures, tables and the combined PDF of an earlier conversion are in `_superseded/` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -48,6 +52,48 @@ file states, makes those with a wrong one again, and names them in `run.log`; th
 
 The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier wrote are right.
 
+### 78. Every pixel size is confirmed or named, and wrong ones of earlier versions are made again
+
+**What changed.**
+- `convert` reads the pixel size of every image a second time, and compares it with that of Bio-Formats, for each microscope format (known issue 5; the entries 76, 87, 88 and 89 give the details of a format). What
+  the comparison says is no longer in the conversion record alone.
+- An axis that is no length gets no size, and an image without a size in X gets no scale bar: a Leica snapshot, which states its size in pixels; the rows of a line scan, which are times (known issue 132); and a
+  size that is the resolution of a screen, 72 or 96 dots per inch (known issue 133).
+- `convert` looks at the images that an earlier version converted, too. One whose pixel size is not the one that the file states is not taken as done: it is converted again, and its earlier files are moved to `_superseded/`.
+
+**What you see.**
+- `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C`. A `WARNING` names the images that nothing could confirm, those of
+  exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`.
+- `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
+- `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
+  `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`.
+- An image with a wrong size whose source file is not there cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, no later step uses it, a `WARNING` names it, and the exit code is 1.
+- `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
+
+**What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
+look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image under `NOT COMPARED`, compare a scale bar with
+the software of the microscope. A program that reads the statuses in `conversion_log.csv` has to know `WRONG_PIXEL_SIZE`; it is not `ok`.
+
+### 87. `.vsi`: refused when a stack folder is missing, and compared with the size in the file
+
+**What changed.** A `.vsi` names its images, and the pixels of each lie in a folder of its own, `_<name>_/stack<number>/`. Bio-Formats 8.0.0 does not look at the number: when one folder is missing, it gives the later images the
+width, the height and the pixel size of others (known issue 146). Now the list in the `.vsi` is read, and a file whose folders are not those that it names is refused. The pixel size in X, Y and Z is compared with the
+one that the list states for the image, with its unit. A small preview, for which the file states no size, gets none.
+
+**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.
+
+**What to do.** Copy the `.vsi` again together with the whole folder `_<name>_`, and run all steps again. If the folder does not exist any more, `convert.on_incomplete_source: convert` writes what is there, without a pixel size
+where it is not certain. Do not use what 1.4.0 or earlier made of such a file: the width, the height and the scale bar can be those of another image.
+
+### 88. `.nd2`: compared, and no size for an image that is not calibrated
+
+**What changed.** The pixel size and the Z step of an `.nd2` are read a second time with the library nd2, and compared (known issue 147). When the file says that the image was never calibrated, the OME-TIFF has no `PhysicalSize`
+and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel.
+
+**What you see.** `pixel_size_check` in `conversion_log.csv` is `ok` where it was `not_checked`. An image without a calibration has a row in `scale_bar_missing.csv`.
+
+**What to do.** Nothing for calibrated files. For the others, see entry 78.
+
 ### 89. Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length
 
 **What changed.**
@@ -65,6 +111,16 @@ in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a lin
 **What to do.** Run all steps over the output folder of the earlier version, with the source files in their place. `convert` makes the line scans again and names them in `run.log`;
 images of one plane stay as they are. Do not use a length in Y, or an area, that you measured in the OME-TIFF of a line scan. All scale bars of these formats that 1.4.0 and earlier drew are right; for
 strongly zoomed `.oif` and `.oib` images see known issue 151.
+
+### 91. `convert` moves the pictures of an earlier conversion away
+
+**What changed.** When `convert` writes another OME-TIFF for an image that was converted before, it also moves the PNGs, the figures and tables of `analyse` and the combined PDF of the earlier one to the `_superseded/` folder beside
+them (known issue 150). Up to 1.4.0 they stayed until `render` and `analyse` ran again. Nothing is deleted.
+
+**What you see.** A line for each source file in `run.log`: `N picture(s) and table(s) of the earlier conversion of M image(s) are moved to _superseded/`. After `--steps convert` alone, such an image has no
+PNG. On Windows, a file that another program holds open stays, and a `WARNING` names it.
+
+**What to do.** After `--steps convert`, run `render` and `analyse` as well, or all steps.
 
 # From 1.3.1 to 1.4.0
 

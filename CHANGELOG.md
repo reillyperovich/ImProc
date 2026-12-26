@@ -14,6 +14,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: the pixel size of every `.lsm`, `.oif`, `.oib` and `.oir` image is compared with the one that the file states** (known issue 5; UPGRADING,
   entry 89; new modules `lmproc/lsm_pixel_size.py`, `oif_pixel_size.py` and `oir_pixel_size.py`). In 584 images of 570 public files every size that the file
   states is equal, in X (584), Y (577) and Z (36), so their scale bars were right in the earlier releases too.
+- **LmProc: the pixel size of every `.nd2` and `.vsi` image is compared, too** (known issues 146 and 147; UPGRADING, entries 87 and 88; new modules `lmproc/nd2_pixel_size.py` and
+  `vsi_pixel_size.py`), and the Z step of a `.lif`.
+- **LmProc says of every scale bar whether a second reading of the file confirmed it** (UPGRADING, entry 78): in `run.log`, in the PNG text `PixelSize_check` and in the new columns `pixel_size_x_check` and
+  `pixel_size_x_note`. Images of exactly 1 µm per pixel are named, because programs also write this number when they know no size.
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -24,6 +28,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: a line scan in an `.oif`, `.oib` or `.lsm` had a pixel size in Y, although its rows are times**, and an image of one plane had a distance between
   planes that the file does not state (1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`). They have none now (known issue 148; UPGRADING, entry 89).
   Also in all earlier releases. The scale bar goes by X, and was right.
+- **LmProc: images that an earlier version converted with a wrong pixel size are found and made again** (UPGRADING, entry 78). One whose source file is gone gets the status `WRONG_PIXEL_SIZE`, and the exit code is 1.
+- **LmProc: a pixel size and a scale bar where the file states no length**: Leica snapshots and the rows of line scans (known issue 132), and the resolution of a screen, 72 or 96 dots per inch (known issue 133). They have none
+  now, with the reason. Also in all earlier releases.
+- **LmProc: images of a `.vsi` with a missing stack folder got the width, the height and the pixel size of another image.** Such a file is refused (known issue 146; UPGRADING, entry 87). Also in all earlier releases.
+- **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
+- LmProc: the pictures, figures and the combined PDF of an earlier conversion are moved to `_superseded/` together with its OME-TIFF (known issue 150; UPGRADING, entry 91).
+- LmProc `render`: a snapshot in colour in a `.lif` gets its picture; the step ended with an error at it.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

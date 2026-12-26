@@ -79,7 +79,7 @@ class TestDamagedTables(tp.Case):
             failed, logs = self.steps(self.root, self.rows(self.root), [step], **opts)
         self.assertEqual({k: n for k, n in failed.items() if n}, {}, logs)
         self.said = self.manifests_of(roots, before, step)
-        return [x for x in logs if "WARNING" in x]
+        return [x for x in ts.tj.without_sizes(logs) if "WARNING" in x]
 
     def manifests_of(self, roots, before, step):
         """Write them as the command line does; returns what it said of files that something else changed. Every file that the

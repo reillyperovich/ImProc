@@ -83,7 +83,7 @@ class SourceCase(cj.JobsCase):
         with mock.patch.object(jobs, "worker_init", reader), reader():
             failed = cli.run_steps(core.ns(jobs=n_jobs, **opts), cfg, wd, ["convert"], core.VERSIONS,
                                    lambda *x, at=None: logs.append(cj.TAG.sub("", " ".join(str(i) for i in x))))
-        return failed["convert"], logs, root
+        return failed["convert"], cj.without_sizes(logs), root
 
     @staticmethod
     def tif(root, base):
