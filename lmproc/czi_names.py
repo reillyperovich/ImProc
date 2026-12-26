@@ -48,11 +48,22 @@ WHAT_TO_DO = "Give the files names without brackets, or put each into a folder o
 ONE_COPY = "Take the exact copy out of the folder and leave the other names as they are"
 
 
+def metadata_xml(f, at: int, size: int) -> str:
+    """The XML in the segment ZISRAWMETADATA at byte `at` of an open file of `size` bytes, or ""."""
+    if not 0 < at < size:
+        return ""
+    f.seek(at + 32)
+    n = struct.unpack("<i", f.read(4))[0]
+    f.seek(at + 32 + 256)
+    return f.read(max(0, n)).decode("utf-8", "replace")
+
+
 def read_heads(path: str) -> dict:
     """What a .czi says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
     recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
     each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
-    it has, "stacked": whether a block holds several planes}."""
+    it has, "stored": {(width, height, stored width, stored height)} of all tiles, "blocks": the number of blocks in this
+    file, with the smaller copies, "stacked": whether a block holds several planes}."""
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         head = f.read(32 + 80)
@@ -60,12 +71,9 @@ def read_heads(path: str) -> dict:
             raise ValueError("not a whole .czi file")
         part, directory, metadata = struct.unpack_from("<iqq", head, 32 + 48)
         out = {"part": part, "recording": head[32 + 16: 32 + 32], "times": {}, "sizes": {}, "tiles": {}, "numbers": {},
-               "pyramid": False, "resampled": False, "stacked": False}
-        if 0 < metadata < size:
-            f.seek(metadata + 32)
-            n = struct.unpack("<i", f.read(4))[0]
-            f.seek(metadata + 32 + 256)
-            xml = f.read(max(0, n)).decode("utf-8", "replace")
+               "pyramid": False, "resampled": False, "stored": set(), "blocks": 0, "stacked": False}
+        xml = metadata_xml(f, metadata, size)
+        if xml:
             image = re.search(r"<Information>.*?<Image>(.*?)</Image>", xml, re.DOTALL)      # another, empty <Image> can come before
             text = re.sub(r"<Dimensions>.*?</Dimensions>", "", image[1], flags=re.DOTALL) if image else ""
             out["sizes"] = dict(re.findall(r"<Size([A-Z])>(\d+)</Size", text))
@@ -82,10 +90,12 @@ def read_heads(path: str) -> dict:
                 b = f.read(20)
                 start, n, _, stored_size = struct.unpack("<iifi", b[4:])
                 axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
+            out["blocks"] += struct.unpack_from("<i", entry, 14)[0] in (0, part)      # else it is in another file of the recording
             out["pyramid"] |= entry[22] != 0
             if entry[22] == 0:                                   # not a smaller copy (pyramid)
                 (x, w), (y, h) = axes.get(b"X", (0, 1)), axes.get(b"Y", (0, 1))
                 out["resampled"] |= any(stored.get(a, 0) not in (0, n) for a, n in ((b"X", w), (b"Y", h)))
+                out["stored"].add((w, h, stored.get(b"X", 0) or w, stored.get(b"Y", 0) or h))
                 others = sorted((a, v) for a, v in axes.items() if a not in PLACE and v != (0, 1))
                 planes = math.prod(max(1, n) for _, (_, n) in others)
                 out["stacked"] |= planes > 1

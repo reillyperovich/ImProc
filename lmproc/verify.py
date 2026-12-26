@@ -17,8 +17,7 @@ FUNCTIONS (inputs, outputs, parameters)
         info: the series description of `lmproc.bf.Source.series_info`; enrich: the vendor values of the catalogue;
         filled: the record of `convert.enrich_metadata`. The pixel size of each axis as the written OME-XML holds
         it (the Bio-Formats value of the source and, only where Bio-Formats gives none, the vendor value that
-        `convert.enrich_metadata` fills in) and its source ("bioformats", "vendor", "vendor_on_mismatch" or
-        "none"). The only function that decides this value: the read-backs compare with it and the scale bar uses
+        `convert.enrich_metadata` fills in) and its source (PIXEL_SIZE_SOURCES). The only function that decides this value: the read-backs compare with it and the scale bar uses
         it (since after 1.1.0).
     expected_physical_um(info, enrich=None, filled=None) -> {"x", "y", "z": micrometres or None}
         The values of pixel_sizes_written(), without their sources.
@@ -79,10 +78,10 @@ FUNCTIONS (inputs, outputs, parameters)
         the OME pixel size, not its reading of the file. Record
         {"outcome" ("ok" | "mismatch" | "not_checked"), "tolerance_relative", "tolerance_reason", "vendor_source",
         "convention", "axes": {axis: {"bioformats_um", "vendor_um", "relative_difference", "outcome", "reason"}}};
-        `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused".
-        Tolerance per format (pixel_size_tolerance): .lif 1e-9 (measured on public files) and .vsi 1e-9 (measured
-        on the maintainer's own files; three public .vsi agreed too, their licence is not established); any other format PIXEL_SIZE_REL_TOLERANCE =
-        1e-4, provisional (TODO), used by no check today.
+        `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused". What was put right or taken out in a .czi when the
+        file was opened (lmproc.czi_pixel_size) is in the record under "enriched".
+        Tolerance per format (pixel_size_tolerance; the reasons are in PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT): .lif, .vsi and .czi
+        1e-9, .ims 0.05; any other format PIXEL_SIZE_REL_TOLERANCE = 1e-4, provisional (TODO), used by no check today.
     Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
     time for large planes (memory bound only; the digest is the same for any band height).
@@ -147,7 +146,7 @@ def _same_size(a, b) -> bool:
 
 # Where the pixel size written into the OME-XML comes from (conversion.json "physical_size_written", the
 # projection sidecar, scale_bars.csv and the PNG text). "none": no length that converts to micrometres is written.
-PIXEL_SIZE_SOURCES = ("bioformats", "vendor", "vendor_on_mismatch", "none")
+PIXEL_SIZE_SOURCES = ("bioformats", "bioformats_corrected", "vendor", "vendor_on_mismatch", "none")
 # filled-record key of an axis whose Bio-Formats value was replaced by the vendor value on a mismatch
 # (convert.on_pixel_size_mismatch: vendor; see check_pixel_size)
 REPLACED_ON_MISMATCH = "Pixels.PhysicalSize{AX}(replaced on mismatch)"
@@ -159,14 +158,15 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
     The one place that decides this value: `convert.convert_series` uses it for the read-back comparison and for
     the value saved for the scale bar, so the bar and the OME-XML always carry the same number.
 
-    Returns {"x" | "y" | "z": {"um": micrometres or None, "source": "bioformats" | "vendor" | "none"}}.
+    Returns {"x" | "y" | "z": {"um": micrometres or None, "source": one of PIXEL_SIZE_SOURCES}}.
     Rule (that of `convert.enrich_metadata`): the value of the source as Bio-Formats gives it; only where Bio-Formats
     gives none, the vendor value that the catalogue parsed (`enrich`) fills the empty field.
     filled: the record returned by `convert.enrich_metadata` (keys "Pixels.PhysicalSizeX" and so on). When given,
     the vendor value counts for exactly the axes listed there, that is, for what was written. When None, the rule
     above is applied to `info` and `enrich`. An axis listed under REPLACED_ON_MISMATCH (the vendor value written
     over the Bio-Formats value because convert.on_pixel_size_mismatch is `vendor`; since after 1.1.0) has the
-    source "vendor_on_mismatch" and the value enrich["physical_size_<axis>_um"]."""
+    source "vendor_on_mismatch" and the value enrich["physical_size_<axis>_um"]. An axis of a .czi that lmproc.czi_pixel_size put
+    right when the file was opened (`info` has the right value) has the source "bioformats_corrected"."""
     enrich = enrich or {}
     out = {}
     for ax in ("x", "y", "z"):
@@ -182,7 +182,8 @@ def pixel_sizes_written(info: dict, enrich: dict | None = None, filled: dict | N
         if vendor:
             out[ax] = {"um": float(enrich[key]), "source": "vendor"}
         elif bf is not None:
-            out[ax] = {"um": bf, "source": "bioformats"}
+            corrected = f"Pixels.PhysicalSize{ax.upper()}(corrected)" in (filled or {})
+            out[ax] = {"um": bf, "source": "bioformats_corrected" if corrected else "bioformats"}
         else:
             out[ax] = {"um": None, "source": "none"}
     return out
@@ -1527,7 +1528,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
 # vendor metadata without Bio-Formats' pixel-size code (lmproc.catalog: the LAS X dimension description of a .lif
 # through liffile; the cellSens "Calibration" entry of a .vsi, which Bio-Formats itself reads into its original
 # metadata from the numbers that also set its pixel size, so for a .vsi only Bio-Formats' step from that entry to
-# the OME pixel size is checked). Both values follow the convention of the format, so
+# the OME pixel size is checked; the Scaling entry of a .czi, read by lmproc.czi_pixel_size). Both values follow the convention of the format, so
 # like values are compared (the record names the convention). A wrong value of the decoder is otherwise written,
 # read back and compared with itself.
 PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_mismatch
@@ -1540,6 +1541,7 @@ PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
     ".ims": 0.05,
+    ".czi": 1e-9,
 }
 PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
     ".lif": ("measured on the 9 series to convert of the 5 public .lif files of paper/demo/open_data_sources.json "
@@ -1560,6 +1562,9 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "length of another image in the file, and does not look at the unit. 0.05 finds each of these and leaves "
              "room for corners that are stored as text with six digits (stage coordinates: on 5 public files the "
              "values were equal, because Bio-Formats reads the same text). It does not check the calibration."),
+    ".czi": ("measured on 119 images of 80 public .czi files that state a pixel size (2026-12-26): the relative difference is 0 on all "
+             "295 axes, because both readers multiply the same text by 10^6. 1e-9 is the tolerance of the read-back comparison of "
+             "pixel sizes."),
 }
 # For a format not listed above: PROVISIONAL (TODO). No such format has a vendor reader of the pixel size today
 # (FluoView .oif/.oib are not checked), so no check uses this value until a reader is added; the value is fixed by

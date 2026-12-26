@@ -73,7 +73,7 @@ def _vendor(cell):
 
 def measure(cat: pd.DataFrame) -> pd.DataFrame:
     """One row per catalogue series with the comparison of lmproc.verify.check_pixel_size at the format's
-    tolerance (X and Y; Z is never compared, see check_pixel_size)."""
+    tolerance (X and Y; the Z of an .ims or a .czi, which `convert` compares too, is left out here)."""
     rows = []
     for r in cat.itertuples(index=False):
         ext = str(r.ext).lower() if isinstance(r.ext, str) else ""

@@ -28,7 +28,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
 | A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2` or an Imaris `.ims` source, a second decoder (liffile, nd2, h5py) decodes every plane again and must give the same hash |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value that Bio-Formats returns is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json`; Bio-Formats loses some entries of lists, for example the gain of all detectors but one and most laser lines (known issue 103) |
-| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; a non-empty field is corrected in two cases only (section 3.2): cellSens emission wavelengths, when the channel counts match, and, since 1.4.0, the dye names and excitation wavelengths of confocal `.lif` images; a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
+| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; a non-empty field is corrected in these cases only (section 3.2): cellSens emission wavelengths, when the channel counts match; since 1.4.0 the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 the pixel size of some `.czi` images, which is corrected or taken out (step 3 (f)); a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
 | An incomplete source is not converted | Before Bio-Formats opens a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi` or `.ims`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
@@ -171,7 +171,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `lmproc.catalog.lif_vendor_pixel_size`; X is DimID 1, and Y the first of DimID 2, 3 and 4 in the listed order, as
    Bio-Formats 8.0.0 assigns them, so the image Y of an XZ scan is its Z, checked on the three XZ scans of a public file);
    for a `.vsi`, the cellSens `Calibration` entry, as Bio-Formats reads it into its original metadata, when its units are
-   `10^-6m`. This value fills no OME field; only the cellSens entry still fills an empty X and Y as before.
+   `10^-6m`; for a `.czi` (since 1.4.1), X, Y and Z from `Scaling/Items/Distance` in the metadata of the file, read without Bio-Formats (`lmproc.czi_pixel_size`), but
+   none for the photos of the label and of the slide. This value fills no OME field; only the cellSens entry still fills an empty X and Y as before.
 4. **Channel roles and colours** (`channels.py`), from vendor metadata only; pixel values are never looked at.
    Roles: `TL` (transmitted light, grey), `FL` (fluorescence, pseudocoloured, enters merges), `FLIM_AUX` (Leica
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`
@@ -258,8 +259,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    to this one image; `<MetadataOnly/>` is replaced by one `TiffData` per IFD (IFD i = Bio-Formats plane i) with UUIDs.
    Fields Bio-Formats left empty are filled from vendor keys the catalogue parsed: channel names, display colours,
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
-   never overwritten, with two exceptions (and a pixel size replaced on a mismatch only where the configuration asks
-   for it, step 3 (f)): **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
+   never overwritten, with these exceptions (and a pixel size replaced on a mismatch only where the configuration asks
+   for it, step 3 (f)): since 1.4.1 **the pixel size of some `.czi` images**, which is corrected or taken out (step 3 (f)). **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
@@ -361,7 +362,12 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    checked. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
    second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
    length, such as `Pixel`, was never calibrated: the number is taken out of the metadata, the OME-TIFF has no pixel size,
-   and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). For a `.vsi` the
+   and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). Since 1.4.1 each image of a
+   `.czi` is compared with the one pixel size that the file states, in X, Y and Z. Three faults of Bio-Formats are put right before, when the file is opened
+   (`lmproc/czi_pixel_size.py`): the calculated image of a localization microscope (PALM) gets the size of the camera pixels (known issue 128;
+   `Pixels.PhysicalSizeX(corrected)`: the size that the file states, times size / stored size of the block; taken out where the blocks do not tell it), the photos of the label
+   and of the slide get that of the scan (known issue 127; it is taken out), and 9.0.0, which ImProc does not install, gives a wrong size to scenes of different sizes,
+   mostly in a file with an image pyramid (known issue 126; corrected). For a `.vsi` the
    check therefore covers Bio-Formats' step from that entry to the OME pixel size (unit, axis, series), not its reading of
    the file: the two values agree unless that step is wrong. An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
@@ -373,12 +379,13 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    difference of 0; their licence was not established, so they are in no fetch script and the measurement is not
    repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 0.05, which finds each
    of these faults and leaves room for lengths that are stored as text with six digits (on 5 public files the values were
-   equal, because both readers take them from the same text). The measurement is repeatable with
+   equal, because both readers take them from the same text); `.czi` 1e-9, measured on 119 images of 80 public files (difference 0 on
+   all 295 axes, because both readers multiply the same text by 10^6). For X and Y the measurement is repeatable with
    `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z
    (Bio-Formats 8.0.0 takes the Z step of a `.lif` from the entry `dblStepSize`; the `.vsi` entry holds X and Y only; of
    an `.ims` with a single plane and the unit µm it is the thickness of that plane), an axis for which an `.ims` states no
    length, an axis without a value from one of the readers (a vendor value that fills an empty field is the only value),
-   the Y of an XT scan (time), a catalogue written before this check, and every other format (FluoView: TODO). On a
+   the Y of an XT scan (time), the photos of the label and of the slide in a `.czi`, a catalogue written before this check, and every other format (FluoView: TODO). On a
    mismatch, `convert.on_pixel_size_mismatch` decides: `refuse` (default) leaves the result not verified (the pixels are
    still verified), `ome` keeps the Bio-Formats value, `vendor` writes the vendor value into the OME-XML over the
    Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y|Z>(replaced on mismatch)` with the enriched fields) and the
@@ -396,7 +403,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
 `output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
-size in the OME-XML in micrometres and its source: `bioformats`, `vendor` for a vendor value that filled an empty
+size in the OME-XML in micrometres and its source: `bioformats`, `bioformats_corrected` for a `.czi` whose value was put right when the file
+was opened (the value of Bio-Formats is with the enriched fields), `vendor` for a vendor value that filled an empty
 field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
 `convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
 `<base>.original_metadata.json` and `<base>.proj.npz`. Source files (`.vsi` and every `.ets`, `.lif`, ...) are hashed
@@ -663,8 +671,8 @@ and a maximum-over-time (`__Tmax`) version.
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
 PNG block-averaging factor (X because the bar is horizontal; an X/Y difference above `anisotropy_tolerance` is
 recorded). The value comes from the one function that also sets the value the read-backs compare
-(`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `vendor` or
-`none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
+(`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`,
+since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
 `ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness
 max(`min_thickness_px`, `thickness_fraction` × height); margin max(`min_margin_px`, `margin_fraction` × width); white
@@ -846,7 +854,7 @@ SHA-256 before and after the run is recorded and must be equal.
    Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. Since 1.4.0 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
-   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py). For a `.lif` or a
+   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 so is that of a `.czi`. For a `.lif` or a
    `.vsi` the size of Bio-Formats is expected, so an output that `convert` wrote with `on_pixel_size_mismatch: vendor` is
    `not verified` here.
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
@@ -867,7 +875,8 @@ SHA-256 before and after the run is recorded and must be equal.
    plane is found in the file by its Z, C and T index (through the `TiffData` elements of the file's OME-XML for
    tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
-   increment) is listed as not compared, with the value in the file: it neither passes nor fails; the number of
+   increment) is listed as not compared, with the value in the file: it neither passes nor fails (since 1.4.1 with one exception:
+   a photo of the label or of the slide in a `.czi` fails when it has the pixel size of the scan, known issue 127); the number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
    is validated against the OME schema (Bio-Formats `OMEXMLService`).
@@ -929,7 +938,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   `not compared`. The second
   decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
-  pixel size of an `.ims` (section 3.8, step 1). When the file was written by a converter
+  pixel size of an `.ims` or a `.czi` (section 3.8, step 1). When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied

@@ -6,11 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
-- Known issues 127 and 128 in `KNOWN_ISSUES.md`, found after the release of 1.4.0 and also in earlier releases: the pixel size and the scale bar
-  are wrong for PALM images in Zeiss `.czi` files, and for the photos of the label and of the slide in them. Documents only; the program is
-  not changed. The entries say how to find such images and how to correct them.
 - Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- **LmProc: the pixel size of every Zeiss `.czi` image is compared with the one that the file states** (UPGRADING, entry 76; new module
+  `lmproc/czi_pixel_size.py`), in `convert` and in `python -m lmproc verify`. In 119 images of 80 public files all are equal after the
+  corrections below.
+
+### Fixed
+- **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
+  others (known issue 128; UPGRADING, entry 76). Also in all earlier releases. `convert` names such images of an earlier version, and gives the
+  command that makes them again.
+- **LmProc: the photos of the label and of the whole slide in Zeiss `.czi` files had the pixel size and the scale bar of the scan.** They have none now
+  (known issue 127; UPGRADING, entry 76). Also in all earlier releases.
+- LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26
 

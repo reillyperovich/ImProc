@@ -39,8 +39,10 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    Two exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
-    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). It can give
+    Three exceptions. Bio-Formats 8.0.0 can give an .ims a wrong pixel size (KNOWN_ISSUES 64 and 65): where it differs
+    from the length that the file states (read with h5py), the stated size is expected (expected_pixel_sizes). The same holds
+    for a .czi (KNOWN_ISSUES 128), and a picture of the label or of the whole slide in a .czi that has the pixel size of
+    the scan fails (KNOWN_ISSUES 127). Bio-Formats can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
     are not compared, and a line says so.
@@ -314,14 +316,19 @@ def pages_of_another_size(ome_tiff: str, info: dict) -> str:
 
 def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
     """(sizes, check, rows): the pixel size per axis that the file must hold (as lmproc.verify.pixel_sizes_written gives
-    it). It is the one that Bio-Formats gives for the source. For an .ims it is compared with the length that the file
+    it). It is the one that Bio-Formats gives for the source. For an .ims and a .czi it is compared with what the file
     states, as `convert` does (check: lmproc.verify.check_pixel_size, else None), and where the two differ the stated
-    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65)."""
+    one is expected, with a row of the table that says so: Bio-Formats 8.0.0 can give a wrong one (KNOWN_ISSUES 64, 65, 128)."""
     sizes, check, rows = V.pixel_sizes_written(info), None, []           # no vendor value fills an empty field
-    if source.lower().endswith(".ims"):
+    ext, vendor = os.path.splitext(source)[1].lower(), None
+    if ext == ".ims":
         from .catalog import ims_pixel_size
         first = info if info["series"] == 0 else src.series_info(0)
-        check = V.check_pixel_size(info, ims_pixel_size(info, V.ims_extent(source), first), ".ims")
+        vendor = ims_pixel_size(info, V.ims_extent(source), first)
+    elif ext == ".czi":
+        vendor = src.czi_pixel_sizes.vendor(info["series"])
+    if vendor:
+        check = V.check_pixel_size(info, vendor, ext)
         for ax, c in check["axes"].items():
             if c["outcome"] == "mismatch":
                 sizes[ax] = {"um": c["vendor_um"], "source": "vendor_on_mismatch"}
@@ -330,6 +337,17 @@ def expected_pixel_sizes(source: str, src, info: dict) -> tuple:
                                  outcome=f"not compared: Bio-Formats gives {_fmt(c['bioformats_um'])} for the source, which "
                                          "is wrong; the file is compared with the stated value"))
     return sizes, check, rows
+
+
+def size_of_the_scan_rows(czi, series: int, ver: dict) -> list:
+    """A row that fails for a picture of the label or of the slide in a .czi when the file gives it the pixel size that Bio-Formats
+    gives it, that of the scan (KNOWN_ISSUES 127). czi: Source.czi_pixel_sizes, or None. Another size was put in by somebody."""
+    from .czi_pixel_size import PICTURE
+    wrong = czi.removed[series] if czi and czi.none.get(series) == PICTURE else {}
+    found = {ax: x.get("read_back_um") for ax, x in ((ver.get("checks") or {}).get("physical_size_um") or {}).items()}
+    same = [ax for ax in "xy" if ax in wrong and V._same_size(found.get(ax), wrong[ax])]
+    return [dict(reader="source", fact=f"pixel size {ax.upper()} (um) of an image for which none is known", source_value="",
+                 file_value=_fmt(found[ax]), outcome=f"FAIL: {czi.none[series]}") for ax in same]
 
 
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
@@ -430,7 +448,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
-            + size_rows + _rows_of("tifffile", ver, info, names, want_px, no_name)
+            + size_rows + size_of_the_scan_rows(src.czi_pixel_sizes, series, ver)
+            + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
@@ -454,8 +473,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
         "expected": {"reference": "the metadata that Bio-Formats decodes from the source; a value the source "
-                                  "does not state is not compared. The pixel size of an .ims is the one that the "
-                                  "file states where Bio-Formats gives another",
+                                  "does not state is not compared. The pixel size of an .ims or a .czi is the one that "
+                                  "the file states where Bio-Formats gives another; a picture of the label or of "
+                                  "the slide in a .czi has none",
                      "channel_names": names, "physical_size": written, "pixel_facts": want_facts,
                      "pixel_size_check": size_check},
         "layout": layout,

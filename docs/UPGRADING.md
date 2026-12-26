@@ -5,12 +5,47 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entry 76).
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
+
+# From 1.4.0 to 1.4.1
+
+Corrections of pixel sizes and scale bars in LmProc. No setting was removed or renamed, and the environment is the one of 1.4.0.
+
+| # | Arm | Change | Exit code | Output names | Result |
+|---|---|---|---|---|---|
+| 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
+
+### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
+
+**What changed.**
+- `convert` compares X, Y and Z of every `.czi` image with the size that the file states, read without Bio-Formats, as it does for `.lif`, `.vsi` and `.ims`, and
+  refuses an image for which they differ (`convert.on_pixel_size_mismatch`). With the corrections named here, all 119 images of 80 public files are equal. `python -m lmproc verify`
+  compares with the stated size too.
+- The calculated image of a localization microscope (PALM) is stored with smaller pixels than those of the camera, for which the file states the size.
+  Bio-Formats gives it the size of the camera pixels, so 1.4.0 and earlier wrote a pixel size and a scale bar that are too large: 10 times in one of
+  three public files, and 2.4 times in the two others (known issue 128). It has the right size now: 0.01 µm for an image that covers 256 x 256 camera pixels of 0.1 µm with
+  2,560 x 2,560 of its own. When the file does not tell how much the image is enlarged, it has no pixel size in X and Y and no scale bar.
+- The photos of the label and of the whole slide, which a slide scanner stores in the `.czi`, have no pixel size any more. Bio-Formats gives them the
+  pixel size of the scan, and their own is much larger: 81 to 268 times in the six public files that state it (known issue 127).
+- With Bio-Formats 9.0.0, which ImProc does not install (`LMPROC_BF_JAR` names a jar of your own), the scenes of some files got another size than the file states (known issue 126).
+  Every scene has the stated size now, with every release of Bio-Formats from 8.0.0 to 9.0.0.
+
+**What you see.** `verification.pixel_size_check` in `meta/<base>.conversion.json` and `pixel_size_check` in `conversion_log.csv` are `ok` for the images of a `.czi` that
+states a pixel size. The photos (`..._label_image`, `..._macro_image`) have no `PhysicalSize` in the OME-TIFF, no scale bar, and a row in `scale_bar_missing.csv`.
+What was corrected or taken out is in `reports/metadata_corrections.csv`, and `physical_size_x_source` in `scale_bars.csv` is `bioformats_corrected` where it was corrected.
+`python -m lmproc verify` fails for a photo that has the pixel size of the scan, and for a PALM image that has that of the camera.
+
+**What to do.** Run all steps over the output folder of the earlier version, with the source files in their place. `convert` compares the pixel size of each image that is already done with the one that the
+file states, makes those with a wrong one again, and names them in `run.log`; their PNGs are made again too. Correct every length and area that you measured on a PALM image, in Fiji for example (known issue
+128 says how), and do not use the scale bars that 1.4.0 and earlier drew on the photos.
+
+The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier wrote are right.
 
 # From 1.3.1 to 1.4.0
 

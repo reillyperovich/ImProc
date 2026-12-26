@@ -586,7 +586,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
         self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.9333, "y": 0.8, "z": 1.25})
         self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
         self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
-        sizes, check, rows = VC.expected_pixel_sizes("x.czi", src, level)              # any other format: Bio-Formats
+        sizes, check, rows = VC.expected_pixel_sizes("x.nd2", src, level)              # any other format: Bio-Formats
         self.assertEqual(([v["um"] for v in sizes.values()], check, rows), (list(self.FULL), None, []))
 
 

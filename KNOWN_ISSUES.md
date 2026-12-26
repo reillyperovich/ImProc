@@ -31,7 +31,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Until fixed: read channel identity for tiles 2 to N from the first tile of the same scan. Treat each tile as a
   separate image; ImProc does not stitch tiles.
 
-#### 5. The independent check of the pixel size covers `.lif` and `.vsi` (X and Y) and `.ims` files only
+#### 5. The independent check of the pixel size covers `.lif` and `.vsi` (X and Y), `.ims` and `.czi` files only
 
 - Changed in 1.2.0: the scale bar and the OME-XML take their pixel size from one function
   (`lmproc.verify.pixel_sizes_written`), and its source (`bioformats`, `vendor` or `none`) is recorded in
@@ -48,7 +48,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   LAS X FLIM acquisition (class `lasx_derived`, not converted by default) show a mismatch by a factor of 10 to
   1,000; convert them with `ome` if needed. No tile scan or XT scan was among the measured files. The Z of `.lif` and
   `.vsi` is not compared (a `.lif` takes it from `dblStepSize`). Since 1.4.0 every series of an `.ims` is checked in X, Y and Z
-  (entries 64 and 65 below); FluoView `.oif`/`.oib` and every other format are not checked (TODO); for a `.lif` both readers
+  (entries 64 and 65 below), and since 1.4.1 every image of a `.czi` (entries 126 to 128); FluoView `.oif`/`.oib` and every other format are not checked (TODO); for a `.lif` both readers
   apply the same rule to the same stored length, so the check finds a decoding or parsing fault, not a calibration error
   of the instrument. A catalogue written before the check carries no vendor value (`not_checked` until `catalog` runs
   again). Projections converted with 1.1.0 or earlier record no source (`not recorded`); convert again with `--force` to
@@ -418,35 +418,6 @@ Also in 1.3.1 and earlier.
 - What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
   For the annotation in the OME-TIFF, run `--steps catalog,convert --force`, then all steps.
 
-#### 127. Zeiss `.czi`: the pictures of the label and of the whole slide have a wrong pixel size and scale bar
-
-Found after the release of 1.4.0. Also in earlier releases.
-
-- What happens: a slide scanner stores a photo of the label and one of the whole slide in the `.czi`, and ImProc converts them as images of their own
-  (`..._label_image`, `..._macro_image`). Bio-Formats (8.0.0 and 9.0.0) gives them the pixel size of the scan. Their pixels are much larger: 81 to 268 times
-  in the six public files that state it.
-- What the user sees: the status `ok`, and a scale bar on these photos that is much too long for its label, such as `100 µm` where it should say 8 mm.
-- Not affected: the scans themselves, and all pixels.
-- Until fixed: do not use the pixel size or the scale bar of these photos, and measure nothing on them.
-- The next version gives them no pixel size and no scale bar.
-
-#### 128. Zeiss `.czi`: PALM images have a pixel size and a scale bar that are too large
-
-Found after the release of 1.4.0. Also in earlier releases.
-
-- What happens: a localization microscope (PALM) calculates an image with much smaller pixels than those of its camera. The `.czi` states only the pixel size of
-  the camera. The calculated image covers, for example, 256 x 256 pixels of the camera and is stored with 2,560 x 2,560, so each of its pixels is 10 times smaller
-  than the file says. Bio-Formats (every release from 8.0.0 to 9.0.0) gives this image the pixel size of the camera.
-- What the user sees: the status `ok`, with a pixel size that is too large in the OME-TIFF and in the tables (`pixel_size_um`, `scale_bars.csv`), and scale bars on the PNGs and figures that are
-  labelled with too large a length: 10 times in one of three public files, 2.4 times in the two others. ImProc measures no lengths or areas; those that you measure on the OME-TIFF in another program, such as
-  Fiji, are too large too (areas 100 and 5.5 times). Two of the three files also hold an image of the camera. In one of them both images have a signal, and they show the same field.
-- Not affected: the pixels; the image of the camera in the same file; `.czi` files without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
-- How to find them: look at the `.czi` files of a localization microscope. A PALM image has more pixels (`size_x` in `catalog_series.csv`) than `Information|Image|SizeX` in `meta/<base>.original_metadata.json`
-  says, and that file has no entry `Information|Image|SizeM`. An image with this entry is a mosaic: it can have more pixels too, and its pixel size is right, so do not change it. (All 7 such mosaics among 70 public
-  files have the entry, and none of the three PALM files has it.)
-- Until fixed: do not use the scale bar, and correct the pixel size before you measure. The right one is the written one times `Information|Image|SizeX` / `size_x`; for Y, times `Information|Image|SizeY` / `size_y`.
-- The next version takes the size of a pixel from the list of blocks in the file.
-
 ### vEmProc (volume EM)
 
 #### 21. `morpho`: an entry of `object_roi_prefixes` that matches no ROI is not reported
@@ -612,6 +583,23 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   each stack. If the file was already incomplete when the microscope saved it, the missing planes cannot be recovered.
 
 ## Closed in this release
+
+Each line names what changed; the details are under "1.4.1" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.4.0
+sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.
+
+- **126.** Zeiss `.czi` with Bio-Formats 9.0.0, which ImProc does not install (only with a jar of your own, `LMPROC_BF_JAR`; the releases 8.0.0 to 8.5.0 are
+  right): the scenes of some files, mostly files with an image pyramid whose scenes have different sizes, got a wrong pixel size and scale bar with the status `ok`,
+  0.20 to 5.6 times the right one (102 images in 41 of 314 public files). Every scene has the size now that the file states (entry 76).
+- **127.** Zeiss `.czi`, in all earlier releases: the photos of the label and of the whole slide (`..._label_image`, `..._macro_image`) got the pixel size and the scale bar of the
+  scan. Their pixels are 81 to 268 times larger in the six public files that state it. They have no pixel size and no scale bar now (entry 76).
+- **128.** Zeiss `.czi`, in all earlier releases: the calculated image of a localization microscope (PALM) got the pixel size of the camera, with the status `ok`, so its pixel size and
+  scale bar were too large: 10 times in one of three public files, 2.4 times in the two others. It has the right one now (entry 76). ImProc measures no lengths or areas; those that you
+  measured on such an OME-TIFF in another program are too large too (areas 100 and 5.5 times). Not concerned: the pixels, the image of the camera in the same file, and `.czi` files
+  without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
+  To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
+  `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
+
+## Closed in 1.4.0
 
 Each line names what changed; the details are under "1.4.0" in [CHANGELOG.md](CHANGELOG.md), and what a user of 1.3.1
 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry given.

@@ -57,8 +57,9 @@ For every series with action == 'convert' in catalog_series.csv:
     f. (since after 1.1.0) the check of the pixel size against the vendor
        metadata: the Bio-Formats value of X and Y against the value the
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
-       length / (N - 1); .vsi: the cellSens Calibration entry), within a
-       relative tolerance per format (1e-9 for .lif and .vsi, measured;
+       length / (N - 1); .vsi: the cellSens Calibration entry; with Z too, .ims:
+       the length of the image / the number of pixels, .czi: the Scaling entry),
+       within a relative tolerance per format (1e-9, for .ims 0.05;
        lmproc.verify.pixel_size_tolerance). On a mismatch the key
        convert.on_pixel_size_mismatch decides: refuse (default; not
        verified), ome (Bio-Formats value kept) or vendor (vendor value
@@ -830,6 +831,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled["Pixels.PhysicalSize(removed)"] = src.pixel_size_removed
     if lif_check:
         filled.update(lif_check["changes"])
+    if getattr(src, "czi_pixel_sizes", None):                # a .czi (lmproc/czi_pixel_size.py)
+        filled.update(src.czi_pixel_sizes.changes.get(s, {}))
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1013,7 +1016,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "source_check": source_check or {"outcome": "not checked", "reason": "no check was made"},
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
-        # source as Bio-Formats gives it), "vendor" (a vendor value that filled an empty field) or "none"
+        # source as Bio-Formats gives it), "bioformats_corrected" (a .czi: put right when the file was opened), "vendor" (a vendor
+        # value that filled an empty field), "vendor_on_mismatch" or "none"
         "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,
         # a .lif: whether its setting shows the dye and the laser line of each channel (lmproc/lif_channels.py); the

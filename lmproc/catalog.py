@@ -809,6 +809,7 @@ def probe_file(row, cfg) -> tuple[list, dict]:
         infos = [src.series_info(s) for s in range(src.series_count)]
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
+        czi_sizes = [src.czi_pixel_sizes.vendor(s) for s in range(src.series_count)] if row.ext == ".czi" else []
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -869,6 +870,8 @@ def probe_file(row, cfg) -> tuple[list, dict]:
                 enrich = {}
                 if row.ext == ".ims":
                     enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
+                elif czi_sizes:                    # with the reason instead of a value for the pictures of the label and of the slide
+                    enrich = {"vendor_pixel_size": czi_sizes[s]}
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":

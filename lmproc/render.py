@@ -103,6 +103,8 @@ RGB = {"green": (0, 1, 0), "red": (1, 0, 0), "magenta": (1, 0, 1), "blue": (0, 0
 SOURCE_NOT_RECORDED = "not recorded"        # a projection written by 1.1.0 or earlier
 PIXEL_SIZE_SOURCE_TEXT = {
     "bioformats": "value of the source as given by Bio-Formats",
+    "bioformats_corrected": "value worked out from what the source states, in place of a wrong one that Bio-Formats gives "
+                            "(known issues 126 and 128)",
     "vendor": "vendor metadata value, written into the empty OME-XML field",
     "vendor_on_mismatch": "vendor metadata value, written over the Bio-Formats value after a mismatch "
                           "(convert.on_pixel_size_mismatch: vendor)",
