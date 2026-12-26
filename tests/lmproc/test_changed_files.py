@@ -257,8 +257,11 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
                 log = self.run_convert("o", 1, force=how == "force")[1]
                 failed, logs = self.run_steps("analyse")
                 self.assertEqual(failed["analyse"], 0, logs)
-                self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that convert "
-                                                    "has made again since" in x], (log, logs))
+                if how == "cut record":          # which OME-TIFF its figures show is not known: convert moves them away (1.4.1)
+                    self.assertTrue([x for x in log if "picture(s) and table(s) of the earlier conversion of" in x], (log, logs))
+                else:                            # the OME-TIFF is the same, byte for byte
+                    self.assertTrue([x for x in logs if f"{FOLDER}/a_01: its figures can be those of a changed OME-TIFF that "
+                                                        "convert has made again since" in x], (log, logs))
                 n = 2 if how == "force" else 1                           # --force made both images again
                 self.assertTrue([x for x in logs if f"ok {n}, failed 0, already analysed {2 - n}" in x], logs)
                 self.assertTrue([x for x in self.run_steps("analyse")[1] if "already analysed 2" in x])

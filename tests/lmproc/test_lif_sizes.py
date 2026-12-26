@@ -22,7 +22,9 @@ import unittest
 import xml.etree.ElementTree as ET
 from unittest import mock
 
+import numpy as np
 import tifffile
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lif_files as lif  # noqa: E402
@@ -33,6 +35,18 @@ SETTING = lif.setting({1: ("Leica/FITC", "Green")}, {488: 1})
 METRES = ((1, 24, "2.3e-006", "m"), (2, 16, "1.5e-006", "m"))                    # 0.1 um per pixel, as LAS AF writes the numbers
 SNAPSHOT = ((1, 24, "2.400000e+001", "Pixel"), (2, 16, "1.600000e+001", "Pixel"))
 XT = ((1, 24, "2.3e-006", "m"), (4, 16, "1.500000e-001", "s"))
+
+
+def colour_snapshot(name="photo", x=24, y=16):
+    """A picture of the screen in colour, as LAS AF stores it: 8-bit samples side by side, blue first. Red rises with y, green with x."""
+    a = np.zeros((y, x, 3), "u1")
+    a[..., 2], a[..., 1] = np.arange(y)[:, None] * 10, np.arange(x) * 10
+    channels = "".join(f'<ChannelDescription DataType="0" ChannelTag="{tag}" Resolution="8" NameOfMeasuredQuantity="" Min="0.000000e+000" '
+                       f'Max="2.550000e+002" Unit="" LUTName="" IsLUTInverted="0" BytesInc="{k}" BitInc="0" />' for k, tag in enumerate((3, 2, 1)))
+    size = "".join(f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0.000000e+000" Length="{n:.6e}" Unit="Pixel" '
+                   f'BitInc="0" BytesInc="{b}" />' for d, n, b in ((1, x, 3), (2, y, 3 * x)))
+    return name, (f'<Data><Image TextDescription=""><ImageDescription><Channels>{channels}</Channels><Dimensions>{size}</Dimensions>'
+                  '</ImageDescription></Image></Data>'), a.tobytes()
 
 
 def image(name, dims):
@@ -88,11 +102,16 @@ class WithBioFormats(unittest.TestCase):
 
     def converted(self, dims):
         """(record of the conversion as text, OME-XML) of a .lif with one image, catalogued and converted."""
+        rec, xml, _row, _cfg = self.converted_image(image("a", dims))
+        return rec, xml
+
+    def converted_image(self, one):
+        """converted() for an image of write_lif, with the catalogue row and the configuration for the steps after it."""
         from lmproc.bf import Source
         from lmproc.catalog import probe_file
         from lmproc.convert import convert_series
         from test_failed_conversions import RENDER_CFG, series_row
-        lif.write_lif(self.path, [image("a", dims)])
+        lif.write_lif(self.path, [one])
         source = mock.MagicMock(path=self.path, ext=".lif")
         source.__getitem__.side_effect = lambda k: "a.lif"
         series = probe_file(source, {})[0][0]
@@ -104,7 +123,7 @@ class WithBioFormats(unittest.TestCase):
             rec = convert_series(src, row, cfg, {}, core.VERSIONS)
         self.assertEqual(rec["status"], "ok", rec)
         with tifffile.TiffFile(row["out_tif"]) as tf:
-            return json.dumps(rec), tf.ome_metadata
+            return json.dumps(rec), tf.ome_metadata, row, cfg
 
     def test_a_snapshot_has_no_size_and_the_record_says_why(self):
         rec, xml = self.converted(SNAPSHOT)
@@ -112,6 +131,19 @@ class WithBioFormats(unittest.TestCase):
         self.assertIn("Pixels.PhysicalSizeY(removed)", rec)
         self.assertNotIn('PhysicalSizeX="', xml)
         self.assertNotIn('PhysicalSizeY="', xml)
+
+    def test_a_snapshot_in_colour_gets_one_picture_in_its_colours(self):
+        """`catalog` took the three samples for three channels, and `render` ended with an error (1.4.0 and earlier)."""
+        from lmproc.render import render_series
+        rec, xml, row, cfg = self.converted_image(colour_snapshot())
+        self.assertIn("Pixels.PhysicalSizeX(removed)", rec)
+        self.assertEqual([c["role"] for c in json.loads(row["channels"])], ["RGB"])
+        bars, missing = [], []
+        pngs, _skipped = render_series(row, cfg, core.VERSIONS, bars, missing)
+        self.assertEqual((len(pngs), len(bars), len(missing)), (1, 0, 1))
+        with Image.open(pngs[0]["png"]) as im:
+            self.assertEqual(im.size, (24, 16))
+            self.assertEqual([im.getpixel(xy) for xy in ((0, 0), (5, 0), (0, 7), (23, 15))], [(0, 0, 0), (0, 50, 0), (70, 0, 0), (150, 230, 0)])
 
     def test_an_xt_scan_keeps_its_x(self):
         rec, xml = self.converted(XT)

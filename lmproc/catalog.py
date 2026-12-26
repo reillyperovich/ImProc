@@ -909,7 +909,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 elif dcfg.get("enabled", True) and "/" in nmx and nmx.split("/")[0] in bf_names:
                     # liffile structure unavailable for this name: Bio-Formats path fallback
                     derived_rule, parent_acq = "bf-name-child (no liffile entry)", nmx.split("/")[0]
-                if len(props) != info["size_c"]:
+                if info["is_rgb"]:            # a photo of a colour camera: one image of three samples, as for every other format
+                    chans = ch.classify_generic(info)
+                elif len(props) != info["size_c"]:
                     chans = ch.classify_generic(info)
                     for c in chans:
                         c["rule"] += f";lif-xml-mismatch({len(props)} descriptions vs {info['size_c']} channels)"
