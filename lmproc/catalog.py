@@ -161,6 +161,7 @@ from .oif_pixel_size import oif
 from .oir_pixel_size import oir
 from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
+from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
 # loose exported images: classified by extension only, never probed
@@ -885,6 +886,14 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 smd = {**gmd, **smd}
                 chans = ch.classify_vsi(info, smd)
                 enrich = vsi_enrichment(info, smd)
+                # since 1.4.1 the size of the pixels is read from the .vsi itself: the numbers in the metadata of Bio-Formats can be those
+                # of another image. It also fills an empty X, Y or Z.
+                own = enrich["vendor_pixel_size"] = sizes[s]
+                for ax in "xyz":                # "x" in not_checked: the list of images in the .vsi could not be read
+                    if info[f"physical_size_{ax}_um"] is None and "x" not in own["not_checked"]:
+                        enrich.pop(f"physical_size_{ax}_um", None)
+                        if own.get(f"{ax}_um"):
+                            enrich[f"physical_size_{ax}_um"] = own[f"{ax}_um"]
                 if projection_rule(os.path.splitext(row["name"])[0], cfg):
                     for c in chans:                 # cellSens projections: names usually absent
                         c["rule"] += ";cs_projection"
@@ -950,13 +959,15 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
 
 
 def stated_pixel_sizes(row, src, infos: list, gmd: dict) -> list:
-    """The pixel size that a Zeiss, Nikon or Olympus file states for each series, read without Bio-Formats (.czi, .lsm, .nd2, .oir) or from the
+    """The pixel size that a Zeiss, Nikon or Olympus file states for each series, read without Bio-Formats (.czi, .lsm, .nd2, .oir, .vsi) or from the
     text of the file that Bio-Formats passes on (.oif, .oib), as lmproc.verify.check_pixel_size takes it. [] for the other formats, whose
     value is taken with the metadata of the series."""
     if row.ext == ".czi":
         return [src.czi_pixel_sizes.vendor(s) for s in range(src.series_count)]
     if row.ext == ".nd2":
         return nd2_pixel_sizes(row.path, infos)
+    if row.ext == ".vsi":
+        return vsi_pixel_sizes(row.path, src, infos)
     if row.ext == ".lsm":
         return lsm(row.path, infos)
     if row.ext in (".oif", ".oib"):

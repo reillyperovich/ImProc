@@ -24,7 +24,10 @@ What is checked
                 file end;
          .vsi   for every .ets file with its pixels: the table of its tiles, their offsets and lengths. The folders of
                 the image stacks that hold no .ets file are counted: with none at all the .vsi is "not checked", and
-                when some have one, "warning" says how many have not (the outcome stays that of the .ets files).
+                when some have one, "warning" says how many have not (the outcome stays that of the .ets files). Since
+                1.4.1 the list of images in the .vsi itself is read (lmproc/vsi_pixel_size.py): when the folder of one
+                of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
+                Bio-Formats then gives images the size and the pixel size of others, without an error.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
        .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
        (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
@@ -58,6 +61,8 @@ from __future__ import annotations
 import os
 import re
 import struct
+
+from .vsi_pixel_size import stacks_fault
 
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
@@ -485,4 +490,7 @@ def check(path: str) -> dict:
         text = (f"{len(empty)} of the {len(stacks)} stack folders of the .vsi hold no .ets file ({', '.join(empty[:5])}"
                 f"{', ...' if len(empty) > 5 else ''}): images can be missing")
         worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
+    fault = stacks_fault(path) if worst["outcome"] != INCOMPLETE else ""
+    if fault:
+        worst.update(outcome=INCOMPLETE, reason=fault, file=path)
     return worst
