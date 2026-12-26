@@ -52,6 +52,9 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   scene, and black images for the others. The new module `lmproc/czi_tiles.py` compares the size that Bio-Formats gives with the places of the
   tiles in the file. The file is `unreadable` with the reason, and the exit code is 1. A `WARNING` of `convert` names the images of an earlier
   version.
+- **The pip extra `bioformats` takes a zarr below 3.5** (known issue 111). zarr 3.5.0, released on 23 December 2026, reads parts of a file in a
+  way that tifffile does not serve, so with pip on Python 3.12 or later every image with a plane of more than 64 million pixels failed,
+  with exit code 1 and without a wrong output. The conda environments (zarr 3.1.6) are not concerned.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
   UPGRADING, entry 35). When a new catalogue gave the name to another series, `render`, `analyse`, the combined PDF, `report`,
   `qa_full_run` and the channel names of a cellSens projection took the earlier output for it until `convert` ran: PNGs of

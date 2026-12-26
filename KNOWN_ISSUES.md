@@ -858,6 +858,11 @@ entry given.
   Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
   smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
   or below is black, in a colour image (RGB) white, and every recorded pixel is there.
+- **111.** LmProc `convert` and `verify` after an installation with pip on Python 3.12 or later, in every version up to 1.3.1: **an image with
+  a plane of more than 64 million pixels fails**, with `NotImplementedError: byte_range=RangeByteRequest(...) not supported` and exit code 1. No
+  output is wrong. zarr 3.5.0, released on 23 December 2026, reads parts of a file in a way that tifffile (2026.12.12 and earlier) does not
+  serve. The pip extra `bioformats` now takes a zarr below 3.5. For 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that
+  environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
