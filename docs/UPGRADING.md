@@ -5,18 +5,17 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.3.1: read [From 1.3.1 to the next version](#from-131-to-the-next-version) (entries 35 to 56 and 70 to 74). These changes are not
-  released yet.
+- From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 74).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
 - From 1.1.0: read all parts, [From 1.1.0 to 1.2.0](#from-110-to-120) (entries 1 to 16) first.
 
 The numbers of the entries never change.
 
-# From 1.3.1 to the next version
+# From 1.3.1 to 1.4.0
 
-Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), and one
-check in SEmProc (entry 56). No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
+Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), one
+check in SEmProc (entry 56), and the version (entry 57). No setting was removed or renamed. The one new setting, `convert.on_suspect_source`, has the default `convert`, which is what
 1.3.1 does, so a configuration file of 1.3.1 is accepted as it is. **The LmProc environment has one more package, h5py**
 (entry 41).
 
@@ -44,6 +43,7 @@ check in SEmProc (entry 56). No setting was removed or renamed. The one new sett
 | 54 | LmProc, `lmproc.qc`, `improc verify` | [Finished files of a run that was stopped are checked by `improc verify`](#54-finished-files-of-a-run-that-was-stopped-are-checked-by-improc-verify) | 0 → 1 for a file of a stopped run that was changed; 1 → 0 for files that a stopped run had made again; 0 → 1 with `qa_full_run` when its manifest cannot be written, and with `dup-apply` when the copy of table 04 was cut short or changed, or table 04 was changed since; 0 → 2 for `lmproc.qc` with a shortened option; 1 → 0 for a table or a cache that was cut short or damaged | | a line `NOT CHECKED` where files are in no manifest |
 | 55 | all | [Names with letters that the output cannot show](#55-names-with-letters-that-the-output-cannot-show) | 1 → 0 on Windows with the output in a file | | a complete run where there was a traceback |
 | 56 | LmProc, `lmproc.qc`, SEmProc | [A file that was changed after `convert` is not used](#56-a-file-that-was-changed-after-convert-is-not-used) | 0 → 1 with `analyse` or `render` alone, and with `avg-thumbnails`, for such a file | | no figure, table or PNG of a changed file; figures that 1.3.1 or earlier made of an image that was converted more than once, and thumbnails, are made again once |
+| 57 | all | [The version, and the identifiers made from it](#57-the-version-and-the-identifiers-made-from-it) | | | other file SHA-256, same planes |
 | 70 | LmProc `convert`, `analyse`, `verify` | [Bits, dyes and laser lines that the source file states](#70-bits-dyes-and-laser-lines-that-the-source-file-states) | 0 → 1 with `--combine` alone or `qa_full_run` until `analyse` has run once; 0 → 1 with `python -m lmproc verify` for an OME-TIFF of a `.lif` with wrong channel names, until it is converted again | | saturated voxels of 12-bit and 14-bit `.lif`, `.czi` and `.vsi` images are counted; in `.lif` images dye names, excitation wavelengths and laser lines of the right channel; tables of 1.3.1 or earlier with a wrong value are made again once |
 | 71 | LmProc `catalog`, `convert`, `verify` | [A `.czi` that Bio-Formats confuses with another file because of its name is refused](#71-a-czi-that-bio-formats-confuses-with-another-file-because-of-its-name-is-refused) | 0 → 1 for such a file; 0 → 2 with `python -m lmproc verify` | | the file is `unreadable`, with the reason, where the output was `ok` with the image of another file, or the file was called a `duplicate` |
 | 72 | LmProc `analyse`, `lmproc.qc flim-flags` | [Lifetimes: one of two solutions with the same curve, and the decay of the whole image](#72-lifetimes-one-of-two-solutions-with-the-same-curve-and-the-decay-of-the-whole-image) | 0 → 1 with `--combine` alone or `qa_full_run` for FLIM images of a `.lif` until `analyse` has run once | | other lifetimes for some FLIM images; those of 1.3.1 or earlier are fitted again once |
@@ -834,6 +834,18 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
 4. Move away the images of step 1, with their files in `tif/`, `meta/`, `png/`, `png/_superseded/`, `analysis/` and `analysis_ALL/`.
    `python -m improc verify` then reports them as MISSING, and tables such as `analysis_index.csv`, `display_ranges.csv` and
    `qa_combined_pdfs.csv` keep their rows: leave these rows out. Do not use figures or numbers that were made of these images.
+
+### 57. The version, and the identifiers made from it
+
+**What changed.** The version in every record is 1.4.0. As in entries 17 and 33, the `conversion_id` of a conversion (LmProc
+and SEmProc) and the OME `UUID` of an LmProc file are computed from it, so both differ from those of 1.3.1.
+
+**What you see.** An OME-TIFF, PNG or PDF that 1.4.0 writes never has the same SHA-256 as the one that 1.3.1 wrote from the
+same source, also with `--identical-bytes`. The planes are the same. A re-run with 1.4.0 takes an output of 1.3.1 as
+done by the SHA-256 in its record, as before.
+
+**What to do.** Compare the planes, not the files: `plane_sha256` in the `<name>.conversion.json` of both versions holds
+one SHA-256 per plane.
 
 # From 1.3.0 to 1.3.1
 

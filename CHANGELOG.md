@@ -3,10 +3,10 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 1.4.0 - 2026-12-26
 
-Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user of 1.3.1 sees and has to do is in
-[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 56 and 70 to 74. Each fix has tests that fail without it.
+Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
+[docs/UPGRADING.md](docs/UPGRADING.md), entries 35 to 57 and 70 to 74. Each fix has tests that fail without it.
 
 ### Added
 - Zenodo DOI of version 1.3.1, [10.5281/zenodo.25583049](https://doi.org/10.5281/zenodo.25583049), listed under `identifiers` in
@@ -38,6 +38,11 @@ Changes after 1.3.1, for the next version. Nearly all are in LmProc. What a user
   `improc_manifest.json` lists the files that the run moved to `_superseded/` (`moved_aside`).
 - `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `png_skipped.csv` and `flim_fit_summary.csv` have the
   column `out_folder` at the end, and `path_too_long.csv` is a new table of `catalog`.
+
+### Changed
+- The version is 1.4.0. It enters the `conversion_id` and the OME `UUID`, so a file written by 1.4.0 never has the
+  same SHA-256 as the one written by 1.3.1; the planes are the same (UPGRADING, entry 57).
+- The LmProc environment has one more package, h5py 3.16.0 (UPGRADING, entry 41).
 
 ### Fixed
 - **LmProc: a Zeiss `.czi` is no longer converted from another file because of its name** (known issue 107; UPGRADING, entry 71). For
