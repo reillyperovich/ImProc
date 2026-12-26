@@ -887,6 +887,13 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   output is wrong. zarr 3.5.0, released on 23 December 2026, reads parts of a file in a way that tifffile (2026.12.12 and earlier) does not
   serve. The pip extras `bioformats` and `all` now take a zarr below 3.5. An upgrade without an extra (`pip install --upgrade improc-microscopy`)
   leaves a zarr 3.5.0 in place. In that case, and for 1.3.1 and earlier: `python -m pip install "zarr<3.5"` in that environment. The conda environments of ImProc (zarr 3.1.6) and installations with Python 3.11 are not concerned.
+- **113.** LmProc `analyse`, FLIM, after an installation with pip on Python 3.12 or later, in every version up to 1.3.1: **no lifetimes are given for an image
+  with a phasor of every pixel** (from a PTU export, or from the phasor maps that LAS X stored). The analysis of the image ends with
+  `ImportError: cannot import name 'phasor_filter_median' from 'phasorpy.phasor'`, status `partial` and exit code 1, and `<base>__flim_fits.csv`,
+  `<base>__flim_phasor.csv` and `<base>__flim_summary.json` are not written. No output is wrong. phasorpy 0.8, which needs Python 3.12, moved this
+  function to another module. The pip extras `flim` and `all` now take a phasorpy below 0.8. An upgrade without an extra leaves a newer one in
+  place. In that case, and for 1.3.1 and earlier: `python -m pip install "phasorpy<0.8"` in that environment, then the same run again. The conda
+  environments of ImProc (phasorpy 0.7) and installations with Python 3.11 are not concerned.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);

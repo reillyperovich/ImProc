@@ -121,7 +121,7 @@ Every package and build of an environment in which the tests passed is recorded 
 [environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
 pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
 records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
-declares lower bounds instead of exact versions, and a zarr below 3.5 (`pyproject.toml`); it is not the tested route. A test
+declares lower bounds instead of exact versions, and a zarr below 3.5 and a phasorpy below 0.8 (`pyproject.toml`); it is not the tested route. A test
 (`tests/tools/test_readme_reviewer_sections.py`) keeps this table equal to the environment files and checks that
 each lock file holds the pinned versions.
 
@@ -133,9 +133,9 @@ project. ImProc can be installed in three ways, which give the same packages and
 
 | Route | Package versions | Java and Bio-Formats (LmProc needs them to read vendor files) | Available |
 |---|---|---|---|
-| pip, from PyPI | lower bounds, and zarr below 3.5 (`pyproject.toml`) | not included | yes, version 1.4.0 |
+| pip, from PyPI | lower bounds, and zarr below 3.5 and phasorpy below 0.8 (`pyproject.toml`) | not included | yes, version 1.4.0 |
 | conda, from a clone of this repository, with the pinned environment of each arm | exact, as tested | included | yes; the route this release was tested with |
-| conda, from conda-forge | lower bounds, and zarr below 3.5 | not included | not yet: submitted, under review |
+| conda, from conda-forge | lower bounds, and zarr below 3.5 and phasorpy below 0.8 | not included | not yet: submitted, under review |
 
 Every route and how to check an installation, in full: [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md).
 

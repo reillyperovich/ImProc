@@ -60,6 +60,9 @@ Nearly all changes are in LmProc. What a user of 1.3.1 sees and has to do is in
 - **The pip extra `bioformats` takes a zarr below 3.5** (known issue 111). zarr 3.5.0, released on 23 December 2026, reads parts of a file in a
   way that tifffile does not serve, so with pip on Python 3.12 or later every image with a plane of more than 64 million pixels failed,
   with exit code 1 and without a wrong output. The conda environments (zarr 3.1.6) are not concerned.
+- **The pip extra `flim` takes a phasorpy below 0.8** (known issue 113). phasorpy 0.8 moved a function that `lmproc.flim` imports, so with pip on
+  Python 3.12 or later the FLIM analysis of an image with a phasor of every pixel ended with an `ImportError` and exit code 1, without lifetimes and
+  without a wrong output. The conda environments (phasorpy 0.7) are not concerned.
 - **Known issue 112 says why Imaris shows an `.ims` mirrored top to bottom**, compared with ImProc and Fiji. The pixels and the measurements
   are the same.
 - **LmProc: files under an output name are used only for the source file and series that they were made from** (known issue 58;
