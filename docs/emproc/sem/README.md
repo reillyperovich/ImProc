@@ -24,7 +24,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 
 ## Install
 
-SEmProc needs Python ≥ 3.11 with numpy, pyyaml and tifffile (the pinned versions are those of
+SEmProc needs Python ≥ 3.12 with numpy, pyyaml and tifffile (the pinned versions are those of
 `environment-emproc.yml` / `environment-emproc.lock.txt` at the repository root). No other
 package is needed; PNG files and the scale-bar font are written by SEmProc itself.
 
@@ -78,8 +78,8 @@ python -m unittest discover -s tests/emproc/sem -t . -v
 
 The same tests are also collected by `python -m unittest discover -s tests/emproc`.
 
-Optional Bio-Formats check (needs Java; skipped otherwise): set `EMPROC_SEM_SHOWINF` to the
-`showinf` launcher of Bio-Formats 8.0.0 (conda package `bftools`) before running the tests;
+Optional Bio-Formats check (needs Java; skipped otherwise): set `EMPROC_SEM_SHOWINF` to
+a small launcher of Bio-Formats (WORKFLOW.md gives it for Windows and for Linux) before running the tests;
 `test_sem_ometiff.TestBioFormatsOptional` then requires that Bio-Formats opens SEmProc's
 OME-TIFFs as OME-TIFF. See WORKFLOW.md (convert) for the acceptance criterion.
 

@@ -29,6 +29,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import builtins
 import contextlib
 import errno
+import genericpath
 import io
 import json
 import ntpath
@@ -85,6 +86,16 @@ def limit_of_windows():
         def call(*a, **k):
             return real(*(checked(x, limit) for x in a[:n_paths]), *a[n_paths:], **k)
         ctx.enter_context(mock.patch.object(module, name, call))
+
+    def answers(name):
+        real = getattr(os.path, name)
+
+        def call(path):
+            try:
+                return real(checked(path))
+            except FileNotFoundError:
+                return False
+        ctx.enter_context(mock.patch.object(os.path, name, call))
     with ctx:
         ctx.enter_context(mock.patch.object(pv, "WINDOWS", True))
         for name in ("stat", "lstat", "remove", "unlink", "listdir", "scandir", "utime", "open", "chmod", "listxattr"):
@@ -95,6 +106,9 @@ def limit_of_windows():
         limited(os, "rename", 2)
         limited(io, "open")
         limited(builtins, "open")
+        if os.path.exists is not genericpath.exists:     # from Python 3.12 these ask Windows itself, and no longer os.stat
+            for name in ("exists", "isfile", "isdir", "islink"):
+                answers(name)
         yield
 
 

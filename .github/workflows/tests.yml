@@ -3,9 +3,11 @@
 #           conda environment (environment-<arm>.yml), on every pull request and every push to main or to
 #           staging (the branch on which the next release is assembled before it goes to main).
 #           An arm whose environment file is absent on a branch is skipped.
-# Inputs  : the repository tree only. No microscope data, no secrets, no network use by the tests.
+# Inputs  : the repository tree, and for lmproc the Bio-Formats release that lmproc/bf.py names, fetched from its release
+#           page and checked by its SHA-256. No microscope data, no secrets, no network use by the tests.
 # Run by hand: Actions tab -> "tests" -> "Run workflow" (optionally on any branch).
 # Locally : conda env create -f environment-<arm>.yml ; conda activate <arm> ; then, from the repository root,
+#           python -m lmproc.tools.get_bioformats                (lmproc environment, once)
 #           python -m unittest discover -s tests/lmproc -v        (lmproc environment)
 #           python -m unittest discover -s tests/emproc -t . -v   (emproc environment)
 #           python -m unittest discover -s tests/improc -t . -v ; python -m unittest discover -s tests/tools -t . -v
@@ -14,7 +16,7 @@
 #           then python -m coverage combine ; python -m coverage report
 #           The job "wheel" builds the wheel and checks a pip installation of it from outside the clone
 #           (tools/check_install.py; docs/INSTALL.md, "Check the installation").
-# Notes   : The unit tests run on Windows (where the lock files, environment-<arm>.lock.txt, were taken on win-64)
+# Notes   : The unit tests run on Windows (lock files environment-<arm>.lock.txt)
 #           and on Linux (x86-64), which checks that the same environment files solve and pass there; the wheel
 #           job runs on Windows only.
 #           The coverage tool is test-only. This workflow installs it in each job after the environment is created;
@@ -70,10 +72,16 @@ jobs:
           cache-environment: true
           init-shell: bash
 
+      - name: Fetch Bio-Formats, check its SHA-256 and install it into the environment
+        if: steps.present.outputs.yes == 'true' && matrix.arm == 'lmproc' && hashFiles('lmproc/tools/get_bioformats.py') != ''
+        run: |
+          python -m lmproc.tools.get_bioformats
+          python -m lmproc.tools.get_bioformats --check
+
       - name: Install the coverage tool (test only)
         if: steps.present.outputs.yes == 'true'
         run: |
-          # coverage.py 7.18.0 (Apache-2.0; no run-time dependency on Python 3.11), installed into the arm's
+          # coverage.py 7.18.0 (Apache-2.0; no run-time dependency on Python 3.12), installed into the arm's
           # environment for this job only, before the environment is recorded, so the listing shows it
           python -m pip install --no-deps coverage==7.18.0
           python -m coverage --version
@@ -88,6 +96,11 @@ jobs:
           python --version
           micromamba list > "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
           wc -l "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt"
+          # what this fresh build has other than the lock file for this system, as a notice (no failure: a newer dependency)
+          if [ "$RUNNER_OS" = Windows ]; then LOCK=environment-${{ matrix.arm }}.lock.txt; else LOCK=environment-${{ matrix.arm }}.linux-64.lock.txt; fi
+          if [ -f tools/compare_lock.py ]; then
+            python tools/compare_lock.py "$LOCK" "env-${{ matrix.arm }}-${{ matrix.os }}-ci.txt" --ignore coverage --notice "environment ${{ matrix.arm }} on ${{ matrix.os }}"
+          fi
 
       - name: Unit tests of the arm
         if: steps.present.outputs.yes == 'true'
@@ -102,7 +115,7 @@ jobs:
           n=$(grep -Eo '^Ran [0-9]+ tests?' ut.txt | grep -Eo '[0-9]+' | tail -1)
           s=$(grep -Eo 'skipped=[0-9]+' ut.txt | grep -Eo '[0-9]+' | tail -1)
           echo "::notice title=tests/${{ matrix.arm }}::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
-          # Python 3.11 exits 0 when no test is found: refuse that
+          # `coverage run` or another version of Python could exit 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/${{ matrix.arm }}::no tests discovered"; exit 1; fi
           # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
           # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
@@ -121,7 +134,7 @@ jobs:
           n=$(grep -Eo '^Ran [0-9]+ tests?' ut.txt | grep -Eo '[0-9]+' | tail -1)
           s=$(grep -Eo 'skipped=[0-9]+' ut.txt | grep -Eo '[0-9]+' | tail -1)
           echo "::notice title=tests/improc::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
-          # Python 3.11 exits 0 when no test is found: refuse that
+          # `coverage run` or another version of Python could exit 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/improc::no tests discovered"; exit 1; fi
           # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
           # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
@@ -140,7 +153,7 @@ jobs:
           n=$(grep -Eo '^Ran [0-9]+ tests?' ut.txt | grep -Eo '[0-9]+' | tail -1)
           s=$(grep -Eo 'skipped=[0-9]+' ut.txt | grep -Eo '[0-9]+' | tail -1)
           echo "::notice title=tests/tools::Ran ${n:-0} tests, skipped ${s:-0}, unittest exit $status"
-          # Python 3.11 exits 0 when no test is found: refuse that
+          # `coverage run` or another version of Python could exit 0 when no test is found: refuse that
           if [ "${n:-0}" -eq 0 ]; then echo "::error title=tests/tools::no tests discovered"; exit 1; fi
           # end with a test, not the exit builtin: in a login shell (bash -l) on Linux runners, `exit` makes bash
           # read ~/.bash_logout, whose clear_console returns 1 without a console and fails the step
@@ -189,7 +202,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Build the source archive and the wheel
         run: |

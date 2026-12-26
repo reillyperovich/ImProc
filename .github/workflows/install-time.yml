@@ -3,16 +3,17 @@
 #           long the quick start then runs, so that the README can state both as measured there. The environment is
 #           created WITHOUT a cache (neither the environment nor the downloaded packages are restored), as on a
 #           computer that installs ImProc for the first time; the unit tests run in the workflow "tests".
-# Inputs  : the repository tree only. The quick start builds its own synthetic inputs; no microscope data.
+# Inputs  : the repository tree, and for lmproc the Bio-Formats release that lmproc/bf.py names. The quick start builds its own synthetic inputs; no microscope data.
 # Outputs : two notices per job, shown on the run's summary page and on the pull request:
 #             installation <arm> (<os>): <s> s to download micromamba and create the environment from
-#                                         environment-<arm>.yml, without a cache
+#                                         environment-<arm>.yml, without a cache (lmproc: and to fetch Bio-Formats)
 #             quick start <arm> (<os>): exit code <n>; <s> s
 #           and the quick start's printed lines in the job log (the expected output that the README shows).
 # Runs on : a pull request that changes an environment file, the quick start or this workflow, and by hand
 #           (Actions tab -> "install time" -> "Run workflow"). Download speed varies from run to run, so a single
 #           run is a sample, not a guarantee.
 # Locally : time conda env create -f environment-<arm>.yml ; conda activate <arm> ;
+#           (lmproc) time python -m lmproc.tools.get_bioformats ;
 #           time python -m improc quickstart <new folder outside the clone>
 # Credit  : Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 name: install time
@@ -58,10 +59,14 @@ jobs:
           cache-downloads: false
           init-shell: bash
 
+      - name: Fetch Bio-Formats (lmproc only; part of the installation time)
+        if: matrix.arm == 'lmproc'
+        run: python -m lmproc.tools.get_bioformats
+
       - name: Installation time
         run: |
           t=$(awk -v a="$T0" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.0f", b - a }')
-          echo "::notice title=installation ${{ matrix.arm }} (${{ matrix.os }})::${t} s to download micromamba and create the environment from environment-${{ matrix.arm }}.yml, without a cache"
+          echo "::notice title=installation ${{ matrix.arm }} (${{ matrix.os }})::${t} s to download micromamba and create the environment from environment-${{ matrix.arm }}.yml, without a cache${{ matrix.arm == 'lmproc' && ', and to fetch Bio-Formats' || '' }}"
           python --version
           echo "logical processors: $(python -c 'import os; print(os.cpu_count())')"
 
