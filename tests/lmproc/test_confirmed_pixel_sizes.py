@@ -78,6 +78,21 @@ class WhatTheCheckSays(unittest.TestCase):
                     self.assertEqual(axes["z"]["outcome"], "not_checked")
                     self.assertEqual("resolution of a screen" in axes["x"]["reason"], outcome == "no_length")
 
+    def test_the_smaller_levels_of_such_an_image_have_no_size_either(self):
+        """An .ims gives each smaller level as an image of its own, with 2, 4 or 8 times the resolution of the screen."""
+        from lmproc.catalog import ims_pixel_size
+
+        def info(series, n, z, um, um_z):
+            return dict(series=series, size_x=n, size_y=n, size_z=z, physical_size_x_um=um, physical_size_y_um=um, physical_size_z_um=um_z)
+
+        for um, um_z, x, z in ((25400 / 72, 25400 / 72, "no_length", "no_length"), (25400 / 96, 2.0, "no_length", "ok"), (0.5, 2.0, "ok", "ok")):
+            extent = {"um_per_unit": 1.0, "x": 1024 * um, "y": 1024 * um, "z": 48 * um_z}
+            full = info(0, 1024, 48, um, um_z)
+            for level in (info(1, 512, 48, 2 * um, um_z), info(2, 128, 24, 8 * um, 2 * um_z)):
+                with self.subTest(um=um, level=level["series"]):
+                    axes = V.check_pixel_size(level, ims_pixel_size(level, extent, full), ".ims")["axes"]
+                    self.assertEqual({ax: a["outcome"] for ax, a in axes.items()}, {"x": x, "y": x, "z": z})
+
 
 class ThroughTheCommandLine(unittest.TestCase):
     @classmethod

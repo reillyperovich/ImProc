@@ -160,7 +160,7 @@ from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
 from .tables import read_sessions, save_table
-from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference
+from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -845,6 +845,10 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
             if bf and n > 1 and relative_difference(value, bf) > tol >= relative_difference(size / (n - 1), bf):
                 value, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
             out[f"{ax}_um"] = value
+    # a smaller level of an image whose size is the resolution of a screen has 2, 4 or 8 times that value: no size of its own either (1.4.1)
+    screen = {ax: screen_resolution(first.get(f"physical_size_{ax}_um")) for ax in "xyz"} if level else {}
+    if screen and (screen["x"] or screen["y"]):
+        out["no_length"] = {ax: f"a smaller copy of the full image, whose {why}" for ax, why in screen.items() if why}
     return out
 
 
