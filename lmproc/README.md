@@ -83,7 +83,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (1,025: 904 for the core package, 121 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (1,031: 907 for the core package, 124 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
 fixed places in the conda environment whose Python runs (never in another environment); the environment variables

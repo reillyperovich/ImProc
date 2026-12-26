@@ -291,14 +291,43 @@ def source_identity(tif_path: str, stats_csv: str) -> dict:
     return out
 
 
+def _cell(v):
+    return None if pd.isna(v) else f"{v:.9g}" if isinstance(v, (int, float, np.number)) else str(v)
+
+
+def table_03(acq_item: pd.DataFrame) -> dict:
+    """{channel: [name, emission class, exposure time in s]} of the fluorescence channels of an item in table 03, as text:
+    all of that table that the results depend on."""
+    return {str(int(r.channel)): [_cell(getattr(r, k, None)) for k in ("name", "em_class", "exposure_s")] for r in acq_item.itertuples()}
+
+
+def of_another_table_03(cached: dict, now: dict, stats_csv: str) -> bool:
+    """Whether a cached result was made with other settings of table 03 than `now` (table_03): the emission class or the
+    exposure time of a channel was corrected since (KNOWN_ISSUES 117). The cache of 1.3.1 or earlier does not hold them, so
+    they are taken from its results. These have no row for an RGB image, nor for a channel that is not in the table of
+    `analyse`, and no exposure time when the mask is empty: that alone shows no other setting."""
+    if "table_03" in cached:
+        return cached["table_03"] != now
+    if cached.get("is_rgb"):
+        return False
+    was = {str(m["channel"]): m for m in cached.get("metrics") or []}
+    for c, m in was.items():
+        if c not in now or [_cell(m.get("name")), _cell(m.get("em_class"))] != now[c][:2] or (
+                "exposure_s" in m and _cell(m["exposure_s"]) != now[c][2]):
+            return True
+    new = set(now) - set(was)
+    return bool(new) and bool(new & set(pd.read_csv(stats_csv)["channel"].map(_channel_key)))
+
+
 def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool = False, changed=()) -> dict:
     """Compute everything for one item; returns a dict that is also written to the cache. A cached result is
-    returned only when source_identity() of the item is unchanged. changed: the files of the cache that are not as the last
-    run manifest lists them; an item with one of them is computed again, and so is one whose cache cannot be read."""
+    returned only when source_identity() and table_03() of the item are unchanged. changed: the files of the cache that are
+    not as the last run manifest lists them; an item with one of them is computed again, and so is one whose cache cannot
+    be read."""
     iid = row["item_id"]
     cj, cz = os.path.join(cache_dir, iid + ".json"), os.path.join(cache_dir, iid + ".npz")
     stats_csv = os.path.join(row["analysis_dir"], row["image_name"] + "__intensity_stats.csv")
-    ident = source_identity(row["tif_path"], stats_csv)
+    ident, settings = source_identity(row["tif_path"], stats_csv), table_03(acq_item)
     if not force and os.path.exists(cj) and os.path.exists(cz):
         why = [f"{os.path.basename(p)} is not as the last run manifest lists it" for p in (cj, cz) if p in changed]
         cached = {}
@@ -310,12 +339,12 @@ def process_item(row: dict, acq_item: pd.DataFrame, cache_dir: str, force: bool 
                 why = [f"{os.path.basename(cj)} cannot be read ({type(err).__name__}: {err})"]
         if why:
             print(f"WARNING: {iid}: {'; '.join(why)}: the item is computed again", flush=True)
-        elif cached.get("source_identity") == ident:     # same OME-TIFF and same lmproc statistics: reuse
+        elif cached.get("source_identity") == ident and not of_another_table_03(cached, settings, stats_csv):     # reuse
             note_kept(cj, [cz])
             return cached
     t0 = time.time()
     lm = pd.read_csv(stats_csv)
-    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, "metrics": [], "ratios": [],
+    res = {"item_id": iid, "tif_path": row["tif_path"], "source_identity": ident, "table_03": settings, "metrics": [], "ratios": [],
            "verify": [], "mask": {}, "notes": []}
     st = OmeStack(row["tif_path"])
     try:

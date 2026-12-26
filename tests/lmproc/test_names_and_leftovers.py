@@ -558,6 +558,58 @@ class TestEarlierFigures(unittest.TestCase):
             self.assertEqual(self.step(row, combine=True)[2].status, "up-to-date")
             first = row
 
+    def test_a_lif_that_was_saved_again_with_the_same_planes(self):
+        """KNOWN_ISSUES 115: a new fit in LAS X changes the lifetimes in the .lif and not the planes, and `analyse` kept the
+        tables of the earlier state. record: of 1.3.1, which holds the SHA-256 of the source too."""
+        def converted_from(sha, folder="/a", name="x.lif", **more):
+            row = dict(self.image(2), path=f"{folder}/{name}")
+            with open(cv.record_path(row), encoding="utf8") as fh:
+                conv = json.load(fh)
+            conv.update(source=row["path"], source_used_files_sha256={row["path"]: sha, **more})
+            with open(cv.record_path(row), "w", encoding="utf8") as fh:
+                json.dump(conv, fh)
+            return row
+        for name, other in (("x.lif", True), ("x.LIF", True), ("x.czi", False)):    # only of a .lif it reads more than the planes
+            with self.subTest(name):
+                row = converted_from("a" * 64, name=name)
+                rec = dict(status="ok", inputs=an.input_identity(row))
+                self.assertFalse(an.of_another_conversion(row, rec))
+                self.assertFalse(an.of_another_conversion(converted_from("a" * 64, "/moved", name), rec))   # the archive was moved
+                self.assertEqual(an.of_another_conversion(converted_from("b" * 64, name=name), rec), other)
+                for nothing in ({}, None, {"x": None}):                             # not known: shows nothing
+                    old = dict(rec, inputs=dict(rec["inputs"], source_sha256=nothing))
+                    self.assertFalse(an.of_another_conversion(row, old), nothing)
+                self.assertFalse(an.of_another_conversion(converted_from(None, name=name), rec))
+
+    def test_the_figures_of_a_lif_that_was_saved_again_are_made_again(self):
+        """The whole step: only `why` it is analysed, not what the synthetic file cannot give (FLIM)."""
+        row = self.image(2)
+        self.step(row)
+        folder = os.path.join(self.tmp, FOLDER, "analysis")
+        record, conv = os.path.join(folder, "x__analysis.json"), cv.record_path(row)
+
+        def source(path, sha):
+            with open(path, encoding="utf8") as fh:
+                d = json.load(fh)
+            (d["inputs"] if path == record else d)["source_sha256" if path == record else "source_used_files_sha256"] = {"x.lif": sha}
+            with open(path, "w", encoding="utf8") as fh:
+                json.dump(d, fh)
+        with mock.patch.object(an, "file_type", return_value=".lif"), mock.patch.object(an, "of_an_earlier_reading", return_value=False):
+            source(record, "a")
+            source(conv, "a")
+            self.assertEqual(an.why_again(row, an.settings(self.cfg)).partition(" ")[0], "its")
+            self.assertTrue(an.already_analysed(row, an.settings(self.cfg)))
+            source(conv, "b")
+            self.assertFalse(an.already_analysed(row, an.settings(self.cfg)))
+            self.assertEqual(an.analysis_status(row, an.settings(self.cfg))[0], an.STATUS_OF_ANOTHER_CONVERSION)
+            self.assertIn("its .lif was changed since", an.why_again(row, an.settings(self.cfg)))
+            _, logs, pdfs = self.step(row, combine=True)
+            self.assertEqual(pdfs.status, "not-verified", logs)
+            _, logs, pdfs = self.step(row)
+            self.assertTrue([x for x in logs if "its .lif was changed since" in x and x.endswith("analysed again")], logs)
+            self.assertEqual(pdfs.status, "ok", logs)
+            self.assertTrue([x for x in self.step(row)[1] if "already analysed 1;" in x])
+
     def test_the_size_of_an_axis_of_length_one_says_nothing(self):
         """A .lsm with one plane has 1e-4 fm in Z, which 1.3.1 wrote into the side files as 1e-4 um."""
         row = dict(self.image(2), size_y=32)

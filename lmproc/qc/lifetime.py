@@ -61,7 +61,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 import re
-import argparse, json, os, sys, itertools, math, warnings
+import argparse, hashlib, json, os, sys, itertools, math, warnings
 import numpy as np
 import pandas as pd
 from scipy.special import erfcx, erfc
@@ -505,11 +505,25 @@ def perpixel_spread(summary_json, phasor_rows):
                           px_cov_GS=float(np.sum(w * (G - gm) * (S - sm)) / w.sum()))
     return res
 
+def fit_lines(ex) -> dict:
+    """The laser lines and their power (parse_excitation) that the fit of a decay depends on."""
+    return dict(fixed_nm=ex.get("fixed_nm"), tunable_nm=ex.get("tunable_nm"),
+                fixed_pct=ex.get("fixed_pct", float("nan")), tunable_pct=ex.get("tunable_pct", float("nan")))
+
+def fit_inputs(t, d, lines) -> str:
+    """SHA-256 of all that the fit of one decay depends on: the decay itself, the laser lines and their power (table 03) and the
+    constants of the configuration (fit_constants). Nine digits: the same on every platform."""
+    text = json.dumps([[f"{x:.9g}" for x in t], [f"{x:.9g}" for x in d], lines, fit_constants()], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
 def fits_of_other_decays(fit_cache, decays):
-    """Acquisitions whose present decay (__flim_fit_ch<k>.csv) is not the one of the cached fit, by the number of its photons:
-    `analyse` has written another decay since (known issue 109), or the acquisition is new."""
-    of = {} if fit_cache.empty else {(i, int(k)): n for i, k, n in zip(fit_cache["item_id"], fit_cache["flim_channel"], fit_cache["p2_photons_hist"])}
-    return sorted({i for (i, k), (_, d, _) in decays.items() if not abs(of.get((i, k), np.nan) - d.sum()) <= 0.5})
+    """Acquisitions whose cached fit was not made from the present decay (__flim_fit_ch<k>.csv: `analyse` has written another one,
+    known issue 109), laser lines and constants of the configuration (known issue 116), or that are new. The cache of 1.3.1 or
+    earlier does not say what it was made from: every fit is made again once."""
+    if "p2_inputs_sha256" not in fit_cache:
+        return sorted({i for i, _ in decays})
+    of = {(i, int(k)): s for i, k, s in zip(fit_cache["item_id"], fit_cache["flim_channel"], fit_cache["p2_inputs_sha256"])}
+    return sorted({i for (i, k), (t, d, lines) in decays.items() if of.get((i, k)) != fit_inputs(t, d, lines)})
 
 def spreads_to_read(px_cache, px_jobs, analysed_again):
     """Acquisitions whose per-pixel spread is not in the cache or was calibrated with another IRF than the present one. The rows of
@@ -668,9 +682,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             dpath = base + f"__flim_fit_ch{k}.csv"
             if os.path.exists(dpath):
                 dd = pd.read_csv(dpath)
-                decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float),
-                                              dict(fixed_nm=ex.get("fixed_nm"), tunable_nm=ex.get("tunable_nm"),
-                                                   fixed_pct=ex.get("fixed_pct", float("nan")), tunable_pct=ex.get("tunable_pct", float("nan"))))
+                decays[(it["item_id"], k)] = (dd["t_ns"].to_numpy(float), dd["counts"].to_numpy(float), fit_lines(ex))
                 r["decay_file"] = os.path.basename(dpath)
             rows.append(r)
     ev = pd.DataFrame(rows)
@@ -687,8 +699,9 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     # A cache that was made of the results of an earlier `analyse` gave their values to the tables, without a message.
     other = fits_of_other_decays(fit_cache, decays) if fit_cache is not None else []
     if other:
-        log(f"[evidence] {len(other)} acquisition(s) are not in the cached fits, or have another decay there (for example {other[0]}): "
-            "all decays are fitted again")
+        log(f"[evidence] {len(other)} acquisition(s) are not in the cached fits, or were fitted there from another decay, other laser "
+            f"lines or other settings, or by version 1.3.1 or earlier, which does not say from what (for example {other[0]}): all "
+            "decays are fitted again")
         fit_cache = None
     if fit_cache is not None and len(fit_cache):                 # rows of decays that are there no more
         there = [(i, int(k)) in decays for i, k in zip(fit_cache["item_id"], fit_cache["flim_channel"])]
@@ -711,12 +724,12 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
         keys = sorted(decays)
         log(f"[evidence] fitting {len(keys)} stored decays with the pulse-resolved model ...")
         res = fit_all_decays(decays)
-        fit_cache = pd.DataFrame(res)
+        fit_cache = pd.DataFrame([dict(r, p2_inputs_sha256=fit_inputs(*decays[(r["item_id"], r["flim_channel"])])) for r in res])
         write_csv(fit_cache, cache_fit, "cache of the pulse-resolved fits of the LAS X-stored whole-image decays (pulse A leads, pulse B lags)")
     else:
         log(f"[evidence] using cached pulse-resolved fits: {cache_fit}")
         _prov.note_kept(cache_fit)
-    ev = ev.merge(fit_cache, on=["item_id", "flim_channel"], how="left")
+    ev = ev.merge(fit_cache.drop(columns="p2_inputs_sha256", errors="ignore"), on=["item_id", "flim_channel"], how="left")
 
     # ---- per-pixel phasor spread from the LAS X maps (cached)
     if px_cache is None or to_read:
@@ -1725,9 +1738,12 @@ def step_qcplot(qc_dir, out_dir):
                     ax.text(0.5, 0.5, "no pulse-resolved fit", transform=ax.transAxes, ha="center"); continue
                 c = c.iloc[0]
                 dd = pd.read_csv(dpath); t = dd["t_ns"].to_numpy(float); d = dd["counts"].to_numpy(float)
-                if not abs(c["p2_photons_hist"] - d.sum()) <= 0.5:
-                    log(f"[qcplot] WARNING: {it['item_id']}, {er['detector']}: `analyse` has written another decay since the fit: run the step evidence")
-                    ax.text(0.5, 0.5, "another decay since the fit:\nrun the step evidence", transform=ax.transAxes, ha="center"); continue
+                s = st[(st["item_id"] == it["item_id"]) & (st["detector"] == er["detector"])]
+                lines = fit_lines(parse_excitation(s.iloc[0]["excitation"]) if len(s) == 1 else {})
+                if not (c["p2_inputs_sha256"] == fit_inputs(t, d, lines) if isinstance(c.get("p2_inputs_sha256"), str)
+                        else abs(c["p2_photons_hist"] - d.sum()) <= 0.5):              # the cache of 1.3.1 or earlier
+                    log(f"[qcplot] WARNING: {it['item_id']}, {er['detector']}: another decay, laser line or setting since the fit: run the step evidence")
+                    ax.text(0.5, 0.5, "another decay, laser line or setting\nsince the fit: run the step evidence", transform=ax.transAxes, ha="center"); continue
                 p = np.array(json.loads(c["p2_params"])); na, nb = int(c["p2_nA"]), int(c["p2_nB"])
                 bkg, ma, mb = model_counts(t, p, na, nb, parts=True)
                 mu = bkg + ma + mb

@@ -131,9 +131,19 @@ def item_inputs(analysis_dir: str, base: str, all_bases: list[str] | None = None
     return out
 
 
-def is_up_to_date(combined: str, inputs: list[dict]) -> bool:
-    """True when the combined PDF exists, is newer than every input and lists
-    exactly these inputs (recorded in its PDF metadata)."""
+def cover_text(meta: dict) -> str:
+    """What the cover page says of the image (item_meta), as text for the PDF metadata. Without the path of the source file and
+    without the versions: an archive that was moved, or read with a new version, needs no new PDFs for that."""
+    def cell(v):
+        return "" if v is None or str(v).strip() in ("", "nan", "None") else str(v)
+    return json.dumps({k: cell(meta.get(k)) for k in ("out_folder", "source_series", "instrument", "organism", "construct",
+                                                      "acquisition_date", "pixel_size")}, sort_keys=True)
+
+
+def is_up_to_date(combined: str, inputs: list[dict], cover: str | None = None) -> bool:
+    """True when the combined PDF exists, is newer than every input and lists exactly these inputs (recorded in its PDF
+    metadata), and its cover page says of the image what it would say now (cover: cover_text; KNOWN_ISSUES 118). The PDF of
+    1.3.1 or earlier does not record that, and its cover can be that of an earlier image (KNOWN_ISSUES 70): made again once."""
     if not os.path.exists(combined) or not inputs:
         return False
     t = os.path.getmtime(combined)
@@ -143,6 +153,8 @@ def is_up_to_date(combined: str, inputs: list[dict]) -> bool:
         from pypdf import PdfReader
         meta = PdfReader(combined).metadata or {}
         listed = json.loads(meta.get("/LmprocInputs", "[]"))
+        if cover is not None and meta.get("/LmprocCover") != cover:
+            return False
     except Exception:
         return False
     return listed == [r["file"] for r in inputs]
@@ -253,7 +265,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
         return row
     total = sum(r["pages"] for r in inputs)
     row.update(sum_input_pages=total, expected_pages=total + 1)
-    if not force and is_up_to_date(out, inputs):
+    if not force and is_up_to_date(out, inputs, cover_text(meta) if meta else None):
         try:
             row["combined_pages"] = len(PdfReader(out).pages)
         except Exception as e:
@@ -292,7 +304,7 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
             start += r["pages"]
         w.add_metadata({"/Title": f"{base} - all analysis figures", "/Author": "Reilly Perovich, ORCID 0009-0002-2767-9060",
                         "/Subject": "lmproc combined analysis PDF", "/LmprocInputs": json.dumps([r["file"] for r in inputs]),
-                        "/LmprocCode": str(meta.get("combine_code", ""))})
+                        "/LmprocCover": cover_text(meta), "/LmprocCode": str(meta.get("combine_code", ""))})
         with open(tmp_out, "wb") as fh:
             w.write(fh)
         import io

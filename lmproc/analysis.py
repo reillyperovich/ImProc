@@ -839,18 +839,27 @@ def _same_size(a, b) -> bool:
     return a == b if a is None or b is None else math.isclose(a, b, rel_tol=1e-6)
 
 
+def of_another_lif(row: dict, was: dict, now: dict) -> bool:
+    """Whether the present conversion of a series of a .lif was made from another state of that file than its figures (`was`,
+    `now`: the inputs of an analysis, input_identity), by the SHA-256, wherever the file lies. `analyse` reads the laser
+    lines, the decays and the maps of LAS X from it, and a new fit in LAS X changes them but not the planes (KNOWN_ISSUES
+    115). What is not known on one side shows nothing."""
+    files, files_now = ({v for v in (x.get("source_sha256") or {}).values() if v} for x in (was, now))
+    return file_type(row) == ".lif" and bool(files and files_now) and files != files_now
+
+
 def of_another_conversion(row: dict, record: dict) -> bool:
     """True when <base>__analysis.json says that its figures were made from other planes than those of the conversion
     record of this series now, or with another pixel size (their scale bars) or other channel names: the source was
     replaced, the name was given to another image, or a setting of `convert` was changed, and `analyse` has not run
-    since. What one of the two does not hold (up to 1.3.1 the names; the pixel size is then taken from the side files of
-    the figures, analysis_record) shows nothing. Nor does the size in Y or Z of an image with one row or one Z plane: no
-    figure uses it, and up to 1.3.1 the side files hold a wrong one where its unit was not known (Z of a .lsm with one
-    plane: 1e-4 fm)."""
+    since; or from another state of its .lif (of_another_lif). What one of the two does not hold (up to 1.3.1 the names; the
+    pixel size is then taken from the side files of the figures, analysis_record) shows nothing. Nor does the size in Y or Z
+    of an image with one row or one Z plane: no figure uses it, and up to 1.3.1 the side files hold a wrong one where its
+    unit was not known (Z of a .lsm with one plane: 1e-4 fm)."""
     was, now = (record.get("inputs") if isinstance(record, dict) else None) or {}, input_identity(row)
     px, px_now = was.get("pixel_size_um") or {}, now["pixel_size_um"] or {}
     px = {ax: v for ax, v in px.items() if ax == "x" or _f(row.get(f"size_{ax}")) != 1}
-    return any(was.get(k) and now[k] and was[k] != now[k] for k in ("plane_sha256_digest", "channel_names")) or \
+    return of_another_lif(row, was, now) or any(was.get(k) and now[k] and was[k] != now[k] for k in ("plane_sha256_digest", "channel_names")) or \
         any(not _same_size(px[ax], px_now[ax]) for ax in px if ax in px_now)
 
 
@@ -949,6 +958,8 @@ def why_again(row: dict, acfg: dict) -> str:
         except OSError:                           # the folder cannot be listed: analyse_series names the error
             left = []
         return "its figures have no record (a run was stopped, or ended with an error)" if left else ""
+    if status == STATUS_OF_ANOTHER_CONVERSION and of_another_lif(row, record["inputs"], input_identity(row)):
+        return "its .lif was changed since (laser lines, lifetimes and maps of LAS X are read from it)"
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "

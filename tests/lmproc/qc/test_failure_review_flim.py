@@ -48,6 +48,7 @@ from lmproc.qc import lifetime  # noqa: E402
 from test_qc_failure_reporting import flim_archive, run  # noqa: E402
 
 EXCITATION_920 = json.dumps([{"nm": 920.0, "pct": 5.0}])
+EXCITATION_BOTH = json.dumps([{"nm": 1045.0, "pct": 10.0}, {"nm": 920.0, "pct": 20.0}])
 
 
 # ---------------------------------------------------------------------------------------------- stand-in for liffile
@@ -245,7 +246,46 @@ class TestCachesOfAnEarlierAnalyse(unittest.TestCase):
         self.decay(1e6)
         rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
         self.assertEqual(rc, 0, txt)
-        self.assertIn("WARNING: F-01, HyD NDD 1: `analyse` has written another decay since the fit: run the step evidence", txt)
+        self.assertIn("WARNING: F-01, HyD NDD 1: another decay, laser line or setting since the fit: run the step evidence", txt)
+
+    def settings_03(self, excitation):
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        pd.read_csv(f).assign(excitation=excitation).to_csv(f, index=False)
+
+    def test_a_corrected_laser_line_or_setting_is_not_answered_from_the_cache(self):
+        """KNOWN_ISSUES 116: the fit depends on the lines of table 03, their power and the constants of the configuration."""
+        self.evidence()
+        self.assertEqual(self.evidence()[0], (False, False))                              # nothing changed
+        self.settings_03(EXCITATION_BOTH)
+        made, r, txt = self.evidence()
+        self.assertEqual((made, r.excitation_lines), ((True, False), "1045+920"))
+        self.assertIn("were fitted there from another decay, other laser lines or other settings", txt)
+        self.assertNotIn("p2_inputs_sha256", r.index)                                     # the tables have no new column
+        self.assertEqual(self.evidence()[0], (False, False))
+        self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0"))                             # the power decides between two pulses
+        self.assertEqual(self.evidence()[0], (True, False))
+        self.settings_03(EXCITATION_BOTH.replace(": 20.0", ": 35.0").replace('"pct"', ' "pct"'))  # the same, written otherwise
+        self.assertEqual(self.evidence()[0], (False, False))
+        for flim in (dict(rep_rate_mhz=40.0), dict(tcspc_bin_ns=0.125), dict(tau_max_ns=4.0), dict(delta_half_range_ns=0.5),
+                     dict(delta_seed_ns={920: 7.0, 1100: 7.85})):
+            self.cfg = qc_synth.write_config(self.d, flim=flim)
+            self.assertEqual(self.evidence()[0], (True, False), flim)
+            self.assertEqual(self.evidence()[0], (False, False), flim)
+        self.cfg = qc_synth.write_config(self.d, flim=dict(delta_seed_ns={920: 7.0, 1100: 7.85}, n_workers=1, min_photons=5))
+        self.assertEqual(self.evidence()[0], (False, False))                              # no fit depends on these
+
+    def test_the_fits_of_an_earlier_version_are_made_again_once(self):
+        self.evidence()
+        f = os.path.join(self.out, "_cache_two_pulse_fits.csv")
+        pd.read_csv(f, comment="#").drop(columns="p2_inputs_sha256").assign(
+            p2_params="[1.0, 1.0, 7.96, 0.06, 11.0, 1.0]", p2_nA=1, p2_nB=0).to_csv(f, index=False)
+        os.remove(os.path.join(self.out, provenance.MANIFEST_NAME))                       # else it is a changed cache
+        rc, txt = run("flim-flags", "qcplot", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual((rc, "WARNING" in txt), (0, False), txt)                         # the same decay: its picture is right
+        made, _, txt = self.evidence()
+        self.assertEqual(made, (True, False))
+        self.assertIn("or by version 1.3.1 or earlier, which does not say from what", txt)
+        self.assertEqual(self.evidence()[0], (False, False))
 
 
 class TestL3L4L5ShiftAndReference(unittest.TestCase):

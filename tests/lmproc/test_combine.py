@@ -107,6 +107,36 @@ class TestCombine(unittest.TestCase):
         with self.assertRaises(ValueError):
             cb.combined_dir_of(self.d, "analysis")
 
+    def test_a_cover_that_would_say_something_else_is_made_again(self):
+        """KNOWN_ISSUES 118: after a construct or an organism was corrected, the PDF stayed `up-to-date` with the earlier one."""
+        from pypdf import PdfReader, PdfWriter
+        from lmproc import combine as cb
+        meta = dict(out_folder="F", source="/a/x.lif", source_series=3, instrument="A", organism="Xx", construct="GeneX1",
+                    acquisition_date=float("nan"), pixel_size="0.1 um/px", figures_code="tree 1")
+
+        def combined(**changed):
+            q = cb.combine_item(self.d, self.base, {**meta, **changed}, cb.item_bases(self.d), combine_code="c")
+            self.assertEqual(q["detail"], "")
+            return q["status"], PdfReader(q["combined_pdf"]).pages[0].extract_text()
+        self.assertEqual(combined()[0], "ok")
+        for same in ({}, dict(source_series="3"), dict(acquisition_date=None), dict(acquisition_date=""),
+                     dict(source="/b/x.lif", figures_code="tree 2")):               # the archive was moved; another version
+            self.assertEqual(combined(**same)[0], "up-to-date", same)
+        for k, v in (("construct", "GeneX2"), ("construct", "GeneX2 \u0394N \u2013 FP1"), ("organism", "Yy"), ("out_folder", "G"),
+                     ("instrument", "B"), ("pixel_size", "0.2 um/px"), ("acquisition_date", "2030-01-01")):
+            meta[k] = v
+            status, cover = combined()
+            self.assertEqual((status, v.isascii() and v not in cover), ("ok", False), (k, cover))
+            self.assertEqual(combined()[0], "up-to-date", (k, v))
+        out = os.path.join(self.root, "analysis_ALL", self.base + cb.ALL_SUFFIX)       # as 1.3.1 or earlier wrote it
+        r = PdfReader(out)
+        w = PdfWriter()
+        for p in r.pages:
+            w.add_page(p)
+        w.add_metadata({k: v for k, v in r.metadata.items() if k != "/LmprocCover"})
+        w.write(out)
+        self.assertEqual([combined()[0] for _ in range(3)], ["ok", "up-to-date", "up-to-date"])
+
     def test_unreadable_input_listed(self):
         from lmproc import combine as cb
         with open(os.path.join(self.d, f"{self.base}__emission_profile.pdf"), "wb") as fh:
