@@ -3,7 +3,7 @@
 """
 Stand-ins for the packages oiffile and czifile, for tests/lmproc/test_second_decoder_vendors.py.
 
-The packages need Python 3.12; the code that uses them (lmproc/second_decode.py) is tested without them too. Each stand-in
+The packages are in the environment lmproc; the code that uses them (lmproc/second_decode.py) is tested without them too. Each stand-in
 offers only what that code calls, and reads only the files that vendor_files.py writes. The same tests run with the
 packages where these are installed, so that a stand-in that behaves in another way is found.
 

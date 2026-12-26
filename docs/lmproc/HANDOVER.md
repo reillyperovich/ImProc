@@ -1,13 +1,14 @@
 # lmproc handover
 
-Read this first. Last updated 2026-12-23.
+Read this first. Last updated 2026-12-26.
 
 ## State
 
 1. `lmproc` 1.4.0: five pipeline steps, run as `python -m lmproc --config <pipeline.yaml> --steps <names>`:
    `catalog`, `convert`, `render`, `analyse` (with the combined per-micrograph PDF of `combine.py`) and `report`
    (see `WORKFLOW.md`). Two run-level tools: `python -m lmproc.tools.qa_full_run` and
-   `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`.
+   `python -m lmproc.tools.crosscheck_lif`. Since 1.3.1: `python -m lmproc.tools.check_sources`. After 1.4.0:
+   `python -m lmproc.tools.get_bioformats`, which fetches Bio-Formats.
 2. Modules: `cli`, `catalog`, `dedupe`, `naming`, `constructs`, `channels`, `bf` (Bio-Formats through JPype),
    `convert`, `jobs` (the worker processes of `convert`), `complete` (is a source file complete?), `csmip`, `render`, `scalebar`, `analysis`, `spectral`, `flim`, `combine`, `report`,
    `verify` and `verify_cli` (the checks, and `python -m lmproc verify`), `second_decode` (the second decoders for `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`), `tables` (reading and writing the tables), `lif_channels` (dyes and laser lines of a `.lif`), `czi_names` and `czi_tiles`
@@ -19,14 +20,14 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,216 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 1,083 for the core package and 133 for `lmproc.qc`.
+5. Tests: 1,249 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 1,116 for the core package and 133 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
    | `test_catalog_rules` | 28 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
    | `test_catalog_formats` | 38 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
-   | `test_flim` | 30 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
+   | `test_flim` | 31 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
    | `test_analysis` | 18 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
@@ -41,8 +42,9 @@ Read this first. Last updated 2026-12-23.
    | `test_readback_metadata` | 55 | metadata in the two read-backs (1.1.0): a pixel size that reads back with another value or not at all, a renamed channel, OME-XML that cannot be parsed; names and sizes are compared as parsed XML; a conversion still passes and a doubled pixel size is rejected by both readers |
    | `test_everyday_fixes` | 18 | added after 1.1.0: LAS X tile scans and the one name resolver (trailing spaces, an occurrence that does not exist in the catalogue, spectral windows and lifetime track), files directly in a source folder, output folders inside a source folder and `combined_dir` refused, the four tables checked by `intensity-report` |
    | `test_bf_locate` | 34 | where the Bio-Formats jar and the JVM are taken from: only inside the environment that runs the pipeline unless `LMPROC_BF_JAR` / `LMPROC_JVM` name another |
+   | `test_get_bioformats` | 18 | the command that fetches Bio-Formats: only the tested file is installed; lost connections, a full disk, a copy from another computer, `--check`; the `WARNING` of a run with another file; the documents name the same release |
    | `test_second_decoder` | 35 | the second, independent decode of `.lif` and `.nd2` sources and its use by `convert` and `crosscheck_lif` |
-   | `test_second_decoder_ims` | 46 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
+   | `test_second_decoder_ims` | 60 | the second decode of `.ims` sources with h5py, on small HDF5 files built by the test, and its use by `convert`, also with another release of Bio-Formats; planes of zeros and the cache of the Imaris reader of Bio-Formats; the pixel size of every series against the length that the file states, in its unit; the commands of README.md and RUNNING.md, word for word, on one folder with a filled-in copy of the template |
    | `test_second_decoder_vendors` | 163 | the second decode of `.czi`, `.lsm`, `.oib`, `.oif` and `.oir`, on small files that `vendor_files.py` writes, with the packages czifile and oiffile where they are installed and with stand-ins (`vendor_stand_ins.py`), and the reader of `.oir` against oirfile where that is installed; with Java, the same files converted by `convert` |
    | `test_names_and_leftovers` | 62 | files under an output name that belong to another source file or series, or to an earlier image: none is used, also not in a combined PDF, and what is not made again is moved to `_superseded/`; an `analyse` that was stopped leaves no `ok` and no gap in the tables |
    | `test_verify` | 33 | the step `verify`: an existing OME-TIFF, written by any converter, checked against its source |
@@ -73,10 +75,10 @@ Read this first. Last updated 2026-12-23.
    | `qc/test_failure_review_flim` | 27 | failure paths of `flim-flags` (`docs/FAILURE_REVIEW.md`, rows L1 to L5); its caches are not used for another decay, another IRF or a decay that is gone, nor a flag of the step `reference` for another lifetime, baseline, treatment or objective |
    | `qc/test_run_manifest` | 34 | run manifests and identical bytes of the QC steps; the caches and documents of a step that was killed; a damaged cache is computed again; a table 04 that lacks the empty cells at its end, and a copy of it or a table 04 that was changed, also while `dup-apply` runs; a step with and without `--out`; `avg-build` for one group |
 
-   `tests/tools` holds 52: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
-   `paper/`, 6 of the README and 3 of the release metadata.
-6. Whole repository after 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,216, `tests/emproc` 303
-   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 208 (1 skipped), `tests/tools` 52; and the wheel
+   `tests/tools` holds 66: 20 of the private-reference check and the installation check, 10 of the comparison of two Bio-Formats
+   releases, 4 of the comparison of an environment with its lock file, 23 of the evaluation scripts in `paper/`, 6 of the README and 3 of the release metadata.
+6. Whole repository after 1.4.0, each arm in its own pinned environment: `tests/lmproc` 1,249, `tests/emproc` 303
+   (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 208 (1 skipped), `tests/tools` 66; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
 ## Validation on real data

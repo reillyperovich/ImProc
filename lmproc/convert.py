@@ -423,8 +423,7 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
-                     verify_with_tifffile)
+                     lif_series_occurrence, second_decoder_check, verify_with_bioformats, verify_with_tifffile)
 from .verify import REPLACED_ON_MISMATCH, check_pixel_size  # noqa: E402
 from .second_decode import READERS  # noqa: E402
 
@@ -953,7 +952,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # czifile, .lsm: tifffile; Olympus .oib, .oif: oiffile, .oir: read there; lmproc/second_decode.py): every plane must give
         # the digest that Bio-Formats gave. Other formats, or switched off by second_decoder.enabled: false, are recorded as
         # "not compared" with the reason; that neither passes nor fails, but for an .ims with another release of Bio-Formats
-        # (ims_without_second_reader). A disagreement fails the conversion.
+        # (ims_not_confirmed). A disagreement fails the conversion.
         uid = row.get("lif_uuid") if isinstance(row.get("lif_uuid"), str) and row.get("lif_uuid").strip() else None
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
@@ -965,9 +964,9 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         # an .oir and a .czi: identifiers of the channels, files that Bio-Formats put together, attached pictures
         facts = src.second_decode_facts() if second_on and hasattr(src, "second_decode_facts") else None
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
-                                      enabled=second_on, n_series=n_named, source_facts=facts)
-        if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".ims":
-            second = ims_without_second_reader(second, versions.get("bioformats"), second_on)
+                                      enabled=second_on, n_series=n_named,
+                                      imaris_cache=getattr(src, "imaris_cache", None),
+                                      bioformats=versions.get("bioformats"), source_facts=facts)
         ver["second_decoder"] = second
         # a pixel-size mismatch with on_pixel_size_mismatch: refuse leaves the result not verified (pixels verified)
         px_check["refused"] = px_check["outcome"] == "mismatch" and px_check["policy"] == "refuse"
@@ -1418,14 +1417,16 @@ def lif_channel_note(rep: dict) -> str:
 def ims_not_compared(row: dict) -> bool:
     """True for a series of an .ims whose conversion is "ok" without one of the two checks that need h5py: the second
     decode, and the pixel size against the length that the file states (KNOWN_ISSUES 64, 65). h5py was not installed when
-    `catalog` or `convert` ran, or the record is of 1.3.1 or before, which had neither check."""
+    `catalog` or `convert` ran, or hdf5plugin was not and the file is compressed in a way that needs it (LZ4), or the record
+    is of 1.3.1 or before, which had neither check."""
     status, rec = recorded_conversion(row)
     v = (rec.get("verification") or {}) if status == "ok" else None
     if v is None:
         return False
     size = v.get("pixel_size_check") or {}
     why = [(v.get("second_decoder") or {}).get("reason"), *(a.get("reason") for a in (size.get("axes") or {}).values())]
-    return not size.get("vendor_source") or any("h5py is not installed" in str(w) for w in why)
+    return not size.get("vendor_source") or any(text in str(w) for w in why
+                                                for text in ("h5py is not installed", "pip install hdf5plugin"))
 
 
 def second_decode_not_possible(row: dict, second: dict) -> bool:

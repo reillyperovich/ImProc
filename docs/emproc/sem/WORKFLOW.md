@@ -277,33 +277,41 @@ tag and compression made no difference.
 
 *Bio-Formats check (manual / optional).* Not part of the offline tests because it needs Java.
 `tests/emproc/sem/test_sem_ometiff.py` has a test that runs only when the environment variable
-`EMPROC_SEM_SHOWINF` names a program that behaves like Bio-Formats' `showinf` (bftools 8.0.0); it
+`EMPROC_SEM_SHOWINF` names a program that behaves like Bio-Formats' `showinf`; it
 requires the OME-TIFF format for files with and without MapAnnotation, data-bar ROI and pixel size,
 8 and 16 bit. Any independent Bio-Formats reader can be used instead: the acceptance criterion is
 reader = OMETiffReader and PhysicalSizeX/Y = the vendor pixel size in µm.
 
-On Windows the conda `bftools` package installs only the POSIX shell script `<env>/bin/showinf`,
-which cmd.exe cannot run, so the variable has nothing to point at. Call the jar directly instead.
-Save this as `showinf.bat` anywhere and point `EMPROC_SEM_SHOWINF` at it (one line, paths from your
-environment; `java.exe` is under `Library/lib/jvm/bin`, not `Library/bin`):
+The LmProc environment has the jar of Bio-Formats and no `showinf` launcher (up to 1.4.0 the conda package `bftools` had
+one, for Linux and macOS only). Call the jar directly. On Windows, save this as `showinf.bat` anywhere and point
+`EMPROC_SEM_SHOWINF` at it (paths from your environment; `java.exe` is under `Library/lib/jvm/bin`, not `Library/bin`):
 
 ```bat
 @echo off
 "%CONDA_PREFIX%\Library\lib\jvm\bin\java.exe" -Djava.awt.headless=true ^
-  -cp "%CONDA_PREFIX%\bin\bioformats_package.jar" loci.formats.tools.ImageInfo %*
+  -cp "%CONDA_PREFIX%\share\bioformats-9.0.0\bioformats_package.jar" loci.formats.tools.ImageInfo %*
+```
+
+On Linux and macOS, save this as `showinf` and make it executable (`chmod +x showinf`):
+
+```bash
+#!/bin/sh
+exec "$CONDA_PREFIX/lib/jvm/bin/java" -Djava.awt.headless=true \
+  -cp "$CONDA_PREFIX/share/bioformats-9.0.0/bioformats_package.jar" loci.formats.tools.ImageInfo "$@"
 ```
 
 The arm's own environment (`environment-emproc.yml`) carries no Java, so run this check from an
-environment that has `bftools` and `openjdk` — `environment-lmproc.yml` provides both:
+environment that has `openjdk` and Bio-Formats, the LmProc environment:
 
 ```bat
 conda activate lmproc
+python -m lmproc.tools.get_bioformats
 set EMPROC_SEM_SHOWINF=<path to showinf.bat>
 python -m unittest tests.emproc.sem.test_sem_ometiff.TestBioFormatsOptional -v
 ```
 
-Verified on win-64 with bftools 8.0.0 and openjdk 17.0.18: all five variants are reported as
-`[OME-TIFF]`. A `ClassNotFoundException: org.apache.log4j.Level` on stderr is expected and harmless
+Verified on win-64 with Bio-Formats 8.0.0 and on Linux (x86-64) with Bio-Formats 9.0.0, both with openjdk 17.0.18: all five
+variants are reported as `[OME-TIFF]`. A `ClassNotFoundException: org.apache.log4j.Level` on stderr is expected and harmless
 — the packaged jar has no log4j backend — and does not affect the exit code or the reported format.
 
 Not done: XSD validation of the OME-XML (no validator in the environment).

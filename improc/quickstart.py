@@ -67,7 +67,7 @@ def check_folder(folder: Path) -> Path:
 def arm_problem(arm: str) -> str | None:
     """None if `arm` can run here, else the reason: its packages can be imported, and for LmProc the Bio-Formats
     jar and a Java runtime are found (a pip installation has JPype but neither of them; environment-lmproc.yml has
-    both). Java itself is started only by the run."""
+    Java, and `python -m lmproc.tools.get_bioformats` fetches the jar). Java itself is started only by the run."""
     mods = {"sem": ("emproc.sem.cli", "emproc.sem.synthetic", "tifffile", "yaml", "numpy"),
             "lm": ("lmproc.convert", "lmproc.render", "jpype", "tifffile", "yaml", "numpy")}[arm]
     for m in mods:
@@ -83,7 +83,8 @@ def arm_problem(arm: str) -> str | None:
             if not os.path.isfile(find_jvm()):
                 return "no Java runtime found (environment-lmproc.yml installs one)"
         except Exception as err:                                   # FileNotFoundError, JPype's JVMNotFoundException
-            return f"Java and Bio-Formats are needed (environment-lmproc.yml): {type(err).__name__}: {err}"
+            return ("Java (environment-lmproc.yml) and Bio-Formats (python -m lmproc.tools.get_bioformats) are needed: "
+                    f"{type(err).__name__}: {err}")
     return None
 
 
@@ -143,12 +144,16 @@ def run_lm(folder: Path) -> dict:
     synthetic_lm_source(src)
     from lmproc import channels as ch
     from lmproc import render as rd
-    from lmproc.bf import Source, start_jvm
+    from lmproc.bf import GET_BIOFORMATS, Source, bf_version, not_the_tested_bioformats, start_jvm
     from lmproc.convert import convert_series
     try:
         start_jvm("512m")
     except Exception as err:                                       # no Java or no Bio-Formats jar
-        raise Refused(f"LmProc needs Java and Bio-Formats (environment-lmproc.yml): {type(err).__name__}: {err}")
+        raise Refused(f"LmProc needs Java (environment-lmproc.yml) and Bio-Formats ({GET_BIOFORMATS}): "
+                      f"{type(err).__name__}: {err}")
+    other_release = not_the_tested_bioformats(bf_version())
+    if other_release:                                              # this command is the check of an installation
+        print(f"[lm] WARNING: {other_release}", file=sys.stderr, flush=True)
     with open(rs.require("config/lmproc/pipeline.example.yaml"), encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
     cfg["tiff"].update(threads=2)

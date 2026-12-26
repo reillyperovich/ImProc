@@ -19,7 +19,7 @@ emproc never requires the dependencies of an arm that is not used.
 Nothing in this package names a dataset: paths, object titles, class names and thresholds are
 read from the configuration of each arm.
 
-Requires: Python >= 3.11; the dependencies of each arm are listed in its package docstring.
+Requires: Python >= 3.12; the dependencies of each arm are listed in its package docstring.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 __version__ = "1.4.0"

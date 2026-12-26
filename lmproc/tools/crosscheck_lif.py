@@ -42,7 +42,7 @@ import numpy as np
 import pandas as pd
 
 from lmproc import verify as V
-from lmproc.bf import Source, ends_after_ctrl_c, start_jvm
+from lmproc.bf import Source, bf_version, ends_after_ctrl_c, not_the_tested_bioformats, start_jvm
 from improc import provenance as _prov
 
 
@@ -123,6 +123,9 @@ def main(argv=None):
         return 1
     import liffile
     start_jvm("1g")
+    other_release = not_the_tested_bioformats(bf_version())
+    if other_release:
+        print(f"crosscheck_lif: WARNING: {other_release}", file=sys.stderr, flush=True)
     rows = []
     for path, g in lifs.groupby("path"):
         checked = set()
