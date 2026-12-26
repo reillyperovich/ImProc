@@ -126,7 +126,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
     code 1. Bio-Formats reads LZ4 from 8.1.0 (pull request 4249 of `ome/bioformats`), but do not use a newer release with this
     version of ImProc for that: from 8.1.0 to 9.0.0 it can give planes of zeros for an `.ims`, without an error. With
     any release other than 8.0.0, an `.ims` series that the second decoder did not compare is `FAILED_VERIFICATION`, with exit code 1
-    (UPGRADING, entry 73). `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
+    (UPGRADING, entry 73). An output that 1.3.1 or earlier made with such a release stays `ok` until it is converted again with
+    `--force`; the `WARNING` of `convert` on `.ims` files counts it, but speaks of scale bars only.
+    `pip install hdf5plugin` in the lmproc environment lets the second decoder read LZ4.
   - A file that holds several datasets of different sizes: the Imaris reader of Bio-Formats takes the X, Y and Z
     sizes of the first series from any attribute named `X`, `Y` or `Z` in the file, the last one read winning, so
     the first series can be given a size larger than its stored data. Reading its first plane then fails
@@ -815,7 +817,8 @@ entry given.
   whose IRF has an exponential tail (`EMG IRF`) gives the same curve when the time of that tail and a neighbouring lifetime, as a rule the
   shortest, are exchanged. The two have other amplitudes, so `tau_amp`, `tau_int`, the headline lifetime, the tail fit and the
   calibrated phasor differ, and the quality flag can be `ok` for both. Which one was reported is a matter of rounding, so it could
-  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer. In
+  differ between two installations: one public file gave 3.43 ns in one environment and 4.17 ns in another on the same computer, with
+  the same code (numpy used OpenBLAS in one and MKL in the other). Now both give 3.43 ns there. In
   a random sample of 71 images of 10 public files, 22 have a second solution that changes the headline lifetime, in 17 of them to less than
   a twentieth (about 2.4 and 0.08 ns); 1.3.1 gave the one with the shorter IRF tail for all 22 on the computer where this was tried.
   Now it is always that one, and the column `other_solution` of `<base>__flim_fits.csv` gives the other (entry 72). For 1.3.1 and
@@ -833,18 +836,28 @@ entry given.
   tiles in a plane holds no smaller copies of its image (pyramid), and has as many scenes as tiles in a scene (2 scenes of 2 tiles, 4 of 4),
   Bio-Formats usually keeps one tile, the last one of the last scene, and gives it as the image of the first scene; the images of the other
   scenes are black. It also keeps one tile in some files without a pyramid whose channels or Z planes do not begin at 0 or have gaps in their
-  numbers, and in a mosaic whose tiles have no number (axis M). The status was `ok`. The same in Bio-Formats 9.0.0. Found in files made for the test and in a real file that was cut down to this
-  structure; none of 805 public files has it, and all 104 of them with several scenes of several tiles hold a pyramid.
+  numbers, in a mosaic whose tiles have no number (axis M), and in most mosaics without a pyramid whose tiles are not all of one size and whose
+  first tile is stored last in the file. The status was `ok`. The same in Bio-Formats 9.0.0. Of 805 public files one is concerned, by the last
+  of these: a scene of two tiles, of which Bio-Formats gives 1002 x 856 of 1002 x 1106 pixels. Earlier versions did not accept that file either,
+  because of entry 26. The rest was found in files made for the test, and in a real file that was cut down to as many scenes as tiles; all 104
+  public files with several scenes of several tiles hold a pyramid.
   Now such a file is refused: `catalog` gives it the class `unreadable` with the reason, and the exit code is 1 (entry 74). A `WARNING` of
   `convert` names the images that an earlier version made in this way, when the `.czi` is still in its place.
-  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and three more faults of Bio-Formats on
-  files with several scenes, which give a wrong image with the status `ok`. None of the 805 public files has one of them:
+  Not found: such a file whose list of blocks is not there or not whole, because the recording broke off; and four more faults of Bio-Formats,
+  which give a wrong image with the status `ok`. None of the 805 public files has one of them:
   - in a file **with** a pyramid, a scene of several tiles that is narrower than the smallest copy of the scene before it, or than that scene when it
-    has no copies, is black, or moved and cut;
-  - the first image can get the size of the tile that is stored last in the file, and is then cut or has a black border: seen with scenes of one
-    tile each that are not all of one size, and with scenes that are not stored in their order, both without a pyramid;
+    has no copies, is black (in a colour image white), or moved and cut;
+  - an image whose tiles are not all of one size can be cut on the right or below, with one scene or several, with or without a pyramid. Its
+    width and height follow from one tile, as a rule the one at the lower right corner, and are too small when that tile is narrower or lower
+    than another one at the same edge. A mosaic that is cropped along its right and lower edge comes out right;
+  - the first image can get the size of the tile that is stored last in the file, or first when the tiles have no number, and is then cut or has a
+    black border: seen with scenes of one tile each that are not all of one size, and with scenes that are not stored in their order, both without
+    a pyramid;
   - in a file whose scenes are not numbered from 0, as when some scenes were saved out of a larger file, the scenes 1 and 2 each get the name and the stage
     position of the other one; the scenes 5 and 6 are both in the first image, and the second image is black.
+  Nothing is lost, but the edge is empty: an image with a pyramid can be a little larger than its tiles, because Bio-Formats takes the rounded size of a
+  smaller copy. This is so in 27 of the 805 public files, by at most 232 pixels and less than 1 % of the width or height. The strip on the right
+  or below is black, in a colour image (RGB) white, and every recorded pixel is there.
 - **57.** LmProc, small points of the check of source files and of `catalog`: a `.vsi` whose stack folders hold no `.ets` file
   is named; a series whose record says `ok` and whose OME-TIFF is gone is `OUTPUT_MISSING` in the tables (entry 36); a
   cellSens projection with a record from before 1.0.0; an `.oif` without its folder is `header_only` (entry 49);
