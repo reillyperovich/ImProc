@@ -42,6 +42,9 @@ to 62.
 - **Python 3.12, where it was 3.11, for both environments and the package** (UPGRADING, entry 58).
 - tifffile 2026.12.12 and imagecodecs 2026.11.11 in the LmProc environment (UPGRADING, entry 62).
 - `bftools` and the channel bioconda are no longer in the LmProc environment.
+- The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
+  the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
+  licence conditions.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
