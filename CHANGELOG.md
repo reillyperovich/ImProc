@@ -23,6 +23,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Tests that measure every kind of scale bar of LmProc in the pixels of the finished pictures** (`tests/lmproc/test_drawn_bars.py`): PNGs, figures, combined PDF, contact sheets and averages.
 - Tests that measure the drawn scale bar in finished SEmProc pictures and read its label (`tests/emproc/sem/test_drawn_bars.py`).
 
+### Changed
+- The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
+  the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
+  licence conditions.
+
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
   others (known issue 128; UPGRADING, entry 76). Also in all earlier releases. `convert` names such images of an earlier version, and gives the
