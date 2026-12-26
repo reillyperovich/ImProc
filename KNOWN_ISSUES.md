@@ -1177,7 +1177,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   decoded a second time, by `liffile` and `nd2` (since 1.4.0 also Imaris `.ims`, by `h5py`); for every other
   format the pixels rest on Bio-Formats alone. A `.lif` image whose name has a letter beyond Latin-1 (a Greek one, a
   typographic apostrophe) or a line break is not found by its name, because Bio-Formats gives it other characters: its second decode is
-  `not compared`, its pixel size `not_checked`, there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
+  `not compared`, its pixel size is compared by the place of the image in the file (since 1.4.1), there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
   `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
   `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.

@@ -29,7 +29,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lif_files as lif  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
-from lmproc.catalog import lif_vendor_pixel_size  # noqa: E402
+from lmproc.catalog import lif_entry_of_each_series, lif_vendor_pixel_size  # noqa: E402
 
 SETTING = lif.setting({1: ("Leica/FITC", "Green")}, {488: 1})
 METRES = ((1, 24, "2.3e-006", "m"), (2, 16, "1.5e-006", "m"))                    # 0.1 um per pixel, as LAS AF writes the numbers
@@ -55,6 +55,13 @@ def image(name, dims):
     size = "".join(f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="{length}" Unit="{unit}" BitInc="0" '
                    f'BytesInc="{2 if d == 1 else 48}" />' for d, n, length, unit in dims)
     return name, re.sub("<Dimensions>.*</Dimensions>", f"<Dimensions>{size}</Dimensions>", xml), pixels
+
+
+def row_of(path):
+    """A row of the list of files, as `catalog` has it."""
+    source = mock.MagicMock(path=path, ext=".lif")
+    source.__getitem__.side_effect = lambda k: os.path.basename(path)
+    return source
 
 
 class TestWhatTheFileStates(unittest.TestCase):
@@ -100,6 +107,20 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.bio_formats(image("scan", METRES), image("snapshot", SNAPSHOT), image("line", XT)),
                          [(0.1, 0.1), (round(2.4 / 23, 9), round(1.6 / 15, 9)), (0.1, 0.01)])
 
+    def test_images_whose_names_have_a_letter_beyond_latin_1_are_compared_by_their_place(self):
+        """Bio-Formats gives other characters for such a name, so the image was not found in the file, and its size not compared."""
+        from lmproc.catalog import probe_file
+        wide = ((1, 24, "4.6e-006", "m"), (2, 16, "3.0e-006", "m"))                      # 0.2 um
+        lif.write_lif(self.path, [image("\u0394recA", METRES), image("recA", wide), image("H2B\u2019mCherry", wide), image("last", METRES)])
+        found = [json.loads(r["enrich"])["vendor_pixel_size"]["x_um"] for r in probe_file(row_of(self.path), {})[0]]
+        self.assertEqual([round(x, 9) for x in found], [0.1, 0.2, 0.2, 0.1])
+        # one image that does not fit its place: nothing is taken by place
+        entries = [dict(path=n, dims=("Y", "X"), shape=(16, 24), tiles=t) for n, t in (("a", 1), ("\u0394 tiles", 2), ("b", 1))]
+        infos = [dict(name=n, size_x=24) for n in ("a", "   tiles", "   tiles", "b")]
+        self.assertEqual([e["path"] for e in lif_entry_of_each_series(entries, infos)], ["a", "\u0394 tiles", "\u0394 tiles", "b"])
+        for wrong in (infos[:3], infos[::-1], [*infos[:3], dict(infos[3], size_x=25)], [*infos[:3], dict(infos[3], name="c")]):
+            self.assertEqual(lif_entry_of_each_series(entries, wrong), [])
+
     def converted(self, dims):
         """(record of the conversion as text, OME-XML) of a .lif with one image, catalogued and converted."""
         rec, xml, _row, _cfg = self.converted_image(image("a", dims))
@@ -112,9 +133,7 @@ class WithBioFormats(unittest.TestCase):
         from lmproc.convert import convert_series
         from test_failed_conversions import RENDER_CFG, series_row
         lif.write_lif(self.path, [one])
-        source = mock.MagicMock(path=self.path, ext=".lif")
-        source.__getitem__.side_effect = lambda k: "a.lif"
-        series = probe_file(source, {})[0][0]
+        series = probe_file(row_of(self.path), {})[0][0]
         row = {**series_row(self.tmp), "path": self.path, "name": series["name"], "channels": series["channels"],
                "enrich": series["enrich"], "ext": ".lif"}
         cfg = {"tiff": {"compression": "zlib", "zlib_level": 6, "threads": 2, "tile": 512, "tile_above": 4096, "bigtiff_above_gb": 4},

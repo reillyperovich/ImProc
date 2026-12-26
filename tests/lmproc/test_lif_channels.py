@@ -455,7 +455,8 @@ class WithBioFormats(unittest.TestCase):
         failed = cli.run_steps(core.ns(**opts), self.cfg, self.cfg["work_dir"], list(steps), core.VERSIONS,
                                lambda *x, at=None: logs.append(" ".join(map(str, x))))
         self.assertFalse([k for k, v in failed.items() if v and k in steps], logs)
-        return logs
+        # the pixel size of an image that is not found in the .lif by its name is not compared either: not looked at here
+        return [x for x in logs if not x.startswith("WARNING convert: the pixel size of ")]
 
     def files(self, end):
         """name of the image -> path of its file <base><end>."""

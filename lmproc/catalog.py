@@ -736,6 +736,19 @@ def lif_size_of_series(stated: dict, info: dict) -> dict:
     return out
 
 
+def lif_entry_of_each_series(entries: list, infos: list) -> list:
+    """The entry of the .lif for each Bio-Formats series by its place in the file, or [] when this is not certain: a tile scan counts once per tile,
+    and at every place the name must be the one that Bio-Formats makes of the name in the file (lmproc.naming.as_bioformats_spells), and the
+    width the same. For the pixel size of an image whose name has a letter beyond Latin-1, which is not found by its name (since 1.4.1)."""
+    each = [e for e in entries for _ in range(e.get("tiles", 1))]
+
+    def fits(e, info):
+        path, dims = e.get("path", e.get("name", "")), list(e["dims"])
+        return (nm.name_key(info["name"]) in (nm.name_key(path), nm.name_key(nm.as_bioformats_spells(path)))
+                and "X" in dims and int(e["shape"][dims.index("X")]) == int(info["size_x"]))
+    return each if len(each) == len(infos) and all(map(fits, each, infos)) else []
+
+
 def lif_channel_props(path: str) -> dict:
     """Backward-compatible view: {image path: [{shape, dims, chans}]}."""
     return {k: [dict(shape=e["shape"], dims=e["dims"], chans=e["chans"]) for e in v]
@@ -869,6 +882,7 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         gmd = src.global_metadata() if row.ext in (".vsi", ".oif", ".oib") else {}
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
         sizes = stated_pixel_sizes(row, src, infos, gmd)
+        lif_by_place = lif_entry_of_each_series(lif_flat, infos)
         thumbs = [is_thumbnail(i) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
@@ -932,8 +946,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                         for c in chans:
                             c["rule"] += f";lif-tile({tile + 1} of {ent.get('tiles', 1)}; channel descriptions of tile 1)"
                 # no OME field is filled for a .lif; the vendor pixel size is only compared (convert)
-                enrich = {"vendor_pixel_size": lif_size_of_series(ent["vendor_pixel_size"], info)} \
-                    if ent and ent.get("vendor_pixel_size") else {}
+                stated = lif_by_place[s] if lif_by_place else ent
+                enrich = {"vendor_pixel_size": lif_size_of_series(stated["vendor_pixel_size"], info)} \
+                    if stated and stated.get("vendor_pixel_size") else {}
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}
