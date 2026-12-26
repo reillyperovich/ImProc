@@ -714,7 +714,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, path_key, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
@@ -829,6 +829,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
                   "files were the parts of one recording. Take exact copies out of the folder, leave the names of the parts of one "
                   "recording as they are, and give the other files names without brackets, or a folder of their own. Then run "
                   '--steps catalog,convert --match "[.]czi$" --force, then the other steps (UPGRADING.md, entry 71)')
+        czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
+               for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
+        if czi:
+            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, or are black, because Bio-Formats left the "
+                "other tiles out (known issue 110): " + ", ".join(czi) + ". Do not use them. What to do: UPGRADING.md, entry 74")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

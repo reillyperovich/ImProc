@@ -1371,6 +1371,23 @@ def czi_of_other_files(row: dict) -> bool:
         other_recording(path, [p for p in now if p and is_czi(p)]))
 
 
+def czi_of_one_tile(rows: list, of_the_file: list) -> list:
+    """Those of `rows`, converted series of one .czi, that hold one tile only of a mosaic (KNOWN_ISSUES 110). of_the_file: all rows of this
+    .czi in the catalogue, also those that a run with --match-base or --limit leaves out. `convert` takes such images of 1.3.1 or before as
+    done, because the source file is still the same. [] when the source file is not there now."""
+    from .czi_names import is_czi
+    from .czi_tiles import PICTURES, tiles_left_out
+    path = os.path.normpath(str(rows[0]["path"]))
+    records = {int(r["series"]): rec for r in of_the_file for status, rec in [recorded_conversion(r)] if status == "ok"}
+    done = [r for r in rows if int(r["series"]) in records and r.get("name") not in PICTURES]
+    if not done or not os.path.exists(path):
+        return []
+    sizes = [(int(i["size_x"]), int(i["size_y"])) for r in of_the_file if r.get("name") not in PICTURES
+             for i in [records.get(int(r["series"]), {}).get("series_info") or r]]       # the file can be another one since `catalog`
+    used = [p for p, _ in recorded_sources(done[0]).values() if os.path.exists(p) and is_czi(p)]
+    return done if tiles_left_out(path, used, sizes) else []
+
+
 def lif_channel_note(rep: dict) -> str:
     """The line for run.log when names or excitation wavelengths that Bio-Formats gave a .lif were not those of the file."""
     now = [str(v).rsplit(" -> ", 1)[-1] for k, v in (rep.get("enriched") or {}).items()
