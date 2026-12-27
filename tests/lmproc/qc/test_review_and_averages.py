@@ -212,9 +212,36 @@ class TestRedLabelWithTransmittedLight(Study):
         t = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
         self.assertIn("channel 1 was shown and the flag is of channel 2", t.visual_basis["IT-04"])
         self.assertEqual(t.visual_basis["IT-06"], "own image, blinded")
-        said = "The visual score of 1 image(s) was made on another channel than the expected one and has to be made again: IT-04."
+        said = "The visual score of 1 image(s) was made on another channel than that of the flag and has to be made again: IT-04."
         self.assertEqual([said in v[0] for k, v in sorted(docs.items())], ["construct-A" in k for k in sorted(docs)])
         self.assertIn(said, pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
+
+    def test_blind_repeats_and_derived_images(self):
+        """The score of a blind repeat is not used, so its key is not judged; a derived image says what its parent was scored on."""
+        self.assertEqual(self.select()[0], 0)
+        vr = os.path.join(self.qc, "visual_review")
+        k = self.key().reset_index()[["code", "item_id", "why", "display_channel"]]
+        k.to_csv(os.path.join(vr, "review_key_UNBLINDED.csv"), index=False)
+        second = os.path.join(vr, "review_key_round2_UNBLINDED.csv")
+        k[k.item_id == "IT-04"].assign(why="blind repeat of round 1 (V001, S)", display_channel=1).to_csv(second, index=False)
+        p4, pv = os.path.join(self.qc, "04_control_assignment.csv"), os.path.join(vr, "visual_review_unblinded.csv")
+        for p in (p4, pv):
+            self.addCleanup(lambda p=p, b=Path(p).read_bytes(): Path(p).write_bytes(b))
+        for p in (os.path.join(vr, "review_key_UNBLINDED.csv"), second):
+            self.addCleanup(os.remove, p)
+        _, err = self.step("consolidate", "--qc", self.qc)
+        self.assertNotIn("WARNING", err)
+        k[k.item_id == "IT-04"].assign(why="remaining treated", display_channel=1).to_csv(second, index=False)
+        t4 = pd.read_csv(p4, dtype=TEXT)
+        t4.loc[t4.item_id == "IT-05", "parent_item"] = "IT-04"
+        t4.to_csv(p4, index=False)
+        v = pd.read_csv(pv, dtype=TEXT)
+        v[v.item_id != "IT-05"].to_csv(pv, index=False)
+        _, err = self.step("consolidate", "--qc", self.qc)
+        self.assertIn("1 image(s) were scored by eye in another channel", err)
+        t = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
+        self.assertEqual(t.visual_score["IT-05"], "S")
+        self.assertIn("inherited from parent acquisition, which was scored in another channel", t.visual_basis["IT-05"])
 
     def test_no_transmitted_light_in_the_averaged_documents(self):
         docs = self.averages()
@@ -250,6 +277,14 @@ class TestReferencesWithoutComparison(Study):
         self.assertEqual(int(key.display_channel["IT-01"]), 0)       # green, as documented
         self.assertTrue(pd.isna(key.ctrl_pooled_p99_9["IT-01"]))
         self.assertTrue(key.ctrl_pooled_p99_9.drop("IT-01").notna().all())
+        p = os.path.join(self.qc, "intensity", "thresholds.csv")     # without this file no reference can have a scale: the cause is named
+        os.rename(p, p + ".away")
+        try:
+            rc, out, err = self.select(out=os.path.join(self.work, "elsewhere"))
+        finally:
+            os.rename(p + ".away", p)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("thresholds.csv is not beside", err)
         stored = os.path.join(self.qc, "visual_review", "review_key_UNBLINDED.csv")
         refs = key.index.isin(["IT-01", "IT-02", "IT-03"])           # a key of 1.4.0: no reference has a control scale
         key.reset_index().assign(ctrl_pooled_p99_9=key.ctrl_pooled_p99_9.where(~refs).values).to_csv(stored, index=False)
@@ -303,6 +338,48 @@ class TestSeveralExpectedChannels(Study):
         self.assertEqual(int(t.n_images["group median"]), 1)         # IT-05 is not mixed in
         self.assertAlmostEqual(t.value["group median"], self.flags.item_mask_bgsub_mean["IT-04"], places=3)
         self.assertAlmostEqual(t.value["references maximum"], self.flags.ctrl_max_mask_bgsub_mean["IT-04"], places=3)
+
+
+class TestTwoExpectedChannelsOfOneClass(Study):
+    """Both labels are red: the emission class does not tell which of the two channels a flag rests on, the name does."""
+    K = ["red", "red", "green"]
+    images = {"IT-01": ([50, 40, 60], K), "IT-02": ([45, 42, 60], K), "IT-03": ([48, 44, 60], K), "IT-04": ([45, 600, 60], K), "IT-05": ([500, 40, 60], K)}
+    expected = {i: ("0;1", "red;red") for i in ("IT-04", "IT-05")}
+
+    @classmethod
+    def change_tables(cls, t4):
+        p = os.path.join(cls.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(p, dtype=TEXT)
+        two = t.item_id.isin(cls.images)                             # each channel has its own name and settings
+        for c in ("name", "sig_strict", "sig_relaxed"):
+            t.loc[two, c] += "-" + t.channel[two].astype(str)
+        t.to_csv(p, index=False)
+        t4.loc[t4.item_id == "IT-06", ["reference_class", "control_items", "n_control"]] = ["unstained, same session", np.nan, 0]
+        return t4
+
+    def test_the_two_channels_are_not_averaged_together(self):
+        self.assertEqual(self.flags.expected_channel[["IT-04", "IT-05"]].tolist(), [1, 0])
+        docs = self.averages()
+        text, table = next(v for k, v in docs.items() if "construct-A" in k)
+        self.assertIn("the pages with signal describe RFP-1", text)
+        self.assertIn("IT-05 (RFP-0, above control)", text)
+        t = table[table.quantity == "expected-channel in-mask signal"].set_index("statistic")
+        self.assertEqual(int(t.n_images["group median"]), 1)
+        self.assertAlmostEqual(t.value["group median"], self.flags.item_mask_bgsub_mean["IT-04"], places=3)
+        self.assertAlmostEqual(t.value["references maximum"], self.flags.ctrl_max_mask_bgsub_mean["IT-04"], places=3)
+
+
+class TestNoAbsoluteComparison(Study):
+    """No treated image may be compared in absolute terms (tier D)."""
+    @classmethod
+    def change_tables(cls, t4):
+        t4.loc[t4.item_id.isin(["IT-04", "IT-05"]), "control_tier"] = "D settings differ: channel ratios only"
+        return t4
+
+    def test_the_summary_is_written(self):
+        self.averages()
+        self.step("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)
+        self.assertIn("(0 of 2 treated images)", pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
 
 
 class TestDocumentsHoldOnlyWhatTheTablesSay(Study):
