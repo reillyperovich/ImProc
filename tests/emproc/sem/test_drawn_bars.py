@@ -23,6 +23,7 @@ How to run
     python -m unittest discover -s tests/emproc -t .
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import io
 import math
 import re
 import tempfile
@@ -31,6 +32,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 try:
     from . import _helpers as H
@@ -126,6 +128,13 @@ def hitachi(cols, rows, magnification, **kw):
                                                       "Magnification": str(magnification), "FOV": ""}), kw
 
 
+def after_jpeg(frame, quality):
+    """The 8-bit frame as it is after it was saved as a JPEG and opened again."""
+    held = io.BytesIO()
+    Image.fromarray(frame).save(held, "JPEG", quality=quality)
+    return np.asarray(Image.open(held))
+
+
 # name -> frame, true size of a pixel in nm, header. Columns that 2, 3 and 7 do not divide leave a partial last block.
 CASES = {
     "z_1024": zeiss(1024, 768, 10.0), "z_2048": zeiss(2048, 1536, 1.3371), "z_3072": zeiss(3072, 2304, 37.216),
@@ -138,6 +147,9 @@ CASES = {
     "h_1280_legend": hitachi(1280, 960, 1200, legend=dict()), "h_1280_legend_tall": hitachi(1280, 960, 9000, legend=dict(places=(0.585, 0.0395), tall=True)),
     "h_2560_legend": hitachi(2560, 1920, 25, legend=dict(places=(0.624, 0.0355))), "h_2560_legend_bright": hitachi(2560, 1920, 400, legend=dict(places=(0.5822, 0.0394)), bright=True),
     "h_1280_legend_16_bit": hitachi(1280, 960, 1500, legend=dict(), dtype=np.uint16), "h_640_legend": hitachi(640, 480, 700, legend=dict()),
+    # the picture was a JPEG once, as some microscopes write it: its white is not even any more
+    "h_1280_legend_jpeg": hitachi(1280, 960, 1800, legend=dict(), jpeg=90), "h_2560_legend_jpeg": hitachi(2560, 1920, 60, legend=dict(places=(0.585, 0.0395), tall=True), jpeg=90),
+    "z_1024_eleven_lines": zeiss(1024, 768, 7.1, lines=True),                  # Zeiss draws no such scale: lines of the specimen
 }
 
 
@@ -156,7 +168,11 @@ class BarsInFinishedPictures(unittest.TestCase):
                 frame[int(0.9 * rows):, int(0.75 * cols):int(0.84 * cols)] = np.iinfo(dtype).max
             if "legend" in kw:
                 frame, row, _col = synth.add_hitachi_legend(frame, **kw["legend"])
+                if kw.get("jpeg"):
+                    frame = after_jpeg(frame, kw["jpeg"])
                 cls.legends[name] = frame, row
+            if kw.get("lines"):
+                frame, _row, _col = synth.add_hitachi_legend(frame)
             if vendor == "zeiss":
                 synth.write_zeiss(cls.src / f"{name}.tif", frame=frame, **header)
             else:
@@ -244,6 +260,27 @@ class NoScaleInTheSpecimen(unittest.TestCase):
             for cols, rows in ((1280, 960), (2560, 1920)):
                 frame = np.where(rng.random((rows, cols)) < white, 255, rng.integers(0, 250, (rows, cols))).astype(np.uint8)
                 self.none_and_quick(frame, (white, cols))
+
+
+    def test_a_row_of_short_lines_or_dots_that_goes_on(self):
+        for cols, rows, step, wide, high in ((1024, 768, 40, 5, 24), (1280, 960, 30, 6, 12), (1280, 960, 38, 4, 60), (2560, 1920, 70, 10, 30)):
+            frame = np.full((rows, cols), 60, np.uint8)
+            y = int(0.9 * rows)
+            frame[y:y + high, np.arange(cols) % step < wide] = 255
+            self.none_and_quick(frame, (cols, rows, step, wide, high))
+
+    def test_fine_lines_in_a_very_large_picture(self):
+        frame = np.full((3000, 16000), 60, np.uint8)
+        frame[:, ::3] = 255                                                    # 14 million pairs of lines: they took a minute
+        self.none_and_quick(frame, "lines of 3 pixels")
+
+    def test_a_strip_without_room_says_so(self):
+        from emproc.sem import png
+        frame = np.full((60, 1280), 60, np.uint8)
+        _img, facts = png.render_valid(frame, None, None, 5.0, 2048, legend=(30, 700))
+        self.assertEqual((facts["place"], "drawn over the scale of the microscope: the image is too low" in facts["reason"]), ("bottom right", True))
+        _img, facts = png.render_valid(np.full((600, 1280), 60, np.uint8), None, None, 5.0, 2048, legend=(540, 700))
+        self.assertEqual((facts["place"], "drawn over" in facts["reason"]), ("top right", False))
 
 
 class MeasuringItself(unittest.TestCase):

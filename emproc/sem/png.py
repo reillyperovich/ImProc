@@ -150,7 +150,8 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     """Image of the valid region with a scale bar; returns (image, facts).
 
     legend: (first row, first column) of a legend that the microscope drew into the lower right of the region, in pixels of
-    the region (databar.tick_bar), or None. The box of the scale bar is not drawn over it.
+    the region (databar.tick_bar), or None. The box of the scale bar is not drawn over it, unless the image is too low;
+    facts["reason"] says so then.
 
     An 8- or 16-bit region keeps its stored grey levels and bit depth (lo and hi are not used); a region of
     any other dtype is mapped linearly to 8 bits between lo and hi. facts["mapping"] says which.
@@ -191,6 +192,7 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     facts["place"] = "bottom right"
     if legend is not None and y0 + box_h > legend[0] // k and x0 + box_w > legend[1] // k and margin + box_h <= legend[0] // k:
         y0, facts["place"] = margin, "top right"
+    on_legend = legend is not None and y0 + box_h > legend[0] // k and x0 + box_w > legend[1] // k
     img[y0:y0 + box_h, x0:x0 + box_w] = 0
     ty, tx = y0 + pad, x0 + box_w - pad - label.shape[1]
     img[ty:ty + label.shape[0], tx:tx + label.shape[1]][label] = white
@@ -202,6 +204,9 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     if facts["place"] == "top right":
         facts["reason"] += (("; " if facts["reason"] else "")
                             + "drawn at the top right: the scale of the microscope is part of the image at the bottom right")
+    if on_legend:
+        facts["reason"] += (("; " if facts["reason"] else "")
+                            + "drawn over the scale of the microscope: the image is too low for the bar at the top right")
     if abs(facts["bar_rel_error"]) > 0.01:
         facts["reason"] += (("; " if facts["reason"] else "")
                             + f"the bar is {bar_px} whole pixels: {abs(facts['bar_rel_error']) * 100:.1f} % "

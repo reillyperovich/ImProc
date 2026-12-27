@@ -11,7 +11,7 @@ Purpose
                            render.max_px (means rounded half up), with a 1-2-5 scale bar computed from
                            the vendor pixel size (none if the pixel size is missing; that is recorded). The bar
                            is at the bottom right, or at the top right where the microscope drew its own scale
-                           into the image and the box would cover it (since 1.4.1; column place of scale_bars.csv);
+                           into the image and the box would cover it (Hitachi, since 1.4.1; column place of scale_bars.csv).
                            Only a frame of another dtype (float, for example) is mapped linearly to 8 bits
                            between the 0.1 and 99.9 percentiles of those rows (numpy 'linear' percentile,
                            recorded); display_ranges.csv says which mapping each PNG has;
@@ -81,7 +81,7 @@ def run(cfg) -> int:
                                  f"not the one of the OME-TIFF ({c.get('physical_size_x_um') or 'none'} um): run convert "
                                  "and render again")
             img, facts = png.render_valid(region, lo, hi, px_nm, cfg.get("render", "max_px"), fr, series,
-                                          databar.tick_bar(region) if px_nm else None)
+                                          databar.tick_bar(region) if px_nm and m["vendor"] == "hitachi" else None)
             if m.get("calibration_decision") == "refused_sidecars":
                 facts["reason"] = "the sidecars of the copies of this image state different sizes: no scale bar drawn"
             elif m.get("calibration_decision") == "refused_mismatch":

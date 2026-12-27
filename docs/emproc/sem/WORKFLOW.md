@@ -220,7 +220,8 @@ moved to `_superseded/`.
 ### Data-bar algorithm (`emproc/sem/databar.py`, method `row_stats_v2`)
 
 Both vendors store the full scan frame; an annotated image has an information bar drawn over its
-bottom rows. The bar height is never assumed. Three layouts are recognised from row statistics
+bottom rows. (Some Hitachi models, and SmartSEM in some pictures, draw the text and the scale straight into the image, without a
+bar: see `tick_bar` under render for the Hitachi models.) The bar height is never assumed. Three layouts are recognised from row statistics
 only, tried in this order; `databar.csv` records which rule (`kind`) fired and why.
 Search window: bottom 40 % of the rows; grey range = frame max − frame min; d = frame minimum;
 MIN_ROWS = max(8, 2 % of the rows).
@@ -285,7 +286,9 @@ control: a darkened stripe with sparse text that ends before the bottom is rejec
 | choice | the lowest qualifying block |
 
 A single black last scan line never qualifies (MIN_ROWS). An opaque dark band with white text is
-the zero-transparency limit of rule 2 and is usually found by it.
+the zero-transparency limit of rule 2 and is usually found by it. White text on black below a picture that is black there,
+too, has no edge and is not found (1 of 159 public Zeiss pictures, a reduced raster on black). These rows then count as
+image in the measures, and the scale bar of ImProc can lie on the text.
 
 Result: `databar_first_row`, `databar_rows` = rows from there to the bottom of the frame,
 `valid_rows` = rows above it, `kind` in `databar.csv`. The rows are recorded (OME ROI, tables)
@@ -380,11 +383,16 @@ by the smallest integer factor that brings the longer side to ≤ `max_px`;
 scale bar = largest `s × 10^k` (s from `series`) not above `scale_bar_fraction[1]` of the displayed
 field width (it is ≥ `scale_bar_fraction[0]` for 1-2-5 and 0.10–0.25); bar length in pixels =
 round(L / displayed pixel size); drawn bottom right, at the dtype maximum on a box at 0, with a built-in 5 × 7
-bitmap font. Some Hitachi pictures (seen from SU8000, SU8200, S-3400 and TM4000) have the legend of the microscope drawn
+bitmap font. Some Hitachi pictures (seen from SU8000, SU8200, SU3500, SU6600, S-3400 and TM4000) have the legend of the microscope drawn
 straight into the image, without an information bar: its scale of eleven white strokes and its length are then at the
-bottom right and belong to the valid rows. `databar.tick_bar` finds these strokes, and where the box of ImProc's bar would
-cover them it is drawn at the top right instead, with the same length (since 1.4.1; before, it covered part of
-the scale of the microscope). `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
+bottom right and belong to the valid rows. In Hitachi pictures `databar.tick_bar` looks for these strokes, and where the box
+of ImProc's bar would cover them it is drawn at the top right instead, with the same length (since 1.4.1; before, it covered
+part of the scale of the microscope). It found them in all public pictures that were tried: 142 TIFF files, and 23 JPEG files
+that were saved as TIFF. In a copy that was made smaller or smoother, saved as a JPEG of low quality, cut strongly, widened
+at the right, stretched in contrast or inverted, or where white specimen touches the first or the last stroke or stands one
+step beside them, it can miss them, and the bar then lies on them. Eleven equal white lines or
+dots of the specimen at this place can be taken for a scale; the bar is then at the top right. The length of the bar is right
+in both cases. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
 rounding error (also in words, column `reason`, above 1 %), the place of the bar (column `place`: `bottom right`,
 `top right`, or empty without a bar), and the outcome of the cross-check. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
 unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
