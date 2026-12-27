@@ -349,6 +349,9 @@ three-dimensional views that you made from the earlier OME-TIFF are too small in
 **What changed.** Imaris makes a smaller level from the means of two pixels and leaves an odd last one out, so a pixel is exactly twice as large as one of the level before. Bio-Formats divides the full length by the number of
 pixels that remain, which is up to 1.5 % too much in X and Y and more in Z (known issue 156). The size is now that of the full image times 2, 4, 8 and so on, by the numbers of pixels of the two images. Where the numbers of
 pixels do not fit that, nothing is changed, and the size counts as `NOT COMPARED`. An `.ims` that Imaris made from a Zeiss `.lsm` gets the pixel size with all its digits, where Bio-Formats takes one with three decimals.
+Where the file states no length, a level is compared with 2, 4, 8 and so on times the size that Bio-Formats gives for the full image: one of an earlier version that does not fit is made again, and one that fits is `NOT COMPARED`.
+Without h5py the length cannot be read. A level that no run of this version has compared with it is then `NOT COMPARED`, and for X the reason gives the size that follows from the full image when it is another one. Only a level of
+1.3.1 or earlier that is wrong by more than about 40 %, as one with the size of the full image is, is made again. Run `--steps catalog,convert` with h5py to put the others right. The step of entry 95 is not known without h5py, either.
 
 `convert` and `verify` accept no difference any more between the pixel size of an `.ims` and the length that the file states (tolerance 10⁻⁶); 1.4.0 accepted 5 %.
 
@@ -685,7 +688,7 @@ wrong, and `improc verify` goes on naming it. For this change alone SEmProc fold
 `report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74): images that are done stay as they are, also with a wrong size, unless `convert` makes them again for another reason, such as their projection, and a `WARNING` names them as not compared. For the size, an `.ims` image is the exception, when its size is seen to be another one than in the file: its earlier output goes to `_superseded/`, and it is made again, or refused when that catalogue holds another size (entries 95 and 96; exit code 1). With `catalog` it is made. For SEmProc see entry 135.
 
 A pixel size that only 1.4.0 had confirmed by a second reading is called `NOT COMPARED` in `run.log`, in the tables, in the PNGs and in the methods text, until `catalog` of this version has read it, because that reading could be wrong itself (up to 1.5 % in smaller copies of public `.ims` files). It stays so when `catalog` cannot read it, for example because h5py is not installed; the reason stands beside it. The PNGs and `scale_bars.csv` say it of the images that `render` has drawn again: run without `--match`.
-One that 1.4.0 had replaced or kept (`convert.on_pixel_size_mismatch: vendor` or `ome`) keeps the words `replaced` or `MISMATCH`.
+One that 1.4.0 had replaced or kept (`convert.on_pixel_size_mismatch: vendor` or `ome`) keeps the words `replaced` or `MISMATCH`; a replaced one that `catalog` of this version cannot read is `NOT COMPARED`, too.
 
 The quality-control steps did the same: `review-sheets` and `avg-thumbnails` compare the size of table 01 with that of the OME-TIFF, and both hold the same wrong number then. They ask the catalogue now, too.
 
@@ -1078,7 +1081,7 @@ A replaced file that is there but cannot be read at that moment, for example bec
 This holds also for several channels of one image: they can be right, but no file of a microscope was found that shows how cellSens stores them in this way.
 
 **What you see.** Exit code 1, the status `REFUSED_INCOMPLETE_SOURCE`, and `the source file cannot be converted as it is: the .vsi has no .ets file and holds 2 pictures behind its preview`. What an earlier version made of the file is moved to `_superseded/`. With `convert.on_incomplete_source: convert` it is converted, with a `WARNING`; an image that Bio-Formats makes of several pictures then has no pixel size and no scale bar.
-When Bio-Formats gives nothing but 8-bit colour pictures with no side above 1,024 pixels, the file is taken for one that holds its preview only, as before: class `header_only`, a row in `missing_pixel_data.csv`, no image, and no part in the exit code.
+When Bio-Formats gives nothing but 8-bit colour pictures with no side above 1,024 pixels, the file is taken for one that holds its preview only, as before: class `header_only`, a row in `missing_pixel_data.csv`, no image, and no part in the exit code. `python -m lmproc.tools.check_sources` lists every `.vsi` with several pictures and no `.ets` file as `INCOMPLETE`, with this reason, and ends with exit code 1.
 
 **What to do.** Save or export each image as a file of its own with the software of the microscope, so that its pixels lie in `.ets` files or in a TIFF. Another copy of the file does not help: it is whole. When you made images of such a file with an earlier version, compare each channel with the software of the microscope before you use it.
 

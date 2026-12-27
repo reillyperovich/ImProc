@@ -231,10 +231,10 @@ class NoSizeKnown(unittest.TestCase):
 class ImagesOfAnEarlierVersion(unittest.TestCase):
     """What `convert` says of an image that 1.4.0 made: another size than the one stated now, so it makes the image again."""
 
-    def said(self, written, infos, extent, series=0):
+    def said(self, written, infos, extent, series=0, version="1.4.0"):
         from lmproc import convert as cv
         vendor = cat.ims_pixel_size(infos[series], extent, infos[0])
-        rec = {"status": "ok", "physical_size_written": {ax: {"um": um} for ax, um in zip("xyz", written)}, "series_info": infos[series]}
+        rec = {"status": "ok", "physical_size_written": {ax: {"um": um} for ax, um in zip("xyz", written)}, "series_info": infos[series], "versions": {"lmproc": version}}
         return cv.pixel_size_wrong({"path": "a.ims", "enrich": json.dumps({"vendor_pixel_size": vendor})}, rec)
 
     def test_the_z_step_of_fusion(self):
@@ -250,6 +250,38 @@ class ImagesOfAnEarlierVersion(unittest.TestCase):
         self.assertIn("X 2.60186 um, stated 2.6 um", self.said((1401 * 0.65 / 350, 971 * 0.65 / 242, 57 / 14), infos, extent, 1))
         self.assertEqual(self.said((2.6, 2.6, 4.0), infos, extent, 1), "")
         self.assertEqual(self.said((0.65, 0.65, 1.0), infos, extent), "")
+        # the file states no length: 1.3.1 gave a level the size of the image, 1.4.0 the length / its own pixels. Both are found, and the right size,
+        # which rests on Bio-Formats alone, is not called confirmed
+        no_length, unread = {"um_per_unit": 1.0}, {"reason": "h5py is not installed"}
+        half = [info(0, (320, 300, 8), (0.1, 0.1, 0.5)), info(1, (160, 150, 4), (0.2, 0.2, 1.0))]
+        odd = [info(0, (321, 241, 9), (0.2, 0.2, 1.0)), info(1, (160, 120, 4), (0.4, 0.4, 2.0))]
+        for infos, was in ((half, (0.1, 0.1, 0.5)), (odd, (0.40125, 0.241 / 0.6, 2.25))):
+            now = tuple(infos[1][f"physical_size_{ax}_um"] for ax in "xyz")
+            self.assertIn(f"X {was[0]:.6g} um, stated {now[0]:.6g} um", self.said(was, infos, no_length, 1))
+            self.assertEqual(self.said(now, infos, no_length, 1), "")
+            self.assertEqual((judge(infos, no_length), judge(infos, unread)), (["???", "???"], ["???", "???"]))
+        # without h5py the length cannot be read, but an earlier run can have read it: 1.4.0 or later, not 1.3.1. In the unit nm Bio-Formats takes 0.1 um for 100 um
+        nm = [info(0, (320, 300, 8), (100.0, 100.0, 500.0)), info(1, (160, 150, 4), (200.0, 200.0, 1000.0))]
+        for infos, was, version, says in ((nm, (0.2, 0.2, 1.0), "1.4.0", ""), (nm, (0.2, 0.2, 1.0), "1.4.1", ""), (half, (0.1, 0.1, 0.5), "1.4.0", ""),
+                                          (half, (0.1, 0.1, 0.5), "1.3.1", "X 0.1 um, by the full image 0.2 um"), (odd, (0.40125, 0.4, 2.25), "1.3.1", "")):
+            with self.subTest(was=was, version=version):
+                self.assertIn(says or "", self.said(was, infos, unread, 1, version))
+                self.assertEqual(bool(self.said(was, infos, unread, 1, version)), bool(says))
+        x = V.check_pixel_size(half[0], cat.ims_pixel_size(half[1], unread, half[0]), ".ims")["axes"]["x"]              # 0.1 um for the level
+        self.assertEqual((x["outcome"], x["expected_um"]), ("not_checked", 0.2))
+        self.assertIn("By the size that Bio-Formats gives for the full image it would be 0.2 um: at least one of the two is wrong", x["reason"])
+        # a length in the file outweighs every earlier size; one that states X only says so of X only
+        self.assertIn("X 0.3 um, stated 0.2 um", self.said((0.3, 0.2, 1.0), half, {"um_per_unit": 1.0, "x": 32.0, "y": 30.0, "z": 4.0}, 1, "1.4.1"))
+        self.assertEqual(cat.ims_pixel_size(half[1], {"um_per_unit": 1.0, "x": 32.0}, half[0])["source"],
+                         "Imaris DataSetInfo/Image, ExtMin and ExtMax; Y, Z: the pixel size that Bio-Formats gives for the full image (series 0)")
+        self.assertEqual(judge(half, {"um_per_unit": 1.0, "x": 32.0}), ["=??", "=??"])
+        # a level whose pixels are not those of the image halved: its size is known to some percent, which finds a wrong one and confirms none
+        infos = [info(0, (100, 100, 8), (0.2, 0.2, 1.0)), info(1, (40, 40, 8), (0.5, 0.5, 1.0))]
+        extent = {"um_per_unit": 1.0, "x": 20.0, "y": 20.0, "z": 8.0}
+        self.assertIn("X 0.2 um, stated 0.5 um", self.said((0.2, 0.2, 1.0), infos, extent, 1))
+        self.assertEqual((self.said((0.49, 0.5, 1.0), infos, extent, 1), judge(infos, extent)), ("", ["===", "??="]))
+        infos[1]["physical_size_x_um"] = None                              # such a size fills no empty field
+        self.assertNotIn("x_um", cat.ims_pixel_size(infos[1], extent, infos[0]))
         one = [info(0, (64, 48, 8), (1.0, 1.0, 1.0))]
         self.assertIn("no size is known", self.said((1.0, 1.0, 1.0), one, {"um_per_unit": 1.0, "x": 64.0, "y": 48.0, "z": 8.0}))
 

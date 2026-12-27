@@ -511,8 +511,8 @@ def why_not_opened(path: str, error: Exception, log) -> str:
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
         why = complete.why_not(found["reason"])
-        log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}. "
-            "Copy the file again from where it was first saved")
+        log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}"
+            + ("" if complete.ANOTHER_COPY in found["reason"] else ". Copy the file again from where it was first saved"))
     elif found["outcome"] in complete.TO_LOOK_AT:
         why = f"the source file may be incomplete: {found['warning']}"
         log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
@@ -959,32 +959,44 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
     """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1): the length of the
     image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels that it states with it. Series 1 and higher are
     smaller resolution levels of the same image, whose size is 2^k times that of the full image (since 1.4.1; ImProc 1.4.0 divided the length by
-    the pixels of the level); where the file states no length, or h5py is not installed, that of series 0 (`first`) takes its place, and can only show that a level is wrong, not confirm it. A level that
+    the pixels of the level); where the file states no length, that of series 0 (`first`) takes its place, and can only show that a level is wrong, not confirm it. Where the length
+    cannot be read (h5py is not installed), it is only named ("expected"): an earlier run can have read it, and Bio-Formats can give the full image a wrong size. A level that
     is not the full image halved has no exact size: one that is more than 5 % from the length / its pixels is wrong, and any other is "not
     checked". An image without a known size has none (ims_unknown_size)."""
     out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax", "convention": "length of the image / number of pixels", "not_checked": {}}
-    level = info["series"] > 0
+    level, stated, lacks = info["series"] > 0, [], {}
+    cannot = "reason" in extent and not extent.get("no_length_unit")               # the length was not read; otherwise the file states none
     for ax in "xyz":
         n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), ims_full_size(extent, ax, first[f"size_{ax}"])
         unread = "" if size is not None else extent.get("reason") or "the file states no length for this axis"
         if unread and level and first.get(f"physical_size_{ax}_um"):
-            size, out["source"] = first[f"physical_size_{ax}_um"], "the full image (series 0): its pixel size"
+            size, lacks[ax] = first[f"physical_size_{ax}_um"], unread
+        elif size is not None:
+            stated.append(ax)
         k = ims_level_halvings(extent, first, info, ax)
         if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
             out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
         elif size is None:
             out["not_checked"][ax] = unread
-        elif k is not None and unread and bf and relative_difference(size * 2 ** k, bf) <= 1e-6:
-            # both are values of Bio-Formats, which can be wrong together: only a difference says something
-            out["not_checked"][ax] = f"{unread}. It fits the pixel size that Bio-Formats gives for the full image, which was not confirmed either"
+        elif k is not None and unread and cannot and not (bf and relative_difference(size * 2 ** k, bf) > 1e-6):
+            out["not_checked"][ax] = unread        # Bio-Formats itself gives another size for the level only where pixel_size_corrections did not put it right: a mismatch
+            out.setdefault("expected", {})[ax] = size * 2 ** k
         elif k is not None:
             out[f"{ax}_um"] = size * 2 ** k
+            if unread:                             # both are then values of Bio-Formats, which can be wrong together: only a difference says something
+                out.setdefault("only_differs", {})[ax] = f"{unread}. It fits the pixel size that Bio-Formats gives for the full image, which was not confirmed either"
         else:
+            why = "this smaller copy does not have the pixels of the full image halved, so its size is known to about one pixel of its length"
             about = size * ((extent.get("pixels") or {}).get(ax) or first[f"size_{ax}"]) / n
-            if bf and relative_difference(about, bf) > 0.05:
+            if bf and not (unread and cannot and relative_difference(about, bf) <= 0.05):       # only to compare with: it is not exact, and must not fill an empty field
                 out[f"{ax}_um"] = about
+                out.setdefault("within", {})[ax] = 0.05
+                out.setdefault("only_differs", {})[ax] = why
             else:
-                out["not_checked"][ax] = "this smaller copy does not have the pixels of the full image halved, so its size is known to about one pixel of its length"
+                out["not_checked"][ax] = why
+    if lacks:
+        of = "the pixel size that Bio-Formats gives for the full image (series 0)"
+        out["source"] = f"{out['source']}; {', '.join(lacks).upper()}: {of}" if stated else f"{of}, because {next(iter(lacks.values()))}"
     other = {ax: n for ax, n in (extent.get("pixels") or {}).items() if n != info[f"size_{ax}"] and f"{ax}_um" in out} if not level else {}
     if other:                                      # then the sizes differ for this reason: the length is that of the stated number of pixels
         out["source"] += f"; {OTHER_PIXELS} in Bio-Formats: " + ", ".join(

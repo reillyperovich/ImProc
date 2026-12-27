@@ -118,6 +118,7 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
                           write_refusal_record)
     reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
               complete.why_not(found["reason"]))
+    whole = complete.ANOTHER_COPY in reason
     aside, held, kept = [], [], 0                 # aside, held: (name, what the output is)
     for r in records:
         other = is_of_another_series(r)
@@ -125,7 +126,7 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
                                    status=STATUS_REFUSED_SUSPECT if suspect else STATUS_REFUSED_SOURCE)
         what = ("this output is the image of another source file or series" if other else
                 "this output is not the file that was verified" if suspect else
-                "an earlier run made this output from the incomplete file, so planes can be wrong")
+                f"an earlier run made this output from {'this' if whole else 'the incomplete'} file, so planes can be wrong")
         if got == "set aside":
             pictures = move_pictures and move_pictures(r)
             aside.append((f"{r['out_folder']}/{r['out_base']}", what + "; it is now in _superseded/" + (
@@ -134,11 +135,11 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
             held.append((f"{r['out_folder']}/{r['out_base']}", what))
         kept += got == "kept"
     emit("fail", len(records))
-    copy_again = "" if complete.ANOTHER_COPY in reason else "Copy the file again from where it was first saved and compare the two. "
+    copy_again = "" if whole else "Copy the file again from where it was first saved and compare the two. "
     log(f"ERROR {path}: {reason}. {len(records)} series not converted. {copy_again}" + (
             "If the file is whole, convert it once with convert.on_suspect_source: convert (--match selects it); later "
             "runs then leave its outputs as they are" if suspect else
-            "convert.on_incomplete_source: convert converts it all the same" if not copy_again else
+            "convert.on_incomplete_source: convert converts it all the same" if whole else
             "If no complete file exists, convert.on_incomplete_source: convert converts what is there, unless the step catalog calls the file unreadable"))
     for name, what in aside:
         log(f"SET ASIDE {name}: {what}")
@@ -255,8 +256,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             return
         log(f"WARNING {path}: {complete.why_not(found['reason'])}. It is converted all the same "
             "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing" + (
-                ", and an output can hold another image than its name says, because Bio-Formats counts only the images that are there"
-                if path.lower().endswith(".vsi") else ""))
+                ", and an output can hold another image than its name says" if path.lower().endswith(".vsi") else ""))
     elif found["warning"]:
         log(f"WARNING {path}: {found['warning']}" + ("" if found["warning"].startswith(MOVED) else ". Compare the file with the one that the microscope saved"))
     # a file that can be incomplete, and a configuration that does not convert such files

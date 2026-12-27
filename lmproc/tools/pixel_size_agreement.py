@@ -81,7 +81,7 @@ def measure(cat: pd.DataFrame) -> pd.DataFrame:
         info["physical_size_z_um"] = None
         chk = V.check_pixel_size(info, _vendor(r.enrich), ext)
         axes = {a: chk["axes"][a] for a in AXES}
-        compared = [a for a in AXES if axes[a]["relative_difference"] is not None]
+        compared = [a for a in AXES if axes[a]["outcome"] in ("ok", "mismatch")]
         row = {"path": r.path, "series": r.series, "name": getattr(r, "name", ""), "format": ext,
                "action": r.action, "series_class": getattr(r, "series_class", ""),
                "group": "to convert" if r.action == "convert" else "not converted",

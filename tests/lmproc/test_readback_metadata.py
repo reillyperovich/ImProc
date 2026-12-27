@@ -1027,7 +1027,7 @@ class PixelSizeAgreementTool(unittest.TestCase):
             rec = dict(base, series=i, path=os.path.join(self.tmp, f"{self.SECRET}_{i}{r.get('ext', '.lif')}"))
             rec.update(r)
             v = rec.pop("vendor", None)
-            rec["enrich"] = json.dumps({"vendor_pixel_size": {"x_um": v, "y_um": 0.5}} if v is not None else {})
+            rec["enrich"] = json.dumps({"vendor_pixel_size": v if isinstance(v, dict) else {"x_um": v, "y_um": 0.5}} if v is not None else {})
             recs.append(rec)
         p = os.path.join(self.tmp, name)
         pd.DataFrame(recs).to_csv(p, index=False)
@@ -1085,6 +1085,12 @@ class PixelSizeAgreementTool(unittest.TestCase):
         code, printed = self.run_tool("--catalog", cat, "--out", out)
         self.assertEqual(code, 1)
         self.assertIn("NOT VERIFIED", printed)
+        # a value that can only show an error (a level of an .ims, without h5py) agrees with nothing
+        only = dict(x_um=0.5, y_um=0.5, only_differs={"x": "not read", "y": "not read"})
+        for x, says in ((0.5, "NOT VERIFIED"), (0.25, "MISMATCH: 1 series")):
+            cat = self.catalog([dict(ext=".ims", physical_size_x_um=x, vendor=only)], name=f"level_{x}.csv")
+            code, printed = self.run_tool("--catalog", cat, "--out", out)
+            self.assertEqual((code, says in printed), (1, True), printed)
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self.assertEqual(self.run_tool("--catalog", cat, "--out", os.path.join(repo, "px_out"))[0], 2)
         self.assertFalse(os.path.exists(os.path.join(repo, "px_out")))

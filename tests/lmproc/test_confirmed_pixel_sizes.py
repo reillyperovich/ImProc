@@ -199,11 +199,13 @@ class ThroughTheCommandLine(unittest.TestCase):
         """1.4.0 did not say that the values of an .ims fix its size to 1 % only, and `report` repeated its words over an archive of 1.4.0."""
         more = "the values in the file fix the size to 1.2 % only"
         confirmed, nothing, again = (V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_NOT_COMPARED, "h5py is not installed"), (V.SIZE_CONFIRMED, more)
+        replaced = V.SIZE_REPLACED, "0.2 um"
         unread = V.SIZE_NOT_COMPARED, f"{cv.READ_BY_AN_EARLIER_VERSION}. The step catalog of this version could not read it: h5py is not installed. It found: 0.2 um"
         for by, earlier, later, now, want in ((None, confirmed, None, again, again), (None, nothing, None, again, again), ("1.4.1", confirmed, None, again, again),
                                               ("1.4.1", confirmed, None, nothing, confirmed),
                                               # `catalog` of this version could not read what 1.4.0 had read, which may have been wrong ...
-                                              (None, confirmed, None, nothing, unread),
+                                              (None, confirmed, None, nothing, unread), (None, replaced, None, nothing, unread), (None, replaced, None, again, replaced),
+                                              ("1.4.1", replaced, None, nothing, replaced), (None, replaced, replaced, nothing, replaced),
                                               # ... but an earlier run of this version had compared it, and its words stay
                                               (None, confirmed, again, nothing, again)):
             for source, expected in (("bioformats", want), ("vendor", earlier))[:1 if by is None and earlier is confirmed else 2]:       # vendor: the present reading wrote it

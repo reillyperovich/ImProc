@@ -668,8 +668,8 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
     n_look = [int(src.get(k) or 0) for k in ("ends_in_zeros", "not_closed", "incomplete")]
     source_line = (f"\nTODO: {sum(n_look)} of the {s['series_converted_ok']} verified OME-TIFFs come from source files that end in "
                    f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
-                   f"({n_look[2]}). Planes can be missing in them: compare these files with the originals (column source_check "
-                   "of conversion_log.csv).\n" if any(n_look) else "")
+                   f"or cannot be read as they are ({n_look[2]}). Planes can be missing or wrong in them: compare these files with the originals, or the "
+                   "images with the software of the microscope (columns source_check and source_check_note of conversion_log.csv).\n" if any(n_look) else "")
     n_moved = int(s.get("from_mosaics_with_moved_channels_of_series_converted_ok") or 0)
     source_line += (f"\nTODO: {n_moved} of the {s['series_converted_ok']} verified OME-TIFFs come from `.czi` files with a mosaic whose tiles do not begin at the same "
                     "place in all channels, Z positions or time points. Bio-Formats draws them from one corner, so that these planes lie some pixels beside "

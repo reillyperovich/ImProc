@@ -1881,7 +1881,10 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
     "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing, "no_length" when Bio-Formats gives a
     value although the axis is no length, or the file states none (vendor["no_length"] = {axis: reason}), and when X or Y is the
-    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The outcome is
+    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. vendor["only_differs"] = {axis: reason}: a
+    value that is not independent; an axis that fits it is "not_checked" with this reason, and one that does not is a "mismatch";
+    vendor["within"] = {axis: tolerance}, where the value is not exact; vendor["expected"] = {axis: um} for an axis under "not_checked": a value that is no reading
+    of the file. Where it differs, "expected_um" and the reason say so. The outcome is
     "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
@@ -1910,6 +1913,9 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "format, the vendor metadata hold none, or the catalogue was written before this check)")
         elif ax in gaps:
             a.update(outcome="not_checked", reason=gaps[ax])
+            other = ((vendor or {}).get("expected") or {}).get(ax)
+            if other and bf is not None and relative_difference(float(bf), other) > tolerance:
+                a.update(expected_um=other, reason=f"{gaps[ax]}. By the size that Bio-Formats gives for the full image it would be {other:.6g} um: at least one of the two is wrong")
         elif v is None:
             a.update(outcome="not_checked", reason="the vendor metadata hold no value for this axis")
         elif bf is None:
@@ -1917,8 +1923,10 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "fills the empty field, it is the only value)")
         else:
             d = relative_difference(float(bf), float(v))
-            allowed = z_tolerance if ax == "z" and z_tolerance else tolerance
+            allowed = ((vendor or {}).get("within") or {}).get(ax) or (z_tolerance if ax == "z" and z_tolerance else tolerance)
             a.update(relative_difference=d, outcome="ok" if d <= allowed else "mismatch", reason="")
+            if d <= allowed and ax in ((vendor or {}).get("only_differs") or {}):        # a value that can show an error and confirms nothing
+                a.update(outcome="not_checked", reason=vendor["only_differs"][ax])
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]
     rec["outcome"] = "mismatch" if "mismatch" in outs else ("ok" if "ok" in outs else "not_checked")

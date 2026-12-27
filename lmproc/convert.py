@@ -436,7 +436,7 @@ class BackgroundSave:
 # imported under their old names, so that `from lmproc.convert import verify_with_tifffile` and the like keep
 # working and convert_series() calls them through this module.
 # ---------------------------------------------------------------------------
-from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
+from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um, relative_difference,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros,
                      second_decoder_check,
@@ -1514,6 +1514,9 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
     planes = (rec.get("series_info") or {}).get("size_z") or 0
     wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, " + (f"stated {a['vendor_um']:.6g} um" if a["outcome"] == "mismatch" else a["reason"])
              for ax, a in check["axes"].items() if a["outcome"] == "mismatch" or a["outcome"] == "no_length" and (ax != "z" or planes > 1)]
+    if version_of_record(rec) < (1, 4, 0):         # it gave a smaller level of an .ims the size of the full image; 1.4.0 and later can have read the length in the file
+        wrong += [f"{ax.upper()} {a['bioformats_um']:.6g} um, by the full image {a['expected_um']:.6g} um" for ax, a in check["axes"].items()
+                  if a.get("expected_um") and relative_difference(a["bioformats_um"], a["expected_um"]) > 0.3]
     return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else told
 
 
@@ -1551,9 +1554,9 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
     # the second reading of 1.4.0 could be wrong itself (.ims: UPGRADING, entries 95 and 96): log, tables, pictures and methods text all say so
     if said[0] == SIZE_CONFIRMED and of_an_earlier_catalogue(row):
         return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}: run --steps catalog,convert with the source file. It found: {said[1]}"
-    if said is recorded and said[0] == SIZE_CONFIRMED and later.get("outcome"):          # what this version found when it could read the size
+    if said is recorded and said[0] in (SIZE_CONFIRMED, SIZE_REPLACED) and later.get("outcome"):          # what this version found when it could read the size
         return later["outcome"], str(later.get("note"))
-    if said is recorded and said[0] == SIZE_CONFIRMED and not check.get("catalog_version"):
+    if said is recorded and (said[0] == SIZE_CONFIRMED or said[0] == SIZE_REPLACED and again[0] == SIZE_NOT_COMPARED) and not check.get("catalog_version"):
         why = "no second reading in the catalogue" if again is recorded else again[1]
         return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}. The step catalog of this version could not read it: {why}. It found: {said[1]}"
     return said

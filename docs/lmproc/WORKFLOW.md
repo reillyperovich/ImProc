@@ -59,7 +59,7 @@ key is explained by a comment in the template; the values shown are the defaults
 | `constructs.windows` empty | No sample annotation; `constructs.primary_label_prefixes` is empty by default |
 | `convert.jobs` | `1` (default): `convert` runs in the one process, as up to 1.2.0. A larger whole number: that many source files are converted at a time, each in its own worker process (section 3.2, "Worker processes"); `--jobs N` on the command line overrides it; a value below 1 or not a whole number is refused |
 | `convert.on_pixel_size_mismatch` | `refuse` (default), `ome` or `vendor`: what `convert` does when the Bio-Formats pixel size and the vendor value differ by more than the tolerance of the format (section 3.2, step 3 (f)); any other value is refused |
-| `convert.on_incomplete_source` | `refuse` (default) or `convert`: what `convert` does with a source file that is shorter than its own tables say (section 3.2, "Incomplete source files") |
+| `convert.on_incomplete_source` | `refuse` (default) or `convert`: what `convert` does with a source file that is shorter than its own tables say, or a `.vsi` that Bio-Formats would not give as it is (section 3.2, "Incomplete source files") |
 
 Before anything starts, the command line refuses (exit code 2, message naming the problem): a wrong command line, an
 unknown name in `--steps` (valid: `catalog`, `convert`, `render`, `analyse` (alias `analyze`), `report`), a template
@@ -149,7 +149,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      Since 1.4.1 the same holds for a link to a folder outside the sources, which is not followed: name its target under `sources`, or
      the link under `exclude_paths`. A link to something that is not there is named too (exclude it with `exclude_files`). Where `output_root` holds a source folder, the folders below that source are left out,
      `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
-   * A cellSens `.vsi` is a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
+   * A cellSens `.vsi` is, as a rule, a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
      converted when a copy with pixels exists (`converted_copy`). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
      `unreadable`, with exit code 1 (since 1.4.1).
@@ -425,9 +425,9 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    and, since 1.4.0, for every series of an `.ims`, the length of the image that the file states (`DataSetInfo/Image`,
    `ExtMin`, `ExtMax` and `Unit`, read with h5py) / the number of pixels of the series, because Bio-Formats 8.0.0 can give
    a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
-   takes a length in nanometres for micrometres (known issues 64 and 65). Where the file states no length, or h5py
-   is not installed, a smaller level is compared with the size of the image itself (series 0): one that does not fit is a mismatch, and one that fits is not
-   confirmed, as the image itself is not. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
+   takes a length in nanometres for micrometres (known issues 64 and 65). Where the file states no length,
+   a smaller level is compared with the size of the image itself (series 0): one that does not fit is a mismatch, and one that fits is not
+   confirmed, as the image itself is not. Where h5py is not installed, no size is newly confirmed, and for X the reason names the size that follows from the image itself when it is another one. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
    second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
    length, such as `Pixel`, was never calibrated: the number is taken out of the metadata, the OME-TIFF has no pixel size,
    and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). Since 1.4.1 each image of a
@@ -515,8 +515,10 @@ itself, without Java and by reading a few small parts of it:
   phases, views, illuminations, rotations or acquisitions, a recording of several files is refused, even if it is whole. Channels are not missed when the list of channels in the
   metadata has as many as the file holds: a processing such as Airyscan leaves channels out. By their heads alone, two tiles that were exported one by one as `tile (1).czi` and `tile (3).czi`
   look like a divided recording without its first file: they are refused, and the reason says what to do.
-* A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
-  file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
+* A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. Since 1.4.1 the list of images in the `.vsi` is read:
+  the `.vsi` is *incomplete* when the folder or the `.ets` file of an image that it names is missing (known issue 146), and is refused in the same way when it has no `.ets` file and
+  holds more than one picture behind its preview, because Bio-Formats would mix them or leave some out (known issue 258). A `.vsi` that names no such
+  image and holds one picture or none behind its preview is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
   and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (since 1.4.0).
 * A file that is shorter than these say, or that has no block where it names one, is *incomplete*. None of its series is
   converted: one `ERROR` line in `run.log` gives the reason, each series gets a `conversion.json` with the status
