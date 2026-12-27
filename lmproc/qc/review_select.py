@@ -114,7 +114,9 @@ def shown_in_another_channel(qc, IF) -> dict:
         p = os.path.join(qc, "visual_review", name)
         if not os.path.exists(p): continue
         key = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)
-        for i, c in zip(key.item_id, key.display_channel) if {"item_id", "display_channel"} <= set(key) else ():
+        if not {"item_id", "display_channel"} <= set(key): continue
+        if "why" in key: key = key[~key.why.astype(str).str.startswith("blind repeat")]      # their scores are not used by consolidate
+        for i, c in zip(key.item_id, key.display_channel):
             if i in flag.index and pd.notna(c) and int(float(c)) != int(float(flag[i])): out[i] = (int(float(c)), int(float(flag[i])))
     return out
 
@@ -212,7 +214,9 @@ def main(argv=None):
         print(refusal, file=sys.stderr); return 1
     print(note)
     global REF_SCALE
-    D, ind, chs, um = load(a.qc, flags, assignment); REF_SCALE = compared_references(os.path.join(os.path.dirname(os.path.abspath(flags)), "thresholds.csv")); os.makedirs(a.out, exist_ok=True); vr = os.path.join(a.qc, "visual_review")
+    thresholds = os.path.join(os.path.dirname(os.path.abspath(flags)), "thresholds.csv")
+    if not os.path.exists(thresholds): print("WARNING: thresholds.csv is not beside the flags: the reference images cannot be shown in the channel and on the scale in which they were compared", file=sys.stderr)
+    D, ind, chs, um = load(a.qc, flags, assignment); REF_SCALE = compared_references(thresholds); os.makedirs(a.out, exist_ok=True); vr = os.path.join(a.qc, "visual_review")
     if a.round == 1:
         key = round1(D, ind, chs, um); kname, rname, stored = "review_key_UNBLINDED.csv", "render_list.csv", "review_key_UNBLINDED.csv"
         rcols = ["code", "display_channel", "fl_channels", "um_per_px", "population_item", "signal_units", "ctrl_pooled_p99_9"]
