@@ -795,6 +795,7 @@ def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
     return out
 
 LEFT = []                # documents of an earlier run whose name now belongs to several groups
+LEFT_SKIPPED = []        # documents of an earlier run of groups that have no assessable image now
 LEFT_UNDATED = []        # documents of 1.4.0 or earlier of images without a date (nan__...); they are called date-not-recorded__... now
 UNEQUAL = []             # items of which verify_against_flags() found another value than the flag was computed from
 
@@ -848,7 +849,9 @@ def run_all(log_path=None):
         t0 = time.time(); LAYOUT_ISSUES.clear(); before = dict(NO_BAR); NO_BAR.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""))
         try:
             r = build(*q)
-            if r is None: row.update(status="skipped: no assessable independent image")
+            if r is None:
+                row.update(status="skipped: no assessable independent image"); was = os.path.join(q.session_folder, "analysis_AVG", q.file + ".pdf")
+                if os.path.exists(os.path.join(ROOT, was)): LEFT_SKIPPED.append(was)
             else: row.update(status="ok", n_images=r["n"], n_references=r["refs"], pages=r["pages"], absolute_ok=r["absolute_ok"], flim=r["flim"], layout_issues=len(LAYOUT_ISSUES),
                              layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
         except Exception as e: row.update(status="ERROR: " + repr(e)[:200], trace=traceback.format_exc()[-600:])
@@ -894,13 +897,14 @@ def main(argv=None) -> int:
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
-    LEFT.clear(); LEFT_UNDATED.clear(); NO_BAR.clear()
+    LEFT.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); NO_BAR.clear()
     if a.group:
         for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
             LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
     L = None if a.group else run_all()
     if LEFT: print("NOTE: documents of an earlier run whose name belongs to several groups (the new ones have a code in the name). Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT)))
     if LEFT_UNDATED: print("NOTE: documents of 1.4.0 or earlier whose name begins with nan__ (now date-not-recorded__). Their numbers and scale bars can be wrong ones. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_UNDATED)))
+    if LEFT_SKIPPED: print("NOTE: documents of an earlier run of groups without an assessable image now. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_SKIPPED)))
     say_no_bar()
     if L is not None:
         print(len(L), "groups |", L.status.str.slice(0, 12).value_counts().to_dict(), "| groups with layout issues:", int((L.get("layout_issues", pd.Series(dtype=float)).fillna(0) > 0).sum()))

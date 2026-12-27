@@ -239,6 +239,23 @@ class TestAveragedDocuments(unittest.TestCase):
         r = table[table.quantity.str.startswith("ratio of median")]
         self.assertEqual(int(r.n_images.sum()), 3)                    # estimate and the two limits of M1; none of M2
 
+    def test_the_earlier_document_of_a_group_without_an_image_is_named(self):
+        """Its only image is marked now: up to 1.4.0 it had a document, which stays with its median."""
+        qc, groups = self.copy(), B.all_groups
+        p = os.path.join(qc, "04_control_assignment.csv")
+        t = pd.read_csv(p, dtype=dict(expected_channels=str))
+        t.loc[t.item_id == "N0", "assessability"] = "not assessable: out of focus"
+        t.to_csv(p, index=False)
+        for step in ("intensity-flags", "intensity-report", "consolidate"):
+            rc, out, err = run(step, "--qc", qc, *(("--config", self.cfg) if step != "consolidate" else ()))
+            self.assertEqual(rc, 0, out + err)
+        with mock.patch.object(B, "all_groups", lambda: groups().query("label in ('dye (+)', 'DYE')")):
+            rc, out, err = run("avg-build", "--qc", qc, "--root", self.root, "--config", self.cfg)
+        self.assertEqual(rc, 0, out + err)
+        said, = [x for x in out.splitlines() if "groups without an assessable image now" in x]
+        self.assertEqual(said.split("beside each: ")[1], self.log.pdf[self.log.label == "dye (+)"].iloc[0])
+        self.assertTrue(os.path.exists(os.path.join(self.root, said.split("beside each: ")[1])))
+
     def test_channel_ratios_and_exposure_times(self):
         text, table = self.document("longer exposure")
         t = table[table.quantity == "channel ratio expected/other"].set_index("statistic")
