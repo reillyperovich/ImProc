@@ -189,6 +189,19 @@ class ThroughTheCommandLine(unittest.TestCase):
                 self.assertIn("already done 1", again)
                 self.assertEqual("could not be confirmed" in again, name == "no", again)
 
+    def test_what_the_record_calls_confirmed_is_said_in_the_words_of_this_version(self):
+        """1.4.0 did not say that the values of an .ims fix its size to 1 % only, and `report` repeated its words over an archive of 1.4.0."""
+        more = "the values in the file fix the size to 1.2 % only"
+        for earlier, now, want in (((V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_CONFIRMED, more), (V.SIZE_CONFIRMED, more)),
+                                   ((V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_NOT_COMPARED, "no second reading"), (V.SIZE_CONFIRMED, "0.2 um")),
+                                   ((V.SIZE_NOT_COMPARED, "nothing"), (V.SIZE_CONFIRMED, more), (V.SIZE_CONFIRMED, more))):
+            for source, expected in (("bioformats", want), ("vendor", earlier)):                      # vendor: the present reading is the one that wrote it
+                with self.subTest(earlier=earlier, now=now, source=source), \
+                        mock.patch.object(cv, "recorded_conversion", return_value=("ok", {"verification": {"pixel_size_check": earlier}})), \
+                        mock.patch.object(cv, "written_size_now", return_value=({"x": {"source": source}}, now)), \
+                        mock.patch.object(cv, "bar_size_check", side_effect=lambda check, written: check):
+                    self.assertEqual(cv.recorded_bar_size_check({}), expected)
+
     def test_a_size_that_is_the_only_reading_of_the_file_is_not_called_confirmed(self):
         """Bio-Formats gives none, and ImProc writes its own reading: comparing that with itself said "confirmed by a second reading"."""
         import tifffile

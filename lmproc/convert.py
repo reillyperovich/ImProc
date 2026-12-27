@@ -1505,9 +1505,9 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
     written, now = written_size_now(row, rec)
     recorded = bar_size_check((rec.get("verification") or {}).get("pixel_size_check"), written)
     filled = (written.get("x") or {}).get("source") == "vendor"          # Bio-Formats gave none: `now` is the reading that wrote it
-    if now is not None and not filled and recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED):
-        return bar_size_check(now, written)
-    return recorded
+    again = bar_size_check(now, written) if now is not None and not filled else recorded
+    # confirmed both times: the words of this version also say how exactly the file fixes the size (known issue 151)
+    return again if recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED) or recorded[0] == again[0] == SIZE_CONFIRMED else recorded
 
 
 def of_an_earlier_catalogue(row: dict) -> bool:
