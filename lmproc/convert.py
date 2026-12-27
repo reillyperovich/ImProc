@@ -426,7 +426,7 @@ class BackgroundSave:
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, second_decoder_check,
-                     verify_with_bioformats, verify_with_tifffile)
+                     values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
 from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
@@ -1311,7 +1311,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_cut_at_zero(r, proj)
         if why:
             return False, why
-        why = lif_not_compared_and_in_doubt(r) or nd2_not_compared_and_in_doubt(r)
+        why = lif_not_compared_and_in_doubt(r) or nd2_not_compared_and_in_doubt(r) or values_not_compared_and_in_doubt(r)
         if why:
             return False, f"{RESUME_IN_DOUBT}: {why}"
         if names_of_another_lif_image(r, row):
@@ -1408,7 +1408,7 @@ RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
-RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160 and 176)"
+RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
 RESUME_LATE_DATE = "version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164)"

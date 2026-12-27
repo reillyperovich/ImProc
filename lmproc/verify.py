@@ -846,6 +846,15 @@ def nd2_not_compared_and_in_doubt(record: dict) -> str:
     return "several colour channels in one file" if "Bio-Formats may order their samples" in reason else ""
 
 
+def values_not_compared_and_in_doubt(record: dict) -> str:
+    """The same for an .nd2 or .ims (known issue 196): 1.4.0 or earlier passed an image without a comparison when the second reader found
+    another data type in the file than Bio-Formats gave, so that a negative number could come out as a large one."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    if second.get("status") != "not compared" or "the two readers give other data types" not in " ".join(str(second.get("reason")).split()):
+        return ""
+    return "Bio-Formats gave another data type than the file holds"
+
+
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
                       occurrence: int = 0, lif=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the

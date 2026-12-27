@@ -530,6 +530,17 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertNotIn("do not cut the file alike", " ".join(layout.split()))
         self.assertNotIn("may order their samples", layout)
 
+    def test_earlier_conversions_with_another_data_type_are_known_from_their_record(self):
+        """Known issue 196. The words are those of 1.2.0 to 1.4.0, and this version compares the values instead."""
+        def doubt(reason, status="not compared"):
+            return bool(V.values_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "reason": reason}}}))
+        said = "the two readers give other data types (Bio-Formats uint16, {}), so the planes are not paired"
+        self.assertEqual([doubt(said.format("h5py int16")), doubt(said.format("nd2 float32"))], [True] * 2)
+        self.assertEqual([doubt(said.format("h5py int16"), "identical"), doubt("h5py is not installed"), bool(V.values_not_compared_and_in_doubt({}))], [False] * 3)
+        with open(V.__file__, encoding="utf8") as fh:
+            now = fh.read().split("def second_decode_nd2(")[1]
+        self.assertNotIn("the two readers give other data types", " ".join(now.split()))
+
     def test_loops_and_axes_without_a_counterpart_are_not_compared(self):
         odd = self.nd(sizes={"U": 2, "Z": 3, "C": 2, "Y": 6, "X": 7})
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=odd)
