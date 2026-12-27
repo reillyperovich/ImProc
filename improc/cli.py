@@ -208,8 +208,8 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 _FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
 # Tables in the output folder itself that a later run moves aside without a new one: the hashes of LmProc and, since 1.4.1, the
-# cross-check of the vEmProc step mrc
-_NOT_MADE_AGAIN = ("content_hashes.csv", "source_hashes.csv", "mrc_crosscheck.csv")
+# cross-check of the vEmProc step mrc and the images under an earlier name of LmProc
+_NOT_MADE_AGAIN = ("content_hashes.csv", "source_hashes.csv", "mrc_crosscheck.csv", "earlier_images.csv")
 
 
 class UnreadableManifest(ValueError):
@@ -319,7 +319,7 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
     not made again when no file needs a hash. So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
-    `crosscheck: true`. A run that was stopped writes no manifest,
+    `crosscheck: true`, and earlier_images.csv of LmProc when no image has an earlier name any more. A run that was stopped writes no manifest,
     so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
     In every other case the entry is returned, so a file that is lost is still found missing.
 

@@ -600,6 +600,13 @@ source file and series that it names, and give the series the status `RECORD_OF_
 asks the same questions of the present output as a run without it, and moves one that is not accepted before
 the new conversion; one that is accepted is converted again and replaced when the new one passes.
 
+**Images under an earlier name** (since 1.4.1). An image gets another output folder or name when its date, its place, a setting or the names in `sessions.csv` are others than before, and also when other files were put into its folder or taken out
+of it, because the folder is named by what the names of the files have in common. It is converted under the new name, and the earlier files stay. `catalog`, `convert` and `report` name such images of an earlier run in a `WARNING`, and
+`<work_dir>/earlier_images.csv` lists all of them: `earlier_image`, `image_now` (folder and name), `image_now_status` and `earlier_folder_can_be_deleted`. An earlier image is in the table when the conversion records of the two hold the same
+SHA-256 of the source files or of the planes, or when there is no new image yet; `image_now_status` is `ok` only in the first case. An image of another recording whose source file has the same name counts as one whose source file is not in the catalogue.
+The last column is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the catalogue puts no image into it, so that nothing else is lost with the folder. `convert` moves the table to
+`_superseded/` when it begins and writes it at its end; `report` makes it anew; after `catalog` alone nothing in it is `True`. Without such images there is no table.
+
 PNGs and analysis files follow the image (since 1.4.0). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
 and those on another range than its display group's. When `render` stops at a series with an error (a full disk, for example), the PNGs
@@ -1043,7 +1050,7 @@ Nothing is written next to the sources and nothing into the repository.
 
 | Location | Files |
 |---|---|
-| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
+| `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `earlier_images.csv` (section 3.2, "Images under an earlier name"), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
 | `<work_dir>/reports/` | the tables of `report` (section 3.5), `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`, the `qa_full_run` tables (`crosscheck_lif` writes to the path given with `--out`) |
 | `<config_dir>/` | `sessions.csv` |
 | `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>.png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf` |

@@ -19,6 +19,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_cli_strict import filled  # noqa: E402
 from test_failed_conversions import java_missing, series_row  # noqa: E402
 
+from improc import cli as improc_cli  # noqa: E402
 from lmproc import channels as ch, cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import verify as V  # noqa: E402
@@ -571,6 +573,125 @@ class ThroughTheCommandLine(unittest.TestCase):
         for i in range(30):
             other(f"many_{i:02d}", "1.3.1")
         self.assertIn("in the folders 2030-01-01_Xx_other (32)", self.lmproc("convert", second_reading(0.5))[1])
+
+    def earlier(self, folder, base, **other):
+        """An image of 1.4.0 in this output folder; other: what its record has instead of the values of the image of now."""
+        for d, name, text in (("tif", base + ".ome.tif", ""), ("meta", base + ".conversion.json", json.dumps({**self.rec, "versions": {"lmproc": "1.4.0"}, **other}))):
+            os.makedirs(os.path.join(self.cfg["output_root"], folder, d), exist_ok=True)
+            with open(os.path.join(self.cfg["output_root"], folder, d, name), "w", encoding="utf8") as fh:
+                fh.write(text)
+
+    def converted(self, name):
+        """An archive with one image of now; its name and the table of the images under an earlier name."""
+        self.archive(name)
+        self.lmproc("convert", second_reading(0.5))
+        with open(cv.record_path(self.row), encoding="utf8") as fh:
+            self.rec = json.load(fh)
+        return f"{self.row['out_folder']}/{self.row['out_base']}", os.path.join(self.cfg["work_dir"], cv.EARLIER_IMAGES)
+
+    def test_the_table_of_the_images_under_an_earlier_name(self):
+        """An image got a new folder because another file left its source folder; the line said that its date, its place or a setting had changed, named the folders
+        only when there were more than 20 images, and "delete the earlier folders" also held for a folder with images of now, or with the only copy of one."""
+        now, table = self.converted("earlier_names")
+        self.assertFalse(os.path.exists(table))                                     # nothing to say: no table
+        for i in range(25):
+            self.earlier("many", f"i{i:02d}")
+        self.earlier("mixed", "a"), self.earlier("mixed", "only_copy", source="/gone/b.lif"), self.earlier(self.row["out_folder"], "earlier_base")
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        said = [x for x in log.splitlines() if "have another folder or name now" in x]
+        self.assertEqual(len(said), 1, log)
+        self.assertIn("or other files were put into their folder or taken out of it. They are converted under the new name. The earlier files stay", said[0])
+        self.assertIn("earlier_images.csv lists them all", said[0])
+        rows = pd.read_csv(table).values.tolist()
+        self.assertEqual(sorted(rows), sorted([[f"many/i{i:02d}", now, "ok", True] for i in range(25)] + [["mixed/a", now, "ok", False], [f"{self.row['out_folder']}/earlier_base", now, "ok", False]]))
+        self.assertEqual(list(pd.read_csv(table)), ["earlier_image", "image_now", "image_now_status", "earlier_folder_can_be_deleted"])
+        shutil.rmtree(os.path.join(self.cfg["output_root"], "many"))
+        os.remove(os.path.join(self.cfg["output_root"], "mixed", "tif", "a.ome.tif"))
+        os.remove(os.path.join(self.cfg["output_root"], self.row["out_folder"], "tif", "earlier_base.ome.tif"))
+        code, log = self.lmproc("convert", second_reading(0.5))                     # the earlier images are gone: so is the table, and verify does not miss it
+        self.assertEqual((code, os.path.exists(table), "have another folder or name now" in log), (0, False, False), log)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.assertEqual(improc_cli.main(["verify", self.cfg["work_dir"]]), 0, out.getvalue())
+
+    def test_an_earlier_folder_that_holds_more_than_images_with_a_new_one_is_not_to_be_deleted(self):
+        """The table said True as soon as the catalogue had an image for each OME-TIFF of the folder: before it was converted, and when it was refused."""
+        now, _ = self.converted("earlier_more")
+        self.earlier("old", "a"), self.earlier("old", "b")
+        out, row = self.cfg["output_root"], self.row
+
+        def table(rows=(), converted=True):
+            return [(x["image_now_status"], x["earlier_folder_can_be_deleted"]) for x in cv.outside_the_catalogue_lines(out, [row, *rows], converted)[2]]
+        self.assertEqual(table(), [("ok", True)] * 2)
+        self.assertEqual(table(converted=False), [("ok", False)] * 2)
+        # the catalogue puts an image into the folder that is not converted yet
+        self.assertEqual(table([dict(row, path="/src/new.czi", out_base="c", out_folder="old", out_tif=os.path.join(out, "old", "tif", "c.ome.tif"))]), [("ok", False)] * 2)
+        for place, said in (("tif/_superseded/20260101T000000Z__a.ome.tif", False), ("tif/_failed/a.ome.tif", False), ("meta/refused.conversion.json", False), ("notes.txt", False),
+                            ("analysis_AVG/a__average.pdf", False), ("png/of_mine/a__ch00.png", False), ("png/c__ch00.png", False), ("png/_superseded/20260101T000000Z_2__a__ch00.png", True),
+                            ("analysis/b__analysis.json", True), ("meta/a.proj.npz", True)):
+            with self.subTest(place):
+                path = os.path.join(out, "old", *place.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "wb").close()
+                self.assertEqual(table(), [("ok", said)] * 2)
+                os.remove(path)
+        self.assertEqual(table(), [("ok", True)] * 2)
+        # the new image was refused, or its OME-TIFF is not there
+        os.rename(row["out_tif"], row["out_tif"] + ".away")
+        self.assertEqual(table(), [("OUTPUT_MISSING", False)] * 2)
+        with open(cv.record_path(row), "w", encoding="utf8") as fh:
+            json.dump(dict(self.rec, status=cv.STATUS_REFUSED_SOURCE), fh)
+        self.assertEqual(table(), [(cv.STATUS_REFUSED_SOURCE, False)] * 2)
+        os.remove(cv.record_path(row))
+        self.assertEqual(table(), [("NOT_RUN", False)] * 2)
+        said = [x for x in cv.outside_the_catalogue_lines(out, [row])[0] if "have another folder or name now" in x]
+        self.assertIn("but for 2 of them there is no new image yet (not converted by this run, failed or refused): keep the earlier one of each. ", said[0])
+        self.assertTrue(said[0].endswith(f": old/a -> {now}, old/b -> {now}"), said[0])
+
+    def test_another_recording_with_the_same_file_name_is_no_earlier_image(self):
+        """Image0001.oib of two days, one output folder: the only conversion of the first day was called the earlier image of the second, and its folder was to be deleted."""
+        now, _ = self.converted("other_recording")
+        files, planes = {"/day1/image.ome.tif": "a" * 64}, ["b" * 64, "c" * 64]
+        self.earlier("day1", "a", source_used_files_sha256=files, plane_sha256=planes)
+        self.earlier("same_file", "a", source_used_files_sha256={"/elsewhere/image.ome.tif": next(iter(self.rec["source_used_files_sha256"].values()))}, plane_sha256=planes)
+        self.earlier("same_planes", "a", source_used_files_sha256=files)
+        self.earlier("no_hashes", "a", source_used_files_sha256={}, plane_sha256=[])
+        old, wrong, moved, unread, _ = cv.outside_the_catalogue(self.cfg["output_root"], [self.row])
+        self.assertEqual((old, wrong, moved, unread), (["day1/a", "no_hashes/a"], [], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")], []))
+        # two source folders hold a file of this name: the new image is that of the same recording, wherever its row stands
+        other = dict(self.row, path="/day3/image.ome.tif", out_folder="day3", out_tif=os.path.join(self.cfg["output_root"], "day3", "tif", "image.ome.tif"))
+        self.assertEqual(cv.outside_the_catalogue(self.cfg["output_root"], [other, self.row])[2][2:], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")])
+
+    def test_no_table_of_an_earlier_run_stays_with_true(self):
+        """The table was made before `convert`: after a conversion that failed or a run that was stopped it still said that the earlier folder can be deleted."""
+        now, table = self.converted("stopped")
+        self.earlier("old", "a")
+
+        def column():
+            return pd.read_csv(table)[["image_now_status", "earlier_folder_can_be_deleted"]].values.tolist() if os.path.exists(table) else None
+        self.assertEqual((self.lmproc("convert", second_reading(0.5))[0], column()), (0, [["ok", True]]))
+        with mock.patch("lmproc.report.build_reports", return_value={}):
+            self.assertEqual((self.lmproc("report", second_reading(0.5))[0], column()), (0, [["ok", True]]))
+        with mock.patch("lmproc.catalog.build_catalog", return_value=dict(series=pd.DataFrame(), files=pd.DataFrame())):         # the catalogue is that of lmproc()
+            self.lmproc("catalog", second_reading(0.5))
+            self.assertEqual(column(), [["ok", False]])
+            self.lmproc("catalog,convert", second_reading(0.5), "--match", "none_of_them")
+            self.assertEqual(column(), [["ok", False]])
+        for error, code in ((KeyboardInterrupt, 130), (RuntimeError, None)):
+            with self.subTest(error):
+                self.assertEqual((self.lmproc("convert", second_reading(0.5))[0], column()), (0, [["ok", True]]))
+                with mock.patch("lmproc.jobs.convert_file", side_effect=error):
+                    if code is None:
+                        self.assertRaises(error, self.lmproc, "convert", second_reading(0.5))
+                    else:
+                        self.assertEqual(self.lmproc("convert", second_reading(0.5))[0], code)
+                self.assertIsNone(column())
+        with open(self.src, "wb") as fh:                                            # nothing can be read from it any more
+            fh.write(b"no image")
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual((code, column()), (1, [["FAILED_NOT_CONVERTED", False]]), log)
+        self.assertIn("but for 1 of them there is no new image yet", log)
 
 
 if __name__ == "__main__":

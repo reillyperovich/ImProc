@@ -92,6 +92,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 149 | LmProc `catalog`, `convert`, `verify` | [A divided `.czi` recording without one of its files](#149-a-divided-czi-recording-without-one-of-its-files) | 0 → 1 for such files; 0 → 2 with `python -m lmproc verify` | | such files have no output |
 | 150 | LmProc `convert`, `analyse`, `verify` | [Times of the planes of a `.czi` that are no times](#150-times-of-the-planes-of-a-czi-that-are-no-times) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version, and with `--steps convert` alone when its source file is not there | | no `DeltaT`, and another time axis, for such a time series |
 | 151 | LmProc `analyse` | [The phases of a `.czi` are no time course](#151-the-phases-of-a-czi-are-no-time-course) | | no `__t_profile` for a `.czi` with several phases | |
+| 154 | LmProc `catalog`, `convert`, `report` | [A table of the images that have another folder or name now](#154-a-table-of-the-images-that-have-another-folder-or-name-now) | | new table `earlier_images.csv` | another reason in a `WARNING` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -398,7 +399,7 @@ where summer time was in force). Earlier conversions are named in `run.log` (`NO
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
 **What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the other day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and
-`description_confirmed` into the row of the new day, and run all steps again. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. From then on `improc verify` names their files as `MISSING` and ends with
+`description_confirmed` into the row of the new day, and run all steps again. Once you have checked the new images, delete the earlier ones that have the `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). From then on `improc verify` names their files as `MISSING` and ends with
 exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images that you took from ImProc.
 
 ### 101. An `.oir` file that was cut short is refused
@@ -590,7 +591,8 @@ the earlier ones when table 04 holds a copy of a reference.
 New lines `NOT CONVERTED` (images without a date) and `WARNING` (images that were not compared, or analysed with other settings) do not change the exit code. `verify` can say `NOT VERIFIED` for a file that 1.4.0 verified. An OME-TIFF that 1.4.0 or earlier made of a Zeiss `.lsm` is such a file, because its date is 5 hours late (entry 100). Images, figures and tables of a right configuration do not change.
 
 **What to do.** Correct the values that the message names. When a setting had been passed over until now, run `--steps catalog,convert --force` after a correction under `constructs`, then all steps, and `--steps analyse --force` after a correction under `analysis` or in the file of `analysis_config`.
-Write the dates of `sessions.csv` as `YYYY-MM-DD`, and format the columns `session` and `date` as text in the spreadsheet program. When a confirmed row is used for the first time, the images go into a new folder with the confirmed name; the earlier folder with `Xx` stays, and can be deleted once the new one is there. `improc verify` then names its files as `MISSING`.
+Write the dates of `sessions.csv` as `YYYY-MM-DD`, and format the columns `session` and `date` as text in the spreadsheet program. When a confirmed row is used for the first time, the images go into a new folder with the confirmed name; the earlier folder with `Xx` stays.
+Once you have checked the new images, delete the earlier ones that have the `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). `improc verify` then names the deleted files as `MISSING`.
 Give the place that a linked folder leads to under `sources`, or name the link in `exclude_paths`. A link that leads to nothing goes into `exclude_files`. Put `output_root` beside the source folders, not above them.
 
 ### 118. Figures of `analyse` as the methods document says, and a methods text of what was done
@@ -673,8 +675,8 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** Some deconvolved files move to the folder of another day; `convert` names both places.
 
-**What to do.** Run all steps and compare. When the names of the session are confirmed in `sessions.csv` for the other day, copy them into the row of the new day and run all steps again. Then delete the earlier folder yourself if you do not need it;
-`improc verify` names its files as `MISSING` from then on.
+**What to do.** Run all steps and compare. When the names of the session are confirmed in `sessions.csv` for the other day, copy them into the row of the new day and run all steps again. Once you have checked the new images, delete the earlier ones that have the
+`image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). `improc verify` names the deleted files as `MISSING` from then on.
 
 ### 126. Manifests of earlier runs that are gone
 
@@ -940,6 +942,23 @@ value in all rows of a channel, in `<base>__t_profile.csv` shows it. `NaN` stand
 **What to do.** Run `analyse` and `report` again. Do not use time profiles and bleaching ratios of such images. An image whose source file is not there now is not in the new catalogue: it keeps its earlier `<base>__t_profile.*` files, and no message says so.
 `Information|Image|SizeH` above 1 in `meta/<base>.original_metadata.json` shows it, unless `Information|Image|SizeT` is the number of its time points. For a time course of a `.czi` with phases, export the calculated image from ZEN and convert that.
 
+### 154. A table of the images that have another folder or name now
+
+**What changed.** A `WARNING` names the images of an earlier run that have another folder or name now. One reason was not given before: other files were put into the folder of the source files, or taken out of it. The name of the output folder is made of
+what the names of the files have in common, so it can change with them, and the images are then converted again into the new folder (known issue 245). `run.log` names 20 images at most; all of them are in the new table `earlier_images.csv` in `work_dir`.
+
+**What you see.** One row for each image: `earlier_image` and `image_now`, both as folder and name; `image_now_status`, which is `ok` when the new image is there, and otherwise says why it is not, in the words of `conversion_log.csv` (`NOT_RUN`: not
+converted yet); and `earlier_folder_can_be_deleted`. This is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the present catalogue puts no image into it. It is `False` for a
+folder with an image whose source file is gone or was refused, with an earlier OME-TIFF in `tif/_superseded/`, or with a file of your own, because these can be the only ones.
+- Only the same recording counts as the same image: the two conversion records hold the same SHA-256 of the source files or of the planes. An image of another recording whose source file has the same name, `Image0001.oib` of another day for
+  example, is not in the table.
+- `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. After `catalog` alone
+  no folder has `True`. When there is no such image any more, there is no table.
+
+**What to do.** Look at the new images. Then delete the files of each `earlier_image` whose `image_now_status` is `ok` in its folder: `tif/<name>.ome.tif`, the files of this name in `meta/`, and those that begin with `<name>__` in `png/`, `analysis/` and
+`analysis_ALL/`. Delete a whole folder only where the last column says `True`. Keep every other earlier image. `improc verify` then names the deleted files as `MISSING`. To keep the folder of a session when files
+are added later, write its description into `description_confirmed` in `sessions.csv`.
+
 # From 1.3.1 to 1.4.0
 
 Changes in LmProc, two new lines of `python -m improc verify` (entry 54), what every command shows of a name (entry 55), one
@@ -1165,7 +1184,7 @@ folder stay. To keep them: change the description, run `--steps catalog` alone, 
 `out_folder` in `catalog_series.csv` has now, and then run the other steps. These series are then `already done`, and
 `python -m improc verify` reports their files as MISSING under the earlier folder name, because the manifest of the
 earlier run lists them there. With `analysis.output_root`, rename the folder of the session there too. If you let them be
-converted again, delete the earlier folder when the new one is complete. In both cases the tables of figures keep the rows
+converted again, delete the earlier folder when the new one holds every image of it. In both cases the tables of figures keep the rows
 of the earlier folder. To make them again, move `scale_bars.csv`, `display_ranges.csv` and `png_skipped.csv` out of
 `<work_dir>`, and `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv` and `qa_combined_pdfs.csv` out of
 `<work_dir>/reports/`, and run `--steps render,analyse,report` without `--match`.

@@ -285,24 +285,35 @@ class OifAndOib(unittest.TestCase):
         os.makedirs(tif), os.makedirs(meta)
         for base, source, step, times, more in (
                 ("wrong", "/gone/w.oib", 2.5, [0.0, 2.0, 4.0], {}), ("one_point", "/gone/o.OIF", 1.0, [0.0], {cv.COMPARED_LATER: {}}), ("right", "/gone/r.oib", 2.0, [0.0, 2.0], {}),
-                ("held", "/src/h.oib", 2.5, [0.0, 2.0], {}), ("earlier_name", "/src/n.oib", 2.5, [0.0, 2.0], {}), ("failed", "/gone/f.oib", 2.5, [0.0, 2.0], {"status": "FAILED"}),
+                ("held", "/src/h.oib", 2.5, [0.0, 2.0], {}), ("earlier_name", "/src/n.oib", 2.5, [0.0, 2.0], {}),
+                ("name_now", "/src/n.oib", 2.0, [0.0, 2.0], {}), ("failed", "/gone/f.oib", 2.5, [0.0, 2.0], {"status": "FAILED"}),
                 ("other_format", "/gone/x.lsm", 2.5, [0.0, 2.0], {}), ("of_now", "/gone/y.oib", 2.5, [0.0, 2.0], {"versions": {"lmproc": "1.4.1"}})):
             tifffile.imwrite(os.path.join(tif, base + ".ome.tif"), np.zeros((len(times), 8, 8), "uint8"), description=self.xml(step, times), metadata=None)
             with open(os.path.join(meta, base + ".conversion.json"), "w", encoding="utf8") as fh:
-                json.dump({"status": "ok", "source": source, "source_series": 0, "series_info": {"size_t": len(times)}, "versions": {"lmproc": "1.4.0"}, **more}, fh)
+                json.dump({"status": "ok", "source": source, "source_series": 0, "series_info": {"size_t": len(times)}, "plane_sha256": ["a" * 64],
+                           "versions": {"lmproc": "1.4.0"}, **more}, fh)
         rows = [dict(action="convert", path=path, series=0, out_folder="2030_01_01_Xx_a", out_base=base, out_tif=os.path.join(tif, base + ".ome.tif"))
                 for base, path in (("held", "/src/h.oib"), ("name_now", "/src/n.oib"))]
         said = [x for x in cv.outside_the_catalogue_lines(out, rows)[0] if "TimeIncrement" in x]
         self.assertEqual(len(said), 1)                                                            # "held" is named by the line at the end of `convert`
         self.assertIn("in 2 .oif or .oib image(s) of an earlier version", said[0])
         self.assertTrue(said[0].endswith(": 2030_01_01_Xx_a/one_point, 2030_01_01_Xx_a/wrong"), said[0])
-        self.assertFalse([x for x in cv.outside_the_catalogue_lines(out, rows + [dict(rows[0], path=p, out_folder="b", out_base=b) for b, p in (
-            ("w", "/gone/w.oib"), ("o", "/gone/o.OIF"))])[0] if "TimeIncrement" in x])            # the source files are back
+        shutil.copytree(os.path.join(out, "2030_01_01_Xx_a"), os.path.join(out, "b"))                # the source files are back, and were converted into another folder
+        back = [dict(rows[0], path=p, out_folder="b", out_base=b, out_tif=os.path.join(out, "b", "tif", b + ".ome.tif")) for b, p in (("wrong", "/gone/w.oib"), ("one_point", "/gone/o.OIF"))]
+        self.assertFalse([x for x in cv.outside_the_catalogue_lines(out, rows + back)[0] if "TimeIncrement" in x])
+        shutil.rmtree(os.path.join(out, "b"))
+        with open(os.path.join(meta, "name_now.conversion.json"), encoding="utf8") as fh:         # another recording has the name, or the new image was refused
+            rec = json.load(fh)
+        for more in ({"plane_sha256": ["b" * 64]}, {"status": cv.STATUS_REFUSED_SOURCE}):
+            with open(os.path.join(meta, "name_now.conversion.json"), "w", encoding="utf8") as fh:
+                json.dump({**rec, **more}, fh)
+            said = [x for x in cv.outside_the_catalogue_lines(out, rows)[0] if "TimeIncrement" in x]
+            self.assertTrue(said[0].endswith(": 2030_01_01_Xx_a/earlier_name, 2030_01_01_Xx_a/one_point, 2030_01_01_Xx_a/wrong"), said[0])
         for i in range(25):                                                                       # each one is named: there are right ones in the same folder
             shutil.copy(os.path.join(tif, "wrong.ome.tif"), os.path.join(tif, f"i{i:02d}.ome.tif"))
             shutil.copy(os.path.join(meta, "wrong.conversion.json"), os.path.join(meta, f"i{i:02d}.conversion.json"))
         said = [x for x in cv.outside_the_catalogue_lines(out, rows)[0] if "TimeIncrement" in x]
-        self.assertTrue(said[0].endswith(": " + ", ".join(f"2030_01_01_Xx_a/{b}" for b in [*(f"i{i:02d}" for i in range(25)), "one_point", "wrong"])), said[0])
+        self.assertTrue(said[0].endswith(": " + ", ".join(f"2030_01_01_Xx_a/{b}" for b in ["earlier_name", *(f"i{i:02d}" for i in range(25)), "one_point", "wrong"])), said[0])
 
 
 class Oir(Conversions):

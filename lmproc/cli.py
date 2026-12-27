@@ -232,7 +232,8 @@ def archive_previous_tables(wd: str) -> None:
 NOTED_TABLES = frozenset((
     "access_denied.csv", "excluded_paths.csv", "catalog_files.csv", "catalog_series.csv", "derived_not_reprocessed.csv",
     "missing_pixel_data.csv", "duplicates.csv", "folder_date_issues.csv", "path_too_long.csv", "source_checks.csv",
-    "display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv", "content_hashes.csv"))
+    "display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv", "content_hashes.csv",
+    "earlier_images.csv"))
 # those in <work_dir>/reports/; qa_*.csv, qa_summary.json and flim_fit_summary.csv there are those of lmproc.tools.qa_full_run
 NOTED_REPORTS = frozenset(("analysis_index.csv", "analysis_skipped.csv", "spectral_missing.csv", "qa_combined_pdfs.csv"))
 
@@ -797,14 +798,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
             "the pictures, figures and combined PDFs are then made again without a scale bar")
         failed["catalogue_of_an_earlier_version"] = len(todo)
         return failed
-    if {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root"):
-        # images of earlier runs whose source file is gone: no step looks at them any more, so they are named here
-        from .convert import outside_the_catalogue_lines
-        lines, n_outside = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"))
-        for line in lines:
-            log(line)
-        if n_outside:
-            failed["wrong_size_outside_the_catalogue"] = n_outside
+    from .convert import EARLIER_IMAGES, move_aside, outside_the_catalogue_lines
+    outside = {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root")
+    if outside and "convert" in steps:            # made anew after it; a run that is stopped before that leaves none: a True can be wrong by then
+        move_aside(os.path.join(wd, EARLIER_IMAGES))
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
     series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:
@@ -1002,6 +999,19 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
                     "source_check of conversion_log.csv)")
         failed["convert"] = n_fail + n_wrong_size
+
+    if outside:
+        # images of earlier runs that the catalogue does not hold, because their source file is gone, for example: no step looks at them any more, so they
+        # are named here. After `convert`: only then it is known which of those with another folder or name have a new image
+        lines, n_outside, earlier = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"), "convert" in steps or "catalog" not in steps)
+        for line in lines:
+            log(line)
+        if earlier:
+            save_table(pd.DataFrame(earlier), os.path.join(wd, EARLIER_IMAGES))
+        else:
+            move_aside(os.path.join(wd, EARLIER_IMAGES))        # that of an earlier run: there is nothing to delete any more
+        if n_outside:
+            failed["wrong_size_outside_the_catalogue"] = n_outside
 
     replaced = {}
     if set(steps) & {"render", "analyse", "analyze", "report"} and "out_tif" in series.columns:

@@ -1640,10 +1640,15 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
-    `moved`: the catalogue holds the same image under another name, "earlier name -> name now", whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now); `unread`: like
+    `moved`: the catalogue holds the same image under another name, (earlier name, name now, status of the new image: "ok" only while its OME-TIFF is
+    there), whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now). The two records show whether it
+    is the same recording (_same_recording). Without a new image nothing shows it, so the earlier one is in `not_compared` and `interval`, too. An image of
+    another recording counts as one whose source file is not in the catalogue. `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
-    read, for example); `interval`: .oif and .oib images of an earlier version, but not those of `moved`, with another time between their time points than
-    their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. rows: the whole catalogue."""
+    read, for example). `interval`: .oif and .oib images of an earlier version, but not those of `moved` with a new image, with another time between
+    their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. rows: the whole catalogue."""
+    from .report import STATUS_NOT_RUN, conversion_status
+
     def place(path, series):
         return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
     now = {}
@@ -1665,27 +1670,84 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     rec = json.load(fh)
                 early = version_of_record(rec) < SIZES_COMPARED_SINCE
                 status = rec.get("status")
-                same = [r for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
+                same = [(r, *conversion_status(r)) for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
+                same = [x for x in same if x[1] != "ok" or _same_recording(rec, x[2])]
+                same.sort(key=lambda x: (x[1] != "ok", path_key(str(x[0]["path"])) != path_key(str(rec["source"]))))
+                renewed = bool(same) and same[0][1] == "ok"
             except (OSError, ValueError, AttributeError, TypeError):
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
             elif status == "ok" and (same or early and COMPARED_LATER not in rec):
                 if same:
-                    moved.append(f"{folder}/{base} -> {same[0]['out_folder']}/{same[0]['out_base']}")
-                elif os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
+                    moved.append((f"{folder}/{base}", f"{same[0][0]['out_folder']}/{same[0][0]['out_base']}", same[0][1] or STATUS_NOT_RUN))
+                if renewed or not early or COMPARED_LATER in rec:
+                    pass
+                elif not same and os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
                     unread.append(f"{folder}/{base}")
                 else:
                     old.append(f"{folder}/{base}")
-            if status == "ok" and early and not same and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
+            if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
                 interval.append(f"{folder}/{base}")
     return old, wrong, moved, unread, interval
 
 
-def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
-    """(lines of run.log, number of images with a wrong size) for outside_the_catalogue. Up to 20 images are named; of more, the folders
-    are, each with the number of its images, so that the list is complete. Those of `interval` are all named, as at the end of `convert`: beside right ones in
-    the same folder nothing else would show which they are."""
+EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
+
+
+def _same_recording(rec: dict, other: dict) -> bool:
+    """Whether two conversion records are those of one recording: the source files that were used, or all planes, have the same SHA-256. The name of
+    the source file does not show it: Image0001.oib of the next day has the same, also when it replaced the first one."""
+    files = [sorted(map(str, (x.get("source_used_files_sha256") or {}).values())) for x in (rec, other)]
+    planes = [list(map(str, x.get("plane_sha256") or [])) for x in (rec, other)]
+    return any(bool(a) and a == b and all(len(sha) == 64 for sha in a) for a, b in (files, planes))
+
+
+def _holds_only(folder: str, bases) -> bool:
+    """Whether every file below an output folder is the OME-TIFF, a record, a picture, a figure or a table of one of the images `bases`; earlier ones
+    in _superseded/ count, but no OME-TIFF there or in tif/_failed/: it can be the only one of another recording. False when a folder cannot be read."""
+    def stop(error):
+        raise error
+    try:
+        for d, _, names in os.walk(lp(folder), onerror=stop, followlinks=True):
+            of, *below = os.path.relpath(d, lp(folder)).split(os.sep)
+            for name in names:
+                if below == ["_superseded"] and of != "tif":
+                    name = re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", name)
+                elif below:
+                    return False
+                if of in ("tif", "meta"):
+                    ends = (".ome.tif",) if of == "tif" else (".conversion.json", ".original_metadata.json", ".proj.npz")
+                    known = any(name.endswith(e) and name[:-len(e)] in bases for e in ends)
+                else:
+                    known = of in ("png", "analysis", "analysis_ALL") and any(name[:m.start()] in bases for m in re.finditer("(?=__)", name))
+                if not known:
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def earlier_images(output_root: str, rows: list, moved: list, converted: bool) -> list:
+    """The rows of EARLIER_IMAGES for `moved` of outside_the_catalogue. The last column is True when the earlier folder can be deleted as a whole: each
+    image in it is one of `moved` with a new image, it holds no other file (_holds_only), and the catalogue puts no image into it. An image whose source
+    file is gone, was replaced or was refused can be the only one. converted: False after `catalog` alone, and then nothing is True."""
+    used = {path_key(os.path.dirname(os.path.dirname(r["out_tif"]))) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    found, delete = {}, {}
+    for name, _, status in moved:
+        folder, base = name.split("/", 1)
+        found.setdefault(folder, {})[base] = status == "ok"
+    for folder, bases in found.items():
+        path = os.path.join(output_root, folder)
+        delete[folder] = converted and all(bases.values()) and path_key(path) not in used and _holds_only(path, bases)
+    return [dict(earlier_image=name, image_now=now, image_now_status=status, earlier_folder_can_be_deleted=delete[name.split("/", 1)[0]])
+            for name, now, status in moved]
+
+
+def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = True) -> tuple:
+    """(lines of run.log, number of images with a wrong size, rows of EARLIER_IMAGES) for outside_the_catalogue; converted: see earlier_images. Up to 20
+    images are named; of more, the folders are, each with the number of its images, so that the list is complete. Those of `interval` are all named, as at
+    the end of `convert`: beside right ones in the same folder nothing else would show which they are."""
     def names(of):
         if len(of) <= 20:
             return ", ".join(of)
@@ -1717,12 +1779,17 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
                      "Put the source files back and run --steps catalog,convert --match \"[.](oif|oib)$\" --force, or take the interval of a time series from "
                      f"the times of its planes (DeltaT) in the same OME-TIFF (UPGRADING.md, entry 92): {', '.join(interval)}")
     if moved:
+        without = sum(status != "ok" for _, _, status in moved)
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
-                     "their place, their source file, a name in sessions.csv or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
-                     "step looks at them any more: use the new ones, and delete the earlier ones with their pictures when you have checked them (improc "
-                     "verify then names the deleted files as MISSING): "
-                     f"{names(moved)}")
-    return lines, len(wrong)
+                     "their place, their source file, a name in sessions.csv or a setting is another one than then, or other files were put into their folder "
+                     "or taken out of it. They are converted under the new name"
+                     + (f", but for {without} of them there is no new image yet (not converted by this run, failed or refused): keep the earlier one of each"
+                        if without else "")
+                     + ". The earlier files stay as they are, and no step looks at them any more: use the new ones, and delete the earlier ones with their "
+                     f"pictures and tables when you have checked them. {EARLIER_IMAGES} lists them all, and says which have a new image and which folder can be "
+                     "deleted as a whole (UPGRADING.md, entry 154; improc verify then names the deleted files as MISSING): "
+                     + names([f"{name} -> {now}" for name, now, _ in moved]))
+    return lines, len(wrong), earlier_images(output_root, rows, moved, converted)
 
 
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode

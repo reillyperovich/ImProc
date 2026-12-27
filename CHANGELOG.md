@@ -140,7 +140,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   microscope's computer. An image was filed under the next day when it was taken after 19:00 minus the offset of your
   `timezone` from UTC: after 18:00 in Berlin (17:00 in summer), 13:30 in India, 10:00 in Tokyo, 9:00 in Sydney (8:00 in summer). West of New York, one taken in the first hours of a day was filed under
   the day before: before 3:00 in Vancouver (2:00 in summer). Also in all earlier releases.
-- LmProc names every image of an earlier run that has another folder or name now, whichever version made it: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones.
+- LmProc names every image of an earlier run that has another folder or name now, whichever version made it: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones. The same holds
+  when other files were put into its folder or taken out of it. The new table `earlier_images.csv` in `work_dir` lists all of them with their new names, and says which earlier folders can be deleted as a whole (known issue 245; UPGRADING, entry 154).
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
   file is refused now. Also in all earlier releases. No public file of this kind is known.
