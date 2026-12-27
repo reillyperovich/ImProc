@@ -599,6 +599,13 @@ def _note(path, fmt: str, status: str, detail: str = "") -> str:
     return status
 
 
+def _reason(err) -> str:
+    """What went wrong, for the manifest: an error on a file without its names, which hold the folders of the user."""
+    if isinstance(err, OSError) and err.filename is not None:
+        return f"{type(err).__name__}: [Errno {err.errno}] {err.strerror}"
+    return f"{type(err).__name__}: {err}"
+
+
 def _resolve(rec, arm, step) -> dict:
     return rec if rec is not None else record(arm or "unknown", step or "unknown")
 
@@ -653,7 +660,7 @@ def embed_png(path, arm: str | None = None, step: str | None = None, rec: dict |
         _atomic_write(path, data[:iend_start] + chunk + data[iend_start:])
         return _note(path, "png", "embedded", "iTXt")
     except Exception as err:                         # never stop a run; the manifest still covers the file
-        return _note(path, "png", "skipped", f"{type(err).__name__}: {err}")
+        return _note(path, "png", "skipped", _reason(err))
 
 
 def read_png(path) -> dict | None:
@@ -741,7 +748,7 @@ def embed_ome_xml(xml, rec: dict, validate=None):
         if validate is not None and not validate(out):
             raise ValueError("validator refused the XML with the record")
     except Exception as err:
-        _note("<ome-xml>", "ome-xml", "skipped", f"{type(err).__name__}: {err}")
+        _note("<ome-xml>", "ome-xml", "skipped", _reason(err))
         return xml
     _note("<ome-xml>", "ome-xml", "embedded", "MapAnnotation")
     return out
@@ -793,7 +800,7 @@ def embed_tiff(path, arm: str | None = None, step: str | None = None, rec: dict 
         tifffile.tiffcomment(path, comment=new)
         return _note(path, "tiff", "embedded", "OME MapAnnotation")
     except Exception as err:
-        return _note(path, "tiff", "skipped", f"{type(err).__name__}: {err}")
+        return _note(path, "tiff", "skipped", _reason(err))
 
 
 def read_tiff(path) -> dict | None:
@@ -867,7 +874,7 @@ def embed_pdf(path, arm: str | None = None, step: str | None = None, rec: dict |
         _atomic_write(path, new)
         return _note(name, "pdf", "embedded", how)
     except Exception as err:
-        return _note(name, "pdf", "skipped", f"{type(err).__name__}: {err}")
+        return _note(name, "pdf", "skipped", _reason(err))
 
 
 def read_pdf(path) -> dict | None:

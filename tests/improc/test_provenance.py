@@ -28,6 +28,8 @@ How to run (repository root; either environment)
     python -m unittest discover -s tests/improc -t . -v
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
+import errno
 import getpass
 import hashlib
 import io
@@ -537,6 +539,39 @@ class TestManifest(IsolatedConfig):
         # a tampered file is detected
         (out / "t.csv").write_bytes(b"x,y\n1,2.6\n")
         self.assertEqual(pv.verify_manifest(m[0]), ["t.csv: changed"])
+
+    def test_an_error_on_a_file_is_listed_without_its_folders(self):
+        """A program that holds the file open: the error of the system names the file and the temporary one, with their folders."""
+        out = self.dir / "out"
+        out.mkdir()
+        before = pv.snapshot_roots([out])
+
+        def held(a, b):
+            raise PermissionError(errno.EACCES, "Permission denied", str(a), None, str(b))
+        refused = [mock.patch.object(pv.os, "replace", side_effect=held), mock.patch.object(pv.time, "sleep")]
+        made = {}
+        if Image is not None:
+            Image.fromarray(np.zeros((4, 4), np.uint8)).save(out / "a.png")
+            made["a.png"] = pv.embed_png
+        if tifffile is not None:
+            tifffile.imwrite(out / "a.tiff", np.zeros((4, 4), np.uint8), ome=True, metadata={"axes": "YX"})
+            made["a.tiff"] = pv.embed_tiff
+            refused.append(mock.patch.object(tifffile, "tiffcomment", side_effect=lambda f, comment: held(f, f)))
+        if HAVE_PYPDF:
+            w = pypdf.PdfWriter()
+            w.add_blank_page(20, 20)
+            w.write(str(out / "a.pdf"))
+            made["a.pdf"] = pv.embed_pdf
+        if not made:
+            self.skipTest("Pillow, tifffile or pypdf needed")
+        with contextlib.ExitStack() as held_open, self.assertLogs("improc.provenance", "WARNING"):
+            for r in refused:
+                held_open.enter_context(r)
+            self.assertEqual({f: embed(out / f, "lmproc", "render") for f, embed in made.items()}, dict.fromkeys(made, "skipped"))
+        text = pv.write_run_manifests([out], before, "lmproc", "render")[0].read_text(encoding="utf-8")
+        self.assertEqual({e["path"]: e["embedded"] for e in json.loads(text)["files"]},
+                         {f: f"{f[2:]}: skipped (PermissionError: [Errno {errno.EACCES}] Permission denied)" for f in made})
+        self.assertNotIn(self.dir.name, text)
 
     def test_rerun_keeps_previous_manifest(self):
         out = self.dir / "o"
