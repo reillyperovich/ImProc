@@ -246,6 +246,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc `catalog` names the files of microscope formats that it does not read** (for example `.lof`, `.dv`, `.zvi`, `.svs`), and the confirmed rows of `sessions.csv` that fit no session any more (known issue 200; UPGRADING, entry 132). Also in all earlier releases.
 - `--identical-bytes` holds for `python -m lmproc.qc references` and for `python -m improc quickstart`, too (known issue 19; UPGRADING, entry 133).
 - **docs/PROVENANCE.md, "Sharing outputs", names all outputs that hold paths**, among them every OME-TIFF and every PNG of LmProc, and says that the metadata of the microscope can hold a person's name (known issue 201). docs/INSTALL.md says how to install the Windows lock files exactly.
+- The documents name the nine formats that LmProc converts; "any other format that Bio-Formats reads" was not true (known issue 200).
+- Public sentences that promised more than the program does say what holds now: the exit code of files that end in zeros, the tracing of a picture that another program changed, the pixels drawn at full brightness, copies inside `.lif` files, the corrected metadata fields, "above control" with one fluorescence channel, and the lock files for Windows.
 
 ## 1.4.0 - 2026-12-26
 

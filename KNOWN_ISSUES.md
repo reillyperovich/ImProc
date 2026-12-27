@@ -422,6 +422,12 @@ Also in 1.4.0 and earlier.
 - What the user sees: `lo` and `hi` in `display_ranges.csv` differ by 1; nothing in `run.log`.
 - What to do: set the upper percentile to 100 for such images (`render.fl_percentiles: [0.5, 100]`), or give them fixed limits in a display group.
 
+#### 203. LmProc: a Nikon `.nd2` is held as undated
+
+- What happens: an `.nd2` holds its date, but Bio-Formats 8.0.0 does not give it (none of 4 public files), and LmProc does not read it itself yet.
+- What the user sees: the images have the status `NODATE` (`hold:NODATE`) and are not converted; a `NOT CONVERTED` line of `run.log` names them.
+- What to do: set `undated.action: convert`. The images then go to a folder whose name begins with `NODATE_`.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
