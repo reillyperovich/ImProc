@@ -428,6 +428,18 @@ Also in 1.4.0 and earlier.
 - What the user sees: the images have the status `NODATE` (`hold:NODATE`) and are not converted; a `NOT CONVERTED` line of `run.log` names them.
 - What to do: set `undated.action: convert`. The images then go to a folder whose name begins with `NODATE_`.
 
+#### 204. LmProc: the earlier picture of an image whose source file is damaged later stays in use
+
+- What happens: when a source file is cut short or replaced after a good run, `convert` counts it as failed. `render`, `analyse` and `report` of the same run still use the earlier image, which was verified when it was made, and the table of `render` says `ok` for it.
+- What the user sees: an `ERROR` line that names the file, and exit code 1.
+- What to do: look at the files that `convert` names as failed. Copy them again from where they were first saved, and run all steps again.
+
+#### 205. LmProc `render.label_display_range`: a long name is cut at the edge of a small image
+
+- What happens: the line with the display range, which is drawn only when the setting is on, does not fit into a small image when the name of the channel is long.
+- What the user sees: the end of the line is missing in the picture. The text `DisplayRange_label` in the PNG and `display_ranges.csv` hold all of it.
+- What to do: give the range in the legend of the figure, from `display_ranges.csv`.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -456,6 +468,12 @@ Also in 1.4.0 and earlier.
 - All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
 - Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
   one micrograph per session against its data bar before choosing either.
+
+#### 206. SEmProc: the outputs of an earlier run stay when the micrograph fails later
+
+- What happens: when a micrograph cannot be read any more, or another file has its name, its earlier OME-TIFF, PNGs and histogram stay under their names.
+- What the user sees: a `WARNING` that names these files, and exit code 1.
+- What to do: do not use the files that it names, or start with an empty `work_dir`.
 
 ### All arms
 
