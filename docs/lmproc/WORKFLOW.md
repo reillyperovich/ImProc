@@ -222,8 +222,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
 5. **Dates** (`naming.py`). cellSens `Creation time (UTC)` and the LAS X UTC acquisition time are converted to the
    configured `timezone` before the calendar day is taken (an evening acquisition in a time zone west of UTC is
    otherwise filed under the next day). FluoView `ImageCaputreDate` (vendor spelling) is local time and is used as is.
-   The time of a Zeiss `.lsm` is `Sample0Time` in its scan settings (since 1.4.1; Bio-Formats 8.0.0 gives it 5 hours too late).
-   The file does not say which clock that is; it is taken as UTC, like the time of the other formats.
+   The time of a Zeiss `.lsm` is `Sample0Time` in its scan settings, which is the clock of the microscope's computer, so it is used as is, too
+   (since 1.4.1; Bio-Formats 8.0.0 gives it 5 hours too late, and up to 1.4.0 it was taken as UTC; known issue 164).
    Deconvolved files carry the time the deconvolution was run, so they inherit the date of their raw parent (same stem
    without the suffix); cellSens projections inherit the date of the image they project. The parent is the file of that name in the
    same folder (for a duplicate, its copy in the catalogue). When none lies there, it is the only one of that name in the nearest folder

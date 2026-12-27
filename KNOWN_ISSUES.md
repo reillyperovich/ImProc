@@ -57,12 +57,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails. Also seen in a file made for the test only.
 
-#### 164. The time of a Zeiss `.lsm` is taken as UTC
-
-- Up to 1.4.0 it was also 5 hours too late (a fault of Bio-Formats 8.0.0, corrected in 1.4.1; [docs/UPGRADING.md](docs/UPGRADING.md), entry 100). The file does not say whether its time is UTC or that of the microscope's computer. If it is the
-  latter, an image taken close to midnight can be filed under the day before or after.
-- What to do: compare the time in `catalog_series.csv` with your notes. When it is the local time, set `timezone: UTC` for a run with `.lsm` files only.
-
 #### 166. Several images of a `.lif` with the same name have no channel names
 
 - liffile, from which ImProc takes the names, gives one of them only, and which one is not known. Up to 1.4.0 the first one could get the dyes of the last, or be left out as a duplicate of it ([docs/UPGRADING.md](docs/UPGRADING.md), entry 99). No
@@ -401,8 +395,8 @@ Also in 1.4.0 and earlier.
 Also in all earlier releases, without a message.
 
 - What happens: some files hold one channel of a mosaic with its tiles a few pixels further to the right or below than those of the other channels. Bio-Formats draws each channel from its own first corner, so the channels lie beside each other by these pixels in the
-  OME-TIFF and in the merged pictures. Two of 891 public files are so, each with one channel 3 pixels too far to the left (Zenodo 17725097 and 17948627). In the pixels of the second one, this channel fits best on the other two when it is moved to the right by 1 to 2 pixels; the shift
-  that the file states was not confirmed to the pixel.
+  OME-TIFF and in the merged pictures. Two of 891 public files are so, each with one channel 3 pixels too far to the left (Zenodo 17725097 and 17948627). Both files state the shift itself, too (`PixelShiftX`, 3 pixels), and other programs draw it. In the
+  pixels, the channel fits best on the other channels when it is moved to the right by 1.2 to 3.0 pixels; the median of six comparisons is 2.3.
 - What the user sees since 1.4.1: a `WARNING` in `run.log` that names the channel, the direction and the number of pixels; the same text in the column `source_check_note` of `conversion_log.csv` and, for images that 1.4.1 converts, under `source_check` in
   `<base>.conversion.json`; and a TODO in the methods text. The status is `ok`, because every plane is whole and unchanged. A shift of more than a tenth of a tile is refused (entry 111).
 - Not affected: the pixels of each plane, the pixel size, the scale bar, and what is measured in one channel alone.
@@ -636,7 +630,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   right): the scenes of some files, mostly files with an image pyramid whose scenes have different sizes, got a wrong pixel size and scale bar with the status `ok`,
   0.20 to 5.6 times the right one (102 images in 41 of 314 public files). Every scene has the size now that the file states (entry 76).
 - **127.** Zeiss `.czi`, in all earlier releases: the photos of the label and of the whole slide (`..._label_image`, `..._macro_image`) got the pixel size and the scale bar of the
-  scan. Their pixels are 81 to 268 times larger in the six public files that state it. They have no pixel size and no scale bar now (entry 76).
+  scan. Their pixels are 15 to 268 times larger in the 67 public files that state it. They have no pixel size and no scale bar now (entry 76).
 - **128.** Zeiss `.czi`, in all earlier releases: the calculated image of a localization microscope (PALM) got the pixel size of the camera, with the status `ok`, so its pixel size and
   scale bar were too large: 10 times in one of three public files, 2.4 times in the two others. It has the right one now (entry 76). ImProc measures no lengths or areas; those that you
   measured on such an OME-TIFF in another program are too large too (areas 100 and 5.5 times). Not concerned: the pixels of these files
@@ -708,8 +702,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   the full image has an odd number of pixels: Imaris leaves the last one out, and Bio-Formats divides the full length by the pixels that remain. Seen in 6 images of 5 public files; the pixels
   themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right, but for one: in an `.ims` that Imaris made from a Zeiss `.lsm`, Bio-Formats
   takes a size that was rounded to three decimals (0.143 instead of 0.14282 µm, 0.13 %). It has all its digits now. 1.4.0 accepted a difference of up to 5 % between Bio-Formats and the length in an `.ims`; 0.0001 % is accepted now.
-- **157.** Zeiss `.czi` of a slide scanner, in all earlier releases: when the photo of the whole slide (`..._macro_image`) or of the label is stored in several tiles, Bio-Formats (8.0.0 to 9.0.0) can give a part
-  of it only, without a message. In one public file the photo has 2,900 x 2,030 pixels and the image had its left 422 columns, with the status `ok`. The scans in the file are not concerned. Such a photo is
+- **157.** Zeiss `.czi` with a photo of the slide or its holder, in all earlier releases: when the photo of the whole slide (`..._macro_image`) or of the label is stored in several tiles, Bio-Formats (8.0.0 to 9.0.0) can give a part
+  of it only, without a message. In five public files of a Celldiscoverer 7 the photo has about 2,900 x 2,030 pixels and the image had its left 422 columns, with the status `ok`. The scans in the file are not concerned. Such a photo is
   refused now, and the scans are converted as before (entry 97). In two other public files Bio-Formats gives no image of the photo at all; `catalog` says so now. ImProc does not write the whole photo in either
   case: ZEN shows it. The sizes are compared, not the pixels; those of all eight whole photos in five public files were equal to those that another program reads.
   In 1.4.0 only, a `.czi` with a photo in 8-bit colour of at most 1,024 pixels ended the run after `convert` with a `TypeError`; that is corrected, too.
@@ -726,11 +720,14 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   time point now have the time that the microscope wrote into the first frame of that time point (entry 110); the planes of a stack were recorded one after the other, which `DeltaT` does not show.
 - **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
   `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
+- **164.** LmProc, in all earlier releases: the time of a Zeiss `.lsm` was 5 hours late (a fault of Bio-Formats 8.0.0), and LmProc took it as UTC, although it is the clock of the microscope's computer. An image taken near midnight was filed under the
+  day before or after, at hours that depend on the time zone. The file does not name its clock; in both public records where the names of the files or their archive show it (Zenodo 44884 and 5781661), it is the local time. The time and the day are those of
+  the file now (entry 100). If your microscope's computer ran on UTC, the day is that of UTC.
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
 - **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Six of 467 public files: in four, a stack or a
   time series mixes planes that do not belong together (11 time points of 7 planes came as 7 images of 11 "planes"; 2 and 3 positions of 31 planes as 3 images of 20 and 5 of 18; a recording that was stopped after 810 of 920 frames as time
   series over all planes and positions). In two, 2 and 4 colour channels came as as many planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
-  (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
+  (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. In a seventh public file (Zenodo 7572182) the planes are right, but each of its 30 time points comes as an image of its own; `convert` names the time point. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. 32 older instruments in the
   public files are written so (365 of the 394 headers with a serial number; entry 80).
 - **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit
@@ -739,7 +736,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **110** (what 1.4.0 left open), **174.** Zeiss `.czi`, in all earlier releases: Bio-Formats 8.0.0 gave black, empty, incomplete, cut, moved or exchanged images of rare files, and ImProc wrote them with the status `ok`. `catalog` refuses such a file now,
   with the reason (entry 111). Every block of the file is compared with the place that Bio-Formats gives it (new module `lmproc/czi_planes.py`).
   - Three of 891 public files: a line scan over Z and over time (1,920 of 2,000 planes were black: `LineScan_T80_Z25.czi`, Zenodo 10577621); a slide scan of which the file holds smaller copies only (an empty image: `13507-right-medial_CV.czi`,
-    Zenodo 14824250); and raw data of an ApoTome, of which the image was the first of three exposures, and the other two were left out (`40_Dual.czi`, Zenodo 10708864). Of these 891 files 110 were read whole, and of the others only the lists of blocks.
+    Zenodo 14824250, whose smaller levels are empty too in Bio-Formats, all but the last one); and raw data of an ApoTome, of which the image was the first of three exposures, and the other two were left out (`40_Dual.czi`, Zenodo 10708864). Of these 891 files 110 were read whole, and of the others only the lists of blocks.
   - Seen in files made for the test only: a scene of several tiles that is narrower than the smallest copy of the scene before it (black, or moved and cut); an image whose tiles are not all of one size (cut on the right or below, or with a black border); a
     file whose scenes are not numbered from 0 (names and stage positions exchanged, or one scene over another); scenes or angles as the planes of one image; tiles, or scenes, of several types of pixels; a mosaic of which some channels or time points begin
     more than a tenth of a tile beside the others, as when the recording of a round field was stopped (moved to the corner); a smaller copy over a mosaic with LZW compression; the second enlarged image of a localization microscope; colour tiles of which some
@@ -940,6 +937,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **234.** SEmProc, in all earlier releases: some Hitachi pictures have the scale of the microscope drawn straight into the image at the bottom right, without an information bar. The box of ImProc's scale bar lay on it and covered
   some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
   ImProc's bar. The bar is at the top right in these pictures now (entry 147).
+- **237.** LmProc `analyse`, in 1.4.0 and before: in the intensity figures of flat images, for example mosaics and tile scans, the label of the scale bar could lose strokes of its digits, because the figure shows the picture smaller than
+  it was drawn. "50 µm" looked like "30 µm" in two channels of a public `.czi` mosaic of 1,178 x 486 pixels, and "200 µm" could not be read in a tile scan of 5,118 x 1,024 pixels. The bar and `scale_bar_um` in `analysis_index.csv` were
+  right, and so were the PNGs of `render`. The label can be read now, or there is no bar and the reason is named. The words "no scale bar" were white on white beside or below very narrow and flat panels and on bright images;
+  they can be read now. An image over 1,024 pixels long with fewer rows than the factor of the panel had an empty panel, and a FLIM image of that shape no figures (entry 148).
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
@@ -1008,8 +1009,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   of `analyse` while an OME-TIFF was away, its rows of `analysis_index.csv` did not come back with the file (entry 36).
 - **64.** LmProc `convert`, found in the same review, also in 1.3.1 and earlier: Bio-Formats 8.0.0 can give a smaller
   resolution level of an `.ims` the pixel size of the full image (entry 27 above). Such a series was converted with status
-  `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Tried on files built for the
-  test; not seen in a real file. Now the pixel size of a level is compared with the length of the image that the file
+  `ok`, a pixel size that is too small by the factor of the reduction, and a wrong scale bar. Seen in one public file (Zenodo
+  14235726: three smaller levels, by factors of about 2, 4 and 8). Now the pixel size of a level is compared with the length of the image that the file
   states, and `convert.on_pixel_size_mismatch` decides, by default `refuse` (entry 41).
 - **65.** LmProc `convert`, found by a further review, also in 1.3.1 and earlier: the image itself of an `.ims` could have
   a wrong pixel size and scale bar with status `ok`. Bio-Formats 8.0.0 does not look at the unit of the length that the
@@ -1507,7 +1508,8 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `not compared`, its pixel size is compared by the place of the image in the file (since 1.4.1), there is no `<base>__spectral_windows.csv` for it, and its channels have a role and a
   colour only when the file states a dye that LmProc knows. The conversion record, `spectral_missing.csv` and the column `rule` of
   `channel_table.csv` (`lif-xml-mismatch`) say so. When only such a letter tells it from another image of the file (`ΔrecA` and
-  `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
+  `recA`), it can be compared with the other one, and its conversion then fails. In 18 of 623 public `.lif` files such a letter, a typographic apostrophe, is in the
+  names of 390 images, and Bio-Formats (8.0.0 to 9.0.0) gave each of them wrongly. A new name in LAS X, with Latin letters only, avoids all this.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
   series, but it cannot decode the file correctly in its place. So are entries 103 and 106 on the metadata: no check finds

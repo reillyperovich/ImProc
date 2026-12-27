@@ -136,8 +136,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
 - **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
   `analyse` and `report` did not run.
-- **LmProc: the date and time of every Zeiss `.lsm` were 5 hours too late** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours. An image taken in the last 5 hours of a day was filed under
-  the next day. Also in all earlier releases.
+- **LmProc: the date and time of every Zeiss `.lsm` were wrong** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours, and LmProc took it as UTC, although it is the clock of the
+  microscope's computer. An image taken near midnight was filed under the day before or after; at which hours depends on the time zone. Also in all earlier releases.
 - LmProc names every image that an earlier version converted and that has another folder or name now.
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
@@ -297,6 +297,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `lmproc.qc`: a study without a FLIM image, without per-pixel lifetimes, without stored decays or without a file of decisions on duplicates goes through all steps. An expected channel without fluorescence is refused by `validate`, and one sentence takes the place of the Python errors (known issue 229; UPGRADING, entry 144).
 - `lmproc.qc flim-flags`: the texts, the axis and the names of the sensitivity tables follow `flim.rep_rate_mhz` (known issue 230; UPGRADING, entry 144). The numbers were right.
 - **`lmproc.qc`: scale bars of flat, narrow and uncalibrated images** (UPGRADING, entry 146): no bar without a pixel size in the OME-TIFF; bar and label wholly inside the picture or below it; an image without a bar is named, with the reason.
+- **LmProc `analyse`: the label of the scale bar can be read in the figures of flat images** (UPGRADING, entry 148). "50 µm" could look like "30 µm" there. An image over 1,024 pixels long and only a few pixels high has an image panel, and
+  such a FLIM image its figures.
 - **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.
 - LmProc `analyse`: a lifetime fit no longer ends with "array must not contain infs or NaNs" when one step of the search is no number (seen on one test machine). It goes on from its other starts. The error was named in `run.log`, and no lifetime was wrong.
 

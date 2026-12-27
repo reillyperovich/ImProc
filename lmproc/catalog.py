@@ -90,6 +90,13 @@ DATES OF OLYMPUS FLUOVIEW FILES
     'metadata(FluoView ImageCaputreDate, local)'); it is never shifted by
     the UTC -> local conversion applied to cellSens / LAS X stamps.
 
+DATES OF ZEISS .lsm FILES (since 1.4.1)
+    Sample0Time of the scan settings is the clock of the microscope's
+    computer, too: in both public records where the names of the files or
+    their archive show the clock, it is the local time (known issue 164).
+    It is used as the local date directly (date_source
+    'metadata(Zeiss Sample0Time, local)'), and acq_utc stays empty.
+
 SERIES CLASSES (column series_class; a .lif file holds many series)
     lasx_derived   LAS X analysis products stored inside a .lif (LISTED, NOT
                    CONVERTED; config `lasx_derived`). Rule, from the
@@ -1807,8 +1814,9 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     s["acq_local_date"] = s.acq_utc.map(lambda t: nm.local_date(nm.parse_utc(t), tz))
     s["acq_local_date"] = s["acq_local_date"].astype(object)
     s["date_source"] = [("metadata" if d is not None else "") for d in s.acq_local_date]
-    # 1a. vendor LOCAL timestamps (Olympus FluoView ImageCaputreDate): used as
-    #     the local date directly, never shifted from UTC (module doc)
+    # 1a. vendor LOCAL timestamps (Olympus FluoView ImageCaputreDate, Zeiss
+    #     .lsm Sample0Time): used as the local date directly, never shifted
+    #     from UTC (module doc)
     for i, r in s.iterrows():
         e = json.loads(r.enrich) if isinstance(r.enrich, str) else {}
         has_ome = isinstance(r.acquisition_date, str) and r.acquisition_date.strip() not in ("", "None", "nan")
@@ -1818,6 +1826,12 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                 s.at[i, "acq_local_date"] = d
                 s.at[i, "acq_utc"] = ""
                 s.at[i, "date_source"] = "metadata(FluoView ImageCaputreDate, local)"
+        elif has_ome and str(r.path).lower().endswith(".lsm"):
+            d = nm.parse_local_date(r.acquisition_date.strip().rstrip("Z"))
+            if d is not None:
+                s.at[i, "acq_local_date"] = d
+                s.at[i, "acq_utc"] = ""
+                s.at[i, "date_source"] = "metadata(Zeiss Sample0Time, local)"
     # 1b. undated series: inherit only where defensible (module doc)
     for i in s.index[s.acq_local_date.isna()]:
         r = s.loc[i]
@@ -1955,14 +1969,15 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                 log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because no image of such a session and date "
                     "is converted (the folder was renamed or not read, its images are held, or the time zone or the table was changed): " + ", ".join(named[:10])
                     + (f" and {len(named) - 10} more" if len(named) > 10 else ""))
-                days = {(str(s), str(d)): str((pd.Timestamp(d) + pd.Timedelta(days=1)).date()) for s, d in zip(prop.session, prop.date) if d != NODATE}
-                moved = [(s, day, d) for (s, d), day in days.items() if ((unused.session.astype(str) == s) & (unused.date.astype(str) == day)).any()
+                days = [(str(s), str(d), str((pd.Timestamp(d) + pd.Timedelta(days=k)).date())) for s, d in zip(prop.session, prop.date) if d != NODATE
+                        for k in (1, -1)]
+                moved = [(s, day, d) for s, d, day in days if ((unused.session.astype(str) == s) & (unused.date.astype(str) == day)).any()
                          and not any(str(x or "").strip() for c in conf_cols if c in prop
                                      for x in prop[(prop.session == s) & (prop.date == d)][c].fillna(""))]
                 if moved:                              # up to 1.4.0 the date of a Zeiss .lsm was 5 hours late (known issue 164)
-                    log("WARNING: the same session has images of the day before, with nothing confirmed: "
+                    log("WARNING: the same session has images of the day before or after, with nothing confirmed: "
                         + ", ".join(f"{s}: confirmed for {was}, now {d}" for s, was, d in moved[:10])
-                        + (f" and {len(moved) - 10} more" if len(moved) > 10 else "") + ". Up to 1.4.0 the time of a Zeiss .lsm was 5 hours late "
+                        + (f" and {len(moved) - 10} more" if len(moved) > 10 else "") + ". Up to 1.4.0 the time of a Zeiss .lsm was 5 hours late and taken as UTC "
                         "(UPGRADING.md, entry 100). If they are the same images, copy organism_confirmed and description_confirmed into the row of the "
                         "new date in sessions.csv, and run all steps again")
             prop = pd.concat([prop, gone.assign(in_current_catalogue=False, n_series=0)], ignore_index=True)

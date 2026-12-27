@@ -83,9 +83,23 @@ class TestSessionsTable(unittest.TestCase):
             named = [x for x in said if "confirmed row(s) of sessions.csv are not used" in x]
             self.assertEqual((len(named), named[0][:19], "815 on 2021-11-18" in named[0], "old on" in named[0]), (1, "WARNING: 1 confirme", True, False))
 
-    def test_a_confirmed_row_for_the_day_after_is_explained(self):
-        """The date of a Zeiss .lsm was 5 hours late up to 1.4.0: what was confirmed for the wrong day is not lost without a word."""
-        for date, said in (("2021-11-19", True), ("2021-11-17", False), ("2021-11-20", False)):
+    def test_the_time_of_an_lsm_is_the_clock_of_its_computer(self):
+        """Not UTC: at every hour of the day, in every time zone, an image lies in the folder of the day that its microscope showed."""
+        for zone in ("America/Vancouver", "America/New_York", "Europe/Berlin", "Asia/Tokyo", "UTC"):
+            for hour in ("00:10:00", "04:30:00.250", "12:00:00", "23:50:00"):
+                with self.subTest(zone=zone, hour=hour):
+                    self.cfg["timezone"] = zone
+                    s = cat.assign_dates_and_names(self.rows.assign(acquisition_date="2021-11-18T" + hour), self.cfg, all_sessions=["day1"])
+                    self.assertEqual((str(s.acq_local_date[0]), s.out_folder[0][:10], s.acq_utc[0]), ("2021-11-18", "2021_11_18", ""))
+                    self.assertEqual(s.date_source[0], "metadata(Zeiss Sample0Time, local)")
+        self.cfg["timezone"] = "America/Vancouver"                                      # the other formats: UTC, as before
+        s = cat.assign_dates_and_names(self.rows.assign(acquisition_date="2021-11-18T04:30:00", path="R/day1/a.lif", ext=".lif"), self.cfg,
+                                       all_sessions=["day1"])
+        self.assertEqual((str(s.acq_local_date[0]), s.date_source[0]), ("2021-11-17", "metadata"))
+
+    def test_a_confirmed_row_for_the_day_after_or_before_is_explained(self):
+        """The date of a Zeiss .lsm was 5 hours late and taken as UTC up to 1.4.0: what was confirmed for the wrong day is not lost without a word."""
+        for date, said in (("2021-11-19", True), ("2021-11-17", True), ("2021-11-20", False), ("2021-11-16", False)):
             with self.subTest(date):
                 self.catalogue()
                 self.confirmed(date)
@@ -93,7 +107,7 @@ class TestSessionsTable(unittest.TestCase):
                 cat.assign_dates_and_names(self.rows, self.cfg, all_sessions=["day1"], log=said_.append)
                 text = "".join(said_)
                 self.assertIn("confirmed row(s) of sessions.csv are not used", text)
-                self.assertEqual("day1: confirmed for 2021-11-19, now 2021-11-18" in text, said, text)
+                self.assertEqual(f"day1: confirmed for {date}, now 2021-11-18" in text, said, text)
                 self.assertEqual("copy organism_confirmed and description_confirmed into the row of the new date" in text, said, text)
                 os.remove(self.path)
 

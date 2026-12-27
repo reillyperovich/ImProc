@@ -41,7 +41,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 97 | LmProc `catalog`, `convert`, `verify` | [A cut photo of a slide in a `.czi` is refused](#97-a-cut-photo-of-a-slide-in-a-czi-is-refused) | 0 → 1 for a file with such a photo; 0 → 2 with `python -m lmproc verify`; no `TypeError` for a `.czi` with a small colour photo | | `REFUSED_CUT_PHOTO` for the photo; the scans of the file are converted as before |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
-| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
+| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are those of the microscope's computer](#100-the-date-and-time-of-a-zeiss-lsm-are-those-of-the-microscopes-computer) | | another day, and so another folder, for images taken near midnight | other dates and times; `acq_utc` empty |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 102 | LmProc `catalog`, `convert` | [Divided `.czi` recordings and `.nd2` files that are TIFF files inside](#102-divided-czi-recordings-and-nd2-files-that-are-tiff-files-inside) | 0 → 1 for such a file | | such a file has no output |
 | 103 | LmProc `verify` | [`python -m lmproc verify` looks at the source file first](#103-python--m-lmproc-verify-looks-at-the-source-file-first) | 0 → 2 for a source file that was cut short | | |
@@ -88,6 +88,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 145 | LmProc `convert`, `report` | [Planes that hold nothing but zeros are named](#145-planes-that-hold-nothing-but-zeros-are-named) | | | text in `source_check_note` of `conversion_log.csv` |
 | 146 | `lmproc.qc` `review-sheets`, `avg-thumbnails`, `avg-build`, `avg-summary` | [Scale bars of flat, narrow and uncalibrated images](#146-scale-bars-of-flat-narrow-and-uncalibrated-images) | | | bar inside or below the picture, or "no scale bar" with a reason |
 | 147 | SEmProc `render` | [The scale bar does not cover the scale of the microscope](#147-the-scale-bar-does-not-cover-the-scale-of-the-microscope) | | new column `place` in `scale_bars.csv` | bar at the top right in such pictures |
+| 148 | LmProc `analyse` | [The label of the scale bar can be read in the figure](#148-the-label-of-the-scale-bar-can-be-read-in-the-figure) | | | larger letters on flat images; no bar where it does not fit |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -379,14 +380,15 @@ and accepted them (`not compared`), and refused line scans.
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
 A tile scan or wavelength scan of an earlier version that is not in doubt stays as it is, and a `WARNING` says that it was not compared. To have it compared, too, run `--steps catalog,convert --match "[.]lif$" --force`, then the other steps.
 
-### 100. The date and time of a Zeiss `.lsm` are 5 hours earlier than before
+### 100. The date and time of a Zeiss `.lsm` are those of the microscope's computer
 
-**What changed.** The time of acquisition is the one in the file. Before, it was 5 hours later (known issue 164).
+**What changed.** The time of acquisition is the one in the file, and the day is the one of this time. Before, the time was 5 hours later, and LmProc took it as UTC and converted it to your `timezone` for the day (known issue 164).
 
-**What you see.** `AcquisitionDate` of the OME-TIFF, `acq_utc` in the tables, and, for images of the last 5 hours of a day, another date and another output folder. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
+**What you see.** Another `AcquisitionDate` in the OME-TIFF, 5 hours earlier. In the tables, `date_source` is `metadata(Zeiss Sample0Time, local)` and `acq_utc` is empty. Images taken near midnight can get another date and another output folder:
+those taken before about 3:00 in Vancouver, for example, now have the next day, and those taken after about 18:00 in Berlin the day before. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
-**What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the later day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and
+**What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the other day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and
 `description_confirmed` into the row of the new day, and run all steps again. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. From then on `improc verify` names their files as `MISSING` and ends with
 exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images that you took from ImProc.
 
@@ -869,6 +871,16 @@ length and label as before (known issue 234). All other pictures are the same as
 **What you see.** New column `place` in `render/scale_bars.csv` (`bottom right`, `top right`, or empty without a bar), and the reason in the column `reason`.
 
 **What to do.** Run SEmProc again with `--steps all`; it makes these pictures again. `--steps render` alone does it only over a catalogue of 1.4.1.
+
+### 148. The label of the scale bar can be read in the figure
+
+**What changed.** The intensity figure shows an image panel that is wider than about 560 pixels smaller than it was drawn, and leaves out rows and columns of it. Small letters lost whole strokes, so that "50 µm" could look like
+"30 µm" (known issue 237). The letters are now as large as the figure needs them. Where the bar with such a label does not fit into the image, no bar is drawn.
+
+**What you see.** Larger labels in the intensity figures of flat images. For some very flat or narrow images "no scale bar", with the reason in `analysis_index.csv` and in the side file. These words are in black beside or below the
+panel where they do not fit into it. Bars, lengths and the figures of other images are the same as before; the PNGs of `render` are not concerned.
+
+**What to do.** Run `analyse` and `report` again if you use intensity figures of flat images, such as mosaics and tile scans. Without a new run, take the length from `scale_bar_um` in `analysis_index.csv`.
 
 # From 1.3.1 to 1.4.0
 
