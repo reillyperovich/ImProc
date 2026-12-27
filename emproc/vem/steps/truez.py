@@ -64,7 +64,7 @@ import numpy as np
 import pandas as pd
 
 from emproc.vem.fibics import parse_interpolation_xml
-from emproc.vem.mrc import open_mrc_uint8, read_mrc_header
+from emproc.vem.mrc import open_mrc_uint8, read_mrc_header, zero_slices_at_end
 from emproc.vem.noise import noise_sigma
 from emproc.vem.steps.mrc import inventory_table
 
@@ -174,6 +174,10 @@ def run(cfg) -> int:
     dz_agree = nz == 1 or any(abs(hdr_dz / xml_dz / f - 1) <= DZ_TOLERANCE for f in (1.0, (nz - 1) / nz))
 
     ysl, xsl = common_valid_crop(vol, margin)
+    empty = zero_slices_at_end(mrc_path)         # by the stored bytes: a signed byte 0 is read as 128 (known issue 215)
+    if empty:
+        raise ValueError(f"nothing to measure: the last {empty} of {nz} virtual slices hold only zeros (slices {nz - empty} to {nz - 1}, "
+                         "counted from 0): the copy may have been stopped")
     pred = np.sqrt(ip["w"] ** 2 + (1.0 - ip["w"]) ** 2)
     sigma = np.empty(nz)
     zero_frac = 0.0

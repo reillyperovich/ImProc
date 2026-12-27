@@ -589,6 +589,12 @@ class TracedTruezInventory(Base):
         Path(mk["mrc"]).write_bytes(raw[:-3 * ny * nx] + bytes(3 * ny * nx))
         with self.assertRaisesRegex(ValueError, f"3 of {nz} virtual slices hold only zeros .*slices {nz - 3}, {nz - 2}, {nz - 1},"):
             self.truez(mk)
+        stopped = bytearray((np.frombuffer(raw[1024:-3 * ny * nx], np.uint8).astype(int) - 128).astype(np.int8).tobytes() + bytes(3 * ny * nx))
+        signed = bytearray(raw[:1024]) + stopped                            # the same copy with the signed bytes of IMOD: its zeros are read as 128
+        struct.pack_into("<2i", signed, 152, 1146047817, 1)
+        Path(mk["mrc"]).write_bytes(signed)
+        with self.assertRaisesRegex(ValueError, f"the last 3 of {nz} virtual slices hold only zeros .slices {nz - 3} to {nz - 1}"):
+            self.truez(mk)
         one = bytearray(raw[:1024 + ny * nx])
         struct.pack_into("<i", one, 8, 1)
         struct.pack_into("<i", one, 36, 1)
