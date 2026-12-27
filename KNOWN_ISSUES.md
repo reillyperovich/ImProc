@@ -616,7 +616,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
   `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
 - **129.** `render` and `analyse`, in all earlier releases: on images less than 128 pixels high or wide, or more than 6 times as long as wide, the scale bar or its label could lie outside the picture, with no
-  message. The label could lose its first digits, so that "0.5 µm" read "5 µm". `scale_bars.csv` had the right length (entry 77).
+  message. The label could lose its first digits, so that "0.5 µm" read "5 µm". `scale_bars.csv` had the right length (entry 77). Seen in four line scans of 512 x 1 pixels in public `.czi` files, whose PNGs had no bar although
+  the table named one.
 - **130.** With `render.scale_bar.allowed_mantissas` other than 1, 2 and 5, a length such as 2.5 µm had the label "2 µm". The bar and `scale_bars.csv` were right (entry 77).
 - **131.** `lmproc.qc`: the bars of the contact sheets were one pixel too long (2 to 3 %), images that are not square were squeezed into a square, and the bars of all QC pictures used table 01 without a
   comparison with the OME-TIFF. A bar that was missing in the averages was not mentioned (entry 77).
@@ -627,12 +628,14 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78).
 - **134.** SEmProc, in all earlier releases: a pixel size was compared with the stored field width only. Where the file had none (every Hitachi file without `FOV`), or the picture was cropped, resized or renamed after it was saved,
   the size of the header was used with the status `ok`, and the scale bar and the `PhysicalSize` of the OME-TIFF were wrong by the factor of the change. Of two sidecars that name one image, the first in alphabetical order was used
-  (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80).
+  (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80). An image that the header calls an image of the ion beam
+  (`FIB Imaging` other than `SEM`) is never confirmed: no public file shows whether the pixel size of the header holds for one.
 - **135.** SEmProc, in all earlier releases: after `catalog` was run again with another setting, and `convert` or `render` left out, the table, the OME-TIFF and the drawn bar could hold different sizes, with exit code 0. `render` stops
   for such a micrograph now, and `report` compares the three (entry 80).
 - In part: **136.** vEmProc, in all earlier releases: `mrc` listed 0, a negative number or the 1 Å of a missing size as voxel size without a word; `truez` passed when header and sidecar disagreed; `traced` gave slice numbers to label frames on a grid
   that is tilted against Z; `morpho.compare_session` and `export-compare` did not compare the grids. Such sizes are left empty or named now (column `voxel_size_note`), and what cannot be placed or compared is named (entry 81). What stays open: an MRC
-  header holds its size once, so a wrong but plausible size cannot be found. Compare it with the record of the acquisition.
+  header holds its size once, so a wrong but plausible size cannot be found. Compare it with the record of the acquisition. `truez` gave too large values for the milled slice spacing (median, p95, maximum) when the virtual spacing was about
+  twice the milled one or more; the voxel size was right.
 - **137.** Signed and floating-point images (background-subtracted, deconvolved, ratio and difference images), in all earlier releases: values below 0 were drawn as 0 in the PNGs and in the image panels of
   `analyse`, and `display_ranges.csv` gave a wrong range, with the status `ok`. One pixel without a number (NaN) made the PNG black and stopped `analyse` for the image. The OME-TIFFs and the measured numbers were right. The pictures of a
   camera or a detector hold no such values (entry 82).
@@ -641,6 +644,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   were right (entry 84).
 - **140.** `improc verify`, 1.2.0 to 1.4.0: the tables of an image, a session or a folder with `_log_` in the name (cells in log phase, for example), or with a name that ends in `_log`, were taken for logs of the run. A change in them was
   listed as "expected to differ", and the result was `OK`. The manifests are right, so an older archive can be checked again with this version (entry 85).
+- **141.** `python -m lmproc.tools.qa_full_run`, in all earlier releases: it ended with exit code 0 and no word when a PNG that `render` had made was gone, and when nothing had confirmed the pixel size of an image. `python -m lmproc verify`
+  said `VERIFIED` for an image whose size only one reading of the file gives, and for an `.ims` without a calibration that 1.3.1 or earlier had converted with a size (known issue 65). Sizes in inches or femtometres in an OME-TIFF were not
+  compared by its first reader. All of these are named now (entry 86).
 - **146.** Olympus `.vsi`, in all earlier releases: the pixels of a `.vsi` lie in the folder `_<name>_` beside it, one folder `stack<number>` for each image. When one of them is missing, for example after
   an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
   overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`

@@ -15,7 +15,8 @@ from a default. Unconfirmed items are marked `TODO`.
 
 **Volumes (read by vEmProc, `emproc/vem/`).** Atlas 5 writes one image per slice (TIFF) plus run metadata; aligned
 volumes are often exchanged as MRC (`.mrc`), optionally with a depth-resampling sidecar. Segmentation done in
-Dragonfly is stored in `.ORSSession` session files.
+Dragonfly is stored in `.ORSSession` session files. vEmProc reads the aligned MRC volume, its sidecar and the session file, not the
+single slice images.
 
 **Single SEM micrographs (SmartSEM TIFF; read by SEmProc, `emproc/sem/`).** SmartSEM stores its metadata in the
 private TIFF tag 34118 (`CZ_SEM`): a numeric header, then about 800 `label = value unit` parameters (latin-1 text).

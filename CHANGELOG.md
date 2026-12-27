@@ -48,6 +48,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Images of these versions are found and not accepted.
 - **LmProc: the step in Z of an `.nd2` is read from the file where Bio-Formats leaves it out**, and `pixel_size_x_note` says how far the pixel size of an `.ims` is known, because Imaris writes six digits only (known issues 147 and 151). A `WARNING` names
   the images whose pixel size is not known to 1 %.
+- **A size that rests on one reading of the file is never called confirmed.** `run.log` and the PNGs said "confirmed by a second reading" for `.vsi` images whose size Bio-Formats leaves out and ImProc reads itself. `qa_full_run`, `verify`
+  and `render` alone name every image whose size nothing confirmed, and `qa_full_run` names a PNG that is gone (known issue 141; UPGRADING, entry 86).
+- LmProc `convert`: the pictures of an image that is not accepted go to `_superseded/` before the new conversion, so that none with a wrong scale bar stays when that fails (known issue 150; UPGRADING, entry 91).
+- LmProc: a warning on a wrong pixel size names the axis. Where only Y or Z was wrong, as in a line scan, the scale bar was right.
 - **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
 - **LmProc: an `.nd2` that also holds a former calibration got that one in X.** In one of 836 public files the scale bar was 1.5 times too long. The valid size is put in (known issue 147; UPGRADING, entry 88; new
   module `lmproc/pixel_size_corrections.py`). Also in all earlier releases.
@@ -83,6 +87,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wholly above the limit was empty. Also in all earlier releases.
 - **vEmProc names voxel sizes that are none** (zero, below zero, not a number, or the 1 Å that programs write when they know no size), compares the two sizes that a Dragonfly object holds, and refuses what contradicts itself (known issue 136;
   UPGRADING, entry 81). Up to 1.4.0 `truez` passed with any distance between the slices.
+- vEmProc `truez`: the median, p95 and maximum of the milled slice spacing were too large with a coarse virtual spacing, because distances across slices that the sidecar does not name were counted (known issue 136; UPGRADING, entry 81). In a test with
+  the slice names of a public series 15.9 nm instead of 8.0. Voxel sizes were right.
+- SEmProc: an image of the ion beam is never called confirmed, and `catalog` prints how many TIFF files it does not read because they come from other microscopes.
 - **LmProc: a photo of a slide in a Zeiss `.czi` of which Bio-Formats gives a part only is refused** (known issue 157; UPGRADING, entry 97; new module `lmproc/czi_photos.py`). In a public file
   the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
 - **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,

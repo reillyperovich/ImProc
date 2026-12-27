@@ -119,7 +119,7 @@ class MrcAndSidecarTests(unittest.TestCase):
         # slices every 25 nm name two neighbours each time; the 15 nm between two such pairs is no milling step.
         z = np.arange(1, 101) * 0.005
         z[30:] += 0.043
-        names = [f"D:\\run\\slice_{i + 1:05d}_z={v:.4f}um.tif" for i, v in enumerate(z)]
+        names = [f"run\\slice_{i + 1:05d}_z={v:.4f}um.tif" for i, v in enumerate(z)]
         for spacing, left_out in ((0.005, 0), (0.025, True)):
             blocks = []
             for v in np.arange(z[0], z[-1], spacing):

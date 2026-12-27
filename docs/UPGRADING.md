@@ -28,6 +28,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
 | 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
+| 86 | LmProc `qa_full_run`, `verify` | [`qa_full_run` and `verify` name what nothing confirmed](#86-qa_full_run-and-verify-name-what-nothing-confirmed) | 0 → 1 with `qa_full_run` when a PNG is gone; 0 → 1 with `verify` for an `.ims` without a calibration that 1.3.1 or earlier converted | | new keys in `qa_summary.json` |
 | 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated; the right size in X where the file also holds a former calibration |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
@@ -42,9 +43,9 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
 | 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
-| 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
+| 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -131,7 +132,8 @@ get another size now, or none.
 contradict each other, when two grids are not the same, when several objects have the title that you named, and for a label image on a grid of more than 2³² voxels.
 
 **What to do.** Run the steps again on finished sessions, first of all where an image has more than 4,294,967,296 voxels (nx × ny × nz in `session_index_objects.csv`): `session-read`, `morpho` and `traced`. Compare the sizes that a warning names with
-the record of the acquisition.
+the record of the acquisition. Run `truez` again where `virtual_dz_nm` is larger than `physical_dz_nm_median`: the milled spacing was too large there. The new column `n_physical_dz_left_out` counts the distances that are not used, because the
+sidecar does not name the slices between.
 
 ### 82. Values below 0 and pixels without a number are drawn as they are
 
@@ -168,6 +170,16 @@ of 14; the picture is then darker than it could be.
 **What you see.** `CHANGED` and exit code 1 for a folder whose tables were changed, where 1.4.0 said `OK`.
 
 **What to do.** Run `python -m improc verify` again on folders with such names. Nothing has to be made again.
+
+### 86. `qa_full_run` and `verify` name what nothing confirmed
+
+**What changed.** `python -m lmproc.tools.qa_full_run` compares the PNGs that are there with those that `render` listed, and asks for every image whether a second reading of the file confirmed its pixel size. `python -m lmproc verify` prints a line
+`pixel size X: NOT CONFIRMED` where only one reading gives the size (known issue 141).
+
+**What you see.** `qa_full_run` ends with exit code 1 when a PNG that `render` listed is gone, and names it. It names converted images without any PNG and images whose size nothing confirmed; the exit code stays 0 for these. `qa_summary.json` has the new
+keys `pixel_size_x_check`, `pixel_size_x_not_confirmed`, `png_listed_and_not_there` and `converted_series_without_png`. `verify` says `NOT VERIFIED` for an `.ims` without a calibration whose OME-TIFF has a pixel size all the same.
+
+**What to do.** After an update from an earlier version, run all steps once before `qa_full_run`: the tables of an earlier version do not say what was compared. When a PNG is gone, run `--steps render`.
 
 ### 87. `.vsi`: refused when a stack folder is missing, and compared with the size in the file
 
@@ -306,6 +318,60 @@ scale bar now (known issue 158). An `.ims` with 1 µm on one or two axes only ke
 
 **What to do.** Take the pixel size from the record of the microscope. If it is truly 1 µm on all three axes, convert this image with
 `convert.on_pixel_size_mismatch: ome`, `--force` and `--match`; the size of Bio-Formats then stays.
+
+### 99. Tile scans and wavelength scans of a `.lif` are compared with the second decoder
+
+**What changed.** `convert` compares every tile of a tile scan, every plane of a wavelength scan and line scans over time with liffile, as it does with the other images of a `.lif` (known issues 159 and 160). 1.2.0 to 1.4.0 left the first two out
+and accepted them (`not compared`), and refused line scans.
+
+**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again, and so is one that has the channel names of another image of the same name (known issue 166). When its pixels are wrong, it ends with
+`FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
+
+**What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
+
+### 100. The date and time of a Zeiss `.lsm` are 5 hours earlier than before
+
+**What changed.** The time of acquisition is the one in the file. Before, it was 5 hours later (known issue 164).
+
+**What you see.** `AcquisitionDate` of the OME-TIFF, `acq_utc` in the tables, and, for images of the last 5 hours of a day, another date and another output folder. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
+image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
+
+**What to do.** Run all steps over the earlier output folder. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. Correct dates and times of `.lsm` images that you took from ImProc.
+
+### 101. An `.oir` file that was cut short is refused
+
+**What changed.** `convert` compares the length that the head of an `.oir` gives with the size of the file (known issue 161).
+
+**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line with the number of missing bytes for a file that was cut short. The output of an earlier version goes to `_superseded/`.
+
+**What to do.** Copy the file again from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
+
+### 104. SEmProc: micrographs whose grey values run from light to dark are refused
+
+**What changed.** A TIFF that says that 0 is white, or whose colour table runs from light to dark, is a failed item. Until now its negative was written (known issue 165).
+
+**What you see.** Exit code 1, and a row in `catalog/errors.csv`.
+
+**What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
+
+### 112. A `.czi` with an enlarged image that Bio-Formats does not read as such is refused
+
+**What changed.** The calculated image of a localization microscope (PALM) covers, for example, 256 x 256 pixels of the camera and is stored with 2560 x 2560. Bio-Formats takes the stored size only when the file has the mark of such a microscope and
+at most two images. Otherwise it reads the first bytes as if the image were stored small, and the rows come out displaced (known issue 175).
+
+**What you see.** The file is `unreadable` in `catalog_files.csv`, with the reason (`a tile that covers ... pixels is stored with ... pixels`), and the exit code is 1. `convert` names the images that an earlier version made of such a file.
+
+**What to do.** Do not use those images. Export the calculated image from ZEN, or save each image of the file as a file of its own.
+
+### 113. An `.nd2` that Bio-Formats cuts otherwise than the file says is refused
+
+**What changed.** The numbers of planes, time points, positions, pixels and values per pixel that the library nd2 reads in an `.nd2` have to be those that Bio-Formats gives (known issue 176). Up to 1.4.0, an image with other numbers was
+recorded as `not compared` and passed. A recording that was stopped before its end, an `.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`.
+
+**What you see.** `FAILED_VERIFICATION` with `second decoder: the file holds 11 time point(s), 7 plane(s) in a stack, 1 position(s), and Bio-Formats gives 1, 11, 7` in `run.log`, the image in `tif/_failed/`, no pictures, and exit code 1. An image that an
+earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
+
+**What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
 
 # From 1.3.1 to 1.4.0
 
@@ -1404,60 +1470,6 @@ them only entries 17 and 25 apply.
 
 A safe way to upgrade: run the new version on a source you processed with 1.2.0, into a new output folder, and
 compare the two folders with the entries below in hand.
-
-### 99. Tile scans and wavelength scans of a `.lif` are compared with the second decoder
-
-**What changed.** `convert` compares every tile of a tile scan, every plane of a wavelength scan and line scans over time with liffile, as it does with the other images of a `.lif` (known issues 159 and 160). 1.2.0 to 1.4.0 left the first two out
-and accepted them (`not compared`), and refused line scans.
-
-**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again, and so is one that has the channel names of another image of the same name (known issue 166). When its pixels are wrong, it ends with
-`FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
-
-**What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
-
-### 100. The date and time of a Zeiss `.lsm` are 5 hours earlier than before
-
-**What changed.** The time of acquisition is the one in the file. Before, it was 5 hours later (known issue 164).
-
-**What you see.** `AcquisitionDate` of the OME-TIFF, `acq_utc` in the tables, and, for images of the last 5 hours of a day, another date and another output folder. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
-image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
-
-**What to do.** Run all steps over the earlier output folder. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. Correct dates and times of `.lsm` images that you took from ImProc.
-
-### 101. An `.oir` file that was cut short is refused
-
-**What changed.** `convert` compares the length that the head of an `.oir` gives with the size of the file (known issue 161).
-
-**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line with the number of missing bytes for a file that was cut short. The output of an earlier version goes to `_superseded/`.
-
-**What to do.** Copy the file again from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
-
-### 113. An `.nd2` that Bio-Formats cuts otherwise than the file says is refused
-
-**What changed.** The numbers of planes, time points, positions, pixels and values per pixel that the library nd2 reads in an `.nd2` have to be those that Bio-Formats gives (known issue 176). Up to 1.4.0, an image with other numbers was
-recorded as `not compared` and passed. A recording that was stopped before its end, an `.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`.
-
-**What you see.** `FAILED_VERIFICATION` with `second decoder: the file holds 11 time point(s), 7 plane(s) in a stack, 1 position(s), and Bio-Formats gives 1, 11, 7` in `run.log`, the image in `tif/_failed/`, no pictures, and exit code 1. An image that an
-earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
-
-**What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
-
-### 104. SEmProc: micrographs whose grey values run from light to dark are refused
-
-**What changed.** A TIFF that says that 0 is white, or whose colour table runs from light to dark, is a failed item. Until now its negative was written (known issue 165).
-
-**What you see.** Exit code 1, and a row in `catalog/errors.csv`.
-
-**What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
-
-### 112. A `.czi` with an enlarged image that Bio-Formats does not read as such is refused
-
-**What changed.** The calculated image of a localization microscope (PALM) covers, for example, 256 x 256 pixels of the camera and is stored with 2560 x 2560. Bio-Formats takes the stored size only when the file has the mark of such a microscope and
-at most two images. Otherwise it reads the first bytes as if the image were stored small, and the rows come out displaced (known issue 175).
-
-**What you see.** The file is `unreadable` in `catalog_files.csv`, with the reason (`a tile that covers ... pixels is stored with ... pixels`), and the exit code is 1. `convert` names the images that an earlier version made of such a file.
-
-**What to do.** Do not use those images. Export the calculated image from ZEN, or save each image of the file as a file of its own.
 
 ## What changes at a glance
 
