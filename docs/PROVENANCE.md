@@ -116,7 +116,8 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
  ],
  "from_earlier_runs": [],
  "embedding_enabled": true,
- "statement": "Provenance is written to metadata and to this manifest only. ..."
+ "statement": "Provenance is written to metadata and to this manifest only. ...",
+ "replaces": "_superseded/20300101T101500Z_1a2b3c__improc_manifest.json"
 }
 ```
 
@@ -180,7 +181,10 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 * Files unchanged by the run (for example series skipped because already converted, unless no manifest lists them),
   previous versions moved to `_superseded/`, and the folders `_staging/` and `_unfinished/` are not listed. `python -m improc verify <folder>` still checks
   the unchanged files, against the manifest of the run that wrote them (kept in `_superseded/`).
-* A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`.
+* A previous manifest is never overwritten: it is moved to `_superseded/<UTC time>_<random>__improc_manifest.json`, and
+  `replaces` (since 1.4.1) names it in the new one ("" when there was none). **Keep the folders `_superseded/`, or at least the
+  manifests in them, and copy them with the archive**: a manifest lists only what its own run made, so the others are needed to
+  check the rest.
 
 Output folders per command line:
 
@@ -319,11 +323,13 @@ verify: 2 manifest(s), 15 files; 1 data file(s) changed, 0 missing; 0 run-record
 Files that no manifest lists cannot be checked. Given a folder, the command counts those below it (since 1.4.0), before the
 last line, and names the first three. They were made by a run that was stopped or by a tool that writes no manifest
 (`crosscheck_lif --out`, for example), or somebody put them there, like the input tables in a folder of `lmproc.qc`. This
-does not change the exit code. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
+does not change the exit code, with one exception (since 1.4.1): when the manifest that a present one names under `replaces` is
+gone, because `_superseded/` was deleted or not copied, it is reported as MISSING, and the exit code is 1. Up to 1.4.0 the result was
+OK in that case, and manifests of 1.4.0 or earlier cannot show it. Files in `_superseded/`, `_staging/` and `_unfinished/`, temporary files (`.<random>.tmp`) and the files that
 Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) are not counted.
 
 ```
-NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)
+NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the folder _superseded/ is not there, which holds the manifests of earlier runs)
 ```
 
 Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or

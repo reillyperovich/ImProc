@@ -45,7 +45,8 @@ Exit code
     A file of class "run-record" (a log, a file with a clock time; docs/PROVENANCE.md) that differs is
     printed with its class and does not change the exit code. A folder: a line NOT CHECKED gives the number of
     files that no manifest lists (made by a run that was stopped or by a tool that writes no manifest, or put there
-    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays.
+    by somebody), and a line NOTE names a folder in which a run was stopped, or goes on; the exit code stays. When the
+    manifest of an earlier run is gone too (_superseded/ was deleted or not copied), it is a missing file: 1.
     quickstart: 0 converted and verified; 1 a conversion or the verification failed; 2 wrong command line, a
     folder that is not new or empty or lies inside the code folder, or no arm can run here (improc.quickstart).
     check-update: 0 up to date; 1 a newer release exists; 2 the check could not be made (no connection, a
@@ -478,15 +479,24 @@ def verify(args) -> int:
         return 2
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
-        alone = pv.files_in_no_manifest(target, find_manifests(target, True)[0], notes)
+        every = find_manifests(target, True)[0]
+        alone = pv.files_in_no_manifest(target, every, notes)
         for folder in notes:
             print(f"NOTE: a run in {display_path(folder)} was stopped, or goes on. Until the same steps have run again there, to "
                   "their end, files that it made again can be given above as CHANGED or MISSING")
         if alone:
             names = [f.relative_to(target).as_posix() for f in alone[:3]]
+            for m in pv.manifests_gone(every):         # only when files are left over: else nothing depends on it
+                n = sum(f.is_relative_to(pv.manifest_base(m)) for f in alone)
+                if n:
+                    counts["missing"] += 1
+                    print(f"  MISSING  manifest   {m.relative_to(target).as_posix()}  (of an earlier run; it can list some of the {n} files "
+                          "below that are not checked. Put the folder _superseded/ back, or copy it again with the archive; or run all "
+                          "steps again with --force)")
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
-                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one)")
+                  "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "
+                  "folder _superseded/ is not there, which holds the manifests of earlier runs)")
     bad = counts["data_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "

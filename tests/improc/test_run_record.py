@@ -597,6 +597,43 @@ class TestVerifyCommand(Isolated):
         self.assertRegex(so, r"CHANGED\s+data\s+tif/a\.ome\.tif")
         self.assertIn("DIFFERENCES FOUND", so)
 
+    def test_the_manifests_of_earlier_runs_are_gone(self):
+        """Known issue 193: without `_superseded/` the files of the earlier runs are not checked, and the result was OK."""
+        out = self.dir / "out"
+        self.later_run(out, {"tif/a.ome.tif": b"A" * 100, "t.csv": b"1"})
+        self.assertEqual(json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))["replaces"], "")
+        self.later_run(out, {"t.csv": b"2"})
+        self.later_run(out, {"t.csv": b"3"})
+        now = json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))["replaces"]
+        self.assertIn(out / now, self.superseded(out))
+        self.assertEqual(verify_cli(out)[0], 0)
+        (out / "tif/a.ome.tif").write_bytes(b"X" * 100)
+        kept = self.dir / "kept"
+        (out / "_superseded").rename(kept)
+        code, so, _ = verify_cli(out)
+        self.assertEqual(code, 1, so)
+        self.assertRegex(so, rf"MISSING  manifest   {re.escape(now)}  \(of an earlier run; it can list some of the 1 files")
+        self.assertIn("NOT CHECKED: 1 file(s)", so)
+        self.assertIn("1 missing", so)
+        kept.rename(out / "_superseded")                                # put back: the changed file is found
+        self.assertEqual(self.flagged(verify_cli(out)[1]), ["tif/a.ome.tif"])
+        (out / json.loads((out / now).read_text(encoding="utf-8"))["replaces"]).unlink()      # the first one only
+        code, so, _ = verify_cli(out)
+        self.assertEqual((code, so.count("MISSING  manifest")), (1, 1), so)
+        (out / "tif/a.ome.tif").unlink()                                # no file is left that nothing lists: nothing depends on it
+        self.assertEqual(verify_cli(out)[0], 0)
+
+    def test_the_manifest_that_a_pipeline_archived_is_named(self):
+        """`lmproc catalog` moves the tables of work_dir and their manifest to `_superseded/<UTC time>/`."""
+        out = self.dir / "out"
+        self.later_run(out, {"t.csv": b"1"})
+        aside = out / "_superseded" / "20300102T101500Z"
+        aside.mkdir(parents=True)
+        (out / pv.MANIFEST_NAME).rename(aside / pv.MANIFEST_NAME)
+        self.later_run(out, {"u.csv": b"1"})
+        doc = json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(doc["replaces"], f"_superseded/20300102T101500Z/{pv.MANIFEST_NAME}")
+
     def test_second_run_rewrites_only_a_record_and_the_data_are_still_checked(self):
         out = self.dir / "out"
         first = {"s/tif/x.ome.tif": b"II*\x00" + bytes(64), "s/proj/x.proj.npz": b"PK" + bytes(30),

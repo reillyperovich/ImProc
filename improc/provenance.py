@@ -1408,13 +1408,34 @@ def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(
            "statement": statement}
     out = Path(out)
     target = out / MANIFEST_NAME
+    doc["replaces"] = _newest_superseded(out)     # a step can have moved the last one there itself
     if target.exists():
         sup = out / "_superseded"
         sup.mkdir(exist_ok=True)
         old = sup / f"{_dt.datetime.now(_dt.timezone.utc):%Y%m%dT%H%M%SZ}_{uuid.uuid4().hex[:6]}__{MANIFEST_NAME}"
         again(lambda: os.replace(long_path(target), long_path(old)))
+        doc["replaces"] = f"_superseded/{old.name}"
     _atomic_write(target, (json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     return target
+
+
+def _newest_superseded(out: Path) -> str:
+    """The manifest before the present one in the folder `out`, as `_superseded/...` ("" when there is none): the names of the files
+    and folders in `_superseded/` begin with the UTC time at which a run moved them there."""
+    names = [m.relative_to(out).as_posix() for m in manifests_below(out / "_superseded") if manifest_base(m) == out]
+    return max(names, key=lambda n: (n.split("/")[1][:16], n), default="")
+
+
+def manifests_gone(manifests) -> list[Path]:
+    """The manifests of earlier runs that these manifests name as the one that they replaced ("replaces", since 1.4.1) and that are not
+    there: `_superseded/` was deleted, or not copied with the folder. What only they list cannot be checked."""
+    gone = []
+    for m in manifests:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            name = json.loads(Path(long_path(m)).read_text(encoding="utf-8")).get("replaces")
+            if name and not os.path.isfile(long_path(p := manifest_base(m) / name)):
+                gone.append(p)
+    return sorted(set(gone))
 
 
 def manifests_below(folder, strict: bool = False) -> list[Path]:
