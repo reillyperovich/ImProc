@@ -116,6 +116,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   earlier releases, without a message.
 - **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
   134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
+- **SEmProc drew the old scale bar in new pictures when a table of `catalog` could not be written**, for example because it was open in Excel: the later steps used the tables of the run before. They do not start now (known issue 255; UPGRADING, entry 157). Also in all earlier releases.
 - SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).
 - **LmProc: tile scans and wavelength scans in a Leica `.lif` are compared with the second decoder** (known issues 159 and 160; UPGRADING, entry 99). They were left out, and Bio-Formats 8.0.0 gives wrong pixels for tiles whose width is no
   multiple of 4 pixels and for colour tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in wrong places when it is stored wavelength by wavelength. Such images fail now. Also in 1.2.0 to 1.4.0, and

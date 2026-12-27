@@ -95,6 +95,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 154 | LmProc `catalog`, `convert`, `report` | [A table of the images that have another folder or name now](#154-a-table-of-the-images-that-have-another-folder-or-name-now) | | new table `earlier_images.csv` | another reason in a `WARNING` |
 | 155 | LmProc `report` | [Only the PNGs of the present images are counted](#155-only-the-pngs-of-the-present-images-are-counted) | | | smaller numbers in the methods text and `summary.json` where images had got another folder |
 | 156 | LmProc `convert`, `verify` | [Every file of a divided `.czi` recording is checked](#156-every-file-of-a-divided-czi-recording-is-checked) | 0 → 1 for a recording with a file that was cut short; 0 → 2 with `python -m lmproc verify` | | no output for such a recording, where it was `ok` and black in part |
+| 157 | SEmProc | [No later step runs when `catalog` could not finish](#157-semproc-no-later-step-runs-when-catalog-could-not-finish) | | | `NOT RUN` in the last line on the screen |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -1044,6 +1045,15 @@ This helps when the damaged file is the last one, or when the parts are tiles of
 gives an image of its own: do not use these images. When the damaged file is the first one (`Exp.czi`) of a mosaic, each of the others gives an image of its own, too, and the image of an earlier version can stay in its old folder: do not use it.
 
 When the sources hold a second, whole copy of the recording, its image is the right one. It can have another name now, and the one that an earlier version made of the whole copy stays beside it under the earlier name.
+
+### 157. SEmProc: no later step runs when `catalog` could not finish
+
+**What changed.** When `catalog` ends with an error, for example because one of its tables is open in Excel or write-protected, `convert`, `render`, `analyse` and `report` do not start. Up to 1.4.0 they used the tables of the run before: after a corrected pixel size, or another `catalog.on_calibration_mismatch`, new pictures got the old scale bar (known issue 255).
+A run in which `catalog` finishes and names single pictures as failed goes on as before.
+
+**What you see.** `catalog did not finish`, with the reason above it, and `NOT RUN` in the last line. The exit code is 1, as before.
+
+**What to do.** Close the table and run the same steps again. If a run of an earlier version ended with `catalog FAILED` and a `PermissionError`, do not use its pictures: run all steps again with this version.
 
 # From 1.3.1 to 1.4.0
 
