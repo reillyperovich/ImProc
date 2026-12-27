@@ -23,6 +23,8 @@ How a series finds its image
     A picture inside the .vsi: by the TIFF page that has its width, height and number of samples; the list says which page
     belongs to which image. A page that holds the pixels themselves (the mask of the sample) has the size of its image. A page
     that is a small copy of an image has none: the file does not state how much smaller it is.
+    The .ets file must hold an image of this width and height, by its own statement or by the number of its tiles, so that a folder of
+    another image, or of another recording with the same name, is noticed (tile_grid).
     What does not fit is never given a number: "no_length" leaves the pixel size out, "not_checked" says that nothing was compared.
 
 Layout (the numbers of the fields are those that Bio-Formats uses too; what they hold was checked on the files below; little endian)
@@ -48,6 +50,8 @@ Checked on
 Limits
     The lists of files with several images were seen from slide scanners only (folders 1, 10000, 10001, ...).
     A tree that this module cannot follow is "not_checked", never an error, and never a missing folder.
+    A folder of another recording is not noticed when its images have the same width and height, or, in .ets files before version 6, need
+    as many tiles.
 
 Inputs, outputs, dependencies
     Reads some hundred bytes at each step and writes nothing. Python standard library only; no Bio-Formats, no Java.
@@ -223,6 +227,60 @@ def stack_files(path: str) -> list:
     return found
 
 
+def tile_grid(ets: str) -> tuple | None:
+    """What an .ets file says of its largest picture, from its head and its table of the tiles: (width and height of a tile, columns, rows,
+    whether every place has a tile, (width, height) of the picture or None). Files of version 6 state the last. None: cannot be read."""
+    try:
+        with open(ets, "rb") as f:
+            head = f.read(64)
+            ndim, at = struct.unpack("<iq", head[12:24])
+            table, count = struct.unpack("<qi", head[32:44])
+            if head[:4] != b"SIS\0" or not 3 <= ndim < 32 or not 0 < count < 10_000_000 or at < 0 or table < 0:
+                return None
+            f.seek(at)
+            second = f.read(200)
+            version, width, height, dims, across, down = struct.unpack("<4xH22x2i148x3i4x", second)
+            f.seek(table)
+            row = 4 + 4 * ndim + 16                              # a number, the place (column, row, ..., level), position, length, a number
+            rows = f.read(row * count)
+    except (OSError, struct.error, ValueError):
+        return None
+    if second[:4] != b"ETS\0" or not (0 < width <= 65536 and 0 < height <= 65536) or len(rows) != row * count:
+        return None
+    places = {p[:2] for p in struct.iter_unpack(f"<4x{ndim}i16x", rows) if p[-1] == 0}
+    if not places or min(map(min, places)) < 0:
+        return None
+    columns, lines = (1 + max(p[i] for p in places) for i in (0, 1))
+    own = (across, down) if version >= 6 and 2 <= dims < 32 and across > 0 and down > 0 else None
+    return width, height, columns, lines, len(places) == columns * lines, own
+
+
+def _misfits(ets: list, by_stack: dict) -> dict:
+    """{pixel file: (what does not fit, whether its pixel size is left out)} for the files that do not hold the image that the .vsi names for
+    their folder: the folders were exchanged, or come from another recording with the same name (Image_01.vsi).
+    An .ets of version 6 states its width and height: those of the .vsi in all 14 public files, so another size is a certain sign.
+    Version 3 states none, and the tiles are counted: 16 public images have as many as they need, and one has two columns and two rows more
+    although its pixel size is right. So when one image alone does not fit, its size is only reported as not compared; when its tiles are
+    those of another image of the .vsi, or several images do not fit, the size is left out. A tile that is wholly empty is not always
+    stored: fewer tiles are a sign only when every place of the grid has one."""
+    odd = {}
+    grids = {f: (e, g) for f in ets if (e := by_stack.get(stack_number(f))) and (g := tile_grid(f))}
+
+    def needs(e, g):
+        return -(-e["width"] // g[0]), -(-e["height"] // g[1])
+
+    for f, (e, g) in grids.items():
+        size, (columns, rows) = (e["width"], e["height"]), needs(e, g)
+        if g[5]:
+            if g[5] != size:
+                odd[f] = f"holds an image of {g[5][0]} x {g[5][1]} pixels, and the .vsi names one of {size[0]} x {size[1]} for it", True
+        elif g[2:4] != (columns, rows) and (g[2] > columns or g[3] > rows or g[4]):
+            odd[f] = (f"holds {g[2]} x {g[3]} tiles of {g[0]} x {g[1]} pixels, and the image that the .vsi names for it ({size[0]} x {size[1]} "
+                      f"pixels) needs {columns} x {rows}", any(needs(o, g) == g[2:4] for o in by_stack.values() if o is not e))
+    return {f: (f"{os.path.basename(os.path.dirname(f))} {text}: these can be the pixels of another image", sure or len(odd) > 1)
+            for f, (text, sure) in odd.items()}
+
+
 def missing_stacks(path: str, images: list | None = None) -> list:
     """The numbers of the images in the .vsi whose pixels lie in a stack folder that is not there, or that holds no .ets file. [] when
     none is missing, for every other kind of file, and when the list of images could not be read."""
@@ -287,7 +345,7 @@ def vsi_pixel_sizes(path: str, src, infos: list) -> list:
     images, pages = found["images"], found["pages"]
     ets = [f for f in map(str, src.reader.getUsedFiles(False)) if _is_pixel_file(os.path.basename(f))]    # in the order of the series
     by_stack = {e["stack"]: e for e in images if e["width"]}
-    out = []
+    misfits, out = _misfits(ets, by_stack), []
     for s, info in enumerate(infos):
         size = info["size_x"], info["size_y"]
         if s < len(ets):
@@ -298,6 +356,8 @@ def vsi_pixel_sizes(path: str, src, infos: list) -> list:
             elif (e["width"], e["height"]) != size:
                 out.append(_none(f"the image in {where} has {e['width']} x {e['height']} pixels in the .vsi, and Bio-Formats gives "
                                  f"{size[0]} x {size[1]}: the size of another image", "no_length"))
+            elif ets[s] in misfits:
+                out.append(_none(misfits[ets[s]][0], "no_length" if misfits[ets[s]][1] else "not_checked"))
             else:
                 out.append(_sizes(e, info["size_z"]))
             continue

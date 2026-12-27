@@ -173,7 +173,8 @@ of 14; the picture is then darker than it could be.
 
 **What changed.** A `.vsi` names its images, and the pixels of each lie in a folder of its own, `_<name>_/stack<number>/`. Bio-Formats 8.0.0 does not look at the number: when one folder is missing, it gives the later images the
 width, the height and the pixel size of others (known issue 146). Now the list in the `.vsi` is read, and a file whose folders are not those that it names is refused. The pixel size in X, Y and Z is compared with the
-one that the list states for the image, with its unit. A small preview, for which the file states no size, gets none.
+one that the list states for the image, with its unit. A small preview, for which the file states no size, gets none. An `.ets` file that holds an image of another width and height than the `.vsi` names for its folder,
+for example from another recording with the same name, gets no pixel size. Where only the number of tiles shows it, and for one image alone, the size stays with a WARNING that it was not compared.
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.
 

@@ -644,7 +644,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **146.** Olympus `.vsi`, in all earlier releases: the pixels of a `.vsi` lie in the folder `_<name>_` beside it, one folder `stack<number>` for each image. When one of them is missing, for example after
   an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
   overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`
-  with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87).
+  with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87). Folders of another image, or of another recording with the same name
+  (`Image_01.vsi`), are found by their width and height, which newer `.ets` files state, or by the number of their tiles. They are not noticed when these are the same.
 - **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had written again could get the
   former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: a field that was recorded again with another zoom, under the same file name, got
   0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 836 public files, 275 hold former settings, and only in this one are they another pixel size. The size

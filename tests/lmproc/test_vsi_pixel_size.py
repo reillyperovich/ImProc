@@ -194,6 +194,59 @@ class Vsi(unittest.TestCase):
         self.put(vsi(PAGES, OVERVIEW, SCAN_1), 10001, ets="frame_t_0.ETS")
         self.assertEqual((V.missing_stacks(p), V.stacks_fault(p)), ([], ""))
 
+    def tiles(self, path, stack, columns, rows, side=512, without=(), levels=2, own=None):
+        """Puts an .ets file with columns x rows tiles (and one tile for each smaller level) into the folder of the stack. own: the width
+        and height that a file of version 6 states."""
+        places = [(x, y, 0, 0) for x in range(columns) for y in range(rows) if (x, y) not in without] + [(0, 0, 0, n) for n in range(1, levels)]
+        table = b"".join(struct.pack("<5iqii", 0, *p, 292, 4, 0) for p in places)
+        data = (b"SIS\0" + struct.pack("<iiiqiiqi", 64, 2, 4, 64, 228, 0, 296, len(places))).ljust(64, b"\0")
+        second = b"ETS\0" + struct.pack("<9i", 0x30006 if own else 0x30003, 2, 3, 4, 2, 90, side, side, 1)
+        data += (second.ljust(184, b"\0") + struct.pack("<3i", 2 if own else 0, *(own or (0, 0)))).ljust(228, b"\0") + bytes(4) + table
+        name = os.path.splitext(os.path.basename(path))[0]
+        with open(os.path.join(self.d, f"_{name}_", f"stack{stack}", "frame_t.ets"), "wb") as f:
+            f.write(data)
+
+    def test_the_pixels_of_another_image_are_noticed_by_their_tiles(self):
+        """Folders that were exchanged, or that come from another recording of the same name (Image_01.vsi)."""
+        shapes = (1575, 757, 1, True), (887, 822, 1, True), (780, 1100, 1, True)                         # 4 x 2, 2 x 2 and 2 x 3 tiles
+        images = [image(n, name, (w, h), (x, x)) for (w, h, _, _), n, name, x in zip(shapes, (1, 10001, 10004), "abc", (3.4, 0.17, 0.32))]
+
+        def got(*grids, **other):
+            p = self.put(vsi(PAGES, *images), 1, 10001, 10004)
+            for stack, grid in zip((1, 10001, 10004), grids):
+                self.tiles(p, stack, *grid, **other)
+            self.assertEqual(V.stacks_fault(p), "")
+            return self.sizes(p, *shapes)
+        self.assertEqual([g["x_um"] for g in got((4, 2), (2, 2), (2, 3))], [3.4, 0.17, 0.32])
+        self.assertEqual([g["x_um"] for g in got((2, 1), (1, 1), (1, 2), side=1024, levels=1)], [3.4, 0.17, 0.32])
+        a, b, c = got((4, 2), (2, 3), (2, 2))                                                          # the second and the third exchanged
+        self.assertEqual((a["x_um"], b.get("x_um"), c.get("x_um")), (3.4, None, None))
+        self.assertIn("stack10001 holds 2 x 3 tiles of 512 x 512 pixels, and the image that the .vsi names for it (887 x 822 pixels) needs 2 x 2",
+                      b["no_length"]["x"])
+        self.assertIn("another image", c["no_length"]["y"])
+        a, b, c = got((9, 9), (7, 7), (2, 3))                                                          # those of another day
+        self.assertEqual((sorted(a["no_length"]), sorted(b["no_length"]), c["x_um"]), (["x", "y", "z"], ["x", "y", "z"], 0.32))
+        a, b, c = got((4, 2), (5, 5), (2, 3))                                                          # one alone: the size stays, and is reported
+        self.assertEqual((b["no_length"], sorted(b["not_checked"]), "x_um" in b), ({}, ["x", "y", "z"], False))
+        a, b, c = got((3, 1), (2, 2), (2, 2), without={(1, 0)})                                        # empty tiles are not always stored
+        self.assertEqual([g["x_um"] for g in (a, b, c)], [3.4, 0.17, 0.32])
+        p = self.put(vsi(PAGES, *images), 1, 10001, 10004)
+        for own, right in (((1575, 757), True), ((1575, 758), False)):                                 # version 6 states the size: exact
+            self.tiles(p, 1, 4, 2, own=own)
+            a = self.sizes(p, *shapes)[0]
+            self.assertEqual((a.get("x_um"), "x" in a["no_length"]), (3.4, False) if right else (None, True))
+        self.assertIn("stack1 holds an image of 1575 x 758 pixels, and the .vsi names one of 1575 x 757 for it", a["no_length"]["x"])
+        self.tiles(p, 1, 9, 9)
+        ets = os.path.join(self.d, "_s_", "stack1", "frame_t.ets")
+        self.assertEqual(V.tile_grid(ets), (512, 512, 9, 9, True, None))
+        with open(ets, "rb") as f:
+            data = f.read()
+        for damaged in (b"", data[:50], data[:200], data[:-1], data[:32] + b"\xff" * 12 + data[44:], data[:12] + b"\xff" * 12 + data[24:]):
+            with open(ets, "wb") as f:
+                f.write(damaged)
+            self.assertIsNone(V.tile_grid(ets))
+        self.assertIsNone(V.tile_grid(ets + ".none"))
+
     def test_a_tree_that_cannot_be_followed_refuses_nothing(self):
         good = vsi(PAGES, OVERVIEW, MASK, SCAN_1)
         for data in (b"II*\0" + bytes(300), b"II*\0", b"", b"II*\0\x08\0\0\0" + b"\xff" * 400, good[:60], good[:400]):
