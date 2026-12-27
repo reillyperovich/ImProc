@@ -84,11 +84,19 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 import pandas as pd
 import tifffile
-from scipy import ndimage as ndi
+try:
+    from scipy import ndimage as ndi
+except ModuleNotFoundError as e:         # the core without the extra `qc`: the help is printed, main() refuses the rest
+    if (e.name or "").split(".")[0] != "scipy":
+        raise
+    ndi = None
 
 from improc.provenance import changed_since_listed, note_kept, written_whole
 
 AUTHOR = "Reilly Perovich, ORCID 0009-0002-2767-9060"
+RATIO_COLUMNS = ["item_id", "population", "num_channel", "den_channel", "num_name", "den_name", "num_em_class", "den_em_class", "ratio_of_means",
+                 "num_mask_bgsub_mean", "den_mask_bgsub_mean", "median_pixel_ratio", "pixel_ratio_valid_fraction", "ratio_of_means_popbg",
+                 "num_mask_popbg_mean", "den_mask_popbg_mean", "median_pixel_ratio_popbg", "pixel_ratio_valid_fraction_popbg"]
 FL_CLASSES = ("blue", "cyan", "green", "yellow", "red", "farred")
 MASK_SIGMA_PX = 1.0          # Gaussian smoothing of the composite before thresholding
 MASK_BINS = 256              # histogram bins of log1p(S) for Otsu
@@ -629,6 +637,9 @@ def main(argv=None):
     ap.add_argument("--items", default=None, help="comma-separated item ids (testing only)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
+    if ndi is None:
+        print("intensity-metrics needs the package scipy: python -m pip install 'improc-microscopy[qc]'", file=sys.stderr)
+        return 2
     out = a.out or os.path.join(a.qc, "intensity")
     from lmproc.qc.guards import refuse_inside_repository
     refuse_inside_repository({"--out" if a.out else "--qc (output <qc>/intensity)": out})
@@ -677,6 +688,8 @@ def main(argv=None):
     order = [i for i in ca["item_id"] if i in results]
     met = pd.DataFrame([m for i in order for m in results[i]["metrics"]])
     rat = pd.DataFrame([m for i in order for m in results[i]["ratios"]])
+    if not len(rat):                                 # one fluorescence channel per image: a table without rows, but with its columns
+        rat = pd.DataFrame(columns=RATIO_COLUMNS)
     ver = pd.DataFrame([m for i in order for m in results[i]["verify"]],
                        columns=["item_id", "channel", "population", "statistic", "mine", "lmproc", "abs_dev", "status"])   # columns kept when nothing was compared
     msk = pd.DataFrame([dict(item_id=i, size_z=results[i].get("size_z"), size_t=results[i].get("size_t"),

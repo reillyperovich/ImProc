@@ -17,7 +17,19 @@ Conventions
   the configuration = reference image (used as background, never flagged); `vocabulary.positive_control_class` =
   positive control (evaluated like a treated item, never used as background).
 * Independence: only rows whose `unit_role` starts with `independent observation` are counted; derived images
-  (vendor projections, deconvolved copies) and duplicates carry `parent_item` and inherit the flag of the parent.
+  (vendor projections, deconvolved copies) and duplicates carry `parent_item` and inherit the flag of the parent. Since
+  1.4.1 such an item is no further reference: intensity-flags uses it only when `control_items` does not name the item that it
+  comes from, and flim-flags only when that item is no reference acquisition. (Deconvolved images are compared with deconvolved references,
+  which are always derived ones.)
+* Words. The steps compare the words of `em_class`, `series_class`, `unit_role`, `channel_map_status`, `assessability`,
+  `expected_colour`, `control_tier`, `flim`, `reference_class`, `visual_score` and `action` exactly. Since 1.4.1 a word in
+  another case, with a space or with a hyphen (`Red`, `S `, `Far-red`, `Duplicate`), and a word that is not known where the list
+  is closed, is refused: `validate` lists it as an error, and every step that reads the column stops with exit code 1
+  before it computes anything. The message names the table, the column, the item, the row and the word to write. The same
+  holds for an item id in `control_items` or `parent_item` that differs from `item_id` in case or by a space (`IT-01; IT-02`).
+* An empty `acq_date`, `session_folder`, `organism`, `ch_family` or `treatment` is allowed. The image is counted in a group `(not
+  recorded)` (since 1.4.1; before, it was missing from the counts). Without a `session_folder` avg-build cannot place the document
+  and says so (exit code 1).
 * Control tier (first word of `control_tier`): `A` same date, negative control, settings matched; `B` same date,
   untreated or unstained tissue, settings matched; `C` other date, same organism, settings matched; `A-`, `B-`, `C-`
   as A, B, C but only channel and objective match (exposure, gain or power differ); `D` same organism and emission
@@ -86,7 +98,7 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `ch_family` | intensity-flags, consolidate, review-select, avg-build | acquisition family (for example LASX, SpinSR_SD, SpinSR_SR, widefield_filterset, RGB) |
 | `series_class` | intensity-flags | raw, cs_projection (vendor maximum projection) or deconvolved |
 | `parent_item` | intensity-flags, intensity-report, consolidate | item this one is derived from or a copy of (empty for independent acquisitions) |
-| `unit_role` | intensity-flags, consolidate | text starting 'independent observation' for independent acquisitions; anything else is not counted |
+| `unit_role` | intensity-flags, consolidate, flim-flags | text starting 'independent observation' for independent acquisitions; anything else is not counted |
 | `treatment` | intensity-flags, flim-flags, review-select, consolidate, avg-build | treatment label of the item (free text; the FLIM reference rules are keyed on it) |
 | `reference_class` | intensity-flags, intensity-report, flim-flags, review-select, consolidate | empty for treated items; one of vocabulary.reference_classes for reference images; vocabulary.positive_control_class for positive controls |
 | `expected_colour` | intensity-flags, consolidate, avg-build | emission class of the expected label (';' if several) |
@@ -152,12 +164,13 @@ Round-1 scores by code only (typed by the scorer before unblinding). Key: `code`
 
 Errors (exit code 1): a required file or column is missing; `item_id` repeated or empty; an item of table 04 not in
 table 01, or of table 03 not in table 04; `channel` not an integer or repeated per item; a `reference_class` value
-outside the configured vocabulary; `control_items` naming an unknown item; `control_tier` not starting with a tier
-code; `flim` other than `y` / `n`; an `expected_channels` index that table 03 does not list for the item.
+outside the configured vocabulary; a word that the steps do not know (see Words, above), with `control_tier` not starting
+with a tier code and `flim` other than `y` / `n`; `control_items` naming an unknown item; an `expected_channels` index that table 03 does not list for the item.
 Warnings: items of table 01 without a row in table 04; `excitation` that is not a JSON list of `{"nm": ...}` (treated
 as not recorded: flim-flags marks the pulses of such a channel `not assessable: excitation line not recorded`; it treats
 an empty list `[]` the same way, which `validate` does not warn about); items used in `control_items` without a reference class; `n_control` different from the number of
-`control_items`; `parent_item` not in the table (the item is evaluated on its own); `tif_path` missing for a converted
+`control_items`; `control_items` naming a reference twice, or beside a copy of it (it is used once); an item that is
+not an independent observation and has no `parent_item`; an empty cell in a column by which images are counted; `parent_item` not in the table (the item is evaluated on its own); `tif_path` missing for a converted
 item (only when intensity-metrics is checked); no fluorescence emission class in table 03.
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060

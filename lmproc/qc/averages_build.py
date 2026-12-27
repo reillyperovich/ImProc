@@ -93,7 +93,8 @@ class Data:
         p = os.path.join(QC, "intensity", "thresholds.csv")      # the channel in which each reference was compared, per comparison group
         t = pd.read_csv(p, low_memory=False, dtype={"reference_expected_channels": str}) if os.path.exists(p) else pd.DataFrame(columns=["group_id", "reference_expected_channels"])
         s.refch = {g: {i: c for i, _, c in (x.rpartition(":ch") for x in str(v).split(";"))} for g, v in zip(t.group_id, t.reference_expected_channels)}
-        s.ind = s.tf[s.tf.independent_observation.map(b)].copy()
+        from lmproc.qc.schema import with_groups                   # an image without a family or treatment has a group too (since 1.4.1)
+        s.ind = with_groups(s.tf[s.tf.independent_observation.map(b)], ("ch_family", "treatment"))
 D = None
 
 def footer(fig, title, page):
@@ -273,7 +274,7 @@ def build(session, family, label, is_ref=False):
     elif not is_ref: g = g[g.item_role == "treated"]
     g = g[~g.assessability.astype(str).str.startswith("not assessable")]
     if g.empty: return None
-    date = str(g.acq_date.iloc[0]); org = g.organism.iloc[0]
+    date = str(next(iter(g.acq_date.dropna()), "date-not-recorded")); org = next(iter(g.organism.dropna()), "(not recorded)")
     title = f"{label} | {date} | {org} | {family}"
     outdir = os.path.join(ROOT, session, "analysis_AVG"); os.makedirs(outdir, exist_ok=True)
     base = os.path.join(outdir, f"{date}__{slug(family)}__{slug(label)}__analysis_AVG")
@@ -683,7 +684,13 @@ def all_groups():
 def run_all(log_path=None):
     """Build every group, write the log (one row per group) and return it as a DataFrame."""
     log_path = log_path or os.path.join(QC, "averages", "avg_build_log.csv"); log = []
-    for q in all_groups().itertuples():
+    groups = all_groups()
+    lost = [] if D is None else D.ind[D.ind.session_folder.isna() & D.ind.item_role.isin(["treated", "reference", "positive control"])]
+    if len(lost):        # their documents have no folder to go to: up to 1.4.0 these images were left out without a message
+        log.append(dict(session="(not recorded)", family="", label="", is_ref=False, seconds=0.0,
+                        status="ERROR: session_folder of table 04 is empty: " + ", ".join(lost.item_id.astype(str))[:300]))
+        pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
+    for q in groups.itertuples():
         t0 = time.time(); LAYOUT_ISSUES.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref))
         try:
             r = build(q.session_folder, q.ch_family, q.label, bool(q.is_ref))

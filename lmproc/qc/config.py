@@ -11,7 +11,9 @@ Purpose
     by the steps that use them and are refused with a message that names the key.
 Inputs
     A YAML file shaped like config/lmproc/qc/qc.example.yaml (copy it outside the repository and fill it in).
-    Unknown sections or keys are an error (a typing mistake must not be ignored silently).
+    Unknown sections or keys are an error (a typing mistake must not be ignored silently). So are, since 1.4.1, a
+    '<placeholder>' of the template that is still there, and a rule of flim.reference_rules with an unknown key or mode
+    or without a value that its mode needs.
 Outputs
     A plain nested dict (load_config) and the helper require(cfg, "section.key").
 Parameters (sections)
@@ -112,6 +114,38 @@ FREE_MAPPINGS = {"delta_seed_ns", "reference_rules", "organism_names", "family_n
                  "organism_short_names"}
 
 
+# mode of a rule of flim.reference_rules -> the keys that it needs; and every key that a rule can have
+RULE_NEEDS = {"direct": ("exact",), "substitute": ("prefix",), "none": ()}
+RULE_KEYS = ("mode", "exact", "prefix", "label", "context_prefix", "context_name")
+
+
+def _placeholder_keys(obj, where="") -> list:
+    """Dotted keys of the mappings whose own name is still a '<placeholder>' (lmproc.cli.placeholders looks at the values)."""
+    from lmproc.cli import placeholders
+    if isinstance(obj, list):
+        return [x for v in obj for x in _placeholder_keys(v, where)]
+    if not isinstance(obj, dict):
+        return []
+    return [f"{where}{k}" for k in obj if placeholders(str(k), "x")] + [x for k, v in obj.items() for x in _placeholder_keys(v, f"{where}{k}.")]
+
+
+def _check_rules(rules: dict) -> None:
+    """Refuse a rule that the lifetime step would take for another one, or for none."""
+    for treatment, rule in (rules or {}).items():
+        at = f"flim.reference_rules.{treatment}"
+        if not isinstance(rule, dict):
+            raise ConfigError(f"'{at}' must be a mapping with the key mode ({', '.join(RULE_NEEDS)})")
+        unknown = [str(k) for k in rule if k not in RULE_KEYS]
+        if unknown:
+            raise ConfigError(f"unknown key '{at}.{unknown[0]}' (known: {', '.join(RULE_KEYS)})")
+        if rule.get("mode") not in RULE_NEEDS:
+            raise ConfigError(f"'{at}.mode' is '{rule.get('mode')}' (known: {', '.join(RULE_NEEDS)})")
+        needs = RULE_NEEDS[rule["mode"]] + (("context_name",) if rule.get("context_prefix") else ())
+        missing = [k for k in needs if rule.get(k) in (None, "")]
+        if missing:
+            raise ConfigError(f"'{at}.{missing[0]}' is not given (needed by " + (f"mode {rule['mode']}" if missing[0] != "context_name" else "context_prefix") + ")")
+
+
 def _merge(base: dict, new: dict, where: str) -> dict:
     out = copy.deepcopy(base)
     for k, v in (new or {}).items():
@@ -144,7 +178,13 @@ def load_config(path: str | None) -> dict:
             raise ConfigError(f"configuration file is not valid YAML: {path}: {e}") from e
     if not isinstance(data, dict):
         raise ConfigError(f"configuration file must hold a mapping of sections: {path}")
-    return _merge(DEFAULTS, data, "")
+    from lmproc.cli import placeholders
+    unfilled = placeholders(data) + _placeholder_keys(data)
+    if unfilled:
+        raise ConfigError(f"'<placeholder>' of the template not filled in: {', '.join(unfilled)} ({path})")
+    cfg = _merge(DEFAULTS, data, "")
+    _check_rules(cfg["flim"]["reference_rules"])
+    return cfg
 
 
 def require(cfg: dict, dotted: str):

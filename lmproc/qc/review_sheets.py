@@ -32,7 +32,8 @@ Outputs
 Exit code
     0 every coded item was rendered with its calibrated scale bar; 1 an item could not be rendered ('ERROR ...') or
     its scale bar could not be drawn ('scale bar missing: <reason>', for example an unknown pixel size): such rows of
-    the render log are not 'ok' and are counted as errors, or the render list was refused; 2 --work inside the code repository.
+    the render log are not 'ok' and are counted as errors, or the render list was refused; with --qc also when the
+    intensity tables failed their checks (lmproc.qc.guards, since 1.4.1: nothing is rendered); 2 --work inside the code repository.
 Parameters
     --round 1|2, --work DIR (folder that holds review/, as written by review-select --out <work>/review),
     --qc DIR (round 1)
@@ -255,11 +256,16 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     from lmproc.qc import earlier_sizes
     earlier_sizes.WORK_DIRS[:] = a.work_dir
-    from lmproc.qc.guards import refuse_inside_repository
+    from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
     refuse_inside_repository({"--work (output <work>/review/sheets*)": a.work})
+    if a.round == 1 and not a.qc:
+        ap.error("--qc is required for round 1")
+    if a.qc:                                   # the grey scale of round 1 comes from the intensity tables
+        refusal, note = intensity_hard_checks(os.path.join(a.qc, "intensity"))
+        if refusal:
+            print(refusal, file=sys.stderr); return 1
+        print(note)
     if a.round == 1:
-        if not a.qc:
-            ap.error("--qc is required for round 1")
         log = render_round1(a.work, a.qc)
     else:
         log = render_round2(a.work)

@@ -53,9 +53,11 @@ EXCITATION_BOTH = json.dumps([{"nm": 1045.0, "pct": 10.0}, {"nm": 920.0, "pct": 
 
 # ---------------------------------------------------------------------------------------------- stand-in for liffile
 class _Image:
-    def __init__(self, path, array):
+    def __init__(self, path, array, dims=None):
         self.path = path
         self._a = np.asarray(array)
+        if dims:
+            self.dims = dims
 
     def asarray(self):
         return self._a
@@ -123,6 +125,39 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
         self.assertAlmostEqual(res[1]["px_G_recomputed"], 0.5)
         self.assertAlmostEqual(res[1]["px_S_recomputed"], 0.3)
         self.assertAlmostEqual(res[1]["px_sd_G"], 0.0)
+
+    def test_every_plane_of_a_stack_is_used(self):
+        """KNOWN_ISSUES 182: the maps of a z-stack of one detector have the axes Z, Y, X, and only the first plane was used."""
+        w = np.stack([np.full((6, 6), 20.0), np.full((6, 6), 200.0), np.full((6, 6), 200.0)])
+        g = np.stack([np.full((6, 6), 0.9), np.full((6, 6), 0.4), np.full((6, 6), 0.4)])
+        for dims, cut in ((("Z", "Y", "X"), lambda a: a), (("C", "Z", "Y", "X"), lambda a: a[None]), (("Z", "C", "Y", "X"), lambda a: a[:, None])):
+            imgs = [_Image("img/Phasor " + n, cut(a), dims) for n, a in (("Real", g), ("Imaginary", g / 2), ("Intensity", w))]
+            res = self.spread(imgs, phasor_rows(1, 2))
+            self.assertEqual((res[1]["px_planes"], res[1]["px_n_pixels_recomputed"], res[1]["px_n_photons_recomputed"]), (3, 108, w.sum()))
+            self.assertAlmostEqual(res[1]["px_G_recomputed"], (w * g).sum() / w.sum())
+            self.assertIn("channel 2 is not in the LAS X phasor map stack (1 channel(s))", res[2]["px_note"])
+        imgs = [_Image("img/Phasor " + n, a[1], ("Y", "X")) for n, a in (("Real", g), ("Imaginary", g / 2), ("Intensity", w))]
+        self.assertAlmostEqual(self.spread(imgs, phasor_rows(1))[1]["px_G_recomputed"], 0.4)      # one detector, one plane
+        imgs = [_Image("img/Phasor " + n, a, ("X", "Y", "Z")) for n, a in (("Real", g), ("Imaginary", g / 2), ("Intensity", w))]
+        self.assertIn("has the axes ('X', 'Y', 'Z')", self.spread(imgs, phasor_rows(1))[1]["px_note"])
+
+    def test_the_spread_of_an_earlier_version_is_read_again(self):
+        d = tempfile.mkdtemp(prefix="lmproc_flim_l1_")
+        self.addCleanup(shutil.rmtree, d, True)
+        cfg = qc_synth.write_config(d)
+        qc, out = flim_archive(d, EXCITATION_920, lif_summary=True, px_cache=pd.DataFrame([dict(item_id="F-01", flim_channel=1, px_n_pixels_recomputed=7)]))
+        step = ("flim-flags", "evidence", "--qc", qc, "--out-dir", out, "--config", cfg)
+        value = lambda: pd.read_csv(os.path.join(out, "flim_evidence_per_channel.csv"), comment="#").ph_px_n_pixels_recomputed.iloc[0]
+        lif = json.loads(next(Path(d).rglob("*__flim_summary.json")).read_text(encoding="utf-8"))
+        with mock.patch.dict(sys.modules, {"liffile": fake_liffile(maps(lif["image_path"]))}):
+            rc, txt = run(*step)                                      # the .lif is not there: the value stays, and is named
+            self.assertEqual((rc, value()), (0, 7), txt)
+            self.assertIn("used only the first plane of a z-stack", txt)
+            with mock.patch.object(lifetime.os.path, "exists", lambda p, real=os.path.exists: p == lif["lif_path"] or real(p)):
+                rc, txt = run(*step)
+            self.assertEqual((rc, value()), (0, 36), txt)
+            rc, txt = run(*step)
+            self.assertEqual((rc, value(), "first plane" in txt), (0, 36, False), txt)
 
     def test_reason_reaches_value_caveat_and_does_not_fail_the_step(self):
         d = tempfile.mkdtemp(prefix="lmproc_flim_l1_")
@@ -405,6 +440,70 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
             for step_ in (["reference", "--table", self.table], ["flags"]):
                 flags, txt = self.flags(*step_)
                 self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": flag}, False), (now, step, txt))
+
+    def test_a_corrected_rule_or_published_lifetime_is_pending(self):
+        """KNOWN_ISSUES 182: the flag of the earlier rule or lifetime stayed, without a message."""
+        t = pd.read_csv(self.table)
+        pd.concat([t, t.assign(fluorophore="FP-2", tau_ns=0.2, tau_low_ns=0.1, tau_high_ns=0.3)]).to_csv(self.table, index=False)
+        rule = lambda name: qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="direct", exact=name, label="dye")}))
+        self.cfg = rule("FP-1")
+        self.flags("all")
+        reference = ("reference", "--table", self.table)
+        self.assertEqual(self.flags(*reference)[0], {"F-01": self.NEAR})
+        self.assertEqual(self.flags("all")[0], {"F-01": self.NEAR})                       # nothing changed
+        self.cfg = rule("FP-2")
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": lifetime.FLAG_PENDING})
+        self.assertIn("another rule or published lifetime", txt)
+        self.assertEqual(self.flags(*reference)[0], {"F-01": self.FAR})
+        t = pd.read_csv(self.table)
+        t.assign(tau_ns=3.0, tau_low_ns=2.9, tau_high_ns=3.1).to_csv(self.table, index=False)
+        self.assertEqual(self.flags("flags")[0], {"F-01": lifetime.FLAG_PENDING})
+        self.assertEqual(self.flags(*reference)[0], {"F-01": self.NEAR})
+        os.remove(self.table)                                                             # whether it has changed is not known, and said
+        flags, txt = self.flags("all")
+        self.assertEqual(flags, {"F-01": self.NEAR})
+        self.assertIn("whether its values have changed is not known", txt)
+
+    def copy_of(self, item, of):
+        f = os.path.join(self.qc, "04_control_assignment.csv")
+        t = pd.read_csv(f).astype({"unit_role": object})
+        t["parent_item"] = t["parent_item"].astype(object) if "parent_item" in t else np.nan
+        t["parent_item"] = t["parent_item"].astype(object)
+        t.loc[t.item_id == item, ["parent_item", "unit_role"]] = [of, f"duplicate acquisition of {of}"]
+        t.to_csv(f, index=False)
+
+    def test_a_copy_of_a_reference_is_no_further_reference(self):
+        """KNOWN_ISSUES 181: two copies among five references made n = 5, a narrower limit and another flag."""
+        self.tau.update({"R-0": 1.00, "R-1": 1.03, "R-2": 1.06, "R-3": 1.00, "R-4": 1.03, "F-01": 1.13})
+        self.copy_of("R-3", "R-0"); self.copy_of("R-4", "R-1")
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_NOT_DISTINGUISHABLE})
+        self.assertEqual(self.columns.baseline_n.iloc[0], 3)
+        t = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#").set_index("item_id")
+        self.assertEqual(t.flim_flag["R-3"], lifetime.FLAG_REFERENCE)
+        self.assertIn("not used in the autofluorescence baseline: a copy", t.flag_reason["R-3"])
+        self.copy_of("R-2", "R-0")                                                        # two references are too few
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_NOT_ASSESSABLE})
+        self.assertIn("n < 3 usable", self.columns.flag_reason.iloc[0])
+
+    def test_without_a_region_nothing_is_inside_it(self):
+        """KNOWN_ISSUES 182: with references of nearly the same phasor the flag said "inside the 95 % prediction region (p = nan)"."""
+        self.tau.update({f"R-{i}": 1.0 + 0.001 * i for i in range(5)})
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_NOT_ASSESSABLE})
+        self.assertIn(lifetime.NO_DISPERSION, self.columns.flag_reason.iloc[0])
+        f = os.path.join(self.out, "flim_shift_vs_baseline.csv")                          # a table of 1.4.0, and the step flags alone
+        t = pd.read_csv(f, comment="#")
+        t.assign(status="compared", combo_shifted=False, combo_n_baselines=1).to_csv(f, index=False)
+        self.assertEqual(self.flags("flags")[0], {"F-01": lifetime.FLAG_NOT_ASSESSABLE})
+
+    def test_the_text_does_not_name_a_test_that_was_not_made(self):
+        f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
+        t = pd.read_csv(f)
+        t.loc[t.item_id == "F-01", "excitation"] = json.dumps([{"nm": 920.0, "pct": 40.0}])
+        t.to_csv(f, index=False)
+        self.flags("all")
+        self.assertIn("agreement not tested: the references have one configuration", self.columns.baseline_match.iloc[0])
+        self.assertNotIn("configurations agree", self.columns.baseline_match.iloc[0])
 
     def test_a_treatment_that_is_a_number_is_one_treatment(self):
         """Read from two tables it can be 1, 1.0 or 01; a column that holds only TRUE and False is read as truth values."""

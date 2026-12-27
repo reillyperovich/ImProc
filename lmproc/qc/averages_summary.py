@@ -60,12 +60,13 @@ def para(fig, x, y, text, width=112, fs=8, gap=0.008, **kw):
 def build_report():
     B.style()
     if B.D is None: B.D = B.Data()                     # the channel of the flag, the FLIM fits
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.schema import ID_DTYPES, with_groups          # item ids are text
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     for c_ in tf.columns:                              # text columns that are empty throughout (e.g. no FLIM) load as float
         if tf[c_].isna().all():
             tf[c_] = tf[c_].astype(object)
-    io = tf[tf.independent_observation.map(b)]; tr = io[io.item_role == "treated"].copy(); pc = io[io.item_role == "positive control"]; rf = io[io.item_role == "reference"]
+    io = with_groups(tf[tf.independent_observation.map(b)])        # an image without a date, organism ... is counted too (since 1.4.1)
+    tr = io[io.item_role == "treated"].copy(); pc = io[io.item_role == "positive control"]; rf = io[io.item_role == "reference"]
     tr["ev"] = tr.evidence_summary_posthoc.map(SHORT)
     L_all = pd.read_csv(os.path.join(AVG, "avg_build_log.csv")); L = L_all[L_all.status == "ok"]
     # groups avg-build did not build are named in the report (page 1 and the index) and on the console; an ERROR
@@ -358,8 +359,12 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     from lmproc.qc.config import load_config, require
     CFG = load_config(a.config); require(CFG, "averages.seed"); B.configure(CFG)
-    from lmproc.qc.guards import refuse_inside_repository
+    from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
     refuse_inside_repository({"--qc (output of the summary report and tables)": a.qc})
+    refusal, note = intensity_hard_checks(os.path.join(a.qc, "intensity"))
+    if refusal:
+        print(refusal, file=sys.stderr); return 1
+    print(note)
     B.set_paths(a.qc, a.root)
     QC, ROOT = a.qc, a.root; AVG = os.path.join(QC, "averages")
     REFS = a.references or (os.path.join(QC, "references", "reference_lifetimes.csv") if os.path.exists(os.path.join(QC, "references", "reference_lifetimes.csv")) else PACKAGED_REFERENCES)

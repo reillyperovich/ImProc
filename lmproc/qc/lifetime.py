@@ -64,9 +64,14 @@ import re
 import argparse, hashlib, json, os, sys, itertools, math, warnings
 import numpy as np
 import pandas as pd
-from scipy.special import erfcx, erfc
-from scipy.optimize import least_squares
-from scipy import stats
+try:
+    from scipy.special import erfcx, erfc
+    from scipy.optimize import least_squares
+    from scipy import stats
+except ModuleNotFoundError as e:         # the core without the extra `qc`: the help is printed, main() refuses the rest
+    if (e.name or "").split(".")[0] != "scipy":
+        raise
+    stats = None
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 CREDIT = "Reilly Perovich, ORCID 0009-0002-2767-9060 (https://orcid.org/0009-0002-2767-9060)"
@@ -116,7 +121,7 @@ REFERENCE_RULES = {}
 CROSS_DATE_NOTE = ""                     # flim.cross_date_note: appended in brackets to the cross-date comparison text
 SPAN_GRID = 61                           # lifetimes evaluated across a substitute reference span (inclusive ends)
 PENDING = "pending (reference_lifetimes.csv not yet received)"
-PENDING_AGAIN = "pending (another lifetime, baseline or treatment since the step reference, or a new image: run that step again)"
+PENDING_AGAIN = "pending (another lifetime, baseline, treatment, rule or published lifetime since the step reference, or a new image: run that step again)"
 
 _FIT_CONSTANTS = ("REP_RATE_MHZ", "T_NS", "BIN_NS", "OMEGA", "SUBBIN_NS", "TAU_BOUNDS", "DELTA_SEED", "DELTA_HALF_RANGE")
 
@@ -413,6 +418,15 @@ def load_phase1(qc_dir):
     flim = ca[ca["flim"] == "y"].copy().reset_index(drop=True)
     return ca, st, flim
 
+def copied_references(ca, flim) -> set:
+    """The reference acquisitions that are a copy of another one, or derived from it (since 1.4.1): no further reference. Up to 1.4.0
+    a copy that dup-apply had marked counted in n, in the covariance and in the limit of the baseline."""
+    from lmproc.qc.schema import copies_of_items, same_acquisition
+    copies = copies_of_items(ca)
+    if not copies:
+        return set()
+    return set(same_acquisition(flim.loc[flim["reference_class"].isin(REFERENCE_CLASSES), "item_id"], dict(zip(ca["item_id"], ca["parent_item"])), copies))
+
 EXCITATION_NOT_RECORDED = "not assessable: excitation line not recorded"
 
 
@@ -457,8 +471,21 @@ def _num(row, name):
 def _read_opt(path):
     return pd.read_csv(path) if os.path.exists(path) else None
 
+def _channels_planes(im):
+    """A LAS X map as (channel, plane, Y, X), or None when its axes are others. LAS X leaves out an axis of length 1: the maps of
+    one detector have no C axis, and those of a z-stack have a Z axis. Up to 1.4.0 the first axis was always taken for the
+    channel, so that of a z-stack of one detector only the first plane was used."""
+    a = np.asarray(im.asarray(), dtype=np.float64)
+    dims = [str(d) for d in (getattr(im, "dims", None) or ())]
+    if len(dims) != a.ndim:                          # a reader that names no axes
+        dims = ["C", "Y", "X"][-a.ndim:] if a.ndim in (2, 3) else []
+    if dims[-2:] != ["Y", "X"]:
+        return None
+    a = np.moveaxis(a, dims.index("C"), 0) if "C" in dims else a[None]
+    return a.reshape(a.shape[0], -1, *a.shape[-2:])
+
 def perpixel_spread(summary_json, phasor_rows):
-    """Photon-weighted centroid and covariance of the per-pixel IRF-calibrated phasor.
+    """Photon-weighted centroid and covariance of the per-pixel IRF-calibrated phasor, over all planes of a stack (px_planes).
     Source: LAS X per-pixel 'Phasor Real/Imaginary/Intensity' maps inside the .lif (read-only), 3x3 median
     filter, pixels with >= PIXEL_MIN_PHOTONS photons, calibrated with the fitted-IRF phasor stored by lmproc
     (phase, modulation) - the same recipe lmproc used for its per-pixel centroid.
@@ -478,28 +505,31 @@ def perpixel_spread(summary_json, phasor_rows):
                 why = (f"per-pixel spread not computed: {len(ims)} images named '{base}/{nm}' in the .lif "
                        "(exactly 1 needed)")
                 return {c: dict(px_note=why) for c in chans}
-            arr[nm] = np.asarray(ims[0].asarray(), dtype=np.float64)
+            arr[nm] = _channels_planes(ims[0])
+            if arr[nm] is None:
+                why = f"per-pixel spread not computed: '{base}/{nm}' has the axes {getattr(ims[0], 'dims', None)}, not channel, plane, Y, X"
+                return {c: dict(px_note=why) for c in chans}
     for _, row in phasor_rows.iterrows():
         c = int(row["channel"]) - 1
-        if arr["Phasor Real"].ndim != 3 or c >= arr["Phasor Real"].shape[0]:
+        if c >= arr["Phasor Real"].shape[0]:
             res[c + 1] = dict(px_note=f"per-pixel spread not computed: channel {c + 1} is not in the LAS X phasor "
-                                      f"map stack (shape {arr['Phasor Real'].shape})")
+                                      f"map stack ({arr['Phasor Real'].shape[0]} channel(s))")
             continue
         if not (np.isfinite(row["irf_phase_rad"]) and np.isfinite(row["irf_modulation"])):
             res[c + 1] = dict(px_note="per-pixel spread not computed: the fitted-IRF phasor (phase, modulation) "
                                       "of this channel is not finite")
             continue
-        g = median_filter(arr["Phasor Real"][c], size=3, mode="nearest")
-        s = median_filter(arr["Phasor Imaginary"][c], size=3, mode="nearest")
+        g = median_filter(arr["Phasor Real"][c], size=(1, 3, 3), mode="nearest")        # each plane by itself
+        s = median_filter(arr["Phasor Imaginary"][c], size=(1, 3, 3), mode="nearest")
         z = (g + 1j * s) * np.exp(-1j * row["irf_phase_rad"]) / row["irf_modulation"]
         w_all = arr["Phasor Intensity"][c]
         m = w_all >= PIXEL_MIN_PHOTONS
         if m.sum() < 2:
-            res[c + 1] = dict(px_n_pixels_recomputed=int(m.sum()))
+            res[c + 1] = dict(px_n_pixels_recomputed=int(m.sum()), px_planes=len(w_all))
             continue
         w = w_all[m]; G = z.real[m]; S = z.imag[m]
         gm = np.sum(w * G) / w.sum(); sm = np.sum(w * S) / w.sum()
-        res[c + 1] = dict(px_n_pixels_recomputed=int(m.sum()), px_n_photons_recomputed=float(w.sum()),
+        res[c + 1] = dict(px_planes=len(w_all), px_n_pixels_recomputed=int(m.sum()), px_n_photons_recomputed=float(w.sum()),
                           px_G_recomputed=float(gm), px_S_recomputed=float(sm),
                           px_sd_G=float(np.sqrt(np.sum(w * (G - gm) ** 2) / w.sum())),
                           px_sd_S=float(np.sqrt(np.sum(w * (S - sm) ** 2) / w.sum())),
@@ -559,6 +589,7 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
     fit_cache = read_csv(cache_fit) if (os.path.exists(cache_fit) and not refit and cache_fit not in changed) else None
     px_cache = read_csv(cache_px) if (os.path.exists(cache_px) and not recompute_px and cache_px not in changed) else None
 
+    copies = copied_references(ca, flim)
     rows, decays, px_jobs, analysed_again, phasors = [], {}, [], set(), set()
     for _, it in flim.iterrows():
         base = os.path.join(it["analysis_dir"], it["image_name"])
@@ -578,7 +609,8 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             r = dict(item_id=it["item_id"], session_folder=it["session_folder"], image_name=it["image_name"],
                      treatment=it["treatment"], reference_class=it["reference_class"], unit_role=it["unit_role"],
                      assessability=it["assessability"], control_tier=it["control_tier"],
-                     is_baseline_reference=it["reference_class"] in REFERENCE_CLASSES,
+                     # a copy of a reference is no further reference (since 1.4.1): it would count twice in n and in the limits
+                     is_baseline_reference=it["reference_class"] in REFERENCE_CLASSES and it["item_id"] not in copies,
                      flim_no_stored_decay=bool(it["flim_no_stored_decay"]),
                      flim_channel=k, lasx_channel_index=k - 1, detector=det)
             # ---- channel mapping: FLIM channel k <-> detector name <-> intensity channel of the OME-TIFF
@@ -724,9 +756,17 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             log(f"[evidence] {len(there) - sum(there)} cached per-pixel spread(s) have no phasor any more: not used")
             px_cache = px_cache[there]
     to_read = {i for i, _, _ in px_jobs} if px_cache is None else set(spreads_to_read(px_cache, px_jobs, analysed_again))
+    if px_cache is not None:             # up to 1.4.0 only the first plane of a stack was read, and the cache does not say so
+        c = px_cache.reindex(columns=["item_id", "px_planes", "px_n_pixels_recomputed"])
+        first_plane = set(c.loc[c["px_planes"].isna() & c["px_n_pixels_recomputed"].notna(), "item_id"]) - to_read
+        there = {i for i, summ, _ in px_jobs if i in first_plane and os.path.exists(str(summ.get("lif_path")))}
+        to_read |= there
+        if first_plane - there:
+            log(f"[evidence] WARNING: the per-pixel spread of {len(first_plane - there)} acquisition(s) is from version 1.4.0 or earlier, which used "
+                f"only the first plane of a z-stack of one detector, and the .lif is not there to read it again (for example {min(first_plane - there)})")
     if px_cache is not None and to_read:
         log(f"[evidence] {len(to_read)} acquisition(s) are not in the cache of the per-pixel spread, or have, or can have, another IRF "
-            f"there (for example {min(to_read)}): they are read again")
+            f"or number of planes there (for example {min(to_read)}): they are read again")
 
     # ---- pulse-resolved two-pulse fits (cached)
     if fit_cache is None:
@@ -1054,7 +1094,7 @@ def build_baselines(both):
         use = cand[cand["usable"]]
         rob = use[~use["minor"]]
         base_id = f"{layer}|{det}|{band} nm|{exc}"
-        entry = dict(sub={}, subr={}, date={}, pooled=None, pooled_allowed=False, date_cfg_agree={})
+        entry = dict(sub={}, subr={}, date={}, pooled=None, pooled_allowed=False, date_cfg_agree={}, one_cfg=set())
         # (date, excitation configuration) subgroups
         for (date, cfg), s in use.groupby(["acq_date", "excitation_config"]):
             bid = f"{base_id}|{date}|{cfg}"
@@ -1086,7 +1126,8 @@ def build_baselines(both):
                 groups.append(row)
                 entry["date"][date] = (bid, s)
             else:
-                entry["date_cfg_agree"][date] = True
+                entry["date_cfg_agree"][date] = True      # nothing to compare: choose_baselines says so
+                entry["one_cfg"].add(date)
                 entry["date"][date] = entry["subr"][(date, cfgs[0])]
         # across dates: every pair of dates (pooling test)
         cand_dates = sorted(cand["acq_date"].unique())
@@ -1153,7 +1194,8 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
         return [], (f"no matched baseline: minor pulse (photon share < {100 * MINOR_PULSE_FRAC:g} %) and no reference group "
                     f"with the identical excitation configuration {cfg}")
     if date in e["date"] and ok(e["date"][date]) and e["date_cfg_agree"].get(date, False):
-        return [e["date"][date]], "same date, same excitation line, other configuration(s) (configurations agree)"
+        return [e["date"][date]], ("same date, same excitation line, other configuration(s) "
+                                   + ("(agreement not tested: the references have one configuration)" if date in e["one_cfg"] else "(configurations agree)"))
     if e["pooled"] is not None and e["pooled_allowed"] and ok(e["pooled"]):
         return [e["pooled"]], "other date(s): pooled baseline (dates agree)"
     cands = []
@@ -1170,6 +1212,8 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
         return cands, "other date: one date-specific baseline" + same
     return [], f"no matched baseline (reference group(s) for this band and excitation have n < {MIN_N_BASELINE} usable acquisitions)"
 
+NO_DISPERSION = "not assessable: the dispersion of the baseline cannot be estimated (its phasors are identical or lie on a line)"
+
 def _shift_stats(row, bid, pts, match):
     tp = t_prediction(row["tau"], pts["tau"].to_numpy())
     hp = hotelling_prediction(np.array([row["g"], row["s"]]), pts[["g", "s"]].to_numpy())
@@ -1179,7 +1223,7 @@ def _shift_stats(row, bid, pts, match):
              g=row["g"], s=row["s"], baseline_g_mean=pts["g"].mean(), baseline_s_mean=pts["s"].mean(),
              dG=row["g"] - pts["g"].mean(), dS=row["s"] - pts["s"].mean(), mahalanobis_d=hp["d"], d_crit_95=hp["d_crit"],
              hotelling_T2=hp["T2"], phasor_p=hp["p"], phasor_outside_95=bool(np.isfinite(hp["p"]) and hp["p"] < ALPHA),
-             status="compared")
+             status="compared" if np.isfinite(hp["p"]) else NO_DISPERSION)      # without a region nothing is inside it (since 1.4.1)
     for m in W_METRICS[1:]:
         if row["layer"] == "W" and np.isfinite(row.get(m, np.nan)):
             r[f"{m}_z"] = t_prediction(row[m], pts[m].dropna().to_numpy())["z"]
@@ -1223,8 +1267,11 @@ def step_shift(qc_dir, out_dir):
                                              r["acq_date"], r["excitation_config"], minor=bool(r["minor"]))
                 if not bl:
                     base.update(status=match, tau_ns=r["tau"], g=r["g"], s=r["s"]); rows.append(base); continue
-                for bid, pts in bl:
-                    rr = dict(base); rr.update(_shift_stats(r, bid, pts, match)); rows.append(rr)
+                got = [dict(base, **_shift_stats(r, bid, pts, match)) for bid, pts in bl]
+                if any(x["status"] != "compared" for x in got) and all(x["phasor_outside_95"] for x in got if x["status"] == "compared"):
+                    for x in got:                    # it has to lie outside every baseline, and for one this is not known
+                        x["status"] = NO_DISPERSION
+                rows += got
     sh = pd.DataFrame(rows)
     # the columns of a comparison exist even where no row was compared: no treated acquisition with an expected
     # channel, no matching baseline for any value, or only channels that are not assessable (1.1.0: KeyError)
@@ -1266,7 +1313,7 @@ def step_shift(qc_dir, out_dir):
     write_csv(loo, os.path.join(out_dir, "flim_baseline_leave_one_out.csv"),
               "STEP 3a check: each reference acquisition tested against the rest of its own baseline subgroup")
     log(f"[shift] wrote flim_shift_vs_baseline.csv ({len(sh)} rows); leave-one-out rows {len(loo)}")
-    for lay, l in loo.groupby("layer"):
+    for lay, l in (loo[loo["status"] == "compared"] if "status" in loo else loo).groupby("layer"):
         log(f"[shift] leave-one-out, {lay}: {int(l['phasor_outside_95'].sum())} of {len(l)} reference values outside the 95 % phasor region "
             f"({100 * l['phasor_outside_95'].mean():.1f} %; nominal {100 * ALPHA:g} %)")
     return sh, loo
@@ -1603,20 +1650,61 @@ def compared_before(consistency, sh, flim) -> set:
             other.add(it["item_id"])
     return other
 
+def other_reference(consistency, flim) -> set:
+    """Treated acquisitions that step reference compared by another rule (flim.reference_rules) or with other published values than
+    the configuration and the table hold now (since 1.4.1: up to 1.4.0 the flag of the earlier rule or value stayed without a
+    message). The rule is applied again to the table named in flim_fluorophore_consistency.csv, and what it gives is compared
+    with what the file says, so that a file of an earlier version is looked at too."""
+    was = consistency.reindex(columns=["item_id", "reference_mode", "reference_label", "reference_table", "reference_status", "reference_value_kind",
+                                       "fluorophore", "ref_tau_ns", "ref_tau_low_ns", "ref_tau_high_ns", "ref_doi", "ref_conditions", "parent_protein_context"])
+    tables, other = {}, set()
+    text = lambda v: "" if pd.isna(v) else str(v).strip()
+    num = lambda v: "" if pd.isna(v) else f"{float(v):.6g}"
+    for path in was["reference_table"].dropna().unique():
+        try:
+            tables[path] = load_reference(path)
+        except (OSError, ValueError, SystemExit) as e:
+            log(f"[flags] WARNING: the table of published lifetimes that the step reference used cannot be read ({path}: {type(e).__name__}): whether "
+                "its values have changed is not known")
+    for _, it in flim[~flim["reference_class"].isin(REFERENCE_CLASSES)].iterrows():
+        w = was[was["item_id"] == it["item_id"]]
+        ref = tables.get(w["reference_table"].dropna().iloc[0]) if w["reference_table"].notna().any() else None
+        if not len(w) or ref is None:
+            continue
+        sel = select_reference(it["treatment"], ref)
+        same = (set(w["reference_mode"].map(text)) == {sel["mode"]} and set(w["reference_label"].map(text)) == {text(sel["label"])}
+                and set(w["parent_protein_context"].map(text)) == {text(sel["context"])})
+        one = w[(w["reference_status"] == "evaluated") & (w["reference_value_kind"] == "single published value")]
+        if same and len(one):
+            then = {(text(r["fluorophore"]), num(r["ref_tau_ns"]), num(r["ref_tau_low_ns"]), num(r["ref_tau_high_ns"]), text(r["ref_doi"]),
+                     text(r["ref_conditions"])) for _, r in one.iterrows()}
+            low = lambda r, c: r["tau_ns"] if pd.isna(r[c]) else r[c]
+            now = {(text(r["fluorophore"]), num(r["tau_ns"]), num(low(r, "tau_low_ns")), num(low(r, "tau_high_ns")), text(r["doi"]), text(r["conditions"]))
+                   for _, r in sel["rows"].iterrows() if np.isfinite(r["tau_ns"])}
+            same = now == then
+        if not same:
+            other.add(it["item_id"])
+    return other
+
 def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     ca, st, flim = load_phase1(qc_dir)
     ev = read_csv(os.path.join(out_dir, "flim_evidence_per_channel.csv"))
     sh = read_csv(os.path.join(out_dir, "flim_shift_vs_baseline.csv"))
+    sh.loc[(sh["status"] == "compared") & sh["phasor_p"].isna(), "status"] = NO_DISPERSION       # a table of 1.4.0 or earlier
     loo = read_csv(os.path.join(out_dir, "flim_baseline_leave_one_out.csv"))
     real_path = os.path.join(out_dir, "flim_fluorophore_consistency.csv")
-    if consistency is None and tag == "" and os.path.exists(real_path):
+    from_file = consistency is None and tag == "" and os.path.exists(real_path)
+    if from_file:
         consistency = read_csv(real_path)
         ref_source = str(consistency["reference_table"].dropna().iloc[0]) if "reference_table" in consistency.columns and consistency["reference_table"].notna().any() else "flim_fluorophore_consistency.csv (existing)"
+    copies = copied_references(ca, flim)
     any_ref = consistency is not None and len(consistency) > 0
     before = compared_before(consistency, sh, flim) if any_ref else set()
+    if any_ref and from_file:
+        before |= other_reference(consistency, flim[~flim["item_id"].isin(before)])
     if before:
         log(f"[flags] WARNING: {len(before)} acquisition(s) have another lifetime, baseline or treatment than the one that the step reference "
-            f"compared with the published lifetimes, or are new (for example {min(before)}): their fluorophore columns are pending. Run the step "
+            f"compared with the published lifetimes, another rule or published lifetime, or are new (for example {min(before)}): their fluorophore columns are pending. Run the step "
             f"reference again (--table {ref_source}); it writes the flags too")
     rows = []
     for _, it in flim.iterrows():
@@ -1644,11 +1732,14 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
             ctx = str(c_it["parent_protein_context"].dropna().iloc[0]) if c_it["parent_protein_context"].notna().any() else ""
         if it["reference_class"] in REFERENCE_CLASSES:
             l = loo[(loo["item_id"] == it["item_id"]) & (loo["layer"] == "pulse-resolved")]
+            l = l[l["status"] == "compared"] if "status" in l else l
             r.update(flim_role="reference (autofluorescence baseline)", flim_flag=FLAG_REFERENCE,
                      part_a_class="not applicable (reference image)",
                      flag_reason=(f"member of the autofluorescence baseline; leave-one-out: {int(l['phasor_outside_95'].sum())} of "
                                   f"{len(l)} detector x excitation-line values outside the 95 % region of its own subgroup")
                      if len(l) else "member of the autofluorescence baseline; no leave-one-out value (subgroup too small or values not usable)")
+            if it["item_id"] in copies:
+                r["flag_reason"] = "not used in the autofluorescence baseline: a copy of another reference, or derived from it (parent_item)"
             _fill_fluo(r, "not applicable (reference image)")
             rows.append(r); continue
         r["flim_role"] = "treated" if exp else "treatment unresolved"
@@ -1936,6 +2027,9 @@ def main(argv=None):
     ap.add_argument("--refit", action="store_true", help="recompute the pulse-resolved fits (ignore cache)")
     ap.add_argument("--recompute-pixel-spread", action="store_true", help="re-read the per-pixel phasor maps (ignore cache)")
     a = ap.parse_args(argv)
+    if stats is None:
+        print("flim-flags needs the package scipy: python -m pip install 'improc-microscopy[qc]'", file=sys.stderr)
+        return 2
     if a.step == "selftest":
         selftest(); return 0
     if a.step == "_fitworker":              # internal: worker process of fit_all_decays (--table = input, --out-dir = output file)

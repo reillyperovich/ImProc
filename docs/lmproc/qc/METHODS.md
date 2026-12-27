@@ -49,7 +49,8 @@ uninformative.
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
-  not a statistical limit. No distributional limit is claimed for any n.
+  not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
+  and a copy of another reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
   on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
@@ -61,8 +62,10 @@ uninformative.
   `reference_leave_one_out.csv`): readable, required columns present, row keys matching the tables they come from
   (`thresholds.csv`, `per_image_channel_metrics.csv`, `intensity_flags.csv`, the catalogue), and not empty where
   those tables say they hold rows (hard check `input_table_problems`, one line per table on the error stream).
-  consolidate, review-select, avg-thumbnails and avg-build refuse intensity tables whose `qa_checks.json` lists a
-  failed hard check. The per-item cache is reused
+  consolidate, review-select, review-sheets, avg-thumbnails, avg-build and avg-summary refuse intensity tables whose
+  `qa_checks.json` lists a failed hard check. Since 1.4.1 they refuse them also when intensity-metrics recorded a failed
+  comparison in `verification_summary.json`, and when `intensity_flags.csv` or `per_image_channel_metrics.csv` is not
+  the table that intensity-report checked (`checked_tables` in `qa_checks.json`). The per-item cache is reused
   only while the OME-TIFF and the lmproc statistics file are unchanged (path, size, modification time) and, since 1.4.0, while the name,
   the emission class and the exposure time of every fluorescence channel in table 03 are those that it was made with.
 
@@ -76,19 +79,24 @@ uninformative.
   `p2_inputs_sha256` holds the SHA-256 of all that a fit depends on (the decay, the laser lines and their power, and of the settings under `flim`
   the repetition rate, the bin width, the longest lifetime, and the first value and the limits of the delay), and all decays are fitted again when one of them differs. A channel without a recorded excitation line (table 03 `excitation`
   missing, empty, or not a JSON list of `{"nm": ...}`, or no row of table 03 for the detector) is not assessable: its
-  pulses are not attributed to a laser line. Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
+  pulses are not attributed to a laser line. The per-pixel phasor (`ph_px_*`) is taken over all planes of a z-stack
+  (`ph_px_planes`; up to 1.4.0 only over the first plane when one detector was used). Per-pixel phasor maps that cannot be read are reported (`ph_px_error`)
   and make flim-flags end with exit code 1.
 * **Baseline.** Reference acquisitions grouped by detection band, excitation line and objective. Order of choice:
-  same date and excitation configuration; same date, other configuration of the same line if the configurations agree;
+  same date and excitation configuration; same date, other configuration of the same line if the configurations agree (where
+  the references of the date have one configuration only, nothing can be tested, and `baseline_match` says so);
   other dates pooled only if the dates agree (permutation tests on phasor and lifetime: exact up to 50,000 splits, otherwise 20,000 seeded Monte Carlo draws); otherwise every
   date-specific baseline separately, and a value counts as shifted only if it lies outside every one. Groups with
-  fewer than three usable reference acquisitions are never used.
+  fewer than three usable reference acquisitions are never used. A copy of a reference is not counted (since 1.4.1).
 * **Shift.** "Shifted beyond baseline dispersion" = the phasor lies outside the 95 % prediction region of the
-  baseline (Mahalanobis distance with the small-n Hotelling correction); the lifetime z-score is reported beside it.
+  baseline (Mahalanobis distance with the small-n Hotelling correction). Where the phasors of the baseline are identical or lie on
+  a line there is no such region, and the value is "not assessable". The lifetime z-score is reported beside it.
   A leave-one-out test of the references gives the empirical rate at which unlabelled tissue is called shifted.
 * **Fluorophore consistency.** A shifted value is tested for a shift toward the published lifetime of the expected
   fluorophore (`lmproc/qc/references/reference_lifetimes.csv`, rules `flim.reference_rules`). Where no published value
-  exists the test is not run, or is run against a substitute that is labelled low-confidence.
+  exists the test is not run, or is run against a substitute that is labelled low-confidence. `flim-flags all` does not run this
+  comparison: when the lifetime, the baseline, the treatment, the rule or the published value is another one than at the last
+  `flim-flags reference`, the flag is "pending" until that step is run again.
 * **Flags.** "lifetime consistent with fluorophore", "lifetime shifted, not toward fluorophore" (or the substitute
   wording), "not distinguishable from autofluorescence", "not assessable" with the reason. Cross-date comparisons are
   marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative

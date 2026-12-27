@@ -154,6 +154,18 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
                 probs["per_image_channel_ratios.csv"].append(
                     "(item_id, population, channel) not in per_image_channel_metrics.csv: "
                     + ", ".join("/".join(k) for k in bad[:10]))
+            # and every ordered pair of two channels with a mask has its row, once (since 1.4.1): without it the image was
+            # flagged as if it had no other channel
+            m = met[pd.to_numeric(met["mask_n"], errors="coerce").fillna(0) > 0] if "mask_n" in met else met
+            want = {(str(i), str(p), str(a), str(b)) for (i, p), c in m.groupby(["item_id", "population"])["channel"]
+                    for a in c for b in c if a != b}
+            pair = ["item_id", "population", "num_channel", "den_channel"]
+            lack = sorted(want - _keys(rat, pair))
+            if lack:
+                probs["per_image_channel_ratios.csv"].append(
+                    f"{len(lack)} pair(s) of channels of per_image_channel_metrics.csv without a row: " + ", ".join("/".join(k) for k in lack[:10]))
+            if rat.duplicated(pair).any():
+                probs["per_image_channel_ratios.csv"].append(f"{int(rat.duplicated(pair).sum())} pair(s) of channels with more than one row")
 
     # sensitivity.csv: one row per item of intensity_flags.csv x alternative definition
     sn = tabs["sensitivity.csv"]
@@ -185,6 +197,11 @@ def check_input_tables(out: str, ca: pd.DataFrame, fl: pd.DataFrame, thr: pd.Dat
             bad = sorted(set(lo["group_id"].astype(str)) - gids)
             if bad:
                 probs["reference_leave_one_out.csv"].append(f"group_id not in thresholds.csv: {', '.join(bad[:10])}")
+            again = [c for c in ("group_id", "reference_item", "expected_channel_name") if c in lo]
+            if lo.duplicated(again).any():
+                probs["reference_leave_one_out.csv"].append(f"{int(lo.duplicated(again).sum())} row(s) that repeat a group and reference image")
+            if thr["group_id"].duplicated().any():
+                probs["reference_leave_one_out.csv"].append("group_id of thresholds.csv is not unique")
             cat = set(ca["item_id"].astype(str)) if "item_id" in ca else set()
             unk = sorted(set(lo["reference_item"].astype(str)) - cat)
             if unk:
@@ -273,6 +290,9 @@ def main(argv=None):
                 verification_rows_not_compared={}, verification_n_items_compared=qa["verification_n_items_done"],
                 input_table_problems={})
     failed = {k: (qa[k], v) for k, v in hard.items() if qa[k] != v}
+    from improc.provenance import file_sha256
+    from lmproc.qc.guards import CHECKED_TABLES
+    qa["checked_tables"] = {n: file_sha256(os.path.join(out, n)) for n in CHECKED_TABLES}     # the later steps compare them (since 1.4.1)
     qa["hard_checks_failed"] = {k: list(map(str, v)) for k, v in failed.items()}
     with open(os.path.join(out, "qa_checks.json"), "w", encoding="utf8") as fh:
         json.dump(qa, fh, indent=1, default=str)

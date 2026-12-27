@@ -44,6 +44,7 @@ flim:
   #   "<treatment 1>": {mode: direct, exact: "<fluorophore row>", label: "<text carried into the flags>"}
   #   "<treatment 2>": {mode: substitute, prefix: "<start of fluorophore rows>", label: "<text>"}
   #   "<treatment 3>": {mode: none, context_prefix: "<start of rows shown as context only>", context_name: "<text>"}
+  # An unknown key or mode, a missing exact / prefix / context_name and a <placeholder> that is still there are refused.
   # A treatment without a rule gets "not assessable: no published reference lifetime retrieved".
   reference_rules: {}
   class_substitute: "consistent with substitute reference range (parent dye in solution; low confidence)"

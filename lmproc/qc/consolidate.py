@@ -29,13 +29,14 @@ Definitions
                               S and any intensity evidence -> 'intensity and visual evidence'; S alone -> 'visual evidence only';
                               flag above control/candidate without S -> 'intensity flag only (not supported by eye)';
                               otherwise 'no evidence of signal above autofluorescence' (or 'not assessable').
-    Derived images and duplicate acquisitions (parent_item set) take the visual score of their parent and are not
-    independent observations.
+    Derived images and duplicate acquisitions (parent_item set) take the visual score of their parent (of the
+    nearest parent with a score, where the parent is itself a copy) and are not independent observations.
+    An empty date, session, organism, family or treatment is the group '(not recorded)' of the summary by date.
 Parameters
     --qc DIR (required)
 Exit code
-    0 written; 1 intensity-report recorded failed hard checks for <qc>/intensity/intensity_flags.csv (nothing is
-    written; one line says why); 2 --qc lies inside the code repository. Without <qc>/intensity/qa_checks.json the
+    0 written; 1 intensity-metrics or intensity-report recorded a failed check for <qc>/intensity, or the tables are not those
+    that intensity-report checked (nothing is written; one line says why); 2 --qc lies inside the code repository. Without <qc>/intensity/qa_checks.json the
     step runs as before and says that the intensity tables were used without those checks. Item ids are read as
     text (lmproc.qc.schema.ID_DTYPES).
 How to run
@@ -74,8 +75,19 @@ def summary(r):
     return "no evidence of signal above autofluorescence"
 
 def nmset(s):
-    try: return tuple(sorted({int(round(float(d["nm"]))) for d in json.loads(s)}))
+    try: return tuple(sorted({int(round(float(d["nm"]))) for d in json.loads(s)})) or None      # an empty list [] is not recorded (since 1.4.1)
     except Exception: return None
+
+def scored_ancestor(item, parent, scored):
+    """The nearest item with a visual score of its own above `item`, up the chain of parent_item, or None: the vendor projection of
+    a duplicate takes the score of the image that the duplicate is a copy of, as its intensity flag does (since 1.4.1; up to
+    1.4.0 only the first parent was looked at). parent: {item: parent_item}; scored: the items with a score."""
+    seen = {item}
+    while True:
+        item = parent.get(item)
+        if not isinstance(item, str) or item in seen or item not in parent: return None
+        if item in scored: return item
+        seen.add(item)
 
 def exclass(r):
     if not isinstance(r.control_items_used, str): return "no reference used"
@@ -90,7 +102,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc consolidate", allow_abbrev=False, description="One row per catalogue item with every flag.")
     ap.add_argument("--qc", required=True, help="QC folder"); QC = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.schema import ID_DTYPES, with_groups          # item ids are text
     refuse_inside_repository({"--qc (output treatment_flags*.csv)": QC})
     refusal, note = intensity_hard_checks(os.path.join(QC, "intensity"))
     if refusal:
@@ -122,8 +134,9 @@ def main(argv=None):
     for i, (shown, right) in other.items():
         T.loc[T.item_id == i, "visual_basis"] = f"own image, blinded, but channel {shown} was shown and the flag is of channel {right}: to be scored again"
     par = T.set_index("item_id")[["visual_score", "visual_note"]]
-    m_ = T.visual_score.isna() & T.parent_item.astype(str).isin(set(T.item_id))     # parent is a catalogue item
-    T.loc[m_, "visual_score"] = T.loc[m_, "parent_item"].map(par.visual_score); T.loc[m_, "visual_note"] = T.loc[m_, "parent_item"].map(par.visual_note)
+    parent, scored = dict(zip(T.item_id, T.parent_item)), set(T.item_id[T.visual_score.notna()])
+    from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
+    T.loc[m_, "visual_score"] = from_[m_].map(par.visual_score); T.loc[m_, "visual_note"] = from_[m_].map(par.visual_note)
     T.loc[m_ & T.visual_score.notna(), "visual_basis"] = "inherited from parent acquisition"
     T["visual_score"] = T.visual_score.fillna("not reviewed")
 
@@ -162,6 +175,7 @@ def main(argv=None):
     short = {"intensity and visual evidence": "intensity+visual", "visual evidence only": "visual only", "intensity flag only (not supported by eye)": "intensity only",
              "no evidence of signal above autofluorescence": "no evidence", "not assessable": "not assessable"}
     tr["ev"] = tr.evidence_summary_posthoc.map(short); key = ["acq_date", "session_folder", "organism", "ch_family", "treatment"]
+    tr = with_groups(tr, key)                                    # an image without a date, organism ... is counted too (since 1.4.1)
     bd = tr.pivot_table(index=key, columns="ev", values="item_id", aggfunc="count", fill_value=0).reset_index()
     for c in short.values():
         if c not in bd: bd[c] = 0
