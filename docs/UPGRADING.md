@@ -143,7 +143,7 @@ width / height.
 - `convert` looks at the images that an earlier version converted, too. One whose pixel size is not the one that the file states is not taken as done: it is converted again, and its earlier files are moved to `_superseded/`.
 
 **What you see.**
-- `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C`. A `WARNING` names the images that nothing could confirm, those of
+- `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C` (after A, when there are any: how many of these images come from an `.ims` that names no unit). A `WARNING` names the images that nothing could confirm, those of
   exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`. An image of an earlier version is made again once also with this setting, because that version did not say that the sizes differ.
 - `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and

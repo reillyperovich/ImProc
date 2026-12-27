@@ -1573,8 +1573,10 @@ def pixel_size_lines(rows: list) -> tuple:
         return ", ".join(of[:20]) + (f", and {len(of) - 20} more" if len(of) > 20 else "")
 
     n = {k: len(v) for k, v in found.items()}
+    assumed = sum(NO_UNIT in text for _, text in found.get(SIZE_CONFIRMED, []))
+    assumed = f" ({assumed} of them without a unit in the file)" if assumed else ""
     lines = ["convert: pixel size of the " + f"{sum(n.values())} series ok or already done: confirmed by a second reading of the file "
-             f"{n.get(SIZE_CONFIRMED, 0)}, not compared {n.get(SIZE_NOT_COMPARED, 0) + n.get(SIZE_CHECK_NOT_RECORDED, 0)}, no pixel size "
+             f"{n.get(SIZE_CONFIRMED, 0)}{assumed}, not compared {n.get(SIZE_NOT_COMPARED, 0) + n.get(SIZE_CHECK_NOT_RECORDED, 0)}, no pixel size "
              f"{n.get(SIZE_NONE, 0)}" + (f", replaced by the stated size {n[SIZE_REPLACED]}" if SIZE_REPLACED in n else "")
              + (f", another size stated {n[SIZE_MISMATCH]}" if SIZE_MISMATCH in n else "")]
     if wrong:

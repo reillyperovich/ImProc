@@ -1268,7 +1268,7 @@ def _ims_int(attrs, key):
         return None
 
 
-# Imaris DataSetInfo/Image "Unit" -> micrometres. An empty or absent unit is um, as Imaris takes it.
+# Imaris DataSetInfo/Image "Unit" -> micrometres. For an empty or absent unit um is assumed (NO_UNIT).
 IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron": 1.0, "microns": 1.0,
                    "nm": 1e-3, "mm": 1e3, "cm": 1e4, "m": 1e6,
                    **{prefix + word: um for prefix, um in (("micro", 1.0), ("nano", 1e-3), ("milli", 1e3), ("centi", 1e4),
@@ -1282,8 +1282,7 @@ def ims_extent(path: str) -> dict:
     Fusion (_ims_step), only where there is one. "rounded": {axis: text} the pixel size in the recording block of a Zeiss LSM, where Imaris kept it.
     "unsure": {axis: how much the last digit of the ends can change the length, relative} (_ims_unsure).
     "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um); with "no_unit": True the file names none, and um
-    is taken, as Imaris takes it. "reason": why there is no
-    length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
+    is assumed. "reason": why there is no length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
     try:
         with _open_ims(path) as f:

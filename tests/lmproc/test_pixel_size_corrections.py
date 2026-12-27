@@ -202,6 +202,7 @@ class SixDigits(unittest.TestCase):
                 with mock.patch.object(cv, "recorded_bar_size_check", lambda r: said), mock.patch.object(cv, "ims_not_compared", lambda r: False):
                     lines, _ = cv.pixel_size_lines([{"path": "a.ims", "out_folder": "s", "out_base": "a"}])
                 self.assertEqual([x.partition(" of 1 ")[0] for x in lines if x.startswith("WARNING")], ["WARNING convert: the file"] * assumed)
+                self.assertIn(f"reading of the file 1{' (1 of them without a unit in the file)' * assumed}, not compared 0", lines[0])
 
     def test_a_size_that_is_not_known_to_one_per_cent_is_a_warning(self):
         from lmproc import convert as cv
