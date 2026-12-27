@@ -46,6 +46,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
+| 122 | LmProc `render`, `analyse`, `report` | [No scale bar by a catalogue of an earlier version](#122-no-scale-bar-by-a-catalogue-of-an-earlier-version) | 0 → 1 without `catalog` over an output of 1.4.0 or before | | nothing is drawn until `catalog` and `convert` have run once |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -81,7 +82,7 @@ The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier
 
 **What you see.** Other PNGs and figures for such images. A `WARNING` of `render` names the images whose pixels are not square.
 
-**What to do.** Run `render`, `analyse` and `report` over the earlier folder, and `avg-thumbnails`, `avg-build`, `avg-summary` and `review-sheets` of `lmproc.qc`. Replace such pictures where you have used them. To know which:
+**What to do.** Run all steps over the earlier folder, with the source files in their place (entry 122), and `avg-thumbnails`, `avg-build`, `avg-summary` and `review-sheets` of `lmproc.qc`. Replace such pictures where you have used them. To know which:
 images less than 128 pixels high or wide, or more than 6 times as long as wide; the length in `scale_bars.csv` was right. Heights that you measured on a contact sheet of an image that is not square are wrong by
 width / height.
 
@@ -153,7 +154,7 @@ their earlier PNGs when the image has values below 0. All other images keep thei
 **What you see.** Another PNG for these images, and in `display_ranges.csv` a `hi` of 4095, 16383 or 65535 with `full range of N bits (colour camera)` in place of 255 with `native values (colour camera)`. A file can state 16 bits for a camera
 of 14; the picture is then darker than it could be.
 
-**What to do.** Run `render` again over the earlier output folder. In such a folder these images have the `range_source` `native values (colour camera)` and a high `saturated_fraction` in `display_ranges.csv`.
+**What to do.** Run all steps over the earlier folder, with the source files in their place (entry 122). In such a folder these images have the `range_source` `native values (colour camera)` and a high `saturated_fraction` in `display_ranges.csv`.
 
 ### 84. Intensity figures without a scale bar have a grey image panel
 
@@ -161,7 +162,7 @@ of 14; the picture is then darker than it could be.
 
 **What you see.** `analyse` makes such figures of an earlier version again; the tables beside them keep their numbers. Until then the status of the analysis is `ANALYSIS_PANEL_IN_FALSE_COLOURS`.
 
-**What to do.** Run `analyse` and `report` over the earlier folder. Replace such figures where you have used them.
+**What to do.** Run all steps over the earlier folder, with the source files in their place (entry 122). Replace such figures where you have used them.
 
 ### 85. `improc verify` counts tables with `_log_` in the name of the image or folder
 
@@ -232,7 +233,7 @@ of `render.scale_bar`.
 
 **What you see.** `analyse` makes the FLIM figures of an earlier version again when they have a bar.
 
-**What to do.** Run `analyse` and `report` with the `.lif` files in their place. In an earlier figure the length of the bar is its label times (columns of the image / columns of the map).
+**What to do.** Run all steps, with the `.lif` files in their place (entry 122). In an earlier figure the length of the bar is its label times (columns of the image / columns of the map).
 
 ### 91. `convert` moves the pictures of an earlier conversion away
 
@@ -266,7 +267,7 @@ time axes that were calculated from the interval of an earlier OME-TIFF are off 
 
 **What you see.** More figures and tables for such a series.
 
-**What to do.** Run `analyse`: such series are recognized. `lmproc.qc flim-flags` reads only the names of series with one FLIM image.
+**What to do.** Run all steps (entry 122): such series are recognized. `lmproc.qc flim-flags` reads only the names of series with one FLIM image.
 
 ### 95. `.ims` of Andor Fusion: the distance between the planes is the step
 
@@ -372,6 +373,18 @@ recorded as `not compared` and passed. A recording that was stopped before its e
 earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
 
 **What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
+
+### 122. No scale bar by a catalogue of an earlier version
+
+**What changed.** 1.4.0 and before did not compare every pixel size with the one that the source file states. `catalog` of 1.4.1 reads the stated size, and `convert` makes an image with another one again. A run of `render`, `analyse` or
+`report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74).
+
+**What you see.** `STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue in ...` in `run.log`, the number of images, and exit code 1 with `catalogue_of_an_earlier_version`. New column `catalog_version` in `catalog_series.csv`.
+
+**What to do.** Run `--steps catalog,convert,render,analyse,report` once, with the source files in the folders that `sources` names. An image whose pixel size is right is not converted again.
+
+Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration: `render`, `analyse` and `report` work and draw no scale bar. If you did run
+`catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.
 
 # From 1.3.1 to 1.4.0
 

@@ -56,6 +56,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A size that rests on one reading of the file is never called confirmed.** `run.log` and the PNGs said "confirmed by a second reading" for `.vsi` images whose size Bio-Formats leaves out and ImProc reads itself. `qa_full_run`, `verify`
   and `render` alone name every image whose size nothing confirmed, and `qa_full_run` names a PNG that is gone (known issue 141; UPGRADING, entry 86).
 - LmProc `convert`: the pictures of an image that is not accepted go to `_superseded/` before the new conversion, so that none with a wrong scale bar stays when that fails (known issue 150; UPGRADING, entry 91).
+- **LmProc draws no scale bar by a catalogue of 1.4.0 or before** (UPGRADING, entry 122): `render`, `analyse` and `report` without `catalog` stop with exit code 1 until `catalog` and `convert` have run once over such an output. New
+  column `catalog_version` in `catalog_series.csv`.
 - LmProc: a warning on a wrong pixel size names the axis. Where only Y or Z was wrong, as in a line scan, the scale bar was right.
 - **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
 - **LmProc: an `.nd2` that also holds a former calibration got that one in X.** In one of 836 public files the scale bar was 1.5 times too long. The valid size is put in (known issue 147; UPGRADING, entry 88; new
