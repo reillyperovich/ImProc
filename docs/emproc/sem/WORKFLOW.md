@@ -182,7 +182,7 @@ other way round (both since 1.4.1).
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
-did not write again; nothing is deleted. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+did not write again; those are not deleted. One that a step began to write again and could not finish does not stay, and `errors.csv` names it. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
 and `report` stop with exit code 1: run all steps again, so that every pixel size is checked.
 
 **What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth

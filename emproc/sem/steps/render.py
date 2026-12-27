@@ -33,7 +33,8 @@ import numpy as np
 
 from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, rel_to, same_size, warn_earlier_files
+from emproc.sem.steps._common import (Errors, catalogue_row, need_table, read_converted, rel_to, remove_begun, same_size, stamp,
+                                       warn_earlier_files)
 from emproc.sem.tables import num, write_csv
 
 PERCENTILES = (0.1, 99.9)
@@ -60,7 +61,7 @@ def run(cfg) -> int:
             continue
         rid = c["id"]
         row = {"id": rid, "status": "failed", "message": ""}
-        written = []
+        written = {}
         try:
             m = catalogue_row(micro, rid)
             frame = read_converted(cfg, c)
@@ -88,12 +89,12 @@ def run(cfg) -> int:
                 facts["reason"] = ("the pixel size and a second value of the file disagree: no scale bar drawn "
                                    "(see catalog.on_calibration_mismatch)")
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
-            written.append(pv)
+            written[pv] = stamp(pv)
             png.write_png(pv, img)
             _prov.embed_png(pv, "sem", "render")     # one iTXt chunk (run keys unless --identical-bytes)
             note = ""
             if frame.dtype in (np.uint8, np.uint16):
-                written.append(pf)
+                written[pf] = stamp(pf)
                 png.write_png(pf, frame)
                 _prov.embed_png(pf, "sem", "render")
                 pf_rel = rel_to(pf, cfg.work_dir)
@@ -109,11 +110,7 @@ def run(cfg) -> int:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
-            for p in written:                          # a PNG that was cut short (full disk) does not stay under its name
-                try:
-                    p.unlink(missing_ok=True)
-                except OSError as why:                  # open in another program (Windows), or the folder allows no change
-                    errors.add(c["out_file"], f"{p.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
+            remove_begun(errors, written, c["out_file"], rid)
         disp.append(row)
     done = {r["id"] for r in disp if r["status"] == "ok"}
     warn_earlier_files(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},

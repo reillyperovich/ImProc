@@ -106,7 +106,8 @@ class TestPictureCutShort(unittest.TestCase):
         self.assertEqual([r["status"] for r in read_csv(base / "work" / "render" / "display_ranges.csv")].count("failed"), 1)
 
     def test_one_that_cannot_be_removed_does_not_stop_the_others(self):
-        """The picture of an earlier run is open in another program: Windows refuses to write and to remove it."""
+        """The picture of an earlier run is open in another program: Windows refuses to write and to remove it. One that this run did not begin to
+        write, because it is write-protected, is as it was: it stays, and it is not called cut short."""
         base = Path(tempfile.mkdtemp(prefix="semproc_open_"))
         synth.write_zeiss(base / "source" / "a.tif")
         synth.write_zeiss(base / "source" / "b.tif", synth.content(seed=5))
@@ -115,9 +116,12 @@ class TestPictureCutShort(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         kept = sorted((base / "work" / "render" / "png").iterdir())
         locked, whole, remove = kept[0], png.write_png, Path.unlink
+        before, begun = locked.read_bytes(), []
 
         def write(path, img):
             if Path(path) == locked:
+                if begun:
+                    locked.write_bytes(b"cut short")
                 raise PermissionError(13, "open in another program", str(path))
             whole(path, img)
 
@@ -126,6 +130,14 @@ class TestPictureCutShort(unittest.TestCase):
                 raise PermissionError(13, "open in another program", str(path))
             remove(path, missing_ok=missing_ok)
 
+        with mock.patch.object(png, "write_png", side_effect=write):
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "render"])[0], 1)
+        self.assertEqual(locked.read_bytes(), before)
+        self.assertNotIn("could not be removed", (base / "work" / "render" / "errors.csv").read_text(encoding="utf8"))
+        beside = locked.name.replace("__frame", "__valid")              # it was written again before the other one failed
+        self.assertEqual([r["severity"] for r in read_csv(base / "work" / "render" / "errors.csv") if f"{beside} of an earlier run was removed" in r["message"]],
+                         ["warning"])
+        begun.append(True)
         with mock.patch.object(png, "write_png", side_effect=write), mock.patch.object(Path, "unlink", unlink):
             code, out, err = H.run_cli(["--config", str(cfg), "--steps", "render"])
         self.assertEqual(code, 1, out + err)

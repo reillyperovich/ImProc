@@ -94,6 +94,34 @@ def warn_earlier_files(errors, folder: Path, pattern: str, written: set, what: s
         print(f"{folder.parent.name}: WARNING: {text}")
 
 
+def stamp(path: Path) -> tuple | None:
+    """What shows whether a file was written since: None when it is not there."""
+    try:
+        s = path.stat()
+    except OSError:
+        return None
+    return s.st_mtime_ns, s.st_size, s.st_ino
+
+
+def remove_begun(errors, begun: dict, source: str, rid: str) -> bool:
+    """Removes the files that this run began to write, cut short (full disk) or not verified: they do not stay under their names. begun: {path:
+    its stamp() before}. A file that was never opened, because an earlier run's is write-protected or open in another program, stays. False: one could not
+    be removed."""
+    gone = True
+    for path, before in begun.items():
+        if stamp(path) == before:
+            continue
+        try:
+            path.unlink(missing_ok=True)
+            if before is not None:
+                errors.add(source, f"{path.name} of an earlier run was removed: this run had begun to write it again and could not finish this image. "
+                                   "Run this step again", "warning", id_=rid)
+        except OSError as why:                  # open in another program (Windows), or the folder allows no change
+            errors.add(source, f"{path.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
+            gone = False
+    return gone
+
+
 def rel_to(path: Path, root: Path) -> str:
     """Path relative to root with '/' separators (used for every output path in tables)."""
     return Path(os.path.relpath(path, root)).as_posix()
