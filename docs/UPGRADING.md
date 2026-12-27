@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 92). It says what to do with images that an earlier version converted.
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 98). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -27,12 +27,15 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
 | 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
 | 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
-| 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated |
+| 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated; the right size in X where the file also holds a former calibration |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 | 90 | LmProc `analyse` | [Scale bars of FLIM maps](#90-scale-bars-of-flim-maps) | | | FLIM figures with a bar are made again |
 | 91 | LmProc `convert` | [`convert` moves the pictures of an earlier conversion away](#91-convert-moves-the-pictures-of-an-earlier-conversion-away) | | | PNGs, figures, tables and the combined PDF of an earlier conversion are in `_superseded/` |
 | 92 | LmProc `convert`, `verify` | [Time between the time points of `.lsm`, `.oif` and `.oib`](#92-time-between-the-time-points-of-lsm-oif-and-oib) | | | another `TimeIncrement` in the OME-TIFF of a time series, and none for an image of one time point; `verify` fails for a time series that an earlier version converted |
 | 93 | LmProc `analyse` | [Several FLIM images in one series](#93-several-flim-images-in-one-series) | | `<base>__<name of the FLIM image>__flim_...` for such a series | complete figures and tables |
+| 95 | LmProc `catalog`, `convert`, `verify` | [`.ims` of Andor Fusion: the distance between the planes is the step](#95-ims-of-andor-fusion-the-distance-between-the-planes-is-the-step) | | | a larger `PhysicalSizeZ` for these stacks; X, Y and scale bars as before |
+| 96 | LmProc `catalog`, `convert`, `verify` | [Smaller resolution levels of an `.ims`: 2, 4, 8 and so on times the size of the full image](#96-smaller-resolution-levels-of-an-ims-2-4-8-and-so-on-times-the-size-of-the-full-image) | | | a pixel size up to 1.5 % smaller in X and Y for a smaller level |
+| 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -146,11 +149,12 @@ where it is not certain. Do not use what 1.4.0 or earlier made of such a file: t
 ### 88. `.nd2`: compared, and no size for an image that is not calibrated
 
 **What changed.** The pixel size and the Z step of an `.nd2` are read a second time with the library nd2, and compared (known issue 147). When the file says that the image was never calibrated, the OME-TIFF has no `PhysicalSize`
-and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel.
+and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel. A file that was calibrated again, or whose image was made smaller, in NIS-Elements and saved can hold the former calibration too. Bio-Formats then takes X from
+it, and Y from the valid one. The valid size is put in for X when nd2 reads the same value in X and Y as Bio-Formats in Y; every other difference is refused.
 
-**What you see.** `pixel_size_check` in `conversion_log.csv` is `ok` where it was `not_checked`. An image without a calibration has a row in `scale_bar_missing.csv`.
+**What you see.** A row in `reports/metadata_corrections.csv` for a size that was put right. `pixel_size_check` in `conversion_log.csv` is `ok` where it was `not_checked`. An image without a calibration has a row in `scale_bar_missing.csv`.
 
-**What to do.** Nothing for calibrated files. For the others, see entry 78.
+**What to do.** Run all steps over the output folder of the earlier version, with the source files in their place: `convert` finds the images with a wrong size, names them in `run.log` and makes them again (entry 78).
 
 ### 89. Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length
 
@@ -215,6 +219,36 @@ time axes that were calculated from the interval of an earlier OME-TIFF are off 
 **What you see.** More figures and tables for such a series.
 
 **What to do.** Run `analyse`: such series are recognized. `lmproc.qc flim-flags` reads only the names of series with one FLIM image.
+
+### 95. `.ims` of Andor Fusion: the distance between the planes is the step
+
+**What changed.** Fusion (the software of the Dragonfly) states the first and the last focus position of a stack. For 51 planes these are 50 steps apart, and Bio-Formats divides by 51, so the OME-TIFF had 0.196 µm where the
+step was 0.2 µm (known issue 155). `PhysicalSizeZ` is now the step that the settings in the same file state (`ResolutionZ`), when that and the two positions agree. Without these settings nothing is changed.
+
+**What you see.** A larger `PhysicalSizeZ` for these stacks, by n / (n − 1) for n planes, a row in `reports/metadata_corrections.csv`, and `pixel_size_check` `ok`. X, Y and the scale bars are as before.
+
+**What to do.** Run all steps over the output folder of the earlier version, with the source files in their place: `convert` names these stacks in `run.log` (`NOT ACCEPTED AS DONE`) and makes them again. Heights, volumes and
+three-dimensional views that you made from the earlier OME-TIFF are too small in Z by the same factor.
+
+### 96. Smaller resolution levels of an `.ims`: 2, 4, 8 and so on times the size of the full image
+
+**What changed.** Imaris makes a smaller level from the means of two pixels and leaves an odd last one out, so a pixel is exactly twice as large as one of the level before. Bio-Formats divides the full length by the number of
+pixels that remain, which is up to 1.5 % too much in X and Y and more in Z (known issue 156). The size is now that of the full image times 2, 4, 8 and so on, by the numbers of pixels of the two images. Where the numbers of
+pixels do not fit that, nothing is changed.
+
+**What you see.** Another pixel size for a level (`__s01_` and higher) of an image with an odd number of pixels, and a row in `reports/metadata_corrections.csv`. The full image, `__s00_`, is as before.
+
+**What to do.** As in entry 95. Measure on the full image, not on a smaller level.
+
+### 98. An `.ims` without a known pixel size gets none
+
+**What changed.** A program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, and that reads as 1 µm on every axis. The image and its smaller levels have no `PhysicalSize` and no
+scale bar now (known issue 158). An `.ims` with 1 µm on one or two axes only keeps its size, and is named in `run.log` when these are X and Y (entry 78).
+
+**What you see.** A row in `scale_bar_missing.csv` with the reason. `convert` makes such images of an earlier version again.
+
+**What to do.** Take the pixel size from the record of the microscope. If it is truly 1 µm on all three axes, convert this image with
+`convert.on_pixel_size_mismatch: ome`, `--force` and `--match`; the size of Bio-Formats then stays.
 
 # From 1.3.1 to 1.4.0
 

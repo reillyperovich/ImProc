@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+Tests of lmproc.pixel_size_corrections and of what goes with it in lmproc.verify and lmproc.catalog (since 1.4.1).
+
+Purpose
+    The pixel size of a smaller level of an .ims, the distance of the planes of an .ims of Andor Fusion, and X of an .nd2 with a former calibration
+    are put right, only where the file agrees with itself; an .ims of 1 um in X, Y and Z has no size.
+Inputs
+    none: small .ims files are written with h5py; the numbers are those of public files (Zenodo records 19616438, 19666865, 15001649, 10446092,
+    7607772 and 22763496)
+How to run
+    python -m unittest discover -s tests/lmproc -p test_pixel_size_corrections.py -v    (repository root, environment lmproc)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from lmproc import catalog as cat
+from lmproc import pixel_size_corrections as P
+from lmproc import verify as V
+
+try:
+    import h5py
+except ImportError:
+    h5py = None
+
+
+def info(series, pixels, um):
+    return {"series": series, **dict(zip(("size_x", "size_y", "size_z"), pixels)),
+            **{f"physical_size_{ax}_um": v for ax, v in zip("xyz", um)}}
+
+
+def text(v):
+    return np.array([c.encode() for c in str(v)], dtype="S1")
+
+
+def ims(folder, pixels, corners, step=None, as_data_set=False):
+    """An .ims with the numbers that Imaris or Andor Fusion states of its image, and no picture."""
+    path = os.path.join(folder, "a.ims")
+    with h5py.File(path, "w") as f:
+        a = f.create_group("DataSetInfo/Image").attrs
+        a["Unit"] = text("um")
+        for i, (ax, n, (lo, hi)) in enumerate(zip("XYZ", pixels, corners)):
+            a[ax], a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text(n), text(lo), text(hi)
+        if step is not None:
+            group, name = f.create_group("DataSetInfo/CustomData"), "PSF Settings Configuration V2"
+            settings = text(json.dumps({"ObjectiveLensMagnification": 40.0, "ResolutionZ": step}, indent=2))
+            if as_data_set:
+                group.create_dataset(name, data=settings)
+            else:
+                group.attrs[name] = settings
+    return path
+
+
+def judge(infos, extent):
+    """What the check says of every series, as Bio-Formats gives it (X, Y, Z): = ok, X mismatch, - no size, ? not checked."""
+    return ["".join({"ok": "=", "mismatch": "X", "not_checked": "?", "no_length": "-"}[a["outcome"]] for a in
+                    V.check_pixel_size(i, cat.ims_pixel_size(i, extent, infos[0]), ".ims")["axes"].values()) for i in infos]
+
+
+def put_right(infos, right):
+    for s, axes in right.items():
+        infos[s].update({f"physical_size_{ax}_um": um for ax, (um, _) in axes.items()})
+    return infos
+
+
+class Levels(unittest.TestCase):
+    def test_a_level_has_a_power_of_two_times_the_size_of_the_full_image(self):
+        self.assertEqual([P.halvings(*x) for x in ((1024, 1024), (1024, 128), (1401, 350), (57, 14), (5, 2), (7, 2), (514, 256), (100, 40))],
+                         [0, 3, 2, 2, 1, None, None, None])
+        # 1401 x 971 x 57 pixels of 0.65 x 0.65 x 1 um; level 2 has 350 x 242 x 14 pixels
+        full, um = (1401, 971, 57), (0.65, 0.65, 1.0)
+        extent = {"um_per_unit": 1.0, **{ax: n * v for ax, n, v in zip("xyz", full, um)}}
+        level = (350, 242, 14)
+        infos = [info(0, full, um), info(1, level, [extent[ax] / n for ax, n in zip("xyz", level)])]
+        self.assertEqual(judge(infos, extent), ["===", "XXX"])
+        right = P.of_ims(infos, extent)
+        self.assertEqual({ax: v[0] for ax, v in right[1].items()}, {"x": 2.6, "y": 2.6, "z": 4.0})
+        self.assertNotIn(0, right)
+        self.assertEqual(judge(put_right(infos, right), extent), ["===", "==="])
+
+    def test_what_is_no_halving_or_right_already_stays(self):
+        um = (0.5, 0.5, 1.0)
+        for level, sizes in (((512, 512, 10), (1.0, 1.0, 1.0)), ((400, 400, 10), (1.28, 1.28, 1.0)), ((512, 512, 1), (1.0, 1.0, 10.0))):
+            with self.subTest(level=level):
+                self.assertEqual(P.of_ims([info(0, (1024, 1024, 10), um), info(1, level, sizes)], {}), {})
+        self.assertEqual(P.of_ims([info(0, (1024, 1024, 10), (None,) * 3), info(1, (512, 512, 5), (None,) * 3)], {}), {})
+
+
+@unittest.skipIf(h5py is None, "h5py is not installed")
+class AndorFusion(unittest.TestCase):
+    def extent(self, planes, ends, step, **more):
+        with tempfile.TemporaryDirectory() as folder:
+            return V.ims_extent(ims(folder, (2040, 2040, planes), ((0, 318.8), (0, 318.8), ends), step, **more))
+
+    def test_the_step_that_the_settings_state_is_taken_when_the_length_agrees(self):
+        for planes, ends, step in ((51, ("11657.5", "11667.5"), 0.2), (24, ("10159.1", "10170.5"), 0.5), (501, ("11750.4", "11850.4"), 0.2),
+                                   (47, ("4737.8", "4757.12"), 0.42), (2, ("100", "105"), 5)):
+            with self.subTest(planes=planes):
+                extent = self.extent(planes, ends, step)
+                self.assertEqual((extent["z_step"], extent["planes"]), (step, planes))
+                infos = [info(0, (2040, 2040, planes), (318.8 / 2040, 318.8 / 2040, extent["z"] / planes))]
+                self.assertEqual(judge(infos, extent), ["==X"])
+                right = P.of_ims(infos, extent)
+                self.assertEqual({ax: v[0] for ax, v in right[0].items()}, {"z": step})
+                self.assertEqual(judge(put_right(infos, right), extent), ["==="])
+        self.assertEqual(self.extent(51, ("11657.5", "11667.5"), 0.2, as_data_set=True)["z_step"], 0.2)
+
+    def test_nothing_is_guessed(self):
+        """Without the settings, for one plane, for a length of as many steps as planes, and where the numbers do not agree."""
+        for planes, ends, step in ((51, (0, 10), None), (1, (0, 0.2), 0.2), (50, (0, 10), 0.2), (51, (0, 10), 0.4), (51, (0, 10), 0), (51, (0, 10), "x")):
+            with self.subTest(planes=planes, step=step):
+                extent = self.extent(planes, ends, step)
+                self.assertNotIn("z_step", extent)
+                self.assertEqual(P.of_ims([info(0, (2040, 2040, planes), (0.1562745, 0.1562745, extent["z"] / planes))], extent), {})
+
+    def test_the_levels_of_such_a_stack(self):
+        extent = self.extent(51, ("11657.5", "11667.5"), 0.2)
+        xy = 318.8 / 2040
+        infos = [info(0, (2040, 2040, 51), (xy, xy, 10 / 51)), info(1, (1020, 1020, 51), (2 * xy, 2 * xy, 10 / 51)), info(2, (510, 510, 25), (4 * xy, 4 * xy, 0.4))]
+        self.assertEqual(judge(infos, extent), ["==X", "==X", "==="])
+        self.assertEqual({s: {ax: v[0] for ax, v in a.items()} for s, a in P.of_ims(infos, extent).items()}, {0: {"z": 0.2}, 1: {"z": 0.2}})
+
+
+class NoSizeKnown(unittest.TestCase):
+    def test_one_micrometre_on_every_axis_of_an_ims_is_the_number_of_pixels(self):
+        for um, says in (((1.0, 1.0, 1.0), "---"), ((5574.994 / 5575, 0.999999, 1.0), "---"), ((1.0, 1.0, 2.0), "==="), ((1.0, 1.0, None), "==?"),
+                         ((1.001, 1.001, 1.0), "===")):
+            with self.subTest(um=um):
+                full = info(0, (5575, 2086, 650), um)
+                extent = {"um_per_unit": 1.0, **{ax: n * v for ax, n, v in zip("xyz", (5575, 2086, 650), um) if v}}
+                level = info(1, (2787, 1043, 325), [v and 2 * v for v in um])
+                self.assertEqual(judge([full, level], extent), [says, says])
+        self.assertIn("no size is known", cat.ims_pixel_size(info(0, (4, 4, 1), (1.0,) * 3), {}, info(0, (4, 4, 1), (1.0,) * 3))["no_length"]["x"])
+
+
+class ImagesOfAnEarlierVersion(unittest.TestCase):
+    """What `convert` says of an image that 1.4.0 made: another size than the one stated now, so it makes the image again."""
+
+    def said(self, written, infos, extent, series=0):
+        from lmproc import convert as cv
+        vendor = cat.ims_pixel_size(infos[series], extent, infos[0])
+        rec = {"status": "ok", "physical_size_written": {ax: {"um": um} for ax, um in zip("xyz", written)}, "series_info": infos[series]}
+        return cv.pixel_size_wrong({"path": "a.ims", "enrich": json.dumps({"vendor_pixel_size": vendor})}, rec)
+
+    def test_the_z_step_of_fusion(self):
+        xy = 318.8 / 2040
+        infos = [info(0, (2040, 2040, 51), (xy, xy, 0.2))]
+        extent = {"um_per_unit": 1.0, "x": 318.8, "y": 318.8, "z": 10.0, "z_step": 0.2, "planes": 51}
+        self.assertIn("Z 0.196078 um, stated 0.2 um", self.said((xy, xy, 10 / 51), infos, extent))
+        self.assertEqual(self.said((xy, xy, 0.2), infos, extent), "")
+
+    def test_a_level_and_an_image_without_a_size(self):
+        infos = [info(0, (1401, 971, 57), (0.65, 0.65, 1.0)), info(1, (350, 242, 14), (2.6, 2.6, 4.0))]
+        extent = {"um_per_unit": 1.0, "x": 1401 * 0.65, "y": 971 * 0.65, "z": 57.0}
+        self.assertIn("X 2.60186 um, stated 2.6 um", self.said((1401 * 0.65 / 350, 971 * 0.65 / 242, 57 / 14), infos, extent, 1))
+        self.assertEqual(self.said((2.6, 2.6, 4.0), infos, extent, 1), "")
+        self.assertEqual(self.said((0.65, 0.65, 1.0), infos, extent), "")
+        one = [info(0, (64, 48, 8), (1.0, 1.0, 1.0))]
+        self.assertIn("no size is known", self.said((1.0, 1.0, 1.0), one, {"um_per_unit": 1.0, "x": 64.0, "y": 48.0, "z": 8.0}))
+
+
+class FormerCalibrationOfAnNd2(unittest.TestCase):
+    OLD, NOW = 0.24449877750611268, 0.366748166259169
+
+    def right(self, x, y, vx, vy):
+        stated = {ax: v for ax, v in (("x_um", vx), ("y_um", vy)) if v is not None}
+        return P.of_nd2([info(0, (15885, 13157, 1), (x, y, None))], [stated])
+
+    def test_x_is_put_right_where_bio_formats_itself_reads_the_stated_size_for_y(self):
+        self.assertEqual({ax: v[0] for ax, v in self.right(self.OLD, self.NOW, self.NOW, self.NOW)[0].items()}, {"x": self.NOW})
+
+    def test_everything_else_is_left_to_the_check(self):
+        for case in ((self.NOW,) * 4, (self.OLD, self.OLD, self.NOW, self.NOW), (self.OLD, self.NOW, None, None), (self.OLD, self.NOW, self.NOW, 0.5),
+                     (None, self.NOW, self.NOW, self.NOW)):
+            with self.subTest(case=case):
+                self.assertEqual(self.right(*case), {})
+
+    def test_it_is_put_into_the_metadata_of_the_open_file(self):
+        import test_core_failure_reporting as core
+        why = core.java_missing()
+        if why:
+            self.skipTest(why)
+        from lmproc.bf import start_jvm
+        start_jvm("512m")
+        src = mock.Mock(path="a.ND2", series_count=2, series_info=lambda s: info(s, (100, 80, 1), ((self.OLD, self.NOW)[s], self.NOW, None)))
+        with mock.patch("lmproc.nd2_pixel_size.nd2_pixel_sizes", return_value=[{"x_um": self.NOW, "y_um": self.NOW}] * 2):
+            changes = P.correct_pixel_sizes(src)
+        self.assertEqual(list(changes), [0])
+        self.assertIn("0.24449877750611268 -> 0.366748166259169 um", changes[0]["Pixels.PhysicalSizeX(corrected)"])
+        (length, series), _ = src.meta.setPixelsPhysicalSizeX.call_args
+        self.assertEqual((float(length.value().doubleValue()), series, src.meta.setPixelsPhysicalSizeY.called), (self.NOW, 0, False))
+        self.assertEqual(P.correct_pixel_sizes(mock.Mock(path="a.czi")), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

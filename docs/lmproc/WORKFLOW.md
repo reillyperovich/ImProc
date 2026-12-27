@@ -371,8 +371,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    (`lmproc/czi_pixel_size.py`): the calculated image of a localization microscope (PALM) gets the size of the camera pixels (known issue 128;
    `Pixels.PhysicalSizeX(corrected)`: the size that the file states, times size / stored size of the block; taken out where the blocks do not tell it), the photos of the label
    and of the slide get that of the scan (known issue 127; it is taken out), and 9.0.0, which ImProc does not install, gives a wrong size to scenes of different sizes,
-   mostly in a file with an image pyramid (known issue 126; corrected). Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
-   the file states none (the rows of a line scan, a Leica snapshot, an `.nd2` that is not calibrated, the preview in a `.vsi`), when the file states two sizes that differ, and when X or Y is 25.4 mm / 72 or / 96, the resolution of a screen
+   mostly in a file with an image pyramid (known issue 126; corrected). For an `.ims` or `.nd2` three sizes are put right in the same way
+   (`lmproc/pixel_size_corrections.py`): a smaller level of an `.ims` gets 2, 4, 8 and so on times the size of the full image (known issue 156), a stack of Andor Fusion the step in Z that its settings state (known issue 155), and an
+   `.nd2` that also holds a former calibration the valid size in X (known issue 147); such an `.ims` size is compared with a tolerance of 1e-6. Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
+   the file states none (the rows of a line scan, a Leica snapshot, an `.nd2` that is not calibrated, the preview in a `.vsi`, an `.ims` of 1 µm in X, Y and Z), when the file states two sizes that differ, and when X or Y is 25.4 mm / 72 or / 96, the resolution of a screen
    (known issue 133). An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
    with its reason): `.lif` 1e-9 (Z: 1e-5, because Bio-Formats takes it from another entry, `dblStepSize`, with other digits), measured on the 9 series to convert of the 5 public `.lif` files of

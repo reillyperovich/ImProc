@@ -869,6 +869,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled.update(lif_check["changes"])
     if getattr(src, "czi_pixel_sizes", None):                # a .czi (lmproc/czi_pixel_size.py)
         filled.update(src.czi_pixel_sizes.changes.get(s, {}))
+    if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
+        filled.update(src.pixel_size_corrections.get(s, {}))
     filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib or .lsm (lmproc/plane_times.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch

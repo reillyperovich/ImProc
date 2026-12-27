@@ -477,6 +477,8 @@ class Source:
         if str(path).lower().endswith(".czi"):
             from .czi_pixel_size import CziPixelSizes
             self.czi_pixel_sizes = CziPixelSizes(self)           # corrects self.meta
+        from .pixel_size_corrections import correct_pixel_sizes
+        self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
         self.times_corrected = {}
         if str(path).lower().endswith((".oif", ".oib", ".lsm")):
             from .plane_times import correct_times

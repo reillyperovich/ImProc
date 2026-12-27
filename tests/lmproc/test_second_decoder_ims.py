@@ -434,7 +434,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
     can give it the size of another level or another image of the file, and does not look at the unit."""
 
     FULL = (0.4, 0.4, 0.5)                                         # of an image of 7 x 6 x 5 pixels (X, Y, Z)
-    LEVEL = (2.8 / 3, 0.8, 1.25)                                   # and of its smaller level of 3 x 3 x 2
+    LEVEL = (0.8, 0.8, 1.0)                                        # and of its smaller level of 3 x 3 x 2: each half the pixels
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -469,12 +469,13 @@ class PixelSizeOfAnIms(unittest.TestCase):
         full, level = self.checks(level=self.FULL)
         self.assertEqual((full["outcome"], level["outcome"]), ("ok", "mismatch"))
         self.assertEqual({ax: (a["outcome"], round(a["vendor_um"], 4)) for ax, a in level["axes"].items()},
-                         {"x": ("mismatch", 0.9333), "y": ("mismatch", 0.8), "z": ("mismatch", 1.25)})
+                         {"x": ("mismatch", 0.8), "y": ("mismatch", 0.8), "z": ("mismatch", 1.0)})
 
     def test_the_image_itself_with_the_size_of_another_image(self):
         self.assertEqual(self.outcomes(full=(0.8, 0.8, 0.5)), ("mismatch", "ok"))
         self.assertEqual(self.outcomes(full=(0.43, 0.43, 0.5)), ("mismatch", "ok"))                    # 7.5 % too large
-        self.assertEqual(self.outcomes(full=(0.402, 0.399, 0.5)), ("ok", "ok"))
+        self.assertEqual(self.outcomes((0.402, 0.399, 0.5), (0.804, 0.798, 1.0)), ("ok", "ok"))
+        self.assertEqual(self.outcomes((0.402, 0.399, 0.5)), ("ok", "mismatch"))                       # not twice that of the full image
 
     def test_a_mirrored_axis_is_compared_too(self):
         self.state(((1.8, -1), (0, 2.4), (10, 12.5)))
@@ -550,10 +551,10 @@ class PixelSizeOfAnIms(unittest.TestCase):
         check = self.checks(level=(*self.LEVEL[:2], 0.5))[1]
         self.assertEqual([check["axes"][ax]["outcome"] for ax in "xyz"], ["ok", "ok", "mismatch"])
         said = failure_reason({"pixel_size_check": dict(check, refused=True)})
-        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1\.25 um \(Imaris")
+        self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1 um \(Imaris")
         self.assertNotIn("X:", said)
         row = _pixel_size_check_columns(check)
-        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.25))
+        self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.0))
         self.assertEqual(row["pixel_size_z_relative_difference"], check["axes"]["z"]["relative_difference"])
         self.assertEqual(list(_pixel_size_check_columns(None)), list(row))
 
@@ -587,7 +588,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, first)
         self.assertEqual((check["outcome"], rows, {v["source"] for v in sizes.values()}), ("ok", [], {"bioformats"}))
         sizes, check, rows = VC.expected_pixel_sizes(self.path, src, level)
-        self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.9333, "y": 0.8, "z": 1.25})
+        self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.8, "y": 0.8, "z": 1.0})
         self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
         self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
         sizes, check, rows = VC.expected_pixel_sizes("x.tif", src, level)              # no second reading: Bio-Formats
@@ -675,6 +676,31 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn("Pixels.PhysicalSize(removed)", json.dumps(rec["Pixel"]))
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
+
+    def test_a_stack_of_andor_fusion_with_a_smaller_level(self):
+        """41 x 32 pixels of 0.1 um and 5 planes 0.2 um apart, first and last focus position 0.8 um apart, and a level of 20 x 16 x 2: Bio-Formats
+        divides 0.8 um by 5 planes, and 4.1 um by the 20 pixels of the level. The right sizes are written, and are confirmed (KNOWN_ISSUES 155, 156)."""
+        whole = ConvertAnIms.whole_ims
+
+        def stack(path, _, __):
+            whole(path, "um", 0.1)
+            with h5py.File(path, "r+") as f:
+                del f["DataSet"]
+                for level, (z, y, x) in enumerate(((5, 32, 41), (2, 16, 20))):
+                    g = f.create_group(f"DataSet/ResolutionLevel {level}/TimePoint 0/Channel 0")
+                    g.create_dataset("Data", data=np.arange(z * y * x, dtype=np.uint16).reshape(z, y, x), chunks=True)
+                    g.attrs["ImageSizeX"], g.attrs["ImageSizeY"], g.attrs["ImageSizeZ"] = text_attr(x), text_attr(y), text_attr(z)
+                img = f["DataSetInfo/Image"].attrs
+                img["X"], img["Z"], img["ExtMax0"], img["ExtMin2"], img["ExtMax2"] = map(text_attr, ("41", "5", "4.1", "100.2", "101"))
+                f.create_group("DataSetInfo/CustomData").attrs["PSF Settings Configuration V2"] = text_attr('{"ResolutionZ": 0.2}')
+        with mock.patch.object(ConvertAnIms, "whole_ims", staticmethod(stack)):
+            failed, logs, rec, table, xml = self.run_steps({"fusion": 0})
+        self.assertEqual(failed["convert"], 0, logs)
+        written = [[round(v, 9) for v in row] for row in table[[f"pixel_size_{ax}_bioformats_um" for ax in "xyz"]].values.tolist()]
+        self.assertEqual(written, [[0.1, 0.1, 0.2], [0.2, 0.2, 0.4]])
+        self.assertEqual(set(table.pixel_size_x_check), {V.SIZE_CONFIRMED})
+        self.assertIn("Pixels.PhysicalSizeZ(corrected)", json.dumps(rec["fusion"]))
+        self.assertIn('PhysicalSizeZ="0.2"', xml["fusion"])
 
     def test_the_commands_of_the_documents(self):
         """One folder of vendor files from a settings file: a copy of the template with its placeholders filled in, then the command

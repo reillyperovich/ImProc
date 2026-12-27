@@ -622,8 +622,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`
   with all of its folders was right. Now such a file is refused, and the message names the missing folders (entry 87).
 - **147.** Nikon `.nd2`, in all earlier releases: an image that the file calls not calibrated got 1 µm per pixel and a scale bar, and a file that NIS-Elements had saved again after a new calibration could get the
-  former pixel size in X. Both were shown on changed copies of public files; in 926 images of the public files none had it. The size is compared now, and left out when the image is not
-  calibrated (entry 88).
+  former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: an image that was made smaller in NIS-Elements and saved in the same file got
+  0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 753 public files, 210 hold former settings, and only in this one are they another calibration. The size
+  is compared now, the right one is put in, and it is left out when the image is not calibrated (entry 88).
 - **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
   stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
@@ -636,6 +637,15 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   the file counts it for n. In an `.lsm` it was the interval that was set: 4 to 5 % too short in 5 of 6 public time series, and 0 s in one. Images with one time point had 1 s. It is
   now the mean interval of the times of the planes, or none (entry 92). The times of the planes, and the time courses that `analyse` draws and writes from them, were right.
 - **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series.
+- **155.** Imaris `.ims` of Andor Fusion (Dragonfly), in all earlier releases: the distance between the planes was too small by one part in n for n planes: 2 % for 51 planes, 10 % for 10, half for 2. The file
+  states the first and the last focus position, which are n − 1 steps apart, and Bio-Formats divides by n. All 13 public stacks of Fusion that were found are so. The step that the settings in the file
+  state is put in now (entry 95). X, Y and the scale bars were right.
+- **156.** Imaris `.ims`, in all earlier releases: the smaller resolution levels, which are images of their own in the output, had a pixel size that was 0.1 to 1.5 % too large in X and Y, and up to 3.6 % in Z, where
+  the full image has an odd number of pixels: Imaris leaves the last one out, and Bio-Formats divides the full length by the pixels that remain. Seen in 6 images of 5 public files; the pixels
+  themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right.
+- **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
+  In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
+  1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

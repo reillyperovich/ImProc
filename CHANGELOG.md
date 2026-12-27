@@ -43,6 +43,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now, with the reason. Also in all earlier releases.
 - **LmProc: images of a `.vsi` with a missing stack folder got the width, the height and the pixel size of another image.** Such a file is refused (known issue 146; UPGRADING, entry 87). Also in all earlier releases.
 - **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
+- **LmProc: an `.nd2` that also holds a former calibration got that one in X.** In one of 753 public files the scale bar was 1.5 times too long. The valid size is put in (known issue 147; UPGRADING, entry 88; new
+  module `lmproc/pixel_size_corrections.py`). Also in all earlier releases.
+- **LmProc: three pixel sizes of Imaris `.ims`** (new module `lmproc/pixel_size_corrections.py`), also in all earlier releases: the distance between the planes of a stack of Andor Fusion, too small by one part in the number of
+  planes (known issue 155; UPGRADING, entry 95); smaller resolution levels, up to 1.5 % too large in X and Y (known issue 156; entry 96); and 1 µm on every axis with a scale bar, where the file only states its number of pixels as its
+  length. The last have no size now (known issue 158; entry 98).
 - **LmProc: values below 0 were drawn as 0 in the PNGs and in the image panels of `analyse`**, and the recorded display range was wrong, in signed and floating-point images; one pixel without a number (NaN) made the PNG black and stopped
   `analyse` (known issue 137; UPGRADING, entry 82). Also in all earlier releases. The OME-TIFFs and the measured numbers were right.
 - **LmProc: the PNG of a colour-camera image of 12, 14 or 16 bits was cut at the grey value 255**, so nearly all of it was white, with the status `ok` (known issue 138; UPGRADING, entry 83). Also in all earlier releases. The OME-TIFFs were

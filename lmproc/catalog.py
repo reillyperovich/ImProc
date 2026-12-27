@@ -159,6 +159,7 @@ from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
+from .pixel_size_corrections import halvings
 from .tables import read_sessions, save_table
 from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
@@ -827,29 +828,52 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
     the length of the image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels of the
     series. Series 1 and higher are smaller resolution levels of the same image: where the file states no length, or
     h5py is not installed, that of series 0 (`first`: its pixel size x its number of pixels) takes its place. A length
-    that was measured between the centres of the first and the last pixel gives the size with one pixel less."""
+    that was measured between the centres of the first and the last pixel gives the size with one pixel less.
+    Since 1.4.1: a level has 2^k times the size of the full image (lmproc.pixel_size_corrections.halvings), the distance of the planes of
+    Andor Fusion is the step that its settings state, and an image without a known size has none (ims_unknown_size)."""
     out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
-           "convention": "length of the image / number of pixels of this series", "not_checked": {}}
-    level = info["series"] > 0
+           "convention": "length of the image / number of pixels of this series", "not_checked": {}, "exact": []}
+    level, tol = info["series"] > 0, PIXEL_SIZE_TOLERANCE_BY_FORMAT[".ims"]
     for ax in "xyz":
-        n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), extent.get(ax)
-        if size is None and level and first.get(f"physical_size_{ax}_um"):
-            size = first[f"physical_size_{ax}_um"] * first[f"size_{ax}"]
+        n, n0, bf, size = info[f"size_{ax}"], first[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), extent.get(ax)
+        full, step = first.get(f"physical_size_{ax}_um"), extent.get("z_step") if ax == "z" and extent.get("planes") == n0 else None
+        k = halvings(n0, n) if level and n > 1 else 0 if not level else None
+        if size is None and level and full:
+            size = full * n0
             out["source"] = "the full image (series 0): its pixel size x its number of pixels"
         if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
             out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
         elif size is None:
             out["not_checked"][ax] = extent.get("reason") or "the file states no length for this axis"
+        elif step and k is not None:
+            out[f"{ax}_um"], out["source"] = step * 2 ** k, out["source"] + "; Z: ResolutionZ in the settings of Andor Fusion"
+            out["exact"].append(ax)
         else:
-            value, tol = size / n, PIXEL_SIZE_TOLERANCE_BY_FORMAT[".ims"]
-            if bf and n > 1 and relative_difference(value, bf) > tol >= relative_difference(size / (n - 1), bf):
-                value, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
-            out[f"{ax}_um"] = value
-    # a smaller level of an image whose size is the resolution of a screen has 2, 4 or 8 times that value: no size of its own either (1.4.1)
-    screen = {ax: screen_resolution(first.get(f"physical_size_{ax}_um")) for ax in "xyz"} if level else {}
-    if screen and (screen["x"] or screen["y"]):
-        out["no_length"] = {ax: f"a smaller copy of the full image, whose {why}" for ax, why in screen.items() if why}
+            n, value = (n0, full) if level and k is not None else (n, bf)                      # the size of a level is that of the full image x 2^k
+            um = size / n
+            if value and n > 1 and relative_difference(um, value) > tol >= relative_difference(size / (n - 1), value):
+                um, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
+            if level and k is not None:
+                if full and relative_difference(um, full) <= tol:                              # confirmed: with all its digits
+                    um = full
+                    out["exact"].append(ax)
+                um, out["convention"] = um * 2 ** k, "2, 4, 8 ... x the pixel size of the full image, for a level of half its pixels and so on"
+            out[f"{ax}_um"] = um
+    unknown = ims_unknown_size(first)
+    if unknown:
+        out["no_length"] = {ax: ("a smaller copy of the full image, whose " if level else "") + why for ax, why in unknown.items()}
     return out
+
+
+def ims_unknown_size(first: dict) -> dict:
+    """{axis: why its size is no measurement} for the full image of an .ims, {} for one with a size: the resolution of a screen in X or Y
+    (lmproc.verify.screen_resolution), or 1 um in X, Y and Z, which is a length equal to the number of pixels: a program that makes an .ims from
+    pictures without a size writes it. The length is stored with six digits, so 1e-5 is allowed for. Since 1.4.1."""
+    size = {ax: first.get(f"physical_size_{ax}_um") for ax in "xyz"}
+    if all(v is not None and relative_difference(v, 1.0) <= 1e-5 for v in size.values()):
+        return dict.fromkeys("xyz", "size is 1 um in X, Y and Z: the file states its number of pixels as its length, so no size is known")
+    screen = {ax: screen_resolution(v) for ax, v in size.items()}
+    return {ax: why for ax, why in screen.items() if why} if screen["x"] or screen["y"] else {}
 
 
 def is_thumbnail(info: dict) -> bool:

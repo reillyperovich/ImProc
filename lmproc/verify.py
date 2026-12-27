@@ -128,6 +128,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 
@@ -1148,6 +1149,7 @@ IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron":
 def ims_extent(path: str) -> dict:
     """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
     to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
+    "z_step", "planes": the distance and the number of the planes of a stack of Andor Fusion (_ims_step), only where there is one.
     "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
     length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
@@ -1156,6 +1158,7 @@ def ims_extent(path: str) -> dict:
             a = f["DataSetInfo/Image"].attrs
             unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
             corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
+            planes, settings = _ims_int(a, "Z"), _ims_fusion_settings(f)
     except ImportError:
         return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
     except Exception as err:                       # another layout
@@ -1172,7 +1175,36 @@ def ims_extent(path: str) -> dict:
             continue
         if math.isfinite(size) and size > 0:
             out[ax] = size
+    step = _ims_step(settings, corners[2], planes) if out["um_per_unit"] == 1 else None
+    if step:
+        out.update(z_step=step, planes=planes)
     return out
+
+
+def _ims_fusion_settings(f) -> str:
+    """The text that Andor Fusion (Dragonfly) writes into its .ims files, an attribute or a data set of DataSetInfo/CustomData; "" without it."""
+    group, name = f["DataSetInfo"].get("CustomData"), "PSF Settings Configuration V2"
+    if group is None:
+        return ""
+    where = group.attrs if name in group.attrs else {name: group[name][()]} if name in group else {}
+    return (_ims_text(where, name) or "").replace("\x00", "")
+
+
+def _ims_step(settings: str, ends: tuple, planes):
+    """The distance of the planes that the settings of Andor Fusion state (ResolutionZ), when the length in Z agrees with it: Fusion writes the
+    first and the last focus position as the ends, so the length is that of planes - 1 steps. None without these settings, for one plane, and when
+    the numbers do not agree (a stack that was cropped or resampled since). The ends are stored with six digits, so the last digit that they show
+    is allowed for."""
+    try:
+        step, (lo, hi) = float(json.loads(settings)["ResolutionZ"]), ends
+        length = abs(float(hi) - float(lo))
+        digit = max(10.0 ** -len(t.strip().partition(".")[2]) for t in ends)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not (planes and planes > 1 and math.isfinite(step) and step > 0 and length > 0):
+        return None
+    off, off_n = abs(length / (planes - 1) - step), abs(length / planes - step)
+    return step if off < off_n and off <= step * (0.002 + digit / length) else None
 
 
 def _ims_numbered(group, prefix: str) -> dict:
@@ -1625,6 +1657,9 @@ def relative_difference(a: float, b: float) -> float:
     return 0.0 if m == 0 else abs(a - b) / m
 
 
+PIXEL_SIZE_EXACT = 1e-6          # for an axis whose second value has all its digits (check_pixel_size: vendor["exact"])
+
+
 def screen_resolution(um) -> str:
     """Why a pixel size is no measurement: 25,400 um / 72 or / 96 is the resolution of a screen, which a program writes when it knows no
     size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value."""
@@ -1645,7 +1680,8 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
     "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing, "no_length" when Bio-Formats gives a
     value although the axis is no length, or the file states none (vendor["no_length"] = {axis: reason}), and when X or Y is the
-    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The outcome is
+    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The axes in vendor["exact"] are compared
+    with the tolerance PIXEL_SIZE_EXACT: their second value is no text with few digits. The outcome is
     "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
@@ -1681,7 +1717,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "fills the empty field, it is the only value)")
         else:
             d = relative_difference(float(bf), float(v))
-            allowed = z_tolerance if ax == "z" and z_tolerance else tolerance
+            allowed = PIXEL_SIZE_EXACT if ax in ((vendor or {}).get("exact") or ()) else z_tolerance if ax == "z" and z_tolerance else tolerance
             a.update(relative_difference=d, outcome="ok" if d <= allowed else "mismatch", reason="")
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]
