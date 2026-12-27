@@ -1896,7 +1896,8 @@ def _block(a, b, how):
 
 
 def display_bin(shape, fc):
-    return max(1, int(math.ceil(max(shape) / float(fc["display"]["max_px"]))))
+    """Factor by which a map is binned for its panel; never more than its shorter side, or nothing is left of a line scan."""
+    return max(1, min(*shape, int(math.ceil(max(shape) / float(fc["display"]["max_px"])))))
 
 
 def weighted_map_display(val, inten, b):

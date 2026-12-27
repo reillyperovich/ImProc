@@ -520,6 +520,21 @@ class TestAnalysedFigures(InAFolder):
                     grey = np.asarray(im.convert("L"), float)
                 self.assertGreater(self.best_match(grey, "no scale bar"), 0.7)
 
+    def test_a_line_longer_than_the_panel_is_shown(self):
+        """An image of 2,048 x 1 pixels is not binned to nothing, and the maps of a FLIM image of 4,096 x 3 pixels are made."""
+        a = np.full((1, 2048), 200, np.uint16)
+        a[:, :1024] = 20
+        r = row_of(self.d, "line", h=1, w=2048)
+        write_ome(r["out_tif"], a[None], "CYX", 0.1)
+        folder, _ = self.analysed(r)
+        with open(os.path.join(folder, "line__ch00_intensity.json"), encoding="utf8") as fh:
+            said = json.load(fh)["display"]
+        self.assertEqual(said["figure_bin"], 1)
+        self.assertIn("2048 x 1 pixels is too small for a bar", said["scale_bar_missing_reason"])
+        for kind, (label, note, _) in self.maps("thin", series=(3, 4096), maps=(3, 4096), series_um=0.2, map_um=0.2).items():
+            self.assertFalse(label, kind)
+            self.assertIn("the image of 1365 x 1 pixels is too small for a bar", note, kind)               # binned by 3, not by 4
+
     @staticmethod
     def best_match(grey, words, size=25):
         """Largest correlation of the drawn words (6 points at 300 dpi = 25 pixels) with any place of the left part of a picture:

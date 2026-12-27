@@ -1833,7 +1833,7 @@ def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None, room=N
     how = {"lo": lo, "hi": hi, "percentiles": list(pct), **(group or {})}
     lo, hi = how["lo"], how["hi"]
     v = rnd.scale(src, lo, hi)
-    f2 = max(1, math.ceil(max(v.shape[:2]) / int(acfg.get("figure_panel_max_px", 1024))))
+    f2 = max(1, min(*v.shape[:2], math.ceil(max(v.shape[:2]) / int(acfg.get("figure_panel_max_px", 1024)))))       # a line stays a line
     v2 = block_mean(v, f2)
     arr = (np.clip(v2, 0, 1) * 255 + 0.5).astype(np.uint8)
     least = readable_label_px(arr.shape, room) if room else 0
