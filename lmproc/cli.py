@@ -772,7 +772,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             if {"render", "analyse"} & set(steps):  # pictures and figures with a bar are made: say which size nothing confirmed
                 for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"])[0]:
                     log(line)
-        rest = series[(series.action == "convert") & ~series.out_tif.isin(set(todo.out_tif))] if {"catalog", "convert"} & set(steps) else []
+        rest = series[(series.action == "convert") & ~series.out_tif.isin(set(todo.out_tif))] if {"catalog", "convert"} & set(steps) and "out_tif" in series else []
         if len(rest):                             # --match, --match-base or --limit: the others are not converted again in this run
             from .convert import STATUS_WRONG_PIXEL_SIZE, recorded_conversion
             wrong = [f"{r['out_folder']}/{r['out_base']}" for r in rest.to_dict("records")
