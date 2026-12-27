@@ -82,6 +82,8 @@ def read_heads(path: str) -> dict:
                 b = f.read(20)
                 start, n, _, stored_size = struct.unpack("<iifi", b[4:])
                 axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
+            if struct.unpack_from("<i", entry, 14)[0] not in (0, part):      # a block that is in another file of the recording
+                continue
             out["pyramid"] |= entry[22] != 0
             if entry[22] == 0:                                   # not a smaller copy (pyramid)
                 (x, w), (y, h) = axes.get(b"X", (0, 1)), axes.get(b"Y", (0, 1))

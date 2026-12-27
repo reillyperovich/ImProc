@@ -6,11 +6,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 Not released, and not a part of 1.4.0. What a user of 1.4.0 sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), entries 58
-to 62.
+to 64.
 
 ### Added
 - Zenodo DOI of version 1.4.0, [10.5281/zenodo.25667065](https://doi.org/10.5281/zenodo.25667065), listed under `identifiers` in
   `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+- **Second decoders in `convert` for Zeiss `.czi` (czifile) and `.lsm` (tifffile) and Olympus `.oib`, `.oif` (oiffile) and `.oir`
+  (ImProc's own code)** (UPGRADING, entry 63; new module `lmproc/second_decode.py`). Every plane is decoded again and must have the SHA-256
+  that Bio-Formats gave. The planes are paired by their place in the file, put together from its blocks, strips and tiles, and
+  compared in bands of rows. A plane that is wrong, empty, in another place, or left out fails the series, with the cause
+  where it is known; what the file does not hold is named in a `WARNING`; what cannot be decoded is `not compared`, never passed.
+  No reader has code in common with Bio-Formats; JPEG and JPEG XR in a `.czi` are decoded by the same libraries in both, and the
+  record says so. On 644 public files, 35,464 of 37,385 planes were equal; the others are faults of Bio-Formats that are now
+  found (known issue 95; so are four more faults on mosaics and scenes, seen in made files). At its end `convert` names
+  the files that were not compared because a package was missing or an earlier version converted them, and says what to do.
+- **`convert`, `catalog` and `check_sources` find an Olympus `.oir` that was cut short** (UPGRADING, entry 64; known issue 54), also
+  in the files in which a long recording goes on; and an `.lsm` of 4 GiB or more whose pixels are longer than the file.
+- `tests/lmproc/test_second_decoder_vendors.py`: 163 tests on small files with known pixels, which `vendor_files.py` writes in these
+  formats; with Java they are converted with Bio-Formats too.
 - **`python -m lmproc.tools.get_bioformats`** fetches Bio-Formats from the release page of its authors, checks its size and its
   SHA-256 against those in `lmproc/bf.py` (`BIOFORMATS`), and puts it into the environment that runs it, in the same way on
   Windows, Linux and macOS (UPGRADING, entry 59). `--check` says which file a run would use, `--from-file` installs from a copy, `--to`
@@ -28,8 +41,9 @@ to 62.
 - `lmproc verify` decodes an `.ims` source a second time with h5py, and refuses it when the two readers do not agree.
 - LmProc `convert`: the smaller resolution levels of an `.ims` that Bio-Formats lists as series of their own are compared with h5py
   too (`ims_resolution_level`).
-- The LmProc environment has `hdf5plugin` 7.1.0 (LZ4 in `.ims`), and `czifile` 2026.12.12, `oiffile` 2026.10.15 and `oirfile`
-  2026.12.16, which read `.czi`, `.oif`, `.oib` and `.oir` without Bio-Formats. No step uses the last three yet.
+- The LmProc environment and the pip extra `bioformats` have `hdf5plugin` 7.1.0 (LZ4 in `.ims`), `czifile` 2026.12.12 and `oiffile`
+  2026.10.15 (the second decoders of `.czi`, `.oib` and `.oif`), and `oirfile` 2026.12.16, which only a test uses: it compares
+  ImProc's own reader of `.oir` with it.
 
 ### Changed
 - **Bio-Formats 9.0.0, where it was 8.0.0** (UPGRADING, entries 59 and 61). Known issues 25, 26 and 104 to 106 (times) are
@@ -42,6 +56,9 @@ to 62.
 - **Python 3.12, where it was 3.11, for both environments and the package** (UPGRADING, entry 58).
 - tifffile 2026.12.12 and imagecodecs 2026.11.11 in the LmProc environment (UPGRADING, entry 62).
 - `bftools` and the channel bioconda are no longer in the LmProc environment.
+- The `WARNING` of a second decoder is written into `run.log` for a series that fails too, and `second_decoder_reason` holds the reason and
+  the warning, where the warning was left out.
+- A package that is installed and cannot be loaded no longer ends `lmproc` before it starts: its version is recorded as `cannot be loaded`.
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
   the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
   licence conditions.
@@ -51,6 +68,8 @@ to 62.
   longer has the upper limit of 1.4.0. The results are the same as with 0.7, which the environment file keeps.
 - **LmProc: Bio-Formats 8.1.0 to 9.0.0 returns zeros for an `.ims` image of more than one Z plane that is stored in blocks of
   one plane** (known issue 90). ImProc switches the cause off, a cache of its Imaris reader, before it reads a plane.
+- LmProc: a recording in several `.czi` files is no longer refused as "different recordings" when its first file also lists the blocks of
+  the others (known issue 107). Only files made for the test are of this kind.
 
 ## 1.4.0 - 2026-12-26
 

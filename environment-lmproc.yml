@@ -15,8 +15,9 @@
 #           convert) is on conda-forge only at 0.12.0; pip installs 0.12.1 with the packages it requires (dask,
 #           ome-types, pydantic and theirs). h5py is the second decoder of Imaris .ims sources; its
 #           wheel holds its own HDF5 library, and hdf5plugin adds the compression filters that HDF5 lacks (LZ4 in some .ims).
-#           czifile, oiffile and oirfile (the same author as tifffile and liffile) read Zeiss .czi and Olympus/Evident
-#           .oif, .oib and .oir without Bio-Formats. They need Python 3.12, and they set the lowest versions of tifffile
+#           czifile and oiffile (the same author as tifffile and liffile) are the second decoders of Zeiss .czi and of
+#           Olympus .oib and .oif sources; oirfile (.oir) is used by a test only, which compares the reader of .oir in lmproc
+#           with it. They need Python 3.12, and they set the lowest versions of tifffile
 #           and imagecodecs. The full list of packages and builds of the environments in which the
 #           tests were last run is environment-lmproc.lock.txt (Windows, 64-bit) and environment-lmproc.linux-64.lock.txt.
 #           This file pins the DIRECT dependencies only. Transitive packages are resolved when the environment is

@@ -85,6 +85,8 @@ class Tiles(unittest.TestCase):
         files = [self.put("a.czi", blocks[::2]), self.put("a (1).czi", blocks[1::2])]
         self.assertIn("one tile", tiles_left_out(files[0], files, [(20, 24)] * 2))
         self.assertEqual(tiles_left_out(files[0], files[:1], [(20, 24)] * 2), "")          # one tile in a scene
+        alone = self.put("b.czi", mosaic(1, 2)[:1], elsewhere=mosaic(1, 2)[1:])
+        self.assertEqual(tiles_left_out(alone, [alone], [(20, 24)]), "")                   # the other tile is in a file that is not there
 
     def converted(self, p, sizes, **of_record):
         """Rows of the catalogue for the images of a file, and the records of their conversion."""

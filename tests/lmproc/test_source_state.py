@@ -69,12 +69,13 @@ class SourceCase(cj.JobsCase):
         self.day += 1
         os.utime(self.src(name), (1.9e9 + 86400 * self.day,) * 2)
 
-    def run_convert(self, name="out", n_jobs=1, policy=None, suspect=None, rows=None, reader=cj.worker_setup, **opts):
+    def run_convert(self, name="out", n_jobs=1, policy=None, suspect=None, rows=None, reader=cj.worker_setup, second=False, **opts):
         root = os.path.join(self.tmp, name)
         wd = os.path.join(root, "_pipeline")
         core.write_catalog(wd, rows or self.rows(root))
         logs = []
-        cfg = dict(core.CONVERT_CFG, output_root=root)
+        # the files hold no image that czifile could decode; the tests of the second decode replace it
+        cfg = dict(core.CONVERT_CFG, output_root=root, second_decoder={"enabled": second})
         if policy:
             cfg["convert"] = {"on_incomplete_source": policy}
         if suspect:
@@ -358,7 +359,7 @@ class TestSuspectSource(SourceCase):
 class TestSecondDecoderThatCannotRead(SourceCase):
     def test_the_reason_is_in_the_log_and_the_series_passes(self):
         why = {"status": "not compared", "passed": None, "reason": "liffile cannot decode this image: cut", "exception": "cut"}
-        other = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        other = {"status": "not compared", "passed": None, "reason": "no second decoder for .vsi"}
         for got, n in ((why, 3), (other, 0)):
             with mock.patch.object(cv, "second_decoder_check", return_value=got):
                 failed, logs, _ = self.run_convert(name=f"out{n}")
@@ -377,6 +378,89 @@ class TestSecondDecoderThatCannotRead(SourceCase):
         self.assertEqual((failed, len(said)), (0, 3), logs)
         self.assertEqual(said[0], f"WARNING {FOLDER}/a_01: 4 of the 90 blocks are not stored")
         self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), got["warning"])
+
+    def test_a_warning_is_said_for_a_series_that_fails_too(self):
+        """It can tell why the readers disagree."""
+        from lmproc import report as rp
+        got = {"status": "MISMATCH", "passed": False, "reason": "1 of 2 differ", "warning": "a block of pixels is missing"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):
+            failed, logs, root = self.run_convert()
+        self.assertEqual((failed, self.lines(logs, "WARNING ")[0]), (3, f"WARNING {FOLDER}/a_01: a block of pixels is missing"), logs)
+        self.assertEqual(rp._second_decoder_note(self.record(root, "a_01")), "1 of 2 differ; a block of pixels is missing")
+
+    def test_the_reason_why_a_series_was_not_compared_is_a_note(self):
+        """For the formats of Zeiss and Olympus. A package that is missing is said once, at the end."""
+        for reason, n in (("a picture of the label", 3), ("czifile is not installed", 0), ("switched off by the configuration", 0)):
+            got = {"status": "not compared", "passed": None, "reason": reason}
+            with mock.patch.object(cv, "second_decoder_check", return_value=got):
+                failed, logs, _ = self.run_convert(name=f"note{n}{len(reason)}")
+            said = self.lines(logs, "note: ")
+            self.assertEqual((failed, len(said)), (0, n), logs)
+            self.assertTrue(not n or said[0] == f"note: {FOLDER}/a_01: not compared by the second decoder: {reason}", said)
+        got = {"status": "not compared", "passed": None, "reason": "compression 121", "warning": "look at the image"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=got):              # a warning does not take its place
+            failed, logs, _ = self.run_convert(name="note_and_warning")
+        self.assertEqual((failed, len(self.lines(logs, "note: ")), len(self.lines(logs, "WARNING "))), (0, 3, 3), logs)
+
+    def test_a_package_that_cannot_be_loaded_does_not_end_the_run(self):
+        import sys
+        from lmproc import cli
+
+        class Broken:
+            def find_spec(self, name, path=None, target=None):
+                if name == "oiffile":
+                    raise ValueError("numpy.dtype size changed")
+        kept, finder = sys.modules.pop("oiffile", None), Broken()
+        sys.meta_path.insert(0, finder)
+        try:
+            with mock.patch.object(cli, "git_tree_sha", return_value="a"), \
+                    mock.patch.object(cli, "git_commit_state", return_value=dict(git_commit=None, git_check="", log="")):
+                self.assertEqual(cli.collect_versions(self.tmp)["oiffile"], "cannot be loaded (ValueError)")
+        finally:
+            sys.meta_path.remove(finder)
+            if kept:
+                sys.modules["oiffile"] = kept
+
+    def test_a_package_that_is_missing_is_said_at_the_end(self):
+        """Also on later runs, whose series are already done; and an output of an earlier version is told apart."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        lacks = dict(old, reason="czifile is not installed; to compare the planes of a .czi: pip install czifile")
+        equal = {"status": "identical", "passed": True, "reason": ""}
+        run = '--steps convert --match "[.](czi)$" --force'
+        for name, got, start in (("lacks", lacks, "WARNING convert: 2 file(s) (.czi) are ok without the second decode, because czifile was"),
+                                 ("old", old, "convert: note: 2 file(s) (.czi) are ok without the second decode, because an earlier version"),
+                                 ("equal", equal, None)):
+            with self.subTest(name), mock.patch.object(cv, "second_decoder_check", return_value=got):
+                for _ in range(2):
+                    _, logs, _ = self.run_convert(name=name, second=True)
+                    said = [x for x in logs if "without the second decode" in x]
+                    self.assertEqual(len(said), 1 if start else 0, logs)
+                    self.assertTrue(not start or said[0].startswith(start) and run in said[0], said)
+                self.assertFalse([x for x in self.run_convert(name=name)[1] if "without the second decode" in x])     # switched off
+
+    def test_an_image_made_from_another_file_is_not_said_to_lack_the_second_decode(self):
+        """Its source file is refused now (known issue 107), so the advice to convert it again would never help."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="named", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 1), ({"a_01", "b_01", "b_02"}, 0)):
+            with self.subTest(named), mock.patch.object(cv, "czi_of_other_files", lambda r: r["out_base"] in named):
+                _, logs, _ = self.run_convert(name="named", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) were made from other files too")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
+
+    def test_a_file_of_one_tile_is_not_said_to_lack_the_second_decode(self):
+        """It is refused now (known issue 110), with the pictures of its label and overview, which the warning does not name."""
+        old = {"status": "not compared", "passed": None, "reason": "no second decoder for .czi"}
+        with mock.patch.object(cv, "second_decoder_check", return_value=old):
+            self.run_convert(name="tile", second=True)
+        for named, files in (({"a_01"}, 1), ({"a_01", "b_01"}, 0)):                          # b_02 stands for a picture of the label
+            with self.subTest(named), mock.patch.object(cv, "czi_of_one_tile", lambda rows, _: [r for r in rows if r["out_base"] in named]):
+                _, logs, _ = self.run_convert(name="tile", second=True)
+                self.assertEqual(len(self.lines(logs, f"WARNING convert: {len(named)} .czi image(s) hold one tile only of a mosaic")), 1, logs)
+                said = self.lines(logs, "convert: note: ")
+                self.assertEqual([x.split(" are ok")[0] for x in said], [f"convert: note: {files} file(s) (.czi)"] if files else [], logs)
 
 
 class TestReplacedSource(SourceCase):

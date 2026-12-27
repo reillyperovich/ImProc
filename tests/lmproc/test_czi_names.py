@@ -32,18 +32,20 @@ def segment(name: str, body: bytes) -> bytes:
     return name.encode().ljust(16, b"\0") + struct.pack("<qq", room, len(body)) + body.ljust(room, b"\0")
 
 
-def write_czi(path, tiles, info="", part=0, recording=b"\1", before=""):
+def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", elsewhere=()):
     """tiles: [(array of uint16, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
-    part, recording: see read_heads. The stored size of a tile is that of its array."""
+    part, recording: see read_heads; elsewhere: tiles that the directory lists as blocks of part 1 and that are not in this file.
+    The stored size of a tile is that of its array."""
     out, entries = bytearray(32 + 512), []
-    for a, at, *smaller in tiles:
+    for k, (a, at, *smaller) in enumerate([*tiles, *elsewhere]):
+        here = k < len(tiles)
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
         axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
-        entry = b"DV" + struct.pack("<iqii", 1, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
+        entry = b"DV" + struct.pack("<iqii", 1, len(out), part if here else 1, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
         entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
         data = a.astype("<u2").tobytes()
-        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, len(data)) + entry).ljust(256, b"\0") + data)
+        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, len(data)) + entry).ljust(256, b"\0") + data) if here else b""
         entries.append(entry)
     directory = len(out)
     out += segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
@@ -131,6 +133,9 @@ class Names(unittest.TestCase):
         self.assertEqual(other_recording(numbered[0], numbered), "")      # one identifier and numbers of their own
         own = [self.put(f"Exp({k}).czi", [(picture(k), {"X": 18 * k, "M": k})], info=info.replace("SizeM>4", f"SizeM>{k}")) for k in range(2)]
         self.assertEqual(other_recording(own[0], own), "")                # one time; each states its own number of tiles
+        tiles = [(picture(k), {"X": 18 * k, "M": k}) for k in range(4)]                            # the first file lists the tiles of both
+        both = [self.put("Slide.czi", tiles[:2], info=info, elsewhere=tiles[2:]), self.put("Slide (1).czi", tiles[2:], info=info, part=1)]
+        self.assertEqual([other_recording(p, both) for p in both], ["", ""])
         copies = [self.put("Copy.czi", [(picture(1), {})])]
         copies.append(self.copy(copies[0], "Copy (1).czi"))
         self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])
