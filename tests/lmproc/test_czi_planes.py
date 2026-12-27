@@ -438,9 +438,10 @@ class Planes(unittest.TestCase):
             out, shown = io.StringIO(), {}
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = cli.main(["--config", config, "--steps", steps, *more])
-            for folder, _, names in os.walk(cfg["output_root"]):
+            for folder, folders, names in os.walk(cfg["output_root"]):
+                folders.sort(reverse=True)                  # "First_1" is in the folder ..._First_1 of the earlier run and in ..._First: the earlier one is looked at
                 for name in names:
-                    if name.endswith(".ome.tif") and "_superseded" not in folder:
+                    if name.endswith(".ome.tif") and "_superseded" not in folder and name[:-len(".ome.tif")] not in shown:
                         path = os.path.join(folder, name)
                         shown[name[:-len(".ome.tif")]] = set(np.unique(tifffile.imread(path)).tolist()) - {0}, os.stat(path).st_mtime_ns
             return code, out.getvalue().splitlines(), shown
