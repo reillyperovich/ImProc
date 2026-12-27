@@ -25,7 +25,8 @@ Conventions
   `expected_colour`, `control_tier`, `flim`, `reference_class`, `visual_score` and `action` exactly. Since 1.4.1 a word in
   another case, with a space or with a hyphen (`Red`, `S `, `Far-red`, `Duplicate`), and a word that is not known where the list
   is closed, is refused: `validate` lists it as an error, and every step that reads the column stops with exit code 1
-  before it computes anything. The message names the table, the column, the item, the row and the word to write. The same
+  before it computes anything. (`consolidate` has no `--config` and does not check the words of `reference_class`: run
+  `validate` or `intensity-flags` first after a change there.) The message names the table, the column, the item, the row and the word to write. The same
   holds for an item id in `control_items`, `parent_item`, table 03, `duplicate_sets.csv` or a table of scores that differs from
   `item_id` of table 04 in case or by a space (`IT-01; IT-02`), and for a `ch_family` or `treatment` that differs in this way from
   a name in the configuration (`intensity.families_without_exposure_normalisation`, `flim.reference_rules`). `em_class` can hold any

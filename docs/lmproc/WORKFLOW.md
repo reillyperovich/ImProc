@@ -463,7 +463,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
 `output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
-size in the OME-XML in micrometres and its source: `bioformats`, `bioformats_corrected` for a `.czi` whose value was put right when the file
+size in the OME-XML in micrometres and its source: `bioformats`, `bioformats_corrected` for a `.czi`, `.ims` or `.nd2` whose value was put right when the file
 was opened (the value of Bio-Formats is with the enriched fields), `none` for one that was taken out, `vendor` for a vendor value that filled an empty
 field, `vendor_on_mismatch` for a vendor value written over the Bio-Formats value with
 `convert.on_pixel_size_mismatch: vendor`, or `none`), `verification.pixel_size_check`, writer, timings, versions),
@@ -766,8 +766,8 @@ and a maximum-over-time (`__Tmax`) version; with `render.time_mode: first` (sinc
 PNG block-averaging factor (X because the bar is horizontal). A difference of X and Y above
 `anisotropy_tolerance` (0.1 %) is recorded in `scale_bars.csv`. When they differ by more than 1 %, the bar holds along X only: its label then reads `5 µm (X)` where that fits, in PNGs and figures, `run.log` has a warning
 with the names, and both sizes are in `scale_bars.csv`. The value comes from the one function that also sets the value the read-backs compare
-(`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`,
-since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
+(`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`, `.ims` or
+`.nd2`, since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
 `ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Since 1.4.1 the PNG text `PixelSize_check` and the column `pixel_size_x_check` say whether a second reading of the source file
 confirmed the value: `confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`, in the PNG with the reason. Length: the value m × 10ⁿ µm (m in `allowed_mantissas`, default 1, 2, 5) closest to `target_fraction`
 (0.15) of the image width, at most `max_fraction` (0.30) of the width and at least `min_px` (8) pixels. Thickness
@@ -862,7 +862,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
 | `sessions_status.csv` | the rows of `sessions.csv`; unconfirmed rows are TODO |
 | `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `access_denied.csv`, `excluded_paths.csv`, `path_too_long.csv` | copies of the tables of `catalog` and `render` |
 | `summary.json` | counts (with `second_decode_of_series_converted_ok`: of the series converted ok, how many a second decoder compared and found identical, how many it did not compare, and `source_formats_of_series_converted_ok`: source files per format), bytes, series classes and actions, scale-bar counts, TODO session rows, sources, `versions` (of the run that wrote the report) and `versions_of_conversions` (from the records of the series converted ok: per program each version and its number of series); since 1.4.1 the bytes are those of the series converted ok, and `zlib_levels_of_conversions`, `analysis_of_series_converted_ok` (`ok`, `not_ok`, `made_again`: the next `analyse` draws their figures again, and `none`), `pixel_size_x_of_series_converted_ok` (how many pixel sizes a second reading of the file confirmed, and what became of the others), `display_ranges_of_pngs` (how many PNGs have the percentiles of the image itself, the range of a display group, fixed grey values, or are of a colour camera) and `pngs_without_scale_bar_switched_off` |
-| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and from the versions that made the OME-TIFFs (`versions_of_conversions`; several versions each with its number of series). Since 1.4.1 the display ranges, scale bars and compression level are those that the tables and records hold and not those of the configuration, a step that made nothing has no sentence, and series that were held without a date or have no complete analysis are named; it does not name the microscope and ends with a `TODO` line for it |
+| `METHODS_batch_conversion.md` | methods paragraph generated from the run's own counts and from the versions that made the OME-TIFFs (`versions_of_conversions`; several versions each with its number of series). Since 1.4.1 the display ranges, the number of scale bars and the compression level are those that the tables and records hold and not those of the configuration; the rule for the length of the bars (`allowed_mantissas`, `target_fraction`) and `render.time_mode` are those of the configuration when `report` runs; a step that made nothing has no sentence, and series that were held without a date or have no complete analysis are named; it does not name the microscope and ends with a `TODO` line for it |
 
 ### 3.6 Tools (`lmproc/tools/`)
 
@@ -966,8 +966,8 @@ SHA-256 before and after the run is recorded and must be equal.
    other channels than the file does; one that differs is listed with both values, and a line below the result names it. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. Since 1.4.0 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
-   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 this holds for every format with a second reading. A file that has a size where the source states none, or where the
-   axis is no length, is `not verified`.
+   another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 this holds for every format with a second reading. Where the source states no size, or where the axis is
+   no length, a file that has the size of Bio-Formats all the same is `not verified`. Any other size there cannot be checked: a line `NOT CHECKED` gives it, and the outcome does not depend on it (Z of a single plane always).
 2. **Layout.** tifffile lists the storage layout of the file. Other converters write layouts that `convert` never
    writes; each is either handled or refused with exit code 2 and a message that names the layout:
 

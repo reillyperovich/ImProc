@@ -538,6 +538,6 @@ well as under the name given above.
 * Since 1.4.0, the manifest has two more lists, `moved_aside` and `from_earlier_runs`, and `stopped` in that of a run that was
   stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
   them is read as before.
-* Since 1.4.1, a file entry of the manifest can hold `replaces`, and the block `run` holds `settings_sha256`, the hash of all settings.
+* Since 1.4.1, the manifest holds `replaces`, the name of the manifest of the run before (`""` when there was none), and the block `run` holds `settings_sha256`, the hash of all settings.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

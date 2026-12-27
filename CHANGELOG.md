@@ -168,7 +168,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the chamber pressure of Zeiss micrographs in variable pressure (known issue 170; UPGRADING, entry 108).
 - **SEmProc left things out without a message**: all images of a Hitachi TIFF but the first (now a failed item), a micrograph whose Hitachi sidecar has an encoding that the configuration does not allow (now an error, and more sidecars are
   read), linked folders below a source (now a warning), and some lines of vendor text (now in the OME-TIFF) (known issue 170; UPGRADING, entry 108).
-- LmProc `render`: line scans of one or two rows, and every further colour channel of an image, get their PNGs; a series that ends with an error has a row in `png_skipped.csv` and leaves no PNG that no table describes (known issue 171;
+- **LmProc: `<base>__rgb.png` of a colour image with several colour channels showed the highest value of all of them**; it shows the first, and each further one has a PNG and a table of its own. The OME-TIFF was right (known issue 171; UPGRADING, entry 109). In all earlier releases.
+- LmProc `render`: line scans of one or two rows get their PNGs; a series that ends with an error has a row in `png_skipped.csv` and leaves no PNG that no table describes (known issue 171;
   UPGRADING, entry 109).
 - **`python -m improc verify` said OK after the folder `_superseded/` with the manifests of earlier runs had been deleted**, although it could no longer check the files of these runs. It names the missing manifest now, with exit code 1 (known
   issue 193; UPGRADING, entry 126). Also in all earlier releases.
