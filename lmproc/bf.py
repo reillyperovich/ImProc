@@ -438,8 +438,8 @@ def length_um(length):
 
 
 class OtherRecording(Exception):
-    """Bio-Formats reads another file than the one that was asked for, or one of its tiles only
-    (lmproc/czi_names.py, lmproc/czi_tiles.py)."""
+    """Bio-Formats reads another file than the one that was asked for, one of its tiles only, or blocks of it at the wrong place
+    (lmproc/czi_names.py, lmproc/czi_tiles.py, lmproc/czi_planes.py)."""
 
 
 class Source:
@@ -465,6 +465,7 @@ class Source:
         self.reader.setId(path)
         if str(path).lower().endswith(".czi"):
             from .czi_names import other_recording
+            from .czi_planes import wrongly_read
             from .czi_tiles import numbered_otherwise, stored_in_another_size, tiles_left_out
             used, sizes = self.used_files(), []
             for i in range(int(self.reader.getSeriesCount())):
@@ -474,7 +475,7 @@ class Source:
             self.reader.setSeries(0)
             other = (other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
                      or stored_in_another_size(str(path), used, int(self.reader.getImageCount()))
-                     or numbered_otherwise(str(path), used))
+                     or numbered_otherwise(str(path), used) or wrongly_read(self.reader, used))
             if other:
                 self.close()
                 raise OtherRecording(other)

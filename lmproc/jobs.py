@@ -34,6 +34,7 @@ from multiprocessing.connection import wait
 from improc import provenance as _prov
 
 from . import complete
+from .czi_names import MOVED
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
 from .source_change import changed_since_catalog, other_image
@@ -256,7 +257,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 ", and an output can hold another image than its name says, because Bio-Formats counts only the images that are there"
                 if path.lower().endswith(".vsi") else ""))
     elif found["warning"]:
-        log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
+        log(f"WARNING {path}: {found['warning']}" + ("" if found["warning"].startswith(MOVED) else ". Compare the file with the one that the microscope saved"))
     # a file that can be incomplete, and a configuration that does not convert such files
     refuse_suspect = (found["outcome"] in complete.TO_LOOK_AT
                       and (cfg.get("convert") or {}).get("on_suspect_source", "convert") == "refuse")

@@ -103,6 +103,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `analyse` were too short, by any factor. All planes of a time point have the time at which it began. Also in all earlier releases.
 - **LmProc: the exposure times of a Zeiss `.czi` are those that the file records for each channel** (known issues 93 and 104; UPGRADING, entry 110). They were 1000 times too long, and could be those of another channel. Where the file does not
   record one time for the channel, or Bio-Formats gives none, there is none. Also in all earlier releases.
+- **LmProc: a Zeiss `.czi` of which Bio-Formats gives black, empty, incomplete, cut, moved or exchanged images is refused** (known issues 110 and 174; UPGRADING, entry 111). The place that Bio-Formats gives to each block of the file is compared with the file's own list of
+  blocks (new module `lmproc/czi_planes.py`). Three of 891 public files are concerned: a line scan over Z and time, a slide scan of which the file holds smaller copies only, and raw data of an ApoTome, of which one of three exposures was shown. Also in all earlier releases.
+- **LmProc says when a channel of a `.czi` mosaic lies some pixels beside the others** (known issue 207; UPGRADING, entry 111), in `run.log`, `conversion_log.csv`, the record of the image and the methods text. Two of 891 public files are so, by 3 pixels. Also in all
+  earlier releases, without a message.
 - **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
   134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
 - SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).

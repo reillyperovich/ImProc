@@ -96,6 +96,7 @@ import numpy as np
 from . import __version__, complete
 from . import verify as V
 from .bf import ends_after_ctrl_c
+from .czi_names import MOVED
 from .czi_photos import cut_photo
 from .plane_times import other_times
 
@@ -762,7 +763,8 @@ def main(argv=None) -> int:
         for r in failed[:20]:
             print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
         if rec["source_check"]["warning"]:
-            print(f"  WARNING the source: {rec['source_check']['warning']}. Compare it with the file that the microscope saved")
+            found = rec["source_check"]["warning"]
+            print(f"  WARNING the source: {found}" + ("" if found.startswith(MOVED) else ". Compare it with the file that the microscope saved"))
         second = rec["source_second_decoder"]
         if not second["passed"]:                           # which formats have a second decoder: docs/lmproc/WORKFLOW.md, section 3.2, step 3 (e)
             print(f"  pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: {second['reason']}")

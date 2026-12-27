@@ -177,8 +177,9 @@ class Tiles(unittest.TestCase):
             self.skipTest(f"no Bio-Formats here: {e}")
         code = "\n".join((
             "import sys; sys.path.insert(0, sys.argv[1])",
-            "from lmproc import bf, czi_tiles",
+            "from lmproc import bf, czi_planes, czi_tiles",
             "keep = czi_tiles.numbered_otherwise",
+            "czi_planes.wrongly_read = lambda reader, used: ''",               # a later rule, for some of these files
             "for p in sys.argv[2:]:",
             "    for czi_tiles.numbered_otherwise in (keep, lambda path, used: ''):",
             "        try:",

@@ -37,7 +37,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
   of Bio-Formats itself are outside ImProc's control; those known for the pinned version are in
   [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/KNOWN_ISSUES.md), and `convert` refuses
-  or reports entries 25 to 27. No check finds the missing metadata of entries 103 and 106, nor the rare wrong `.czi` images of entry 110.
+  or reports entries 25 to 27. No check finds the missing metadata of entries 103 and 106.
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be

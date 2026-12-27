@@ -36,13 +36,14 @@ def segment(name: str, body: bytes) -> bytes:
 def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml=""):
     """tiles: [(array of uint16, or (Y, X, 3) of uint8 for blue, green and red, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
     part, recording: see read_heads; notes: the metadata (XML) of each tile; xml: all the
-    metadata of the file, in place of info and before. The stored size of a tile is that of its array."""
+    metadata of the file, in place of info and before. The stored size of a tile is that of its array; its attribute `way`, if any, is the number of the way in
+    which the pixels are stored (compression)."""
     out, entries = bytearray(32 + 512), []
     for (a, at, *smaller), note in itertools.zip_longest(tiles, notes, fillvalue=""):
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
         axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
-        entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
+        entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part, getattr(a, "way", 0)) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
         entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
         data = a.astype("<u2" if a.ndim == 2 else "u1").tobytes()
         out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", len(note), 0, len(data)) + entry).ljust(256, b"\0") + note.encode() + data)
@@ -137,6 +138,41 @@ class Names(unittest.TestCase):
         copies = [self.put("Copy.czi", [(picture(1), {})])]
         copies.append(self.copy(copies[0], "Copy (1).czi"))
         self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])
+
+    def test_a_channel_that_lies_beside_the_others(self):
+        """Bio-Formats draws each plane of a mosaic from its own first corner."""
+        def mosaic(*corners, axis="C", tiles=2):
+            return [(picture(9 * k + m), {axis: k, "M": m, "X": x + 20 * m, "Y": y}, 0) for k, (x, y) in enumerate(corners) for m in range(tiles)]
+        p = self.put("a.czi", mosaic((0, 0), (0, 0), (3, 0)))
+        self.assertIn("in the images, against the others, channel 3 lies 3 pixels too far to the left (counted from 1).", complete.check(p)["warning"])
+        p = self.put("a.czi", mosaic((5, 1), (5, 0), (4, 2), axis="T"))
+        self.assertIn("time point 1 lies 1 pixel too far to the left and 1 pixel too high, time point 2 lies 1 pixel too far to the left, time point 3 lies 2 pixels "
+                      "too high (counted", complete.check(p)["warning"])
+        planes = [(a, {**at, "C": at["T"] // 2, "T": at["T"] % 2}, 0) for a, at, _ in mosaic((0, 0), (1, 0), (2, 0), (0, 0), axis="T")]
+        self.assertIn("2 of 4 planes lie up to 2 pixels too far", complete.check(self.put("a.czi", planes))["warning"])
+        for tiles in mosaic((7, 7), (7, 7)), mosaic((0, 0), (3, 0), tiles=1), mosaic((0, 0), (300, 0), axis="S"):          # single pictures are drawn whole
+            self.assertEqual(complete.check(self.put("a.czi", tiles))["warning"], "")
+
+    def test_the_first_file_names_the_blocks_of_all_parts(self):
+        """Its list can name the blocks of the other files, with the number of their part, and these name them again."""
+        files = [self.put(n, [(picture(k), {"X": 20 * k, "M": k, "Z": z}) for z in (0, 1)], part=k) for k, n in enumerate(("Exp.czi", "Exp (1).czi", "Exp (2).czi"))]
+        lists = []
+        for path in files:
+            with open(path, "rb") as f:
+                data = f.read()
+            at, = struct.unpack_from("<q", data, 32 + 52)
+            count, = struct.unpack_from("<i", data, at + 32)
+            lists.append((data, at, count, data[at + 160:at + 160 + count * (32 + 20 * struct.unpack_from("<i", data, at + 160 + 28)[0])]))
+        data = bytearray(lists[0][0])
+        struct.pack_into("<q", data, 32 + 52, len(data))                       # a new list at the end
+        data += segment("ZISRAWDIRECTORY", struct.pack("<i", 6).ljust(128, b"\0") + b"".join(x[3] for x in lists))
+        with open(files[0], "wb") as f:
+            f.write(data)
+        self.dated(files[0])
+        head = read_heads(files[0])
+        self.assertEqual((head["blocks"], head["others"], len(head["tiles"])), (2, {1, 2}, 2))
+        self.assertEqual(sorted(map(len, head["tiles"].values())), [1, 1])
+        self.assertEqual(other_recording(files[0], files), "")
 
     def test_a_recording_that_was_stopped_within_a_stack(self):
         """8 of 1,893 public .czi files are so (Zenodo records 6830734 and 14969478): Bio-Formats gives black planes for those that were never recorded."""

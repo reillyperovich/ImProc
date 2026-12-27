@@ -135,7 +135,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
    by a person; classified by extension only), `unreadable` (Bio-Formats could not open it, or reads
    another `.czi` with it or instead of it because of the names, or one tile only of a `.czi` mosaic, or would give black planes because
-   the planes of the `.czi` are not numbered from 0; message recorded, behind
+   the planes of the `.czi` are not numbered from 0, or gives black, cut, moved or exchanged images of a `.czi`, since 1.4.1; message recorded, behind
    `the source file is incomplete: ...` when the file itself shows that it was cut short, since 1.4.0), `sidecar`
    (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other` (since 1.4.1 a file of a microscope format that LmProc does not read, for example `.lof`,
@@ -511,6 +511,9 @@ itself, without Java and by reading a few small parts of it:
   series, or compare the file with the original.** They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
   at the end of the step (on every run, also when they are already done), by `ends in zeros` or `not closed` in the
   column `source_check` of `conversion_log.csv`, by a count in `summary.json` and by a TODO in the methods text.
+* A `.czi` is refused, already by `catalog`, when Bio-Formats puts one of its blocks at another place than the file does, or leaves it out (since 1.4.1; known issues 110 and 174). The list of blocks is read without Bio-Formats and compared with the image, the plane
+  and the corner that Bio-Formats holds for each block (`lmproc/czi_planes.py`); no pixel is read. This takes about 6 s for a file of 190,000 blocks. When a channel of a mosaic begins less than a tenth of a tile beside the others, the file is converted, and a
+  `WARNING`, the column `source_check_note` of `conversion_log.csv`, the record and a TODO in the methods text say by how many pixels it lies beside them (known issue 207).
 * A photo of the label or of the whole slide in a `.czi` is refused when Bio-Formats gives a part of it only (since 1.4.1; known issue 157): the size of the image is compared with the places of the tiles
   in the attachment of the file (`lmproc/czi_photos.py`). Its status is `REFUSED_CUT_PHOTO`, it is counted as failed, and the exit code is 1. The scans in the file are converted. What an earlier version made of
   it is moved to `_superseded/`. A photo of which Bio-Formats gives no image is named by `catalog`.

@@ -17,8 +17,8 @@ Returns: "" when an image is larger than one tile, or when no plane has several 
 The rule goes by the result and not by the cause: a plane of the file is larger than its largest tile, but no image of Bio-Formats is. One
 exception is right: with several acquisitions or angles, Bio-Formats can give each tile as an image of its own, when all tiles have one size.
 Not seen: a file whose list of blocks is not there or not whole (a recording that broke off); scenes of one tile each whose tiles are numbered
-on from scene to scene; several acquisitions or angles with two pixel types; smaller copies that the file does not mark as such; and a scene
-whose image has the right size and is black or moved, because Bio-Formats took the corner of another scene for its own (KNOWN_ISSUES 110).
+on from scene to scene; several acquisitions or angles with two pixel types; and smaller copies that the file does not mark as
+such. Files of which Bio-Formats gives black, cut, moved or exchanged images for other reasons are found by lmproc.czi_planes.
 """
 from __future__ import annotations
 

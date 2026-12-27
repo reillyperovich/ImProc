@@ -52,6 +52,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 108 | SEmProc | [Float micrographs, methods text, Hitachi files and linked folders](#108-float-micrographs-methods-text-hitachi-files-and-linked-folders) | 0 → 1 for a Hitachi TIFF with several images and for a sidecar that cannot be read | | other `min`, `max` and histograms for float micrographs; more vendor keys; other sentences in `METHODS_sem.md` |
 | 109 | LmProc `render` | [PNGs of thin line scans and of further colour channels](#109-pngs-of-thin-line-scans-and-of-further-colour-channels) | 1 → 0 for a line scan of one or two rows | `<base>__rgb_c1.png` for images with several colour channels | more PNGs |
 | 110 | LmProc `convert`, `verify` | [Times of `.oir` time series, and exposure times of `.czi` images](#110-times-of-oir-time-series-and-exposure-times-of-czi-images) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version | | other `DeltaT` and time axes for an `.oir`; another `ExposureTime` for a `.czi`, or none |
+| 111 | LmProc `catalog`, `convert`, `verify` | [A `.czi` of which Bio-Formats gives wrong images is refused](#111-a-czi-of-which-bio-formats-gives-wrong-images-is-refused) | 0 → 1 with `catalog` where `sources` hold such a file; 0 → 2 with `python -m lmproc verify` | | such a file has no output |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 | 114 | `lmproc.qc` `review-select`, `review-sheets`, `consolidate`, `avg-thumbnails`, `avg-build`, `avg-summary` | [The blinded sheets show the channel of the flag, and the averaged documents say only what the tables hold](#114-the-blinded-sheets-show-the-channel-of-the-flag-and-the-averaged-documents-say-only-what-the-tables-hold) | 1 → 0 for images with transmitted light, for few scores in round 2, for several expected channels and for a summary of tier D only; 0 → 1 for a render list of 1.4.0 or earlier | `render_list*.csv` and `render_log*.csv` have no item and no file name | visual scores of a label that is not green; averages of a group whose images have two expected channels of the same colour; pictures and texts of the averaged documents |
@@ -456,6 +457,30 @@ as `<key> (line <number>)`. A folder below a source that is a link gets a warnin
 have used. If you copied exposure times of `.czi` images into an input table of `lmproc.qc`, replace them and run its steps again. An image whose source file is not there now is not named. Its right times are in
 `meta/<base>.original_metadata.json`: for a `.czi`, under `global`, `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in nanoseconds, in the order of the channels (without a number when there is one channel); for an `.oir`, under `series`,
 `axis step #N` with the number N for which `axis axis #N` is `TIMELAPSE`, the interval that was set, in seconds (`0.0`: none was set, and the earlier times are right).
+
+### 111. A `.czi` of which Bio-Formats gives wrong images is refused
+
+**What changed.** For rare files Bio-Formats 8.0.0 puts blocks of a `.czi` at the wrong place, leaves them out or does not decode them, without a message (known issues 110 and 174). `catalog`, `convert` and `python -m lmproc verify` compare every block with the list of
+blocks in the file, and refuse a file in which they differ. `convert` does this for the images that it converts, and not for those that are done already: so run it with `catalog`. Three of 891 public files are refused for this: a line scan over Z and time with 1,920 of 2,000
+planes black, a slide scan of which the file holds smaller copies only, and raw data of an ApoTome, of which the image was the first of three exposures. A mosaic of which one channel lies a few pixels beside the others is converted as before, and says so (known issue 207).
+
+**What you see.**
+- The file is `unreadable` in `catalog_files.csv`, with a reason that begins with `Bio-Formats reads this file wrongly:`, and the exit code is 1. A reason that begins with `the file is damaged, or a program changed a part of it only:` says that the
+  blocks themselves and the list of blocks do not agree. `python -m lmproc verify` ends with exit code 2 and the same reason.
+- The images that an earlier version made of such a file stay where they are; no step moves them. Every run with `catalog`, `convert` or `report` names them in `run.log`: `WARNING convert: ... image(s) that an earlier version converted were not compared with
+  anything: their source file is there, but the catalogue has no image of it`. The same line names the images of every other file that is `unreadable` now, for example because of its name (entry 71) or because one tile only of a mosaic is read (entry 74);
+  `catalog_files.csv` gives the reason of each.
+- `WARNING ...: the tiles of a mosaic do not begin at the same place in all channels, ...` names a channel that lies beside the others, and by how many pixels: in `run.log`, also for images that an earlier version converted, in the column `source_check_note` of
+  `conversion_log.csv`, and as a TODO in the methods text. The status stays `ok`, and the exit code does not change.
+
+**What to do.**
+1. Do not use the images that the first `WARNING` names before you have compared each of them with what ZEN shows. Keep their names.
+2. Export the images of the file from ZEN, or save each of them there at its full size as a file of its own. This was not tried in ZEN itself. Of a damaged file, take a new copy from where it was recorded. **Raw data of an ApoTome** (the reason names compression 121) have to be
+   calculated first: the three exposures, with the grid at three places, give one image without its stripes. ZEN has the function `ApoTome RAW Convert` for this. Save its result as a new `.czi`, convert that, and note the settings of the function. What
+   an earlier version made of such a file is one exposure with the stripes of the grid: do not measure intensities in it.
+3. Move the refused file out of the folders of `sources`, or name it under `exclude_files`, with every exact copy of it (class `duplicate` in `catalog_files.csv`): else the copy is refused next. Then run all steps; the exit code is 0 again.
+4. Move away the images of step 1 as in step 4 of entry 74. While they are there and the refused file is not, `run.log` says that their source file is missing: do not put it back.
+5. Move a channel that lies beside the others back by the pixels that the `WARNING` names, before you compare channels pixel by pixel. Merged pictures that you made of such an image with an earlier version show the channels beside each other, too.
 
 ### 112. A `.czi` with an enlarged image that Bio-Formats does not read as such is refused
 
@@ -1395,7 +1420,7 @@ place of another part, is refused.
 - `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `because of its
   name, Bio-Formats reads Exp.czi instead of this file` or `because of the names, Bio-Formats reads this file and Exp (1).czi as one
   image`, and then says what is wrong and what to do. No image is converted from the file. An output that an earlier version made
-  of it stays where it is, and nothing marks it.
+  of it stays where it is, and nothing marks it. Since 1.4.1 every run with `catalog`, `convert` or `report` names it in `run.log` (entry 111).
 - `WARNING convert: N .czi image(s) were made from other files too, or from another file, because Bio-Formats goes by the names ...` names
   the images of an earlier version that are in the catalogue, with their output folders. A new `catalog` leaves out the images of a file
   that it refuses, so only `--steps convert` with the earlier catalogue names all of them. The exit code does not change for them. Where
@@ -1488,7 +1513,8 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
 **What you see.**
 - `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `Bio-Formats gives an
   image of ... pixels, which is one tile, and leaves the others out`, and then says what to do. No image is converted from the file. An output
-  that an earlier version made of it stays where it is, and nothing marks it.
+  that an earlier version made of it stays where it is, and nothing marks it. Since 1.4.1 every run with `catalog`, `convert` or `report` names it in
+  `run.log` (entry 111).
 - `WARNING convert: N .czi image(s) hold one tile only of a mosaic, or are black ...` names the images of an earlier version that are in the
   catalogue, with their output folders. A new `catalog` leaves out the images of a file that it refuses, so only `--steps convert` with the
   earlier catalogue names them. The exit code does not change for them. Images whose `.czi` is not there now, or has another name, are not
@@ -1504,6 +1530,7 @@ the tiles in the file. This is rare: one of 805 public files is concerned.
    new name. This was not tried in ZEN itself: it follows from how Bio-Formats reads files with one scene, and files with a pyramid. When the
    new file is refused too, do what its reason names: the other way, or an export of the image from ZEN. Look at every new image once:
    with a pyramid, a narrow scene after a wide one can be black (known issue 110), and then only `Split Scenes (Write files)` helps.
+   Since 1.4.1 such a file is refused (entry 111).
 3. Move the file that was refused out of the folders of `sources`, with every exact copy of it (class `duplicate` in `catalog_files.csv`):
    else the copy is refused next. Then run all steps.
 4. Move away the images of step 1, with their files in `tif/`, `meta/`, `png/`, `png/_superseded/`, `analysis/` and `analysis_ALL/`.

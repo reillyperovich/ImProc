@@ -61,6 +61,23 @@ def metadata_xml(f, at: int, size: int) -> str:
     return f.read(max(0, n)).decode("utf-8", "replace")
 
 
+def entries(f, directory: int):
+    """(the first 32 bytes, {axis: (start, size)}, {axis: stored size}) of each block in the list at this byte of an open .czi."""
+    f.seek(directory + 32)
+    count = struct.unpack("<i", f.read(4))[0]
+    f.seek(directory + 32 + 128)
+    for _ in range(count):
+        entry = f.read(32)
+        if len(entry) < 32 or entry[:2] != b"DV":
+            raise ValueError("the list of its blocks is not whole")
+        axes, stored = {}, {}
+        for _ in range(struct.unpack_from("<i", entry, 28)[0]):
+            b = f.read(20)
+            start, n, _, stored_size = struct.unpack("<iifi", b[4:])
+            axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
+        yield entry, axes, stored
+
+
 def read_heads(file) -> dict:
     """What a .czi (its path, or its bytes) says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
     recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
@@ -83,23 +100,12 @@ def read_heads(file) -> dict:
             text = re.sub(r"<Dimensions>.*?</Dimensions>", "", image[1], flags=re.DOTALL) if image else ""
             out["sizes"] = dict(re.findall(r"<Size([A-Z])>(\d+)</Size", text))
             out["times"] = {k: v.strip() for k, v in reversed(re.findall(rf"<({'|'.join(TIMES)})>([^<]+)</", xml))}
-        f.seek(directory + 32)
-        count = struct.unpack("<i", f.read(4))[0]
-        f.seek(directory + 32 + 128)
-        for _ in range(count):
-            entry = f.read(32)
-            if len(entry) < 32 or entry[:2] != b"DV":
-                raise ValueError("the list of its blocks is not whole")
-            axes, stored = {}, {}
-            for _ in range(struct.unpack_from("<i", entry, 28)[0]):
-                b = f.read(20)
-                start, n, _, stored_size = struct.unpack("<iifi", b[4:])
-                axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
+        for entry, axes, stored in entries(f, directory):
             its_part = struct.unpack_from("<i", entry, 14)[0]
-            if its_part in (0, part):
-                out["blocks"] += 1
-            else:                                                # it is in another file of the recording
+            if its_part not in (0, part):                        # it is in another file of the recording, whose own list names it, too
                 out["others"].add(its_part)
+                continue
+            out["blocks"] += 1
             out["pyramid"] |= entry[22] != 0
             if entry[22] == 0:                                   # not a smaller copy (pyramid)
                 (x, w), (y, h) = axes.get(b"X", (0, 1)), axes.get(b"Y", (0, 1))
@@ -247,6 +253,40 @@ def other_recording(path: str, used: list) -> str:
     return ""
 
 
+MOVED = "the tiles of a mosaic do not begin at the same place in all channels, Z positions and time points"       # looked for by lmproc.report
+
+
+def moved_planes(heads: list) -> str:
+    """Which planes of a mosaic lie some pixels beside the others in the image, or "". ZEN can record one channel with its tiles a few pixels further to the right
+    or below (2 of 805 public files, 3 pixels). Bio-Formats draws each plane from its own first corner, so that the channels no longer fit on each other.
+    (More than a tenth of a tile: lmproc.czi_planes refuses the file.) heads: of the files of one recording."""
+    tiles, said = {}, []                                         # tiles: of each scene {(channel, Z, time point): its tiles}
+    for h in heads:
+        for plane, its in h["tiles"].items():
+            at, scene = dict(plane), tuple(v for v in plane if v[0] not in (b"C", b"Z", b"T"))
+            tiles.setdefault(scene, {}).setdefault(tuple(at.get(a, 0) for a in (b"C", b"Z", b"T")), []).extend(its)
+    for planes in tiles.values():
+        if max(map(len, planes.values())) < 2:                   # single pictures: each of them has the size of the image, and is drawn whole
+            continue
+        corners = {p: (min(t[0] for t in its), min(t[1] for t in its)) for p, its in planes.items()}
+        left, top = (min(c[k] for c in corners.values()) for k in (0, 1))
+        for k, what in enumerate(("channel", "Z position", "time point")):
+            by = {}
+            for p, (x, y) in corners.items():
+                by.setdefault(p[k], set()).add((x - left, y - top))
+            if all(len(v) == 1 for v in by.values()):            # the place depends on this axis alone
+                said += [f"{what} {n + 1} lies " + " and ".join(f"{d} pixel{'s' * (d > 1)} too {where}" for d, where in zip(*v, ("far to the left", "high")) if d)
+                         for n, v in sorted(by.items()) if v != {(0, 0)}]
+                break
+        else:
+            said.append(f"{sum(c != (left, top) for c in corners.values()):,} of {len(corners):,} planes lie up to "
+                        f"{max(max(x - left, y - top) for x, y in corners.values())} pixels too far to the left or too high")
+    said = list(dict.fromkeys(said))
+    return said and (f"{MOVED}, and Bio-Formats draws all from one corner: "
+                     f"in the images, against the others, {', '.join(said[:8])}{', ...' if len(said) > 8 else ''} (counted from 1). Move them back before channels are "
+                     "compared pixel by pixel, or export the images from ZEN") or ""
+
+
 def _what_is_missing(heads: list, first: str) -> tuple:
     """missing_parts for the heads of the files of one recording; first: the name of the file that holds its part 0."""
     there = {h["part"] for h in heads}
@@ -272,7 +312,8 @@ def _what_is_missing(heads: list, first: str) -> tuple:
     if held < all_of_them:
         look.append(f"the file holds {held:,} of the {all_of_them:,} planes that its channels, Z positions and time points make: Bio-Formats gives "
                     f"black planes for the other {all_of_them - held:,}. The recording was stopped, or a channel was recorded less often than another")
-    return "", ". ".join(look)
+    look.append(moved_planes(heads))
+    return "", ". ".join(filter(None, look))
 
 
 def missing_parts(path: str) -> tuple:

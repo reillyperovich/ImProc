@@ -49,6 +49,7 @@ import pandas as pd
 
 from . import naming as nm
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
+from .czi_names import MOVED
 from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
                       STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status)
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
@@ -258,6 +259,9 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         bfv = v.get("bioformats_readback", {}).get("checks", {})
         # lmproc/complete.py; a record written by 1.3.0 or earlier has none: then the last check of the source file
         chk = d.get("source_check") or checks.get(r["path"]) or {}
+        now = str((checks.get(r["path"]) or {}).get("warning") or "")
+        if MOVED in now and MOVED not in str(chk.get("warning") or ""):          # an image that 1.4.0 or an earlier version made, which did not look for this
+            chk = {**chk, "warning": now}
         log_rows.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], status=d["status"], source=r["path"],
             series=r["series"], ome_tiff=output_now(r, d), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),
@@ -388,6 +392,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "source_check_of_series_converted_ok": {
             (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
             for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
+        # ... and from a mosaic of which Bio-Formats draws some channels beside the others (lmproc/czi_names.py, moved_planes)
+        "from_mosaics_with_moved_channels_of_series_converted_ok": int(((log_df.status == "ok") & log_df.source_check_note.astype(str).str.contains(MOVED)).sum()),
         # ... and whether a second reading of the file, not by Bio-Formats, confirms the pixel size in X, on which the scale bars rest
         "pixel_size_x_of_series_converted_ok": {k: int(v) for k, v in
                                                 log_df[log_df.status == "ok"]["pixel_size_x_check"].value_counts().items() if k},
@@ -631,6 +637,11 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
                    f"zeros ({n_look[0]}), were not closed by the program that recorded them ({n_look[1]}) or are incomplete "
                    f"({n_look[2]}). Planes can be missing in them: compare these files with the originals (column source_check "
                    "of conversion_log.csv).\n" if any(n_look) else "")
+    n_moved = int(s.get("from_mosaics_with_moved_channels_of_series_converted_ok") or 0)
+    source_line += (f"\nTODO: {n_moved} of the {s['series_converted_ok']} verified OME-TIFFs come from `.czi` files with a mosaic whose tiles do not begin at the same "
+                    "place in all channels, Z positions or time points. Bio-Formats draws them from one corner, so that these planes lie some pixels beside "
+                    "each other. The column source_check_note of conversion_log.csv says which ones, and by how many pixels: move them back before channels are "
+                    "compared pixel by pixel.\n" if n_moved else "")
     lif = s.get("lif_channels_of_series_converted_ok") or {}
     lif_text = ("" if not lif.get("compared") else """. Dye names
 and excitation wavelengths of confocal Leica images, which Bio-Formats can give

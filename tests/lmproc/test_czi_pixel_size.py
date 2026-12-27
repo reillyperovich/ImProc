@@ -184,9 +184,9 @@ class PixelSize(unittest.TestCase):
         [[*image, changes]] = self.seen("same.czi", [palm, camera], self.PALM)
         self.assertEqual((image, list(changes)), ([40, none], ["Pixels.PhysicalSize(removed)"]))
         self.assertIn("a localization microscope", changes["Pixels.PhysicalSize(removed)"])
-        # the image has the size of a smaller copy
-        [[*image, _]] = self.seen("copy.czi", [palm, (picture(3, (36, 20)), {"C": 0, "X": (0, 20), "Y": (0, 24)}, 2)], self.PALM)
-        self.assertEqual(image[1], none)
+        # the image gets the size of a smaller copy, and holds the first bytes of the whole one: refused (known issue 174)
+        with self.assertRaisesRegex(Exception, "stored larger than it is .PALM.*rows are displaced"):
+            self.seen("copy.czi", [palm, (picture(3, (36, 20)), {"C": 0, "X": (0, 20), "Y": (0, 24)}, 2)], self.PALM)
         # the list of the blocks cannot be read. Bio-Formats does not need it
         path = self.put("list.czi", [palm, (picture(2), {"C": 1}, 0)], before=self.PALM + scaling(X="1E-07", Y="1E-07", Z="1E-06"))
         with open(path, "r+b") as f:
