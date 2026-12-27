@@ -592,7 +592,9 @@ def methods_text(s: dict, cfg: dict) -> str:
     sb_mant, sb_frac = "/".join(str(m) for m in sb["allowed_mantissas"]), float(sb["target_fraction"])
     n_bars, n_off = s.get("pngs_with_scale_bar", 0), s.get("pngs_without_scale_bar_switched_off") or 0
     off_text = f",\nor drawn while the bars were switched off ({n_off} PNGs)," if n_off else ","
-    bar_text = "No scale bar was drawn on the PNGs (switched off in the settings)." if n_bars == 0 and not sb["enabled"] else (
+    bar_text = ("TODO: whether the PNGs have a scale bar is not known here, because scale_bars.csv and scale_bar_missing.csv hold no row: "
+                "run the step render.") if n_bars == 0 and s.get("pngs_without_scale_bar") == 0 else (
+        "No scale bar was drawn on the PNGs (switched off in the settings).") if n_bars == 0 and not sb["enabled"] else (
         f"No PNG has a scale bar; the reasons are listed ({_n(s, 'pngs_without_scale_bar')} PNGs).") if n_bars == 0 else (
         f"""PNGs carry a burned-in scale bar ({_n(s, 'pngs_with_scale_bar')} PNGs), whose length ({sb_mant} x 10^n um,
 the value closest to {sb_frac:.0%} of the image width) was computed from the OME
@@ -644,8 +646,7 @@ Bio-Formats assigned with a one-channel offset when a transmitted-light
 channel was present, were re-assigned to the fluorescence channels""" if of_vsi else ""
     flim_text = """ FLIM-derived Leica channels (TauContrast, mean arrival
 time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if of_lif else ""
-    zlib = {k: n for k, n in (s.get("zlib_levels_of_conversions") or {}).items() if k != "not recorded"}
-    level = _version_text(zlib, t.get("zlib_level", 6))
+    level = _version_text(s.get("zlib_levels_of_conversions") or {}, t.get("zlib_level", 6))
     n_lif = int(lif.get("of_an_earlier_version") or 0)
     lif_line = (f"\nTODO: {n_lif} of the {s['series_converted_ok']} verified OME-TIFFs were made of `.lif` files by version 1.3.1 "
                 "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "

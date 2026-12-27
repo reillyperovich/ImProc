@@ -84,6 +84,9 @@ class MethodsText(unittest.TestCase):
         self.assertIn("2 verified OME-TIFFs (0.05 GB uncompressed, 0.05 GB on disk)", text)
         self.assertEqual((self.summary["ome_tiff_GB"], self.summary["uncompressed_GB"]), (0.05, 0.05))
         self.assertIn("(zlib level 1 (1 series) and 6 (1 series); imagecodecs", text)
+        rows = self.archive(("a", "ok", 6, 1))
+        write_record(rows[0], status="ok", output=rows[0]["out_tif"])
+        self.assertIn("(zlib level not recorded; imagecodecs", self.text())
 
     def test_the_display_ranges_are_those_of_the_table(self):
         self.archive(("a", "ok", 6, 1))
@@ -113,6 +116,7 @@ class MethodsText(unittest.TestCase):
 
     def test_the_scale_bars_are_those_of_the_tables(self):
         self.archive(("a", "ok", 6, 1))
+        self.assertIn("TODO: whether the PNGs have a scale bar is not known here", self.text())     # no table of `render`
         self.cfg["render"]["scale_bar"]["enabled"] = False
         self.table("scale_bars.csv", [dict(base="a", png="1.png")])
         self.table("scale_bar_missing.csv", [dict(base="b", png="2.png", reason="scale bars disabled in config (render.scale_bar.enabled = false)")])
