@@ -591,6 +591,15 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         for f in ("lsm_names_up_to_1.4.0.csv", "sessions.csv", "sessions_up_to_1.4.0.csv"):
             self.assertEqual(os.getxattr(os.path.join(self.cfg["config_dir"], f), "system.posix_acl_access"),
                              acl([(1, 6, nobody), *owner, (2, 6, me + 2002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]), f)
+        # a table without a list, in a folder that got one for its new files (setfacl -d -m g::rx): the group could write no more after the run
+        self.start_again()
+        rows = self.tokyo("18 15", names={19: "Cd root"})
+        os.setxattr(self.cfg["config_dir"], "system.posix_acl_default", acl([(1, 7, nobody), (2, 7, me + 2002), (4, 5, nobody), (16, 7, nobody), (32, 5, nobody)]))
+        os.chmod(self.path, 0o664)
+        self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Cd root"})
+        for f in ("lsm_names_up_to_1.4.0.csv", "sessions.csv", "sessions_up_to_1.4.0.csv"):
+            path = os.path.join(self.cfg["config_dir"], f)
+            self.assertEqual((os.stat(path).st_mode & 0o777, "system.posix_acl_access" in os.listxattr(path)), (0o664, False), f)
 
     def test_a_folder_in_which_a_person_can_only_write_the_table(self):
         """As up to 1.4.0 it is written in its place. The run that has to write the list of the .lsm images beside it stops before it changes anything."""

@@ -1864,6 +1864,8 @@ def as_shared(path: str, tmp: str) -> None:
             with contextlib.suppress(OSError):
                 os.chown(tmp, owner, was.st_gid)
                 break
+        with contextlib.suppress(OSError, AttributeError):       # the list that a new file gets from its folder (setfacl -d) can give the group less than the table does
+            os.removexattr(tmp, "system.posix_acl_access")
         with contextlib.suppress(OSError):
             shutil.copymode(path, tmp)
         with contextlib.suppress(OSError, AttributeError):       # shared with setfacl (Linux): the same list, and in it the person whose file it was
