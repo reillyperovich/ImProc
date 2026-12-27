@@ -111,7 +111,7 @@ class Vsi(unittest.TestCase):
 
     def sizes(self, path, *shapes):
         """vsi_pixel_sizes for series (width, height, planes, is_rgb), with the pixel files in the order of Bio-Formats."""
-        d = path[:-4].replace(os.path.basename(path)[:-4], f"_{os.path.basename(path)[:-4]}_")
+        d = os.path.join(os.path.dirname(path), f"_{os.path.basename(path)[:-4]}_")
         files = [os.path.join(d, f"stack{n}", f) for n, fs in V.stack_files(path) for f in fs]
         src = types.SimpleNamespace(reader=types.SimpleNamespace(getUsedFiles=lambda no_pixels: [*files, path]))
         return V.vsi_pixel_sizes(path, src, [{"size_x": w, "size_y": h, "size_z": z, "size_c": 3 if rgb else 1, "is_rgb": rgb}

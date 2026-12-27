@@ -180,7 +180,7 @@ class Photos(unittest.TestCase):
         self.assertEqual(said.count("whether this photo of a slide is whole could not be checked: "), 1)       # the label; the other is refused already
 
     def test_another_file_under_the_same_name(self):
-        """`convert` with the catalogue of the earlier file: what counts is what Bio-Formats gives of the file that is there now."""
+        """`convert` with the catalogue of the earlier file makes nothing, and says so; after `catalog`, what counts is the file that is there now."""
         cfg, run, images = self.whole_run()
         whole, cut = [(np.arange(24 * 138, dtype="uint8").reshape(24, 138), {}, 0)], [
             (picture(k), {"S": k // 2, "M": k % 2, "X": 100 * (k // 2) + 18 * (k % 2)}, 0) for k in range(4)]
@@ -190,6 +190,9 @@ class Photos(unittest.TestCase):
                 run()
                 self.put("src/x.czi", ("SlidePreview", now))
                 code, records, said = run("convert")
+                self.assertEqual((code, len(images())), (1, 0), said)
+                self.assertIn("run catalog, then this step again", said)
+                code, records, said = run("catalog,convert")
                 self.assertEqual((code, records["x", 0][0], records["x", 1][0], len(images())),
                                  (0, "ok", "ok", 2) if status == "ok" else (1, "ok", status, 1), said)
 
