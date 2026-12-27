@@ -599,6 +599,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
   To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
   `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
+- **129.** `render` and `analyse`, in all earlier releases: on images less than 128 pixels high or wide, or more than 6 times as long as wide, the scale bar or its label could lie outside the picture, with no
+  message. The label could lose its first digits, so that "0.5 µm" read "5 µm". `scale_bars.csv` had the right length (entry 77).
+- **130.** With `render.scale_bar.allowed_mantissas` other than 1, 2 and 5, a length such as 2.5 µm had the label "2 µm". The bar and `scale_bars.csv` were right (entry 77).
+- **131.** `lmproc.qc`: the bars of the contact sheets were one pixel too long (2 to 3 %), images that are not square were squeezed into a square, and the bars of all QC pictures used table 01 without a
+  comparison with the OME-TIFF. A bar that was missing in the averages was not mentioned (entry 77).
 - **132.** Leica `.lif`, in all earlier releases: a picture of the screen ("Snapshot") states its size in pixels (`Unit="Pixel"`) and no length. Bio-Formats took the number for micrometres and
   lost its exponent, so a picture of 1,117 pixels got 0.001 µm per pixel, with the status `ok`. The rows of a line scan are times, and got a size in µm; its scale bar, which goes by X, was right. Both
   sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
@@ -622,12 +627,15 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
   stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
+- **149.** `analyse`, in all earlier releases: the maps of a FLIM image that LAS X calculated with binning had a scale bar too long by the binning, 2 times for 2 x 2 (29 of 77 FLIM images of five public files;
+  entry 90). The intensity figure and the PNGs were right, and so were the lifetimes.
 - **150.** LmProc `convert`, in all earlier releases: when an image was converted again, its earlier PNGs, figures and combined PDF stayed in their folders until `render` and `analyse` ran again, and looked
   current. They are moved to `_superseded/` together with the earlier OME-TIFF now (entry 91).
 - **152.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the time between two time points in the OME-TIFF (`TimeIncrement`) was not the time that passed.
   In all 152 time series of the public `.oif` and `.oib` files it was too long by one part in n − 1 (1 % for 100 time points, 0.25 % for 400), because Bio-Formats 8.0.0 divides the duration by n − 1, and
   the file counts it for n. In an `.lsm` it was the interval that was set: 4 to 5 % too short in 5 of 6 public time series, and 0 s in one. Images with one time point had 1 s. It is
   now the mean interval of the times of the planes, or none (entry 92). The times of the planes, and the time courses that `analyse` draws and writes from them, were right.
+- **153.** `analyse`, in all earlier releases: of several raw FLIM images in one series, only the figures and tables of the last one were kept (entry 93). None of five public files has such a series.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

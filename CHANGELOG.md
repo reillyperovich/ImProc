@@ -18,6 +18,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `vsi_pixel_size.py`), and the Z step of a `.lif`.
 - **LmProc says of every scale bar whether a second reading of the file confirmed it** (UPGRADING, entry 78): in `run.log`, in the PNG text `PixelSize_check` and in the new columns `pixel_size_x_check` and
   `pixel_size_x_note`. Images of exactly 1 µm per pixel are named, because programs also write this number when they know no size.
+- LmProc: where the pixels of an image are not square, the label of its scale bar reads "5 µm (X)", because the bar holds along X only, and `run.log` names these images.
+- LmProc: `run.log` names the images of an earlier version that the catalogue no longer holds, because their source file is gone: nothing compared their pixel size (UPGRADING, entry 78).
+- **Tests that measure every kind of scale bar of LmProc in the pixels of the finished pictures** (`tests/lmproc/test_drawn_bars.py`): PNGs, figures, combined PDF, contact sheets and averages.
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -28,6 +31,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: a line scan in an `.oif`, `.oib` or `.lsm` had a pixel size in Y, although its rows are times**, and an image of one plane had a distance between
   planes that the file does not state (1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`). They have none now (known issue 148; UPGRADING, entry 89).
   Also in all earlier releases. The scale bar goes by X, and was right.
+- **LmProc: the scale bar of flat, narrow and very small images could lie outside the picture, or its label could be cut, so that "0.5 µm" read "5 µm"** (known issue 129; UPGRADING, entry 77). Also in all earlier
+  releases. Bar and label are always wholly in the picture now, the bar is counted after it is drawn, and an image without room for it is listed with the reason.
+- **LmProc `analyse`: the scale bar of FLIM maps that LAS X calculated with binning was too long**, 2 times in 29 of 77 FLIM images of five public files (known issue 149; UPGRADING, entry 90). Also in all
+  earlier releases.
+- LmProc: the label of a scale bar was rounded to whole micrometres with other `allowed_mantissas` (2.5 µm read "2 µm"; known issue 130; UPGRADING, entry 77).
+- **`lmproc.qc`: scale bars of the contact sheets were one pixel too long, images that are not square were squeezed**, and a pixel size in table 01 was not compared with the OME-TIFF (known issue 131; UPGRADING,
+  entry 77).
 - **LmProc: images that an earlier version converted with a wrong pixel size are found and made again** (UPGRADING, entry 78). One whose source file is gone gets the status `WRONG_PIXEL_SIZE`, and the exit code is 1.
 - **LmProc: a pixel size and a scale bar where the file states no length**: Leica snapshots and the rows of line scans (known issue 132), and the resolution of a screen, 72 or 96 dots per inch (known issue 133). They have none
   now, with the reason. Also in all earlier releases.
@@ -40,6 +50,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `render`: `label_display_range: true` no longer ends with an error at a colour-camera image.
 - **LmProc `analyse`: the image panel of an intensity figure without a scale bar was in false colours under the title "linear greyscale"** (known issue 139; UPGRADING, entry 84). Also in all earlier releases.
 - **`improc verify` said OK after a table was changed, when the name of the image or of its folder contained `_log_`**, or ended in `_log` (known issue 140; UPGRADING, entry 85). In 1.2.0 to 1.4.0.
+- LmProc `analyse`: with several raw FLIM images in one series, the files of the last one replaced those of the others (known issue 153; UPGRADING, entry 93).
 - LmProc: the pictures, figures and the combined PDF of an earlier conversion are moved to `_superseded/` together with its OME-TIFF (known issue 150; UPGRADING, entry 91).
 - LmProc `render`: a snapshot in colour in a `.lif` gets its picture; the step ended with an error at it.
 - **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry

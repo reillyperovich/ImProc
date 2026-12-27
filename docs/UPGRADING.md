@@ -15,11 +15,12 @@ The numbers of the entries never change.
 
 # From 1.4.0 to 1.4.1
 
-Corrections of pixel sizes and scale bars in LmProc. No setting was removed or renamed, and the environment is the one of 1.4.0.
+Corrections of pixel sizes, scale bars and pictures. No setting was removed or renamed, and the environment is the one of 1.4.0.
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
 | 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
+| 77 | LmProc `render`, `analyse`, `lmproc.qc` | [Scale bars lie wholly in the picture](#77-scale-bars-lie-wholly-in-the-picture) | | | another place of the bar, or none, on flat, narrow and very small images; other contact sheets |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
 | 82 | LmProc `convert`, `render`, `analyse` | [Values below 0 and pixels without a number are drawn as they are](#82-values-below-0-and-pixels-without-a-number-are-drawn-as-they-are) | 1 when `render` runs alone over such images of an earlier version | | other PNGs and display ranges for signed and floating-point images with such values; column `not_finite_px` |
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
@@ -28,8 +29,10 @@ Corrections of pixel sizes and scale bars in LmProc. No setting was removed or r
 | 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
+| 90 | LmProc `analyse` | [Scale bars of FLIM maps](#90-scale-bars-of-flim-maps) | | | FLIM figures with a bar are made again |
 | 91 | LmProc `convert` | [`convert` moves the pictures of an earlier conversion away](#91-convert-moves-the-pictures-of-an-earlier-conversion-away) | | | PNGs, figures, tables and the combined PDF of an earlier conversion are in `_superseded/` |
 | 92 | LmProc `convert`, `verify` | [Time between the time points of `.lsm`, `.oif` and `.oib`](#92-time-between-the-time-points-of-lsm-oif-and-oib) | | | another `TimeIncrement` in the OME-TIFF of a time series, and none for an image of one time point; `verify` fails for a time series that an earlier version converted |
+| 93 | LmProc `analyse` | [Several FLIM images in one series](#93-several-flim-images-in-one-series) | | `<base>__<name of the FLIM image>__flim_...` for such a series | complete figures and tables |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -57,6 +60,18 @@ file states, makes those with a wrong one again, and names them in `run.log`; th
 
 The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier wrote are right.
 
+### 77. Scale bars lie wholly in the picture
+
+**What changed.** On flat, narrow or very small images, bar and label are drawn where they fit; without room (about 20 pixels high or 40 wide) there is no bar, and the reason is in `scale_bar_missing.csv` (known issue
+129). Labels have every digit (known issue 130). Contact sheets show images in their own shape, and the bars of `lmproc.qc` need a pixel size on which table 01 and the OME-TIFF agree within 1 %; else the picture says
+"no scale bar" (known issue 131). Every bar that was right has the same length as before. Where the pixels are not square, "(X)" stands behind the unit, because the bar holds along X only.
+
+**What you see.** Other PNGs and figures for such images. A `WARNING` of `render` names the images whose pixels are not square.
+
+**What to do.** Run `render`, `analyse` and `report` over the earlier folder, and `avg-thumbnails`, `avg-build`, `avg-summary` and `review-sheets` of `lmproc.qc`. Replace such pictures where you have used them. To know which:
+images less than 128 pixels high or wide, or more than 6 times as long as wide; the length in `scale_bars.csv` was right. Heights that you measured on a contact sheet of an image that is not square are wrong by
+width / height.
+
 ### 78. Every pixel size is confirmed or named, and wrong ones of earlier versions are made again
 
 **What changed.**
@@ -73,6 +88,8 @@ The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
   `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`.
 - An image with a wrong size whose source file is not there cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, also in its `meta/<base>.conversion.json` (with `status_before` and `status_reason`), no later step uses it, a `WARNING` names it, and the exit code is 1.
+- An image of an earlier version that the catalogue no longer holds, because its source file is gone or it has another name or folder now, is compared with nothing, and its record still says `ok`. A `WARNING` names such images. The exit code is 1 only when
+  the record says `WRONG_PIXEL_SIZE`.
 - `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
 
 **What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
@@ -156,6 +173,15 @@ in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a lin
 images of one plane stay as they are. Do not use a length in Y, or an area, that you measured in the OME-TIFF of a line scan. All scale bars of these formats that 1.4.0 and earlier drew are right; for
 strongly zoomed `.oif` and `.oib` images see known issue 151.
 
+### 90. Scale bars of FLIM maps
+
+**What changed.** A map with fewer pixels than the image has the bar of its own pixels, when the `.lif` states their size; else it has no bar, and the reason stands in the notes of the figure (known issue 149). The maps follow the settings
+of `render.scale_bar`.
+
+**What you see.** `analyse` makes the FLIM figures of an earlier version again when they have a bar.
+
+**What to do.** Run `analyse` and `report` with the `.lif` files in their place. In an earlier figure the length of the bar is its label times (columns of the image / columns of the map).
+
 ### 91. `convert` moves the pictures of an earlier conversion away
 
 **What changed.** When `convert` writes another OME-TIFF for an image that was converted before, it also moves the PNGs, the figures and tables of `analyse` and the combined PDF of the earlier one to the `_superseded/` folder beside
@@ -181,6 +207,14 @@ The time of each plane (`DeltaT`) was right, and `analyse` takes it for `t_profi
 
 **What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `convert` with `--force` and `--match` for these images. Speeds, rates and
 time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.
+
+### 93. Several FLIM images in one series
+
+**What changed.** Each has files of its own, `<base>__<name of the FLIM image>__flim_...`; up to 1.4.0 the last one replaced the others (known issue 153). Series with one FLIM image keep their names.
+
+**What you see.** More figures and tables for such a series.
+
+**What to do.** Run `analyse`: such series are recognized. `lmproc.qc flim-flags` reads only the names of series with one FLIM image.
 
 # From 1.3.1 to 1.4.0
 
