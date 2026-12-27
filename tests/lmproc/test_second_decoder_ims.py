@@ -742,7 +742,7 @@ class ConvertAnIms(unittest.TestCase):
             with open(os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml"), encoding="utf8") as fh:
                 text = fh.read()
             for a, b in (("'<data-root>'", f"'{tmp}/data'"), ("'<output-root>", f"'{out}"), ("'<folder for sessions.csv>'", f"'{tmp}/sessions'"),
-                         ("'<iana-time-zone>'", "'America/Vancouver'"), ("action: 'hold'", "action: 'convert'")):     # Bio-Formats gives no
+                         ("'<iana-time-zone>'", "'Etc/UTC'"), ("action: 'hold'", "action: 'convert'")):     # Bio-Formats gives no
                 self.assertIn(a, text)                                                                   # date for an .ims
                 text = text.replace(a, b)
             with open(settings, "w", encoding="utf8") as fh:
