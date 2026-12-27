@@ -854,7 +854,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   change of `render.fl_percentiles` or `tl_percentiles` did not make the panels again. The colour bar beside the panel always showed the range that was used. (e) An image of 32-bit whole numbers with large values
   could not be analysed (MemoryError), and one whose values span fewer than 256 grey values had too high values in `voxels_per_grey_value`. (f) Words: "fitted Gaussian IRF" in `__flim_phasor.csv` and in the note of the
   phasor figure also for an EMG response (the column `irf_model` of `__flim_fits.csv` says which it was); "bright outliers" for an image of one value; "OME Plane DeltaT" for times from `TimeIncrement`. The numbers
-  beside these words were right. Entry 118 in UPGRADING says what the next run does.
+  beside these words were right. (g) In `<base>__spectral_windows.*` a channel without a colour of its own was drawn in the colour of another channel, with the same detector or in a file that names no detector. Entry 118 in UPGRADING says what the next run does.
 - **186.** The methods text (`METHODS_batch_conversion.md`) and `summary.json`, in all earlier releases. The text took some facts from the settings, or stated them always: (a) the gigabytes of the "verified
   OME-TIFFs" included files that failed verification; (b) the display ranges were given as percentiles also for PNGs of a display group (since 1.2.0) and of colour cameras; (c) percentiles, scale bars and the zlib level were those
   of the settings at the time of `report`, also when files had been made with others; (d) images whose analysis failed, and images held because they have no date, were not named; (e) it told of a verified conversion,

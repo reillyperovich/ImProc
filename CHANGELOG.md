@@ -229,6 +229,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   figure said so and its counts were right (known issue 185; UPGRADING, entry 118).
 - **LmProc `analyse`: the image panel of a member of a display group has the range of the group, like its PNG**, and names the group. It had the image's own percentiles and did not say so, so that a dark control
   looked bright. The panel of a member that `render` refuses says that it has its own range. After a change of `render.fl_percentiles`, `render.tl_percentiles` or `render.display_groups` the panels are made again without `--force` (known issue 185; UPGRADING, entry 118).
+- LmProc `analyse`: in the figure of the spectral windows only a FLIM channel takes the colour of the channel with the same detector (known issue 185; UPGRADING, entry 118).
 - LmProc `analyse`: an image of 32-bit whole numbers with large values can be analysed. It needed up to 30 GB of memory and ended with an error (known issue 185). Also in all earlier releases.
 - LmProc `analyse`: fixed phrases say what was done: the phasor table and figure name the EMG response when that was fitted, an image of one value is no longer said to have bright outliers, and the time axis
   names `TimeIncrement` when the file has no `DeltaT` (known issue 185). The numbers were right. Also in all earlier releases.
