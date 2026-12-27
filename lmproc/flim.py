@@ -2298,14 +2298,14 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     _cbar(fig, ax, lo_, hi_, fc["display"]["tau_cmap"], label)
                     return sb, why, (lo_, hi_, imax)
 
+                planes_note = (f"; {n_planes(photons)} Z planes: photons and amplitudes are added, every other value is the mean of the planes, "
+                               "weighted by their photons" if n_planes(photons) > 1 else "")
                 disp_note = (f"display: block-binned x{b} (photons summed, lifetime photon-weighted); colour linear "
                              f"between photon-weighted p{fc['display']['tau_percentiles'][0]:g}-p{fc['display']['tau_percentiles'][1]:g} "
                              f"of pixels >= {thr_l} photons; brightness linear 0..p{fc['display']['intensity_percentile']:g} "
                              f"of binned photons; weights = {w_src}; pixel size {um} um ({cal_src})"
                              + (f"; {w.shape[1]} x {w.shape[0]} map pixels, each of {um / cal:g} x {um / cal:g} pixels of the image"
-                                if um and um != cal else "")
-                             + (f"; {n_planes(photons)} Z planes: photons and amplitudes are added, every other value is the mean of the planes, "
-                                "weighted by their photons" if n_planes(photons) > 1 else ""))
+                                if um and um != cal else "") + planes_note)
                 # mean decay time
                 k_md = single.get(("FlimMeanDecayTime", c, 1))
                 if k_md is not None:
@@ -2389,7 +2389,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     ax.set_title(f"{chname}\nLAS X lifetimes, photon-weighted", loc="left")
                     fig.tight_layout()
                     W.figure(fig, f"lasx_tauhist_{chl}", c + 1, None, float(w[w >= thr_l].sum()),
-                             f"plot (no scale bar). Pixels with >= {thr_l} photons ({w_src}); LAS X fit results.",
+                             f"plot (no scale bar). Pixels with >= {thr_l} photons ({w_src}); LAS X fit results{planes_note}.",
                              {"threshold_photons": thr_l}, csv_rows=rows_h)
                 # chi2 / IRF / tail QC maps
                 qc = [("ChiSquare", "LAS X chi-square", "1", 1.0), ("FlimInstrumentResponseFunctionShift", "IRF shift (ns)", "ns", 1e9),
@@ -2415,7 +2415,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         nq.append(f"{k_}: median {st.get('photon_weighted_median', float('nan')):.4g} {u_}, unit {uc['status']}")
                     fig.tight_layout()
                     W.figure(fig, f"lasx_fitqc_{chl}", c + 1, sbq, float(w.sum()),
-                             "LAS X per-pixel fit QC maps (block-mean binned x%d, linear p1-p99): " % b + "; ".join(nq)
+                             "LAS X per-pixel fit QC maps (block-mean binned x%d, linear p1-p99): " % b + "; ".join(nq) + planes_note
                              + ("" if sbq else f"; NO SCALE BAR: {why}"),
                              {"maps": [q[0] for q in qc]})
                 # fast FLIM
