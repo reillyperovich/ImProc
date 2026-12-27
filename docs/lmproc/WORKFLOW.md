@@ -457,6 +457,9 @@ itself, without Java and by reading a few small parts of it:
   series, or compare the file with the original.** They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
   at the end of the step (on every run, also when they are already done), by `ends in zeros` or `not closed` in the
   column `source_check` of `conversion_log.csv`, by a count in `summary.json` and by a TODO in the methods text.
+* A photo of the label or of the whole slide in a `.czi` is refused when Bio-Formats gives a part of it only (since 1.4.1; known issue 157): the size of the image is compared with the places of the tiles
+  in the attachment of the file (`lmproc/czi_photos.py`). Its status is `REFUSED_CUT_PHOTO`, it is counted as failed, and the exit code is 1. The scans in the file are converted. What an earlier version made of
+  it is moved to `_superseded/`. A photo of which Bio-Formats gives no image is named by `catalog`.
 * `source_check` in every `conversion.json` holds the outcome (`complete`, `ends in zeros`, `not closed`, `incomplete`
   or `not checked`), the reason, `missing_bytes` (at least so many) and `zero_bytes_at_end`;
   `<work_dir>/source_checks.csv` has one row per source file, also for files that were converted before this check

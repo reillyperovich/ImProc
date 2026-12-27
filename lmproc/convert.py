@@ -500,6 +500,8 @@ STATUS_FAILED_JAVA_HEAP = "FAILED_JAVA_HEAP"
 STATUS_REFUSED_SOURCE = "REFUSED_INCOMPLETE_SOURCE"
 # ... because its source file can be incomplete, and convert.on_suspect_source is "refuse"
 STATUS_REFUSED_SUSPECT = "REFUSED_SUSPECT_SOURCE"
+# ... because Bio-Formats gives only a part of this photo of a slide (lmproc/czi_photos.py); the scans of the file are converted
+STATUS_REFUSED_PHOTO = "REFUSED_CUT_PHOTO"
 # ... yet: a re-run did not accept its output and the conversion that replaces it has not passed
 # (write_not_accepted_record), or its conversion ended with an error (record_error)
 STATUS_FAILED_NOT_CONVERTED = "FAILED_NOT_CONVERTED"
@@ -1645,7 +1647,8 @@ def czi_of_one_tile(rows: list, of_the_file: list) -> list:
     from .czi_names import is_czi
     from .czi_tiles import PICTURES, tiles_left_out
     path = os.path.normpath(str(rows[0]["path"]))
-    records = {int(r["series"]): rec for r in of_the_file for status, rec in [recorded_conversion(r)] if status == "ok"}
+    records = {int(r["series"]): rec for r in of_the_file if isinstance(r.get("out_tif"), str)      # not those that `catalog` skips
+               for status, rec in [recorded_conversion(r)] if status == "ok"}
     done = [r for r in rows if int(r["series"]) in records and r.get("name") not in PICTURES]
     if not done or not os.path.exists(path):
         return []

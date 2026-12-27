@@ -87,6 +87,7 @@ import numpy as np
 from . import __version__
 from . import verify as V
 from .bf import ends_after_ctrl_c
+from .czi_photos import cut_photo
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -381,6 +382,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
             raise Refused(f"--series {series}: the source has {src.series_count} series (0 to "
                           f"{src.series_count - 1})")
         info = src.series_info(series)
+        cut = cut_photo(source, info)
+        if cut:
+            raise Refused(f"--source {source}: {cut}. Nothing was compared with it")
         layout = inspect_layout(ome_tiff)
         why = refusal(layout, info, os.path.dirname(os.path.abspath(ome_tiff)))
         if why:

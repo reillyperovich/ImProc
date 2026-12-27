@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import filecmp
 import functools
+import io
 import itertools
 import math
 import os
@@ -58,14 +59,15 @@ def metadata_xml(f, at: int, size: int) -> str:
     return f.read(max(0, n)).decode("utf-8", "replace")
 
 
-def read_heads(path: str) -> dict:
-    """What a .czi says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
+def read_heads(file) -> dict:
+    """What a .czi (its path, or its bytes) says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
     recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
     each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
     it has, "stored": {(width, height, stored width, stored height)} of all tiles, "blocks": the number of blocks in this
     file, with the smaller copies, "stacked": whether a block holds several planes}."""
-    size = os.path.getsize(path)
-    with open(path, "rb") as f:
+    inside = isinstance(file, bytes)
+    size = len(file) if inside else os.path.getsize(file)
+    with io.BytesIO(file) if inside else open(file, "rb") as f:
         head = f.read(32 + 80)
         if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
             raise ValueError("not a whole .czi file")

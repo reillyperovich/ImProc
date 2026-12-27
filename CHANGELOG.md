@@ -77,6 +77,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wholly above the limit was empty. Also in all earlier releases.
 - **vEmProc names voxel sizes that are none** (zero, below zero, not a number, or the 1 Å that programs write when they know no size), compares the two sizes that a Dragonfly object holds, and refuses what contradicts itself (known issue 136;
   UPGRADING, entry 81). Up to 1.4.0 `truez` passed with any distance between the slices.
+- **LmProc: a photo of a slide in a Zeiss `.czi` of which Bio-Formats gives a part only is refused** (known issue 157; UPGRADING, entry 97; new module `lmproc/czi_photos.py`). In a public file
+  the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
+- **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
+  `analyse` and `report` did not run.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

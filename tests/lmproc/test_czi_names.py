@@ -33,16 +33,16 @@ def segment(name: str, body: bytes) -> bytes:
 
 
 def write_czi(path, tiles, info="", part=0, recording=b"\1", before=""):
-    """tiles: [(array of uint16, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
+    """tiles: [(array of uint16, or (Y, X, 3) of uint8 for blue, green and red, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
     part, recording: see read_heads. The stored size of a tile is that of its array."""
     out, entries = bytearray(32 + 512), []
     for a, at, *smaller in tiles:
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
         axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
-        entry = b"DV" + struct.pack("<iqii", 1, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
+        entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
         entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
-        data = a.astype("<u2").tobytes()
+        data = a.astype("<u2" if a.ndim == 2 else "u1").tobytes()
         out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, len(data)) + entry).ljust(256, b"\0") + data)
         entries.append(entry)
     directory = len(out)

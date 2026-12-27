@@ -34,6 +34,8 @@ from multiprocessing.connection import wait
 from improc import provenance as _prov
 
 from . import complete
+from .czi_photos import cut_photo
+from .czi_tiles import PICTURES
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -143,6 +145,19 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
             "as it is now, or their records do not show from which file")
 
 
+def refuse_photo(row: dict, reason: str, found: dict, versions: dict, emit, log) -> None:
+    """A photo of a slide of which Bio-Formats gives a part only (lmproc/czi_photos.py) is not written, and counted as failed. What an earlier
+    version made of it is moved to _superseded/."""
+    from .convert import STATUS_REFUSED_PHOTO, write_refusal_record
+    got = write_refusal_record(row, reason, found, versions, set_aside=True, status=STATUS_REFUSED_PHOTO)
+    emit("fail", 1)
+    log(f"ERROR {row['out_folder']}/{row['out_base']}: {reason}. No image is made of this photo; the other images of the file are converted. "
+        "ZEN shows the whole photo"
+        + ("; the picture that an earlier version made is now in _superseded/" if got == "set aside" else
+           "; the picture that an earlier version made could not be moved to _superseded/ (is it open in another program?). Do not use it"
+           if got == "held" else ""))
+
+
 def keep_error(row: dict, error: str, versions: dict, log, step: str | None = None) -> None:
     """convert.record_error for a series that failed; when the record cannot be written, run.log says it."""
     from .convert import record_error
@@ -226,7 +241,19 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             except (OSError, ValueError) as e:
                 log(f"WARNING {r['out_folder']}/{r['out_base']}: {wrong}; that could not be written into its record: {e!r}"[:600])
 
-    rows, refused = [], []                        # refused: (row, why there is no output to accept)
+    def cut_as_recorded(r, state, text):
+        """cut_photo for an output that is taken as done, by the size in its record, which holds for the file as it was converted."""
+        rec = cv.recorded_conversion(r)[1].get("series_info") or {}
+        try:
+            if state == "same" or not recorded_sources(r):
+                return cut_photo(path, rec)
+        except OSError as e:
+            text = str(e)
+        if rec.get("name") in PICTURES and path.lower().endswith(".czi"):       # the source file is not there: what was made of it stays
+            log(f"WARNING {r['out_folder']}/{r['out_base']}: whether this photo of a slide is whole could not be checked: {text}"[:500])
+        return ""
+
+    rows, refused, photos = [], [], 0             # refused: (row, why there is no output to accept); photos: refused now as cut photos
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
     before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
     earlier_pictures = [0, 0]                     # images, files moved aside
@@ -244,6 +271,12 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 done, why = False, wrong
             elif wrong:
                 wrong_size_stays(r)
+            if done:
+                cut = cut_as_recorded(r, state, text)
+                if cut:
+                    refuse_photo(r, cut, found, versions, emit, log)
+                    photos += 1
+                    continue
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -263,7 +296,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""
-    emit("skip", len(records) - len(rows) - len(refused))
+    emit("skip", len(records) - len(rows) - len(refused) - photos)
     if refused:
         changed = [id(r) for r, why in refused if why.startswith((RESUME_CHANGED, RESUME_PIXEL_SIZE))]
         refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
@@ -348,6 +381,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 heap_step = None
                 cv.set_step("")
                 try:
+                    cut = cut_photo(path, src.series_info(int(r["series"])))      # what Bio-Formats gives now, not when `catalog` ran
+                    if cut:
+                        refuse_photo(r, cut, found, versions, emit, log)
+                        break
                     rep = convert_series(src, r, cfg, sh, versions, source_check=found)
                     ok = rep["status"] == "ok"
                     if ok:

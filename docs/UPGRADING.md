@@ -37,6 +37,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 93 | LmProc `analyse` | [Several FLIM images in one series](#93-several-flim-images-in-one-series) | | `<base>__<name of the FLIM image>__flim_...` for such a series | complete figures and tables |
 | 95 | LmProc `catalog`, `convert`, `verify` | [`.ims` of Andor Fusion: the distance between the planes is the step](#95-ims-of-andor-fusion-the-distance-between-the-planes-is-the-step) | | | a larger `PhysicalSizeZ` for these stacks; X, Y and scale bars as before |
 | 96 | LmProc `catalog`, `convert`, `verify` | [Smaller resolution levels of an `.ims`: 2, 4, 8 and so on times the size of the full image](#96-smaller-resolution-levels-of-an-ims-2-4-8-and-so-on-times-the-size-of-the-full-image) | | | a pixel size up to 1.5 % smaller in X and Y for a smaller level |
+| 97 | LmProc `catalog`, `convert`, `verify` | [A cut photo of a slide in a `.czi` is refused](#97-a-cut-photo-of-a-slide-in-a-czi-is-refused) | 0 → 1 for a file with such a photo; 0 → 2 with `python -m lmproc verify`; no `TypeError` for a `.czi` with a small colour photo | | `REFUSED_CUT_PHOTO` for the photo; the scans of the file are converted as before |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
@@ -268,6 +269,25 @@ pixels do not fit that, nothing is changed.
 **What you see.** Another pixel size for a level (`__s01_` and higher) of an image with an odd number of pixels, and a row in `reports/metadata_corrections.csv`. The full image, `__s00_`, is as before.
 
 **What to do.** As in entry 95. Measure on the full image, not on a smaller level.
+
+### 97. A cut photo of a slide in a `.czi` is refused
+
+**What changed.** A slide scanner stores a photo of the label and one of the whole slide in the `.czi`, and ImProc converts them like the scans (`..._label_image`, `..._macro_image`). When such a photo is stored
+in several tiles, Bio-Formats can give a part of it only (known issue 157). `convert` compares the size of the image with that of the photo in the file, and does not write an image that is not the whole photo.
+The scans and the other photo of the file are converted as before.
+
+**What you see.**
+- `ERROR ...: Bio-Formats gives a part of the photo of the whole slide only: 422 x 2030 pixels. The file holds 2900 x 2030 pixels in 8 tile(s)` in `run.log`, the status `REFUSED_CUT_PHOTO` with this reason in
+  `meta/<base>.conversion.json` and in the tables, and exit code 1, on every run. The same status is given to a photo with several planes (channels, or scenes that lie
+  over each other), of which Bio-Formats gives the first one only, to one that gets a border that is not in the file, and to one whose size in the file cannot be read.
+- `catalog` gives the reason in `catalog_files.csv` and as a `WARNING`. It also names a photo of which Bio-Formats gives no image at all (`the file holds the photo of the whole slide ..., of which Bio-Formats gives no
+  image`); this is no failure, because nothing wrong is written.
+- The picture that an earlier version wrote of such a photo is moved to `_superseded/`, its PNGs too when `render` runs.
+- `python -m lmproc verify` refuses such a photo as a source (exit code 2).
+- A photo in 8-bit colour of at most 1,024 pixels on its longer side is skipped by `catalog` as a thumbnail, as before, so it gets no status and does not change the exit code; the `WARNING` and the reason
+  in `catalog_files.csv` are there. In 1.4.0 a `.czi` with such a photo ended the run after `convert` with `TypeError: expected str, bytes or os.PathLike object, not float`; the later steps run now.
+
+**What to do.** Look at the photo in ZEN, and export it there if you need it as a file. The scans need nothing. When you used the `..._macro_image` of an earlier version, compare its width and height with those of the photo in ZEN.
 
 ### 98. An `.ims` without a known pixel size gets none
 

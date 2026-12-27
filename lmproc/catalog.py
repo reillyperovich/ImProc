@@ -158,6 +158,7 @@ from . import dedupe as dd
 from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
+from .czi_photos import cut_photo, photos_not_given
 from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
@@ -1003,6 +1004,11 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
             series_rows.append(dict(**info, channels=json.dumps(chans), enrich=json.dumps(enrich),
                                     action=action, series_class=sclass, derived_rule=derived_rule,
                                     parent_acquisition=parent_acq, **lif_ids))
+        if row.ext == ".czi":                      # the photos of the slide: cut, or not given at all
+            cut = [f"{c}; no image is made of it" for c in (cut_photo(row.path, i) for i in infos) if c]
+            said = cut + photos_not_given(row.path, {i["name"] for i in infos})
+            if said:
+                facts["reason"] = "; ".join(([row["reason"]] if row.get("reason") else []) + said)
         facts["only_thumbnails"] = only_thumbs and bool(infos)
         facts["n_series"] = len(infos)
     return series_rows, facts
@@ -1373,6 +1379,8 @@ def build_catalog(cfg: dict, log=print) -> dict:
             rows, facts = probe_file(r, cfg)
             for k_, v in facts.items():
                 files.at[i, k_] = v
+            if facts.get("reason"):
+                log(f"WARNING {r.path}: {facts['reason']}")
             if not rows:
                 # e.g. 1 KB LAS X project stubs with no image element
                 files.at[i, "file_class"] = "unreadable"

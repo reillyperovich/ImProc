@@ -659,6 +659,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **156.** Imaris `.ims`, in all earlier releases: the smaller resolution levels, which are images of their own in the output, had a pixel size that was 0.1 to 1.5 % too large in X and Y, and up to 3.6 % in Z, where
   the full image has an odd number of pixels: Imaris leaves the last one out, and Bio-Formats divides the full length by the pixels that remain. Seen in 6 images of 5 public files; the pixels
   themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right.
+- **157.** Zeiss `.czi` of a slide scanner, in all earlier releases: when the photo of the whole slide (`..._macro_image`) or of the label is stored in several tiles, Bio-Formats (8.0.0 to 9.0.0) can give a part
+  of it only, without a message. In one public file the photo has 2,900 x 2,030 pixels and the image had its left 422 columns, with the status `ok`. The scans in the file are not concerned. Such a photo is
+  refused now, and the scans are converted as before (entry 97). In two other public files Bio-Formats gives no image of the photo at all; `catalog` says so now. ImProc does not write the whole photo in either
+  case: ZEN shows it. The sizes are compared, not the pixels; those of all eight whole photos in five public files were equal to those that another program reads.
+  In 1.4.0 only, a `.czi` with a photo in 8-bit colour of at most 1,024 pixels ended the run after `convert` with a `TypeError`; that is corrected, too.
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
   In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
   1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
