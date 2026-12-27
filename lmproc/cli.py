@@ -774,7 +774,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     undated = undated if undated.empty or getattr(a, "match_base", None) else select_todo(undated, a.match, None)      # they have no output name
     if len(undated):                              # said in every run too; no failure, because undated.action asks for it
         names = [f"{r['path']} [{r['series']}: {r['name']}]" for r in undated.to_dict("records")]
-        log(f"NOT CONVERTED: {len(undated)} series have no acquisition date and are held (folder_date_issues.csv, status NODATE). Set "
+        log(f"NOT CONVERTED: {len(undated)} series are held, because LmProc read no acquisition date from the file (folder_date_issues.csv, status NODATE). Set "
             "undated.action: convert to convert them into NODATE_ folders: " + ", ".join(names[:10])
             + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
     if a.limit:                                   # --limit 0 (or none) = no limit

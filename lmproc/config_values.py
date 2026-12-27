@@ -24,6 +24,8 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import datetime as dt
+import math
+import os
 import re
 
 COLOURS = ("green", "red", "magenta", "blue", "cyan", "yellow", "grey")      # display colours of lmproc.channels
@@ -273,6 +275,18 @@ def value_problems(cfg: dict, allowed: dict) -> list:
     out += merge_problems(sub("render", "merges"))
     if isinstance(cfg.get("render"), dict) and "merges" in cfg["render"] and cfg["render"]["merges"] is None:
         out.append("'render.merges' is empty; write {} for no merges")
+    render = cfg["render"] if isinstance(cfg.get("render"), dict) else {}
+
+    def whole(x, low, high=math.inf):
+        return _number(x) and low <= x <= high and x == int(x)
+    if "max_png_px" in render and not whole(render["max_png_px"], 1):
+        out.append(f"'render.max_png_px' is {render['max_png_px']!r}; it must be a whole number above 0 (a very large one for no limit)")
+    bar = render["scale_bar"] if isinstance(render.get("scale_bar"), dict) else {}
+    for k in ("bar_rgb", "outline_rgb"):
+        if isinstance(bar.get(k), list) and not (len(bar[k]) == 3 and all(whole(x, 0, 255) for x in bar[k])):
+            out.append(f"'render.scale_bar.{k}' is {bar[k]!r}; it must be three whole numbers from 0 to 255 (red, green, blue)")
+    if isinstance(bar.get("font_path"), str) and bar["font_path"] and not os.path.isfile(bar["font_path"]):
+        out.append(f"'render.scale_bar.font_path' is {bar['font_path']!r}, and no such file is there")
     if cfg.get("flim"):                           # read by no step: `analyse` takes the FLIM settings under analysis.flim
         out.append("'flim' has no effect at this place; put it under 'analysis' (analysis: {flim: {...}})")
     return out

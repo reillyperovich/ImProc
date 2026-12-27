@@ -700,17 +700,19 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                         continue
                     pick = tl + pick
                 if len(fl) < 2 and "TL" not in cols:
-                    skipped.append(dict(base=base, variant=mname + sfx, reason=f"{len(fl)} fluorescence channel(s); see single-channel PNG"))
+                    skipped.append(dict(base=base, variant=mname + sfx, reason=f"{len(fl)} fluorescence channel(s)" + ("; see single-channel PNG" if rc.get("single_channels", True) and fl else "")))
                     continue
                 if not fl:
                     skipped.append(dict(base=base, variant=mname + sfx, reason="no fluorescence channel"))
                     continue
             else:
-                missing = [col for col in cols if not any(ch["colour"] == col for ch in fl)]
+                missing = [col for col in cols if col != "TL" and not any(ch["colour"] == col for ch in fl)]
+                if "TL" in cols and not tl:
+                    missing.append("TL")
                 if missing:
                     skipped.append(dict(base=base, variant=mname + sfx, reason="no channel for " + "+".join(missing)))
                     continue
-                pick = [ch for ch in fl if ch["colour"] in cols]
+                pick = (tl if "TL" in cols else []) + [ch for ch in fl if ch["colour"] in cols]
             layers, used = zip(*[layer(ch, "grey" if ch["role"] == "TL" else None) for ch in pick])
             emit(mname, compose(list(layers)), list(used))
 

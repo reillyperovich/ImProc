@@ -183,7 +183,7 @@ class TestUndatedImages(Case):
         for match, n in ((None, 1), ("undated", 1), ("other", 0)):
             self.logs.clear()
             failed = cli.run_steps(ns(match=match), self.cfg, wd, [], VERSIONS, self.log)
-            self.assertEqual(len(self.said("NOT CONVERTED: 1 series have no acquisition date", "R/undated.lif [3: img 4]")), n, self.logs)
+            self.assertEqual(len(self.said("NOT CONVERTED: 1 series are held, because LmProc read no acquisition date", "R/undated.lif [3: img 4]")), n, self.logs)
             self.assertEqual(sum(failed.values()), 0)
 
 

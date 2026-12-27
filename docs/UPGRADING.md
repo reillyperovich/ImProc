@@ -409,7 +409,7 @@ metadata state, and for one that was stopped within a stack, with the number of 
 
 **What you see.** Such a channel is drawn in grey and is in no merge; its PNGs have other names, and the earlier ones go to `png/_superseded/`.
 
-**What to do.** Give the channel a rule in the configuration if you want it in the merges, and run `catalog` and `render` again.
+**What to do.** No setting changes this. Use the grey PNG or the OME-TIFF of the channel, or give the channel another name in the software of the microscope, save the file, and run all steps again.
 
 ### 106. Histograms of colour-camera images of more than 8 bits
 

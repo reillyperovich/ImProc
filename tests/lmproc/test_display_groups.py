@@ -166,6 +166,22 @@ class NoGroup(Base):
         self.assertEqual(g["range_source"], rd.RANGE_OWN)
         self.assertEqual((g["own_lo"], g["own_hi"]), (g["lo"], g["hi"]))
 
+    def test_a_merge_of_a_colour_and_transmitted_light(self):
+        """[green, TL]: the grey image with the green channel on it. Up to 1.4.0 it was never made, with the reason 'no channel for TL'."""
+        rows = self.series(control=dict(channels=CHANNELS[:2]))               # the control has no transmitted light
+        merges = {"green_red": {"colours": ["green", "TL"]}, "merge_all": {"colours": ["*", "TL"]}}
+        pngs, skipped = self.render(rows[S], render_cfg(merges=merges, single_channels=False))
+        self.assertEqual(skipped, [])
+        used = {r["variant"]: r["name"] for r in pngs if r["name"] != "GFP"}
+        self.assertEqual({r["variant"] for r in pngs}, {"green_red", "merge_all"})
+        self.assertEqual(sorted(r["name"] for r in pngs if r["variant"] == "green_red"), ["DIC", "GFP"], used)
+        two, all_ = (png(next(r["png"] for r in pngs if r["variant"] == v))[0] for v in ("green_red", "merge_all"))
+        np.testing.assert_array_equal(two[..., 1:], all_[..., 1:])            # the red channel is the only difference
+        self.assertTrue((two[12:28, 22:38, 0] < all_[12:28, 22:38, 0]).any())
+        pngs, skipped = self.render(rows[C], render_cfg(merges=merges, single_channels=False))
+        self.assertEqual([(x["variant"], x["reason"]) for x in skipped], [("green_red", "no channel for TL"),
+                                                                          ("merge_all", "no transmitted-light channel (would equal merge_noTL)")])
+
     def test_a_group_that_does_not_name_the_series_changes_nothing(self):
         rows = self.series()
         other = write_series(self.out, "other", 4000.0, seed=3)
