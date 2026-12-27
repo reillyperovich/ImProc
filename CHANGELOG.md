@@ -138,7 +138,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `analyse` and `report` did not run.
 - **LmProc: the date and time of every Zeiss `.lsm` were wrong** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours, and LmProc took it as UTC, although it is the clock of the
   microscope's computer. An image taken near midnight was filed under the day before or after; at which hours depends on the time zone. Also in all earlier releases.
-- LmProc names every image that an earlier version converted and that has another folder or name now.
+- LmProc names every image of an earlier run that has another folder or name now, whichever version made it: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones.
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
   file is refused now. Also in all earlier releases. No public file of this kind is known.
