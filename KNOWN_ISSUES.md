@@ -938,7 +938,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   file that is not calibrated; the PNG of `render` rightly had none. In the documents of `avg-build` and `avg-summary`, the label of the bar lay outside the picture on flat images, or the bar was cut or absent, without a word (nine line
   scans in public `.oib` files). On the review sheets, the bar of a tall, narrow image was up to 7 pixels too long or too short. All three are corrected: a bar is right, or there is none and the reason is named (entry 146).
 - **234.** SEmProc, in all earlier releases: some Hitachi pictures have the scale of the microscope drawn straight into the image at the bottom right, without an information bar. The box of ImProc's scale bar lay on it and covered
-  some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, SU3500, SU6600, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
+  some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
   ImProc's bar. The bar is at the top right in these pictures now (entry 147). In a copy that was made smaller or smoother, or saved as a JPEG of low quality, the scale of
   the microscope can still be missed: look at the lower right of such pictures.
 - **237.** LmProc `analyse`, in 1.4.0 and before: in the intensity figures of images that are wider than high, for example mosaics, tile scans and the pictures of a camera with 1,388 x 1,040 pixels, the label of the scale bar could lose strokes of its digits,
