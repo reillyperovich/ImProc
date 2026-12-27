@@ -91,6 +91,11 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
     dates = sorted(r["date"] for r in rows if r["date"])
     when = (f" on {dates[0]}" if dates and dates[0] == dates[-1] else
             f" between {dates[0]} and {dates[-1]}" if dates else "")
+    if dates and len(dates) < len(rows):
+        # Hitachi dates are read as month/day/year; one that cannot be so (25/03/2023) puts the others in doubt, too
+        odd = any("format_unknown:Date" in (r.get("missing_fields") or "").split(";") for r in rows)
+        when += (f" (date not read for {len(rows) - len(dates)}"
+                 + ("; one that is not month/day/year was found: check the order of day and month here" if odd else "") + ")")
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
     n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in

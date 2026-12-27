@@ -366,6 +366,20 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             b = read_csv(Path(d) / "w" / "render" / "scale_bars.csv")[0]
             self.assertEqual(b["drawn"], "false")
 
+    def test_methods_text_names_dates_that_were_not_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            for case, dates, text in (
+                    ("day_first", ("12/03/2023", "25/03/2023", "26/03/2023"), " on 2023-12-03 (date not read for 2; one that "
+                     "is not month/day/year was found: check the order of day and month here)."),
+                    ("one_empty", ("07/25/2023", ""), " on 2023-07-25 (date not read for 1)."),
+                    ("all_read", ("07/25/2023", "07/26/2023"), " between 2023-07-25 and 2023-07-26.")):
+                src, w = Path(d) / case, Path(d) / f"w_{case}"
+                for i, date in enumerate(dates):
+                    synth.write_hitachi(src, f"a_{i}", seed=i, overrides={"Date": date})
+                cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+                self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
+                self.assertIn(text, (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8"))
+
     def test_hitachi_overlay_twins_through_the_pipeline(self):
         # regression: the translucent Hitachi overlay is on both the annotated and the _raw image
         with tempfile.TemporaryDirectory() as d:
