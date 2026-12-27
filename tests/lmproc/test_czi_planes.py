@@ -13,6 +13,7 @@ import io
 import json
 import os
 import platform
+import re
 import shutil
 import struct
 import sys
@@ -28,8 +29,9 @@ from PIL.PngImagePlugin import PngInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
-from lmproc import bf, cli, complete, czi_planes, czi_tiles, verify_cli                           # noqa: E402
+from lmproc import __version__, bf, cli, complete, czi_planes, czi_tiles, report, verify_cli      # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
+from lmproc.czi_names import MOVED                                      # noqa: E402
 from test_czi_names import write_czi                                    # noqa: E402
 from test_cli_strict import filled                                      # noqa: E402
 
@@ -618,6 +620,66 @@ class Planes(unittest.TestCase):
                         record["source_check"]["warning"] = ""                   # as in the record of an earlier version, which the second run keeps
                         with open(os.path.join(folder, name), "w", encoding="utf8") as fh:
                             json.dump(record, fh)
+
+    def test_what_report_says_of_the_files_of_a_divided_recording(self):
+        """1.4.0 looked at one file only: its "complete" is not taken for the image of the whole recording. An image of this version keeps its check when a file is damaged later."""
+        source, config = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "pipeline.yaml")
+        os.makedirs(source)
+        first, later = os.path.join(source, "Exp.czi"), os.path.join(source, "Exp (1).czi")
+        for part, path in enumerate((first, later)):
+            write_czi(path, [(tile(3 * part + t + 1, 100, 120), {"T": 3 * part + t}, 0) for t in range(3)], part=part, front=1,
+                      info="<Image><SizeS>1</SizeS><SizeT>6</SizeT><SizeM>1</SizeM></Image>")
+        cfg = filled(self.tmp)
+        cfg["sources"], cfg["tiff"]["threads"], cfg["undated"] = [source], 2, {"action": "convert"}
+        with open(config, "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+
+        def run(steps):
+            """(exit code, status, outcome, note) of the image Exp; Bio-Formats gives the same image for the second file"""
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                code = cli.main(["--config", config, "--steps", steps])
+            with open(os.path.join(cfg["work_dir"], "reports", "conversion_log.csv"), encoding="utf-8-sig") as fh:
+                row, = (x for x in csv.DictReader(fh) if x["image"] == "Exp")
+            with open(os.path.join(cfg["work_dir"], "reports", "summary.json"), encoding="utf8") as fh:
+                self.assertTrue(json.load(fh)["source_check_of_series_converted_ok"][row["source_check"].replace(" ", "_")])
+            return code, row["status"], row["source_check"], row["source_check_note"]
+
+        def record(version, **check):
+            """The records name this version, and what it found in the source file."""
+            for path in (os.path.join(d, n) for d, _, names in os.walk(cfg["output_root"]) for n in names if n.endswith(".conversion.json")):
+                with open(path, encoding="utf8") as fh:
+                    rec = json.load(fh)
+                rec["versions"]["lmproc"] = version
+                rec["source_check"].update(check)
+                with open(path, "w", encoding="utf8") as fh:
+                    json.dump(rec, fh)
+        new = run("catalog,convert,report")
+        self.assertEqual(new, (0, "ok", "complete", ""))
+        size = os.path.getsize(later)
+        os.truncate(later, size - 9000)                                                  # damaged after the conversion: the image is whole
+        self.assertEqual(run("report"), new)
+        record("1.4.0")
+        for there in True, False:
+            got = run("report")
+            self.assertEqual(got[:3], (0, "ok", "not checked"))
+            self.assertIn("version 1.4.0 or earlier made this image of 2 files and did not look at each of them", got[3])
+            if there:
+                os.remove(later)
+        record("1.4.0", outcome="ends in zeros", warning="the last 9,000 bytes")          # what it found is said
+        self.assertEqual(run("report"), (0, "ok", "ends in zeros", "the last 9,000 bytes"))
+
+    def test_the_note_on_moved_channels_is_added(self):
+        moved = f"{MOVED}, and more"
+        one, two = ({"versions": {"lmproc": "1.4.0"}, "source_used_files_sha256": dict.fromkeys(names, "0"), "source_check": {"outcome": "complete", "warning": ""}}
+                    for names in (["Exp.czi"], ["Exp.czi", "Exp (1).czi"]))
+        self.assertEqual(report.source_check_of(one, {"outcome": "complete", "warning": moved}), {"outcome": "complete", "warning": moved})
+        self.assertEqual(report.source_check_of(one, {"warning": float("nan")}), one["source_check"])
+        got = report.source_check_of(two, {"outcome": "complete", "warning": moved})
+        self.assertEqual(got["outcome"], "not checked")
+        self.assertRegex(got["warning"], f"^version 1.4.0 or earlier made this image of 2 files .*source_checks.csv[.] {re.escape(moved)}$")
+        two["source_check"]["warning"] = "one more point"
+        self.assertRegex(report.source_check_of(two, {})["warning"], "^version 1.4.0 or earlier .*source_checks.csv[.] one more point$")
+        self.assertEqual(report.source_check_of({**two, "versions": {"lmproc": __version__}}, {}), two["source_check"])
 
 
 class Rules(unittest.TestCase):

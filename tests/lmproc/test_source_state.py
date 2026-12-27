@@ -270,7 +270,7 @@ class TestIncompleteSource(SourceCase):
             self.assertEqual(len(said), 1, logs)
             self.assertIn("bytes of the file are zero", said[0])
             self.assertTrue(logs[-1].startswith("convert: LOOK AT 2 series of 1 source file(s) with the check "
-                                                "'ends in zeros': the last planes can be missing"), logs)
+                                                "'ends in zeros': planes, mostly the last ones, can be missing"), logs)
             r = self.record(root, "b_02")["source_check"]
             self.assertEqual((r["outcome"], r["zero_bytes_at_end"]), ("ends in zeros", 9000))
             t = pd.read_csv(os.path.join(root, "_pipeline", "source_checks.csv"))

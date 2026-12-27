@@ -366,7 +366,7 @@ def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
 
     there = {h["part"] for h in heads}
     if 0 not in there:
-        return f"it is part {min(there)} of a recording that was divided into several files, and the first of them, {'part 0' if first in names else first}, is not beside it", ""
+        return f"it is part {heads[0]['part']} of a recording that was divided into several files, and the first of them, {'part 0' if first in names else first}, is not beside it", ""
     gone = set(itertools.islice((k for k in range(max(there)) if k not in there), 9))              # the first ones: a damaged head can name any number
     gone = sorted(gone.union(*(h["others"] for h in heads)) - there)
     if gone:

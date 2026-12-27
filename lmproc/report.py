@@ -52,8 +52,8 @@ from . import naming as nm
 from .channels import classified_again
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .czi_names import MOVED
-from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
-                      STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status)
+from .convert import (LIF_CHECK, SIZES_COMPARED_SINCE, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
+                      STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status, version_of_record)
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
 from .render import GROUP_SKIP_VARIANT
 from .source_change import mark
@@ -248,6 +248,22 @@ def source_checks(wd: str, log=print) -> dict:
     return {} if table is None or "path" not in table else {r["path"]: r for r in table.to_dict("records")}
 
 
+def source_check_of(record: dict, last: dict) -> dict:
+    """What the tables and texts say about the source file of an image (lmproc/complete.py): the check in its record, or the last one of the source file (last) when a
+    version up to 1.3.0 wrote the record. Of a .czi that ZEN divided into several files, 1.4.0 looked at one file only, so its "complete" is not taken for the image:
+    the files that lie there now can be others than those that it was made of."""
+    chk = record.get("source_check") or last
+    parts = [p for p in record.get("source_used_files_sha256") or {} if p.lower().endswith(".czi")]
+    if len(parts) > 1 and version_of_record(record) < SIZES_COMPARED_SINCE and chk.get("outcome") == COMPLETE:
+        said = (f"version 1.4.0 or earlier made this image of {len(parts)} files and did not look at each of them; what the last run of convert found in the files that are "
+                "there now is in source_checks.csv")
+        chk = dict(outcome=NOT_CHECKED, warning=f"{said}. {chk['warning']}" if chk.get("warning") else said)
+    now, then = (str(x.get("warning") or "") for x in (last, chk))
+    if MOVED in now and MOVED not in then:                       # another point that those versions did not look for
+        chk = {**chk, "warning": now if then in now else f"{then}. {now}"}
+    return chk
+
+
 def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = None) -> dict:
     """The tables and texts of the step report. replaced: the series whose source file is another one now (source_change.replaced_sources)."""
     wd = cfg["work_dir"]
@@ -266,11 +282,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         r = d["_row"]
         v = d.get("verification", {})
         bfv = v.get("bioformats_readback", {}).get("checks", {})
-        # lmproc/complete.py; a record written by 1.3.0 or earlier has none: then the last check of the source file
-        chk = d.get("source_check") or checks.get(r["path"]) or {}
-        now = str((checks.get(r["path"]) or {}).get("warning") or "")
-        if MOVED in now and MOVED not in str(chk.get("warning") or ""):          # an image that 1.4.0 or an earlier version made, which did not look for this
-            chk = {**chk, "warning": now}
+        chk = source_check_of(d, checks.get(r["path"]) or {})
         log_rows.append(dict(
             out_folder=r["out_folder"], image=r["out_base"], status=d["status"], source=r["path"],
             series=r["series"], ome_tiff=output_now(r, d), output_MB=round(d.get("output_bytes", 0) / 1e6, 2),

@@ -138,7 +138,7 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
         "and compare the two. " + (
             "If the file is whole, convert it once with convert.on_suspect_source: convert (--match selects it); later "
             "runs then leave its outputs as they are" if suspect else
-            "If no complete file exists, convert.on_incomplete_source: convert converts what is there"))
+            "If no complete file exists, convert.on_incomplete_source: convert converts what is there, unless the step catalog calls the file unreadable"))
     for name, what in aside:
         log(f"SET ASIDE {name}: {what}")
     for name, what in held:

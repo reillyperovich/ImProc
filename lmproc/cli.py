@@ -1014,7 +1014,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     "keeps the status ok (source_checks.csv; column source_check of conversion_log.csv)")
             elif look:
                 log(f"convert: LOOK AT {sum(x['series'] for x in look)} series of {len(look)} source file(s) with the check "
-                    f"'{outcome}': the last planes can be missing although the status is ok (source_checks.csv; column "
+                    f"'{outcome}': planes, mostly the last ones, can be missing although the status is ok (source_checks.csv; column "
                     "source_check of conversion_log.csv)")
         failed["convert"] = n_fail + n_wrong_size
 

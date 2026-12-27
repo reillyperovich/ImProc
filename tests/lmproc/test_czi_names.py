@@ -213,6 +213,9 @@ class Names(unittest.TestCase):
             outcome, why = found(second)
             self.assertEqual(outcome, "incomplete", other)
             self.assertIn(f"it is part 1 of a recording that was divided into several files, and the first of them, {'part 0' if other else 'Exp.czi'}, is not beside it", why)
+        third = put("Exp (2).czi", 2)
+        self.assertIn("it is part 2 of a recording", found(third)[1])                     # the file that is asked about, not the first one that is there
+        os.remove(third)
         first = put("Exp.czi", 0)
         for there in (True, False):                                                       # under a name that Bio-Formats does not look for; not there
             os.rename(second, os.path.join(self.tmp, "Exp_1.czi")) if there else os.remove(os.path.join(self.tmp, "Exp_1.czi"))
