@@ -229,9 +229,13 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    without the suffix); cellSens projections inherit the date of the image they project. The parent is the file of that name in the
    same folder (for a duplicate, its copy in the catalogue). When none lies there, it is the only one of that name in the nearest folder
    of the same session folder, if X and Y are equal, or the only one in the other session folders, if X, Y, C, T and (for a deconvolved
-   file) Z are equal and the name is not one that microscope programs give by themselves (`Image_01`, `Snap-12`). Such a parent in another
+   file) Z are equal and the name is not one that microscope programs give by themselves (`Image_01`, `Snap-12`). Of several in the
+   nearest folder that are of one day, it is the one that lies in folders of the same names (`raw/slideA` for `decon/slideA`); when the file that
+   lies there cannot be read, none is taken. Such a parent in another
    folder is stated in `date_source`, and a `WARNING` in `run.log` names both files. A parent that is more than a day younger, or more
-   than one, is none: `date_source` is then `metadata(deconvolution-time;no-parent)`. (Since 1.4.1. Up to 1.4.0 the first image of
+   than one, is none: `date_source` is then `metadata(deconvolution-time;no-parent)`, the image is filed under the day on which it was made itself, with
+   the names of that day, and a `WARNING` names it when the sources hold an image of the name of its parent. A projection of a deconvolved image for
+   which no raw image was found inherits the date of the raw image that these rules give for the projection itself. (Since 1.4.1. Up to 1.4.0 the first image of
    that name in the session folder was taken, or the only one in all of them, so the date could be that of another image.) Dates written in file or
    folder names are parsed only to cross-check (`name_date_agrees`, `folder_date_issues.csv` with status
    `FOLDER_DATE_MISMATCH`), never to correct. Undated series: (1) a LIF child takes its parent acquisition's date;
@@ -271,7 +275,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Since 1.4.1 a table that a spreadsheet program has saved is read too: with semicolons or tabs between the cells, and with
    dates in another form when they can be only one day (`run.log` lists them). A date that can be two days (`1/5/2030`) or none, two
    confirmed rows for one session and date that differ, and a table that is not UTF-8 stop the run with exit code 1 before any file
-   is read; the message names the rows. Of two rows for one session and date the confirmed one counts. A session folder that is itself
+   is read; the message names the rows. Of two rows for one session and date the confirmed one counts, and what the other holds in columns of your own is added to it. A session folder that is itself
    named as a date (`2030-01-18`) and stands in the table as `1/18/2030` is found again; where the changed name has no `/`, or is a
    number (`7` for `007`), a WARNING names the row and the folder.
 7. **Sample annotation** (`constructs.py`, section `constructs`). A text label per series (`construct`,

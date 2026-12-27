@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,664 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,423 for the core package and 241 for `lmproc.qc`.
+5. Tests: 1,666 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,425 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -75,7 +75,7 @@ Read this first. Last updated 2026-12-23.
    | `test_channel_names` | 4 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 5 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 24 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
-   | `test_confirmed_pixel_sizes` | 40 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
+   | `test_confirmed_pixel_sizes` | 41 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
@@ -90,7 +90,7 @@ Read this first. Last updated 2026-12-23.
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
    | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 16 | since 1.4.1: sentences of the public documents that had no test of their own |
-   | `test_sessions_table` | 67 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
+   | `test_sessions_table` | 68 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
    | `test_vsi_pixel_size` | 12 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 18 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 21 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
@@ -108,7 +108,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,664, `tests/emproc` 457
+6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,666, `tests/emproc` 457
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

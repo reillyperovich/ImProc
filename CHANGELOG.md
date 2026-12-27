@@ -155,7 +155,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The manifest could hold the path of a file, with the name of the user, when a picture was held open by another program.** It keeps the kind of error only (known issue 143). Also in all earlier releases.
 - **LmProc `analyse`: the LAS X lifetime maps of a FLIM z-stack were added over the planes**, so that five planes of 2.4 ns gave 12 ns, with the status `ok`. They are the mean of the planes now, weighted by the photons (known
   issue 144; UPGRADING, entry 124). Also in all earlier releases.
-- **LmProc: a deconvolved cellSens file could get the date, the folder and the raw image of another file with the same name** in another folder. It takes the raw image beside it, else the only one that can be it, and a `WARNING` names
+- **LmProc: a deconvolved cellSens file could get the date, the folder and the raw image of another file with the same name** in another folder. It takes the raw image beside it, else the one that can be it, and a `WARNING` names
   both files (known issue 145; UPGRADING, entry 125). Also in all earlier releases.
 - **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was missing**, with black or missing channels and the status `ok`; and an `.nd2` that is a TIFF inside and was cut short. Both are
   refused now. So is a mosaic divided by its tiles, when a tile between those that are there is in none of the files. A `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its metadata state gets a `WARNING`, and so does one that was stopped within a stack or a mosaic: it says how many planes are black, or lack tiles, because they were never recorded (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
@@ -262,7 +262,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its pixels, too, can be wrong, and that `--force` does not help.
 - LmProc `convert`: an `.ims` image that is refused because Bio-Formats gives it another number of pixels than the file holds says so in the reason.
 - **LmProc: the XML of an image file could make Java open a network connection**, against what README.md says, when it named an address in a network as its document type. Java asks for no http, https or ftp address any more (known issue 197, also for shared folders on Windows; UPGRADING, entry 130). Also in all earlier releases.
-- SEmProc `render`: when writing the PNGs of an image fails, for example on a full disk, none of them stays (known issue 198). Also in all earlier releases.
+- SEmProc `render`: when writing the PNGs of an image fails, for example on a full disk, those that this run had begun to write do not stay (known issue 198). One that is write-protected stays as it was; `errors.csv` names both. Also in all earlier releases.
 - `python -m lmproc.tools.check_sources --out` refuses a folder that is checked, or one inside it (known issue 199; UPGRADING, entry 131). In 1.3.1 and 1.4.0.
 - **LmProc `catalog` names the files of microscope formats that it does not read** (for example `.lof`, `.dv`, `.zvi`, `.svs`), and the confirmed rows of `sessions.csv` that fit no session any more (known issue 200; UPGRADING, entry 132). Also in all earlier releases.
 - `--identical-bytes` holds for `python -m lmproc.qc references` and for `python -m improc quickstart`, too (known issue 19; UPGRADING, entry 133).

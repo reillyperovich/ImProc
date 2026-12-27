@@ -299,7 +299,7 @@ against the newest manifest that lists it:
 With `--include-superseded` every manifest, current and superseded, is checked in full and in its own right
 instead: this also reports, as CHANGED, every data file that a later run replaced on purpose, and reads the archived
 copies in `_superseded/<UTC time>/`. A run record that a later run wrote again, and that is as the last run left it, is named and not counted; the same holds for
-a manifest in `_superseded/` that is given by its name. Use it to ask what an earlier run wrote, not whether the folder is intact.
+a manifest in `_superseded/` that is given with its path (`<output folder>/_superseded/<name>`). Use it to ask what an earlier run wrote, not whether the folder is intact.
 Up to 1.2.0 the default checked the current manifests only (known issue 43).
 
 It prints, per manifest, the number of files of each class, then one line per file that is not as
