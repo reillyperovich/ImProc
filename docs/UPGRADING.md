@@ -119,7 +119,7 @@ The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier
 ### 77. Scale bars lie wholly in the picture
 
 **What changed.** On flat, narrow or very small images, bar and label are drawn where they fit; without room (about 20 pixels high or 40 wide) there is no bar, and the reason is in `scale_bar_missing.csv` (known issue
-129). Labels have every digit (known issue 130). Contact sheets show images in their own shape, and the bars of `lmproc.qc` need a pixel size on which table 01 and the OME-TIFF agree within 1 %; else the picture says
+129). Labels have every digit (known issue 130). Contact sheets show images in their own shape. The bar stands in the lower right corner of the square panel there, so beside or below an image that is not square; its length is right. The bars of `lmproc.qc` need a pixel size on which table 01 and the OME-TIFF agree within 1 %; else the picture says
 "no scale bar" (known issue 131). Every bar that was right has the same length as before. Where the pixels are not square, "(X)" stands behind the unit, because the bar holds along X only.
 
 **What you see.** Other PNGs and figures for such images. A `WARNING` of `render` names the images whose pixels are not square.
@@ -858,10 +858,10 @@ the bar and its label lie wholly inside the picture; where they do not fit, they
 narrow image is shown with a short side of a third of the panel, so that it can be read. It is stretched along that side, and its bar has the label "(X)", because it holds along X only. The bar is calculated from the columns
 that the picture really has.
 
-**What you see.** `avg-thumbnails` names each image without a pixel size and says why. New column `no_scale_bar` in `avg_build_log.csv`, and the same reason in the output of `avg-build` and `avg-summary`. `avg-build` also names the documents
+**What you see.** `review-sheets` ends with a `NOTE` that names the sheets of an earlier, longer draw that are still in the folder (known issue 238). `avg-thumbnails` names each image without a pixel size and says why. New column `no_scale_bar` in `avg_build_log.csv`, and the same reason in the output of `avg-build` and `avg-summary`. `avg-build` also names the documents
 `nan__...` of an earlier version, which it now writes as `date-not-recorded__...` and does not delete.
 
-**What to do.** Run `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` again. Delete the documents `nan__...` yourself.
+**What to do.** Run `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` again. Delete the documents `nan__...` and the sheets that the `NOTE` names yourself.
 
 ### 147. The scale bar does not cover the scale of the microscope
 

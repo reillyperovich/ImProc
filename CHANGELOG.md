@@ -297,6 +297,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `lmproc.qc`: a study without a FLIM image, without per-pixel lifetimes, without stored decays or without a file of decisions on duplicates goes through all steps. An expected channel without fluorescence is refused by `validate`, and one sentence takes the place of the Python errors (known issue 229; UPGRADING, entry 144).
 - `lmproc.qc flim-flags`: the texts, the axis and the names of the sensitivity tables follow `flim.rep_rate_mhz` (known issue 230; UPGRADING, entry 144). The numbers were right.
 - **`lmproc.qc`: scale bars of flat, narrow and uncalibrated images** (UPGRADING, entry 146): no bar without a pixel size in the OME-TIFF; bar and label wholly inside the picture or below it; an image without a bar is named, with the reason.
+- `lmproc.qc review-sheets` names the sheets of an earlier, longer draw that are still in the folder (known issue 238). Their codes mean other images.
 - **LmProc `analyse`: the label of the scale bar can be read in the figures of flat images** (UPGRADING, entry 148). "50 µm" could look like "30 µm" there. An image over 1,024 pixels long and only a few pixels high has an image panel, and
   such a FLIM image its figures.
 - **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.

@@ -941,6 +941,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   it was drawn. "50 µm" looked like "30 µm" in two channels of a public `.czi` mosaic of 1,178 x 486 pixels, and "200 µm" could not be read in a tile scan of 5,118 x 1,024 pixels. The bar and `scale_bar_um` in `analysis_index.csv` were
   right, and so were the PNGs of `render`. The label can be read now, or there is no bar and the reason is named. The words "no scale bar" were white on white beside or below very narrow and flat panels and on bright images;
   they can be read now. An image over 1,024 pixels long with fewer rows than the factor of the panel had an empty panel, and a FLIM image of that shape no figures (entry 148).
+- **238.** `lmproc.qc review-sheets`, in all earlier releases: when a new draw has fewer images than an earlier one, the last sheets of the earlier draw stay in `review/sheets/` or `review/sheets2/`, and nothing said so. Their codes mean other images,
+  and those of 1.4.0 can show a wrong scale bar. The step names them now (entry 146); delete them before the scoring.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
