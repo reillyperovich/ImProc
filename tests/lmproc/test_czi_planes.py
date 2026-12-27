@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import platform
 import shutil
 import struct
 import sys
@@ -205,8 +206,14 @@ class Planes(unittest.TestCase):
         self.wrong([(three, {"C": 0}, 0)], [[{1: 480}]], r"does not decode \(compression 121; .*the first of the stored bytes as the image")
         a, b = (np.full((24, 20, 3), (10 * k, 20 * k, 30 * k), "uint8") for k in (1, 2))                                  # blue, green, red
         jpeg = [Stored(x, 4, imagecodecs.jpegxr_encode(x[..., ::-1].copy(), level=1.0)) for x in (a, b)]
+        no_library = sys.platform == "darwin" and platform.machine() == "arm64"            # Bio-Formats brings none for JPEG XR (KNOWN_ISSUES 235)
         for tiles, good in ((jpeg, True), ([a, b], True), ([jpeg[0], b], False), ([a, jpeg[1]], False)):
-            path, got = self.bio_formats([(x, {"C": 0, "M": m, "X": 20 * m}, 0) for m, x in enumerate(tiles)])
+            placed = [(x, {"C": 0, "M": m, "X": 20 * m}, 0) for m, x in enumerate(tiles)]
+            if no_library and tiles != [a, b]:
+                with self.assertRaisesRegex(Exception, "ome.jxrlib"):                       # an error, and never a wrong picture
+                    self.bio_formats(placed)
+                continue
+            path, got = self.bio_formats(placed)
             with mock.patch.object(czi_planes, "wrongly_read", return_value=""), bf.Source(path) as src:
                 shown = src.read_plane(0, 0)
             self.assertEqual([shown[0, k].tolist() for k in (0, 20)] == [[30, 20, 10], [60, 40, 20]], good, shown[0, ::20])

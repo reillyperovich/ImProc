@@ -87,8 +87,8 @@ def limit_of_windows():
         ctx.enter_context(mock.patch.object(module, name, call))
     with ctx:
         ctx.enter_context(mock.patch.object(pv, "WINDOWS", True))
-        for name in ("stat", "lstat", "remove", "unlink", "listdir", "scandir", "utime", "open", "chmod", "listxattr"):
-            if hasattr(os, name):                 # listxattr: Linux (shutil.copy2)
+        for name in ("stat", "lstat", "remove", "unlink", "listdir", "scandir", "utime", "open", "chmod", "listxattr", "chflags"):
+            if hasattr(os, name):                 # listxattr: Linux; chflags: macOS (shutil.copy2)
                 limited(os, name)
         limited(os, "mkdir", limit=FOLDER)
         limited(os, "replace", 2)

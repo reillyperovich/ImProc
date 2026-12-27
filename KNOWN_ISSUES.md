@@ -440,6 +440,12 @@ Also in all earlier releases, without a message.
 - What the user sees: the broken file is `unreadable` in `catalog_files.csv`, and the exit code is 1. No line says that a whole copy was left out for it.
 - What to do: remove the broken copy, or copy it again, and run all steps.
 
+#### 235. macOS with Apple silicon: a Zeiss `.czi` stored with JPEG XR is not converted
+
+- What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR; slide scanners often do. Bio-Formats 8.0.0 brings a library for it for Windows, Linux and Macs with an Intel processor, and none for Apple silicon.
+- What the user sees: `ERROR <image>: UnsatisfiedLinkError("'long ome.jxrlib.JXRJNI.new_DecodeContext()'")` in `run.log`, the status `FAILED_NOT_CONVERTED` and exit code 1. There is no wrong picture. All other images are converted.
+- What to do: convert such files on Windows, on Linux or on a Mac with an Intel processor.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself

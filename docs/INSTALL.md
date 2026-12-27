@@ -310,7 +310,7 @@ Notes:
 - Python environments that keep pip packages outside `site-packages` (on a separate path added only to the
   interpreter that the tool itself starts) hide them from the subprocesses that some tests start with
   `PYTHONPATH` set to the repository root; build the environment with conda, mamba or micromamba as above.
-- The test suites run unchanged on Linux (continuous integration runs them on Linux and Windows); run them once in
+- The test suites run unchanged on Linux (continuous integration runs them on Linux, Windows and macOS); run them once in
   a batch job on a compute node before the first real run, the same way:
   `CONDA_PREFIX="$ENV" PATH="$ENV/bin:$PATH" "$ENV/bin/python" -m unittest discover -s tests/lmproc`.
 

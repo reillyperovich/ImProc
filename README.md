@@ -66,14 +66,16 @@ Continuous integration runs the unit tests of every arm, of the provenance packa
 each pull request and on each change of `main` and `staging`, on runners hosted by GitHub, each arm in its pinned
 environment with Python 3.11.18:
 
-| System | Runner image when this was written (2026-12-23) | What runs there |
+| System | Runner image when this was written (2026-12-27) | What runs there |
 |---|---|---|
 | Linux, x86-64 | Ubuntu 26.04.1 LTS (`ubuntu-latest`, image `ubuntu-26.04`, version 20261214.36.1) | the unit tests; the timed installation and quick start |
 | Windows, x86-64 | Windows Server 2025 (`windows-latest`, image `windows-2025-vs2026`, version 20261213.340.1) | the unit tests; the timed installation and quick start; the installation of the wheel into a new virtual environment and its check |
+| macOS, Apple silicon (since 1.4.1) | macOS 26 (`macos-latest`, image `macos-26-arm64`, version 20261215.0569.1) | the unit tests; the timed installation and quick start |
 
-`ubuntu-latest` and `windows-latest` move to newer images over time; the log of each run names the image it used.
-The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04). macOS is not tested. Only
-Python 3.11 is tested.
+`ubuntu-latest`, `windows-latest` and `macos-latest` move to newer images over time; the log of each run names the image it used.
+The lock files were taken on Windows (64-bit) and on Linux (x86-64, Ubuntu 24.04). On macOS only these tests have run, with
+small files that the tests make: no real recording was converted there, there is no lock file for it, and Macs with an Intel processor
+are not tested. On Apple silicon a `.czi` that is stored with JPEG XR is not converted (known issue 235). Only Python 3.11 is tested.
 
 Readers and vendor software: vendor files are decoded by Bio-Formats 8.0.0 with Java 17.0.18 (LmProc; Leica `.lif`,
 Nikon `.nd2` and Imaris `.ims` files are decoded a second time, by `liffile`, `nd2` and `h5py`); SEmProc reads Zeiss SmartSEM and Hitachi
