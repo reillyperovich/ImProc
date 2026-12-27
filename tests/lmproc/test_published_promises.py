@@ -25,6 +25,7 @@ How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_published_promises.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -585,26 +586,41 @@ class TestNoNetworkConnection(unittest.TestCase):
                         c, _ = server.accept()
                     except OSError:                     # the test has ended
                         return
-                    asked.append(c.recv(300))
-                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    asked.append(kind)                  # the connection counts: a client of ftp says nothing before the server does
+                    with contextlib.suppress(OSError):
+                        c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n" if kind == "http" else b"421 closed\r\n")
                     c.close()
 
+            kind = ""
             threading.Thread(target=listen, daemon=True).start()
-            path = os.path.join(tmp, "a.ome.tif")
-            tifffile.imwrite(path, np.zeros((2, 64, 80), np.uint16), metadata={"axes": "CYX"}, ome=True)
-            xml = tifffile.tiffcomment(path)
-            begin = xml.index("<OME")
-            address = f"http://127.0.0.1:{server.getsockname()[1]}/ome.dtd"
-            tifffile.tiffcomment(path, (xml[:begin] + f'<!DOCTYPE OME SYSTEM "{address}">' + xml[begin:]).encode("utf8"))
-            for _ in range(2):
-                reader = ImageReader()
-                try:
-                    reader.setId(path)
-                except Exception:                       # that such a file is refused is no fault
-                    pass
-                finally:
-                    reader.close()
+            for kind in ("http", "https", "ftp", "jar:ftp"):
+                path = os.path.join(tmp, kind.replace(":", "_") + ".ome.tif")
+                tifffile.imwrite(path, np.zeros((2, 64, 80), np.uint16), metadata={"axes": "CYX"}, ome=True)
+                xml = tifffile.tiffcomment(path)
+                begin = xml.index("<OME")
+                address = f"{kind}://127.0.0.1:{server.getsockname()[1]}/ome.dtd" + ("!/ome.dtd" if kind.startswith("jar") else "")
+                tifffile.tiffcomment(path, (xml[:begin] + f'<!DOCTYPE OME SYSTEM "{address}">' + xml[begin:]).encode("utf8"))
+                for _ in range(2):
+                    reader = ImageReader()
+                    try:
+                        reader.setId(path)
+                    except Exception:                   # that such a file is refused is no fault
+                        pass
+                    finally:
+                        reader.close()
         self.assertEqual(asked, [])
+
+    def test_java_looks_up_no_name_of_a_computer(self):
+        """The same sentence: a name in such an address would be asked for at the name server of the network."""
+        why = core.java_missing()
+        if why:
+            self.skipTest(why)
+        from lmproc.bf import start_jvm
+        start_jvm()
+        from java.net import InetAddress, UnknownHostException
+        with self.assertRaises(UnknownHostException) as no:             # a name that no computer can have
+            InetAddress.getByName("improc.invalid")
+        self.assertIn("hosts file", str(no.exception))                  # Java looked into the empty list, and nowhere else
 
 
 class TestSmallColourImages(unittest.TestCase):

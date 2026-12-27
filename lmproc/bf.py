@@ -317,7 +317,11 @@ def end_process(code: int) -> None:
     os._exit(code)
 
 
-NO_NETWORK = [f"-D{p}.{k}" for p in ("http", "https", "ftp") for k in ("proxyHost=127.0.0.1", "proxyPort=9", "nonProxyHosts=")]
+# http and https go to a proxy that is not there. ftp gets no proxy of its own, because Java then connects directly when the
+# proxy refuses; it goes with every other connection to a SOCKS proxy that is not there either. The list of computers is an
+# empty file, so that no name of a computer is asked for in the network.
+NO_NETWORK = [f"-D{p}.{k}" for p in ("http", "https") for k in ("proxyHost=127.0.0.1", "proxyPort=9", "nonProxyHosts=")]
+NO_NETWORK += ["-DsocksProxyHost=127.0.0.1", "-DsocksProxyPort=9", "-DsocksNonProxyHosts=", "-Dftp.nonProxyHosts=", f"-Djdk.net.hosts.file={os.devnull}"]
 
 
 def start_jvm(max_heap: str = "1g") -> None:
@@ -328,7 +332,8 @@ def start_jvm(max_heap: str = "1g") -> None:
     thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c.
     NO_NETWORK: the XML of an image file can name an address (<!DOCTYPE ... SYSTEM "http://...">), and the XML parser of
     Bio-Formats asks for it. ImProc makes no network connection: Java is told to go through a proxy at a port of this computer
-    where nothing listens, so that no request leaves it (since 1.4.1)."""
+    where nothing listens, and to look up no name of a computer, so that no request leaves it (since 1.4.1). Not covered: on
+    Windows a file:// address with the name of another computer is a shared folder, which Windows itself opens."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
