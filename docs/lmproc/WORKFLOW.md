@@ -164,7 +164,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
    say why (since 1.4.0). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
-   complete before one that was cut short (since 1.4.1, known issue 239), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
+   complete before one that was cut short (since 1.4.1, known issue 209), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
    without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
 3. **Series.** Every candidate is opened with Bio-Formats (one series per pyramid; the smaller resolution levels of an

@@ -233,7 +233,7 @@ one that the list states for the image, with its unit. A small preview, for whic
 for example from another recording with the same name, gets no pixel size. Where only the number of tiles shows it, and for one image alone, the size stays with a WARNING that it was not compared.
 A `.vsi` that was itself cut short, while its folders are whole, is refused too, when it names a place behind its own end: Bio-Formats then gives the images that it read until there, and the others were missing without a word (known issue 232).
 When a copy that was cut short lies in the sources beside the whole file, the whole one is converted, whichever path is shorter; the reason in `catalog_files.csv` ends with `canonical rule: this copy is incomplete; pixel files identical, header file differs` (known
-issue 239). A cut `.vsi` alone, of which only the overview can be read, has the class `unreadable` and no longer `header_only`: `the source file is incomplete: ...; only its overview picture can be read`. When a file with the same pixel files as another one gives no
+issue 209). A cut `.vsi` alone, of which only the overview can be read, has the class `unreadable` and no longer `header_only`: `the source file is incomplete: ...; only its overview picture can be read`. When a file with the same pixel files as another one gives no
 image, the other one is converted, with the reason `taken in place of ...`.
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.

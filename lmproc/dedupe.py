@@ -43,7 +43,7 @@ Passes (lmproc.catalog.classify_files / build_catalog):
 
     Canonical copy of each duplicate group (the one converted):
         0. a copy that is complete (lmproc/complete.py) wins over one that was cut
-           short: that one is refused (since 1.4.1, known issue 239)
+           short: that one is refused (since 1.4.1, known issue 209)
         1. a path listed in `duplicates.prefer` (path prefix, components) wins
         1b. `duplicates.rank_patterns` (list of {name, regex}): the first regex
            that matches the path ('/' separators) gives its rank; lower rank
@@ -334,7 +334,7 @@ def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     Returns [(path, rule_text)] in that order; rule_text names the FIRST
     criterion that separates the canonical copy from the runner-up.
     incomplete: is_incomplete, for copies whose files are not the same byte for byte: a copy that was cut short is refused, so the images of
-    the whole one were not converted at all when it stood behind (known issue 239)."""
+    the whole one were not converted at all when it stood behind (known issue 209)."""
     prefer = [p for p in (dcfg.get("prefer") or []) if p]
     pats = [re.compile(x) for x in (dcfg.get("backup_patterns") or [])]
     ranks = dcfg.get("rank_patterns") or []

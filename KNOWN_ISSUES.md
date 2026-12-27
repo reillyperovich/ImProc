@@ -429,13 +429,6 @@ Also in all earlier releases, without a message.
 - What the user sees: the end of the line is missing in the picture. The text `DisplayRange_label` in the PNG and `display_ranges.csv` hold all of it.
 - What to do: give the range in the legend of the figure, from `display_ranges.csv`.
 
-#### 209. LmProc `catalog`: a broken copy of a `.vsi` can hide the whole one
-
-- What happens: two copies of a cellSens recording lie in the source folders, and the `.vsi` file of one of them was cut short, while its `.ets` files are whole. `catalog` compares the `.ets` files, so both are the same recording. When the
-  broken copy comes first by its path, the whole one is listed as its `duplicate`, and nothing of the recording is converted. Also in all earlier releases.
-- What the user sees: the broken file is `unreadable` in `catalog_files.csv`, and the exit code is 1. No line says that a whole copy was left out for it.
-- What to do: remove the broken copy, or copy it again, and run all steps.
-
 #### 235. macOS with Apple silicon: a Zeiss `.czi` stored with JPEG XR is not converted
 
 - What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR; slide scanners often do. Bio-Formats 8.0.0 brings a library for it for Windows, Linux and Macs with an Intel processor, and none for Apple silicon.
@@ -947,7 +940,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   they can be read now. After an update `analyse` makes these figures again. An image over 1,024 pixels long with fewer rows than the factor of the panel had an empty panel, and a FLIM image of that shape no figures (entry 148).
 - **238.** `lmproc.qc review-sheets`, in all earlier releases: when a new draw has fewer images than an earlier one, the last sheets of the earlier draw stay in `review/sheets/` or `review/sheets2/`, and nothing said so. Their codes mean other images,
   and those of 1.4.0 can show a wrong scale bar. The step names them now (entry 146); delete them before the scoring.
-- **239.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
+- **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
   one, Bio-Formats gave its small overview only, and no image of the whole file was converted, with exit code 0. A cut `.vsi` alone, beside other files, was left out in the same way. In `catalog_files.csv` such a file has the class `header_only` and the reason
   "only cellSens thumbnail readable". Now a complete copy goes before an incomplete one, for images that are compared one by one, too; when the file that was chosen gives no image, the next copy takes its place; and a cut `.vsi` of which only the overview can be read is
   `unreadable`, with exit code 1 (entry 87). Shown with a file made for the test.

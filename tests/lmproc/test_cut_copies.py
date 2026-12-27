@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""A copy that was cut short, beside the whole file (known issue 239): `catalog` took the copy with the shorter path as the one to convert, also when it
+"""A copy that was cut short, beside the whole file (known issue 209): `catalog` took the copy with the shorter path as the one to convert, also when it
 was the damaged one. It gave no image, the whole file was its "duplicate", and the images were missing with exit code 0.
 
 What is tested, with small .vsi files that are made here and a stand-in for Bio-Formats

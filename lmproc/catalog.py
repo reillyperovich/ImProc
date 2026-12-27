@@ -532,7 +532,7 @@ def named_when_slow(path: str, log, seconds: float = 60):
 def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
     """(index, row) of every container of `files` to open. When one gives no image, and copies with the same pixel files and another header
     were left out for it (dedupe.find_pixel_duplicates), the first of these copies follows in its place: its images would be missing otherwise,
-    although the file is whole (known issue 239)."""
+    although the file is whole (known issue 209)."""
     todo = list(files[files.file_class.isin(PIXEL_CLASSES)].iterrows())
     for i, r in todo:                                      # the list grows
         yield i, r
