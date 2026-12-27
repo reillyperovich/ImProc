@@ -131,7 +131,8 @@ def read_bytes(path):
 
 def write_catalog(wd, rows):
     os.makedirs(wd, exist_ok=True)
-    pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+    # the column of 1.4.1 and later: without it `render` and `analyse` stop (cli.earlier_catalogue, tested in test_confirmed_pixel_sizes.py)
+    pd.DataFrame([{"catalog_version": "1.4.1", **r} for r in rows]).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
 
 
 def java_missing() -> str:

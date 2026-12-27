@@ -127,7 +127,7 @@ def duplicates_table(files: pd.DataFrame) -> pd.DataFrame:
 CATALOG_TEXT_COLUMNS = (
     "root", "path", "rel", "name", "stem", "ext", "session", "session_container", "rel_in_session", "file_class",
     "reason", "reader", "canonical_copy", "content_sha256", "duplicate_relation", "converted_copy", "duplicate_of",
-    "series_pixel_sha256", "duplicate_check", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
+    "series_pixel_sha256", "duplicate_check", "catalog_version", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
     "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
     "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "construct_window",
     "construct_fp_channel", "out_base", "out_tif", "out_png_dir")

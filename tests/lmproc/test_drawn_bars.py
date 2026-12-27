@@ -194,7 +194,7 @@ def row_of(folder, base, path="raw/a.vsi", h=0, w=0):
     chans = [dict(index=0, name="GFP", role="FL", colour="green")]
     return dict(out_tif=os.path.join(session, "tif", base + ".ome.tif"), out_png_dir=os.path.join(session, "png"), out_base=base,
                 out_folder=FOLDER, path=path, series=0, name=base, channels=json.dumps(chans), series_class="raw", action="convert",
-                enrich=float("nan"), construct="", size_x=w, size_y=h)
+                enrich=float("nan"), construct="", size_x=w, size_y=h, catalog_version="1.4.1")
 
 
 def write_ome(path, data, axes, px, py=None):

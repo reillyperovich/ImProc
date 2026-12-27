@@ -1451,6 +1451,9 @@ def build_catalog(cfg: dict, log=print) -> dict:
         ("header_only", "unreadable", "duplicate") else "", axis=1) if len(files) else []
     stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
     save_table(files, os.path.join(wd, "catalog_files.csv"))
+    if len(series):                               # cli.earlier_catalogue: no step draws a scale bar by a catalogue without this column
+        from . import __version__
+        series["catalog_version"] = __version__
     save_table(series, os.path.join(wd, "catalog_series.csv"))
     from .report import derived_table, folder_date_issues
     save_table(derived_table(files, series), os.path.join(wd, "derived_not_reprocessed.csv"))

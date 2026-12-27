@@ -334,7 +334,7 @@ class CommandLine(Base):
         cfg["render"].update(display_groups=groups, label_display_range=label)
         os.makedirs(cfg["work_dir"], exist_ok=True)
         import pandas as pd
-        pd.DataFrame(list(rows.values())).to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
+        pd.DataFrame([dict(row, catalog_version="1.4.1") for row in rows.values()]).to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
         p = os.path.join(run, "pipeline.yaml")
         with open(p, "w", encoding="utf8") as fh:
             yaml.safe_dump(cfg, fh)

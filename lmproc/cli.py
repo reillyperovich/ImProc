@@ -629,14 +629,28 @@ def select_todo(todo: pd.DataFrame, match: str | None, match_base: str | None) -
     return todo
 
 
+def earlier_catalogue(todo, steps, cfg) -> bool:
+    """Whether this run would draw scale bars by a catalogue of 1.4.0 or before (todo: its selected rows).
+
+    Those versions compared the pixel size of some formats only with the one that the file states, and took some wrong ones over: 1.4.0 drew
+    "100 \u00b5m" on the photo of a whole slide, 75 mm wide (known issue 127). `catalog` of this version reads the stated size, and `convert` makes
+    an image with another one again. Without `catalog`, the steps after `convert` cannot know, and would draw the same bar again (known issue
+    192). `convert` alone draws nothing and may use such a catalogue (docs/UPGRADING.md, entries 71 and 74)."""
+    from .scalebar import settings
+    draws = {"render", "analyse", "analyze", "report"} & set(steps)
+    return bool(draws and "catalog" not in steps and len(todo) and settings(cfg.get("render"))["enabled"]
+                and ("catalog_version" not in todo.columns or (todo.catalog_version.fillna("").astype(str) == "").any()))
+
+
 def run_steps(a, cfg, wd, steps, versions, log):
     """The steps (split out of main() so a crash is logged to run.log).
     Returns {step: number of items that failed in it}: catalog (unreadable vendor files + unreadable source
     folders), catalog_no_series = 1 when the catalogue holds no image series at all, path_too_long (series held for
     the length of their output paths), convert, render, analyse,
     combine (series), report (failed series in the report's summary),
-    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert, and
-    catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive."""
+    nothing_selected = 1 when a series step was requested but no series is selected or none is to convert,
+    catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive, and
+    catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
 
     if "catalog" in steps:
@@ -703,6 +717,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
             f"{', '.join(steps)} would work in that other folder. Nothing was done. Run all steps, or catalog before these steps, "
             "with the source files in the folders that 'sources' names (without them catalog finds no image)")
         failed["catalogue_of_another_place"] = len(todo)
+        return failed
+    if earlier_catalogue(todo, steps, cfg):
+        log(f"STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue in {wd}. It did not compare every pixel size with the one that "
+            f"the source file states, so scale bars of the {len(todo)} selected image(s) can be wrong, and the step(s) {', '.join(steps)} "
+            "would draw them. Nothing was done. Run --steps catalog,convert,render,analyse,report once, with the source files in the folders that "
+            "'sources' names: an image whose pixel size is right is not converted again. If you do not have the source files, do not run catalog, "
+            "which would find no image, but set render.scale_bar.enabled: false in the configuration: these steps then work and draw no scale bar")
+        failed["catalogue_of_an_earlier_version"] = len(todo)
         return failed
     if {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root"):
         # images of earlier runs whose source file is gone: no step looks at them any more, so they are named here

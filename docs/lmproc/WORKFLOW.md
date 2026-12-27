@@ -953,7 +953,10 @@ Nothing is written next to the sources and nothing into the repository.
 | `--out` of `verify` | `<name>.verify.json`, `<name>.verify.csv`, `improc_manifest.json`, `_superseded/` (section 3.8) |
 | `<qc>/` (`lmproc.qc`) | step sub-folders and tables listed in [qc/METHODS.md](qc/METHODS.md); averaged documents in `<root>/<session folder>/analysis_AVG/` |
 
-Every step after `catalog` reads `<work_dir>/catalog_series.csv`, so `catalog` must have run once. Spot check of any
+Every step after `catalog` reads `<work_dir>/catalog_series.csv`, so `catalog` must have run once. Its column `catalog_version` is the version of
+ImProc that wrote it. Without that column it is of 1.4.0 or before, which did not compare every pixel size with the one that the source file states:
+`render`, `analyse` and `report` then stop before they draw a scale bar (`STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue`, exit
+code 1) until `catalog` and `convert` have run once with the source files. Spot check of any
 image by hand: open the `.ome.tif` in Fiji with *File > Import > Bio-Formats*; channel names, pixel size and the
 original metadata (*Image > Show Info*) are present. Fiji reads the file with Bio-Formats, the library of read-back
 (b): this shows what a user sees, not a check by another reader.

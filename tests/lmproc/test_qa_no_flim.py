@@ -127,7 +127,7 @@ class TwoFolders(unittest.TestCase):
                 index.append(dict(series=self.base, kind="fits", file=p("analysis", "__flim_fits.csv"), scale_bar_um="",
                                   notes="", out_folder=folder))
             skipped.append(dict(series=self.base, kind="spectral", channel="", reason="no " + folder, out_folder=folder))
-        pd.DataFrame(rows).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
+        pd.DataFrame([dict(r, catalog_version="1.4.1") for r in rows]).to_csv(os.path.join(wd, "catalog_series.csv"), index=False)
         pd.DataFrame(bars).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
         drop = [c for c in ("out_folder",) if c not in columns]                 # tables of 1.3.1 or before
         for name, t in (("analysis_index.csv", index), ("analysis_skipped.csv", skipped)):

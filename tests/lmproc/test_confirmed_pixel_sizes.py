@@ -35,6 +35,7 @@ from test_failed_conversions import java_missing, series_row  # noqa: E402
 from lmproc import channels as ch, cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import verify as V  # noqa: E402
+from lmproc.czi_pixel_size import PICTURE  # noqa: E402
 
 
 def second_reading(um, **more):
@@ -131,13 +132,16 @@ class ThroughTheCommandLine(unittest.TestCase):
         with open(self.first, "rb") as a, open(self.src, "wb") as b:
             b.write(a.read())
 
-    def lmproc(self, steps, enrich, *more):
-        """(exit code, run.log of this run) of the command line with this second reading in the catalogue."""
+    def lmproc(self, steps, enrich, *more, version="1.4.1"):
+        """(exit code, run.log of this run) of the command line with this second reading in the catalogue, which this version of ImProc wrote."""
         self.row = row = series_row(self.cfg["output_root"])
         row.update({k: v for k, v in self.info.items() if not isinstance(v, (dict, list))})
         row.update(channels=json.dumps(ch.classify_generic(self.info)), path=self.src, ext=".czi", enrich=json.dumps(enrich), action="convert",
                    series_class="raw", derived_rule="", parent_acquisition="", name=self.info["name"], root=self.run_dir, rel="image.ome.tif",
                    file_class="raw", acq_local_date="2030-01-01", date_source="test", session="s")
+        row["catalog_version"] = version
+        if not version:                                                                # 1.4.0 and before: no such column
+            del row["catalog_version"]
         pd.DataFrame([row]).to_csv(os.path.join(self.cfg["work_dir"], "catalog_series.csv"), index=False)
         path = os.path.join(self.run_dir, "pipeline.yaml")
         with open(path, "w", encoding="utf8") as fh:
@@ -233,6 +237,49 @@ class ThroughTheCommandLine(unittest.TestCase):
         bars = pd.read_csv(os.path.join(self.cfg["work_dir"], "scale_bars.csv"))
         self.assertEqual((set(bars.physical_size_x_um), set(bars.pixel_size_x_check)), ({5.0}, {V.SIZE_REPLACED}))
         self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
+
+    def test_no_bar_is_drawn_by_a_catalogue_of_an_earlier_version(self):
+        """Known issue 192: `render` alone drew the wrong bar of an earlier version again, on the photo of a whole slide for example."""
+        photo = {"vendor_pixel_size": {"source": "test", "convention": "per pixel", "no_length": dict.fromkeys("xyz", PICTURE),
+                                       "not_checked": dict.fromkeys("xyz", PICTURE)}}
+        for name, stated, bars in (("photo", photo, 0), ("palm", second_reading(0.05), 4), ("scan", second_reading(0.5), 4)):
+            with self.subTest(name):
+                self.archive("earlier_" + name, policy="vendor")
+                code, log = self.lmproc("convert", {}, version="")                     # draws nothing: allowed
+                self.assertEqual((code, "STOPPED" in log), (0, False), log)
+                record = cv.record_path(self.row)
+                first = os.stat(record).st_mtime_ns
+                for steps in ("render", "analyse", "report", "convert,render", "render,analyse,report"):
+                    code, log = self.lmproc(steps, {}, version="")
+                    self.assertEqual((code, self.pngs()), (1, []), log)
+                    self.assertIn("STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue", log)
+                    self.assertIn("scale bars of the 1 selected image(s) can be wrong", log)
+                # what the message says: a new catalogue, then all steps. Only an image with another size than the stated one is made again
+                code, log = self.lmproc("convert,render", stated)
+                self.assertEqual((code, "STOPPED" in log), (0, False), log)
+                self.assertEqual(os.stat(record).st_mtime_ns == first, name == "scan", log)
+                table = os.path.join(self.cfg["work_dir"], "scale_bars.csv")
+                drawn = pd.read_csv(table) if os.path.isfile(table) and os.path.getsize(table) > 2 else []
+                self.assertEqual((len(drawn), len(self.pngs())), (bars, 4), log)
+                if bars:
+                    self.assertTrue(all(V._same_size(x, stated["vendor_pixel_size"]["x_um"]) for x in drawn.physical_size_x_um))
+
+    def test_pictures_without_a_bar_when_the_source_files_are_gone(self):
+        """The way through for an archive whose source files are not there any more, so that `catalog` finds no image."""
+        from PIL import Image
+        self.archive("no_source")
+        self.lmproc("convert", {}, version="")
+        os.rename(self.src, self.src + ".away")
+        code, log = self.lmproc("render", {}, version="")
+        self.assertEqual((code, self.pngs()), (1, []), log)
+        self.assertIn("render.scale_bar.enabled: false", log)
+        self.cfg.setdefault("render", {}).setdefault("scale_bar", {})["enabled"] = False
+        code, log = self.lmproc("render", {}, version="")
+        self.assertEqual((code, len(self.pngs())), (0, 4), log)
+        for f in self.pngs():
+            self.assertNotIn("ScaleBar_um", Image.open(os.path.join(self.row["out_png_dir"], f)).text)
+        self.assertEqual(set(pd.read_csv(os.path.join(self.cfg["work_dir"], "scale_bar_missing.csv")).reason),
+                         {"scale bars disabled in config (render.scale_bar.enabled = false)"})
 
     def test_the_record_of_a_wrong_size_that_cannot_be_made_again_says_so(self):
         """Without its source file the image stays, and a reader of its record alone must not find "ok" beside the wrong size."""
