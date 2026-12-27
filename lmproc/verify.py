@@ -1766,10 +1766,13 @@ def relative_difference(a: float, b: float) -> float:
 
 def screen_resolution(um) -> str:
     """Why a pixel size is no measurement: 25,400 um / 72 or / 96 is the resolution of a screen, which a program writes when it knows no
-    size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value."""
+    size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value.
+    A file can hold it as whole pixels per metre (2,834 or 2,835 and 3,779 or 3,780, up to 0.023 % beside) or per centimetre (28 and 38)."""
     for dpi in (72, 96):
-        if um is not None and relative_difference(float(um), 25400.0 / dpi) <= 1e-4:
-            return f"{float(um):.6g} um is 25.4 mm / {dpi}, the resolution of a screen that a program writes when it knows no pixel size"
+        for size in (25400.0 / dpi, 10000.0 / round(dpi / 2.54)):
+            if um is not None and relative_difference(float(um), size) <= 2.5e-4:
+                about = "" if relative_difference(float(um), 25400.0 / dpi) <= 1e-4 else "about "
+                return f"{float(um):.6g} um is {about}25.4 mm / {dpi}, the resolution of a screen that a program writes when it knows no pixel size"
     return ""
 
 

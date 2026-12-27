@@ -578,7 +578,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   lost its exponent, so a picture of 1,117 pixels got 0.001 µm per pixel, with the status `ok`. The rows of a line scan are times, and got a size in µm; its scale bar, which goes by X, was right. Both
   sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
 - **133.** Every format, in all earlier releases: a program that knows no pixel size often writes the resolution of a screen, 72 or 96 dots per inch, which is 352.8 or 264.6 µm per pixel. In a public
-  `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78).
+  `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78), also where the file rounds it to whole pixels per metre or per centimetre.
+  Print resolutions (100 to 600 dots per inch, 254 to 42.3 µm per pixel) stay, because they can be the true size of a scan. No public microscope file that was read has one.
 - **134.** SEmProc, in all earlier releases: a pixel size was compared with the stored field width only. Where the file had none (every Hitachi file without `FOV`), or the picture was cropped, resized or renamed after it was saved,
   the size of the header was used with the status `ok`, and the scale bar and the `PhysicalSize` of the OME-TIFF were wrong by the factor of the change. Of two sidecars that name one image, the first in alphabetical order was used
   (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80). An image that the header calls an image of the ion beam
@@ -635,8 +636,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   case: ZEN shows it. The sizes are compared, not the pixels; those of all eight whole photos in five public files were equal to those that another program reads.
   In 1.4.0 only, a `.czi` with a photo in 8-bit colour of at most 1,024 pixels ended the run after `convert` with a `TypeError`; that is corrected, too.
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
-  In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
-  1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+  In 3 of 132 public files, all three with this value on all axes, no size is known. For four more, the TIFF that the microscope wrote of the same picture gives 0.61 or 1.52 µm. The size is left out now
+  (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of 1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
 - **93**, **104.** Zeiss `.czi`, in all earlier releases: the exposure times of the channels were 1000 times too long (100 ms as 100 s) in every file of a camera whose settings hold exposure times: 239 of 805 public files, of which only
   the metadata were read. In 45 of these 239 they were also those of another track or setting (40, 50 and 40 ms as 320, 15 and 40 s). Bio-Formats 8.0.0 takes the milliseconds of the settings as seconds, and counts the tracks that were switched off too.
   The images are right. `ExposureTime` of the OME-TIFF and `exposure_s` of the tables of `analyse` are now the times that the file records for each channel (230 of the 239), or empty when it does not record one time for every plane of the

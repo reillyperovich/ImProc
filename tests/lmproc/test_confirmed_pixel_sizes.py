@@ -80,6 +80,16 @@ class WhatTheCheckSays(unittest.TestCase):
                     self.assertEqual(axes["z"]["outcome"], "not_checked")
                     self.assertEqual("resolution of a screen" in axes["x"]["reason"], outcome == "no_length")
 
+    def test_the_resolution_of_a_screen_in_whole_pixels_per_metre_or_centimetre(self):
+        """TIFF holds pixels per centimetre and PNG and BMP pixels per metre, often as whole numbers. Print resolutions (300 dots per inch) can be
+        the true size of a scan and stay, like the sizes of slide photos (35.5 to 46.6 um in the public files)."""
+        for um in (1e6 / 2835, 1e6 / 2834, 1e6 / 3780, 1e6 / 3779, 1e4 / 28.35, 1e4 / 28, 1e4 / 38):
+            with self.subTest(um=um):
+                self.assertIn("resolution of a screen", V.screen_resolution(um))
+        for um in (352.0, 353.0, 357.0, 263.0, 264.0, 265.0, 25400 / 100, 25400 / 300, 25400 / 600, 35.5125, 46.6, 1.0, None):
+            with self.subTest(um=um):
+                self.assertEqual(V.screen_resolution(um), "")
+
     def test_a_stated_size_that_is_the_resolution_of_a_screen_is_none_either(self):
         """In a file whose unit Bio-Formats does not know, only the second reading has this number; the policy `vendor` wrote it."""
         sizes = {"physical_size_x_um": 0.264583, "physical_size_y_um": 0.264583, "physical_size_z_um": 1.0}
