@@ -13,7 +13,7 @@ carry_the_names decides it for each row that has images of a session with .lsm i
 
     what each image had     The first run after 1.4.0 reads it once from the catalogue that 1.4.0 left (catalog_series.csv) and from sessions.csv, and keeps it in
                             IMAGES_FILE for the images that are not there in this run. An image is recognized by the name of its file, its number in the file
-                            and its time of acquisition (without a time: by its place), so another file at the same place is another image, and one whose
+                            and its time of acquisition (without a time: by its place, and an .oib or .oif also by its day), so another file at the same place is another image, and one whose
                             folder was renamed or moved is known again. One that was made of another image is known at its place too when it had no
                             time then or has none now.
     what the row says       The column BEFORE_COLUMN names what the images of the row had. A person who confirmed the row since then has seen it.
@@ -103,9 +103,11 @@ def true_times(t: pd.DataFrame, late: bool) -> list:
         d = parse_utc(text)
         return d - LSM_LATE if d and late and path.lower().endswith(".lsm") else d
     parents = t.raw_parent if "raw_parent" in t else [""] * len(t)
-    of_path = {p: (time(p, x), m) for p, x, m in zip(t.path, t.acquisition_date, parents)}
+    # the time of a .vsi that holds its pixels itself stands in acq_utc only
+    dates = [x if parse_utc(x) else utc for x, utc in zip(t.acquisition_date, t.acq_utc)] if "acq_utc" in t else list(t.acquisition_date)
+    of_path = {p: (time(p, x), m) for p, x, m in zip(t.path, dates, parents)}
     out = []
-    for p, x in zip(t.path, t.acquisition_date):
+    for p, x in zip(t.path, dates):
         d, seen = time(p, x), set()
         while d is None and p in of_path and p not in seen:
             seen.add(p)
@@ -210,11 +212,20 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
             of_file[x.rel, x.series, None].append(k)                              # for one that was made of another image
         if any(x.names):
             of_row[x.before][x.names] = None
+
+    def can_be(i, x):
+        """Whether an image can be the one of a line of its name or of its place."""
+        if i.time and x.time:
+            return abs(x.time - i.time) <= SAME_TIME
+        if i.made:                                                                # it has the time of its raw image, which can be away now or have been away then
+            return True
+        # known by its place alone. An .oib or .oif has a day of its own without a time, so one of another day is another image; the others have none, or that of their file, which can change
+        return not x.time and (x.before[1] == i.now[1] or not i.rel.lower().endswith((".oib", ".oif")))
+
     lines_of = {}                                                                 # those of its path when there are such, else those of its copies or of its earlier folder
     for i in images:
-        at_its_place = of_file.get((i.rel, i.series, None), ()) if i.made else ()      # it has the time of its raw image, which can be away now or have been away then
-        found = [k for k in dict.fromkeys([*of_file.get(_key(i), ()), *at_its_place])
-                 if (abs(lines[k].time - i.time) <= SAME_TIME if i.time and lines[k].time else i.made or not lines[k].time)]      # without a time: not the one that had its own
+        at_its_place = of_file.get((i.rel, i.series, None), ()) if i.made else ()
+        found = [k for k in dict.fromkeys([*of_file.get(_key(i), ()), *at_its_place]) if can_be(i, lines[k])]
         lines_of[i] = [k for k in found if lines[k].rel == i.rel] or found
     in_last_run = {(x.rel, x.series, x.before) for x in last.images} if blind and last is not None and not last.old else set()
 

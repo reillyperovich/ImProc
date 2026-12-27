@@ -10,6 +10,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
 import io
+import json
 import os
 import struct
 import sys
@@ -886,6 +887,60 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
                     folders = self.catalogue(rows)[0].out_folder.tolist()
                     self.assertEqual((folders[0], folders[2]), ("NODATE_Xx_exp1", "2021_11_20_Ef_stem"))
                 self.start_again()
+
+    def test_another_image_of_another_day_that_has_no_time(self):
+        """Bio-Formats gives no time for an .oib or .oif, or for some .vsi: ImProc takes its day from the metadata, and the image is known by its place alone. FluoView counts from Image0001 in
+        every folder, so another recording can lie there now. The same day: the same image, as far as anything says it."""
+        self.cfg["timezone"] = "Asia/Tokyo"
+        def rows(ext, day, lsm):
+            kind = "acquisition_utc" if ext == ".vsi" else "acquisition_local"
+            other = self.images({"exp1": [""]}).assign(rel="exp1/Image0001" + ext, path="R/exp1/Image0001" + ext, ext=ext, stem="Image0001", enrich=json.dumps({kind: day}))
+            return pd.concat([other, self.images({"exp1": [lsm]})], ignore_index=True)
+        for ext, day, name in ((".oib", "2022-04-05 11:30:10", ""), (".oib", "2020-02-10 13:07:52", "Ab leaf"),
+                               (".vsi", "2022-04-05T01:30:10Z", ""), (".vsi", "2020-02-10T04:07:52Z", "Ab leaf")):        # a .vsi that holds its pixels itself has a time, elsewhere
+            with self.subTest(ext=ext, day=day):
+                was = rows(ext, "2020-02-10 13:07:52" if ext == ".oib" else "2020-02-10T04:07:52Z", "2021-11-18T13:00:00")          # as 1.4.0 left it
+                was["acq_utc"] = ["2020-02-10T04:07:52Z" if ext == ".vsi" else "", ""]
+                os.makedirs(self.cfg["work_dir"], exist_ok=True)
+                was.assign(name_session="exp1", date_key=["2020-02-10", "2021-11-18"], raw_parent="", action="convert").to_csv(self.last, index=False)
+                pd.DataFrame([dict(session="exp1", date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=1, in_current_catalogue="True")
+                              for d, o, x in (("2020-02-10", "Ab", "leaf"), ("2021-11-18", "Cd", "root"))]).to_csv(self.path, index=False)
+                now, said = self.names(rows(ext, day, "2021-11-18T08:00:00"))
+                self.assertEqual(now, {"exp1/Image0001" + ext: name, "exp1/0.lsm": "Cd root"}, said)
+                row = self.table().set_index("date").loc["2020-02-10"]                                     # what was confirmed stays in the table
+                self.assertEqual((row.organism_confirmed, row.description_confirmed), ("Ab", "leaf"))
+                self.start_again()
+
+    def test_an_undated_image_of_a_lif_that_has_another_day_now(self):
+        """It has the day of its file, which can change when the file is saved again with one more image."""
+        self.cfg.update(timezone="Asia/Tokyo", undated={"action": "convert"})
+        lif = self.images({"exp1": ["2021-11-18T03:00:00", "", "2021-11-22T03:00:00"]}).assign(rel="exp1/p.lif", path="R/exp1/p.lif", ext=".lif", stem="p", series=range(3))
+        lsm = self.images({"exp1": ["2021-11-25T08:00:00"]})
+        os.makedirs(self.cfg["work_dir"], exist_ok=True)
+        pd.concat([lif[:2], lsm]).assign(name_session="exp1", date_key=["2021-11-18"] * 2 + ["2021-11-25"], raw_parent="", action="convert").to_csv(self.last, index=False)
+        pd.DataFrame([dict(session="exp1", date=d, organism_confirmed="Ab", description_confirmed="leaf", status="CONFIRMED", n_series=1, in_current_catalogue="True")
+                      for d in ("2021-11-18", "2021-11-25")]).to_csv(self.path, index=False)
+        s, said = self.catalogue(pd.concat([lif, lsm], ignore_index=True))
+        self.assertEqual([(r.series, r.out_folder, r.naming_status) for r in s[s.ext == ".lif"].itertuples()],
+                         [(0, "2021_11_18_Ab_leaf", "CONFIRMED"), (1, "NODATE_Ab_leaf", "CONFIRMED"), (2, "2021_11_22_Xx_exp1", "TODO: organism not confirmed by owner")], said)
+
+    def test_undated_images_of_a_lif_that_come_to_a_day_of_other_images(self):
+        """None of its images had a time, and one with a time is recorded into it later: the others come to the row of that day, whose names were confirmed for another image."""
+        self.cfg.update(timezone="Asia/Tokyo", undated={"action": "convert"})
+        lif = self.images({"exp1": ["", "", "2021-11-18T09:00:00"]}).assign(rel="exp1/p.lif", path="R/exp1/p.lif", ext=".lif", stem="p", series=range(3))
+        czi = self.images({"exp1": ["2021-11-18T05:00:00"]}).assign(rel="exp1/c.czi", path="R/exp1/c.czi", ext=".czi", stem="c")
+        before, others = (pd.concat([czi, self.images({"exp1": [t]})]) for t in ("2021-11-25T13:00:00", "2021-11-25T08:00:00"))     # 1.4.0 had a later time for an .lsm
+        days = {"NODATE": ("Ab", "leaf"), "2021-11-18": ("Ef", "stem"), "2021-11-25": ("Ab", "leaf")}
+        os.makedirs(self.cfg["work_dir"], exist_ok=True)
+        pd.concat([lif[:2], before]).assign(name_session="exp1", date_key=["NODATE", *days], raw_parent="", action="convert").to_csv(self.last, index=False)
+        pd.DataFrame([dict(session="exp1", date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=1, in_current_catalogue="True")
+                      for d, (o, x) in days.items()]).to_csv(self.path, index=False)
+        now, said = self.names(pd.concat([lif[:2], others], ignore_index=True))
+        self.assertEqual((now["exp1/c.czi"], now["exp1/0.lsm"]), ("Ef stem", "Ab leaf"), said)
+        s, said = self.catalogue(pd.concat([lif, others], ignore_index=True))
+        self.assertEqual(set(s[s.date_key == "2021-11-18"].naming_status), {"TODO: organism not confirmed by owner"}, said)
+        self.assertEqual(s.date_key.tolist(), ["2021-11-18"] * 4 + ["2021-11-25"])
+        self.assertIn("exp1 on 2021-11-18 (before: 2021-11-18: Ef stem; NODATE: Ab leaf)", said)
 
     def test_a_deconvolved_lsm_whose_raw_image_is_away(self):
         """It has no time of its own then. It is still the image at its place, and does not get the names of the images without a date."""
