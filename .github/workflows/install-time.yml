@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         arm: [emproc, lmproc]
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     env:
       PYTHONUTF8: "1"
       MPLBACKEND: Agg
@@ -48,7 +48,8 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Start the clock
-        run: echo "T0=${EPOCHREALTIME}" >> "$GITHUB_ENV"
+        # `date`, not EPOCHREALTIME: macOS has bash 3.2, which does not know that variable
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Create the pinned environment (no cache, as a first installation)
         uses: mamba-org/setup-micromamba@v3
@@ -60,7 +61,7 @@ jobs:
 
       - name: Installation time
         run: |
-          t=$(awk -v a="$T0" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.0f", b - a }')
+          t=$(( $(date +%s) - T0 ))
           echo "::notice title=installation ${{ matrix.arm }} (${{ matrix.os }})::${t} s to download micromamba and create the environment from environment-${{ matrix.arm }}.yml, without a cache"
           python --version
           echo "logical processors: $(python -c 'import os; print(os.cpu_count())')"
@@ -68,9 +69,9 @@ jobs:
       - name: Quick start (timed)
         run: |
           set +e
-          a="$EPOCHREALTIME"
+          a=$(python -c 'import time; print(time.time())')
           python -m improc quickstart "$RUNNER_TEMP/quickstart"
           code=$?
-          t=$(awk -v a="$a" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1f", b - a }')
+          t=$(python -c "import time; print(f'{time.time() - $a:.1f}')")
           echo "::notice title=quick start ${{ matrix.arm }} (${{ matrix.os }})::exit code ${code}; ${t} s"
           exit $code
