@@ -98,6 +98,9 @@ class Data:
         t = pd.read_csv(p, low_memory=False, dtype={"reference_expected_channels": str}) if os.path.exists(p) else pd.DataFrame(columns=["group_id", "reference_expected_channels"])
         s.refch = {g: {i: c for i, _, c in (x.rpartition(":ch") for x in str(v).split(";"))} for g, v in zip(t.group_id, t.reference_expected_channels)}
         from lmproc.qc.schema import with_groups                   # an image without a family or treatment has a group too (since 1.4.1)
+        p = os.path.join(QC, "03_acquisition_settings_per_channel.csv")            # settings signature per image and channel
+        t = rd(p) if os.path.exists(p) else pd.DataFrame(columns=["item_id", "channel", "sig_strict"])
+        s.sig = {(i, str(c)): str(v) for i, c, v in zip(t.item_id, t.channel, t.sig_strict)} if "sig_strict" in t else {}
         s.ind = with_groups(s.tf[s.tf.independent_observation.map(b)], ("ch_family", "treatment"))
         s.ind = s.ind.assign(doc_date=[str(v) if pd.notna(v) else "date-not-recorded" for v in s.ind.acq_date], doc_organism=[str(v) if pd.notna(v) else "(not recorded)" for v in s.ind.organism])
 D = None
@@ -307,7 +310,8 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     g = D.ind[(D.ind.session_folder == session) & (D.ind.ch_family == family) & (D.ind[col] == label)]
     if positive: g = g[g.item_role == "positive control"]
     elif not is_ref: g = g[g.item_role == "treated"]
-    g = g[~g.assessability.astype(str).str.startswith("not assessable")]
+    from lmproc.qc.schema import marked_not_assessable           # the same rule as in the flags; an empty frame is no value either (since 1.4.1)
+    g = g[~g.assessability.astype(str).str.startswith("not assessable") & g.assessability.map(marked_not_assessable).isna()]
     if acq_date is not None: g = g[g.doc_date == acq_date]
     if organism is not None: g = g[g.doc_organism == organism]
     if g.empty: return None
@@ -381,10 +385,32 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     rpop_ = ifl.population_reference.dropna(); as_ = {q: most(pairs[q]) if q in pairs else (None, rpop_.mode().iloc[0] if len(rpop_) else "mip") for q in refs}
     rch = {q: c for q, (c, _) in as_.items()}
     rsig = {q: exp_signal(q, units_cps, em, ename, p, c) for q, (c, p) in as_.items()}
+    # the brightness of reference images can be compared only when all have one signature of settings and one exposure time
+    same_set = is_ref and len({(D.sig.get((i, v[1])), str(exposure(i, v[1]))) for i, v in sig.items() if v[1] is not None}) <= 1
+    set_note = "; the settings or exposure times of these images differ, so their brightness is not comparable" if is_ref and not same_set else ""
+    # single planes and stacks: the flags compared each with references of its own kind, the medians of this document pool both
+    pooled_kinds = (not is_ref) and ifl.population_reference.dropna().nunique() > 1
     two_ways = [q for q in refs if any(not np.isclose(exp_signal(q, units_cps, em, ename, p, c)[0], rsig[q][0], rtol=1e-6, equal_nan=True) for c, p in set(pairs.get(q, [])))]
     no_exp = [i for i, v in {**rsig, **sig}.items() if units_cps and v[1] is not None and not np.isfinite(exposure(i, v[1]))]
     wrong = [] if is_ref else not_as_compared(ifl, [i for i in items if i not in other], sig, rsig, units_cps, two_ways)
     if wrong: raise RuntimeError("the plotted signal is not the quantity the flags were computed from: " + ", ".join(wrong))
+    # channel ratio: expected channel over each other fluorescence channel, both per second of exposure as in criterion c3 of the flags.
+    # An image without one of the two exposure times has no such value, and the cover names it. Raw grey values, and said so, only
+    # where no image of the group, or none of the references, has both times.
+    def ratios(lst, sg):
+        out = {}
+        for i in lst:
+            ch = sg[i][1]
+            if ch is None: continue
+            r = D.rat[(D.rat.item_id == i) & (D.rat.num_channel.astype(str) == ch) & (D.rat.population == sg[i][2])]
+            for den, val, dc in zip(r.den_em_class, r.ratio_of_means_popbg, r.den_channel): out.setdefault(den, []).append((i, val, exposure(i, dc) / exposure(i, ch)))
+        return out
+    rg, rr = ratios(items, sig), ratios(refs, rsig); dens = [d for d in ("blue", "cyan", "green", "yellow", "red", "farred") if d in rg]
+    timed = lambda x: any(np.isfinite(f) for _, _, f in x)
+    raw_ = [d for d in dens if not timed(rg[d]) or (rr.get(d) and not timed(rr[d]))]
+    no_ratio = [i for i in items + refs if any(i == j and np.isfinite(v) and not np.isfinite(f) for r_ in (rg, rr) for d in dens if d not in raw_ for j, v, f in r_.get(d, []))]
+    rg, rr = ({d: [(i, v if d in raw_ else v * f) for i, v, f in x_] for d, x_ in r_.items()} for r_ in (rg, rr))
+    comparable = "only channel ratios and lifetimes are comparable" if not raw_ else ("only lifetimes are comparable" if len(raw_) == len(dens) else "only lifetimes and the channel ratios corrected for the exposure times are comparable") + " (raw channel ratios are not: exposure times are not recorded)"
     page = 0
     with PdfPages(base + ".pdf", metadata=_prov.pdf_metadata()) as pdf:   # no creation date (same bytes with --identical-bytes)
         # ---------------- page 1: cover ----------------
@@ -397,11 +423,13 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             lines += [f"Evidence classes (defined after unblinding): " + "; ".join(f"{k.split(' (')[0]} = {sum(1 for v in ev.values() if v == k)}" for k in EV) + f"; no evidence = {sum(1 for v in ev.values() if v == 'none')}",
                       "Control tier of the images in this group: " + ", ".join(f"{k_} ({v_} image{'s' if v_ != 1 else ''})" for k_, v_ in tiers.items()) + ".  Tier definitions: " + "; ".join(sorted(set(str(t_).strip() for t_ in g.control_tier.dropna()))),
                       f"Reference images used: n = {len(refs)}" + (f" ({', '.join(refs[:10])}{' ... full list in treatment_flags.csv, column control_items_used' if len(refs) > 10 else ''})" if refs else " (none: no reference with usable settings)"),
-                      "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else f"NOT permitted for all images ({why_not}): only channel ratios and lifetimes are comparable"),
+                      "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else f"NOT permitted for all images ({why_not}): {comparable}"),
                       f"Intensity unit on the comparison pages: in-mask background-subtracted mean, {unit_txt}"] + ([ex_note] if ex_note else [])
         if other: lines.append(f"Several expected channels: the pages with signal describe {ename or em}, the channel of {len(cls_) - len(other)} of the {len(cls_)} flags of this group. The flag of {len(other)} image(s) rests on another channel, so they have no value there: "
                                + "; ".join(f"{i} ({ifl.expected_channel_name.get(i)}, {ifl.flag.get(i)})" for i in other) + ".")
         if no_exp: lines.append(f"No exposure time is recorded for {len(no_exp)} image(s), so they have no value in counts per second: {', '.join(no_exp)}.")
+        if no_ratio: lines.append(f"No channel ratio is given for {len(no_ratio)} image(s), because an exposure time is not recorded: {', '.join(no_ratio)}.")
+        if pooled_kinds: lines.append("This group holds single planes and stacks. The flags compared each image with references of its own kind; the medians and ratios here pool both kinds, so they are descriptive only.")
         if two_ways: lines.append(f"The flags of this group compared {len(two_ways)} reference(s) in two ways (channel, or all voxels and maximum projection); the value used for most images is shown: {', '.join(two_ways)}.")
         if scored_in_another_channel(g): lines.append(scored_in_another_channel(g))
         nfl = int(g.flim.astype(str).eq("y").sum()); lines.append(f"FLIM acquisitions in the group: {nfl}")
@@ -409,13 +437,13 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         gv_ = np.array([sig[i][0] for i in items], float); gv_ = gv_[np.isfinite(gv_)]; rv_ = np.array([rsig[i][0] for i in refs], float) if refs else np.array([]); rv_ = rv_[np.isfinite(rv_)]
         res_ = ["", "Result"]
         if is_ref:
-            res_.append(f"  - Reference group: {len(gv_)} images with a measured signal" + (f"; median {ename or em} in-mask signal {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)})." if len(gv_) else "."))
+            res_.append(f"  - Reference group: {len(gv_)} images with a measured signal" + (f"; median {ename or em} in-mask signal {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}){set_note}." if len(gv_) else "."))
         else:
             n_ev = sum(1 for v in ev.values() if v in EV); n_s = int(g.visual_score.astype(str).eq("S").sum())
             res_.append(f"  - {n_ev} of {len(items)} images carry evidence of signal above the reference autofluorescence ({n_s} with a clear structured signal by blinded visual score).")
             if len(gv_) and len(rv_):
                 res_.append(f"  - Median {ename or em} in-mask signal: {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}) in this group against {fnum(np.median(rv_))} (range {span(rv_)}) in the references (ratio {np.median(gv_) / np.median(rv_):.3g}; "
-                            + ("matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
+                            + ("single planes and stacks are pooled, so the ratio is descriptive only" if absolute_ok and pooled_kinds else "matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
             if nfl:
                 fc_ = g.flim_flag.dropna().astype(str).value_counts()
                 res_.append("  - FLIM: " + "; ".join(f"{v_} x {k_}" for k_, v_ in fc_.items()) + ".")
@@ -463,7 +491,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             for a in axs[2 * len(shown[:8]):]: a.set_visible(False)
             fig.text(0.05, 0.955, "Representative images", fontsize=11, weight="bold")
             cap = (f"Left of each pair: {ename or em} channel, maximum projection, ONE grey scale for all panels on this page ({lo:.0f} to {hi:.0f} raw grey values), so brightness is comparable"
-                   + (". " if absolute_ok or is_ref else " only between images with the same settings. ") + "Right: merge of all fluorescence channels, each auto-scaled (not comparable between panels); " + ", ".join(f"{'far-red' if k_ == 'farred' else k_} band = {MERGE_NAME.get(k_, 'white')}" for k_ in sorted({str(x) for i_, _k in shown[:8] for x in th[i_]["classes"]}, key=lambda q_: list(MERGE).index(q_) if q_ in MERGE else 99)) + ". "
+                   + (". " if absolute_ok or same_set else " only between images with the same settings. ") + "Right: merge of all fluorescence channels, each auto-scaled (not comparable between panels); " + ", ".join(f"{'far-red' if k_ == 'farred' else k_} band = {MERGE_NAME.get(k_, 'white')}" for k_ in sorted({str(x) for i_, _k in shown[:8] for x in th[i_]["classes"]}, key=lambda q_: list(MERGE).index(q_) if q_ in MERGE else 99)) + ". "
                    "Group images: evidence-class images first, then lowest, median and highest signal. Scale bars are calibrated from the OME pixel size.")
             fig.text(0.05, 0.935, "\n".join(_tw.wrap(cap, 150)), fontsize=7, va="top", linespacing=1.2)
             save(pdf, fig); plt.close(fig)
@@ -482,34 +510,22 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         pos = np.concatenate([gv[np.isfinite(gv)], rv[np.isfinite(rv)]]) if len(rv) else gv[np.isfinite(gv)]
         if len(pos) and (pos > 0).all() and pos.max() / max(pos.min(), 1e-9) > 20: ax1.set_yscale("log")
         ax1.set_ylabel(f"in-mask signal above background\n({unit_ax})"); ax1.margins(y=0.08)
-        ax1.set_title("Per-image signal; bar = median" + ("" if absolute_ok or is_ref else "\nopen circles: references " + ("with different settings,\nnot comparable" if not tier_ok else "that are not comparable\nwith every image") + " in absolute terms"), loc="left")
+        ax1.set_title("Per-image signal; bar = median" + ("" if absolute_ok or same_set else "\n(settings or exposure times differ)" if is_ref else "\nopen circles: references " + ("with different settings,\nnot comparable" if not tier_ok else "that are not comparable\nwith every image") + " in absolute terms"), loc="left")
+        note_ = unit_txt + set_note + ("; single planes and stacks pooled, descriptive only" if pooled_kinds else "")
         for k_, v in (("group", gv), ("references", rv)):
             v = v[np.isfinite(v)]
             if len(v):
-                rec("expected-channel in-mask signal", ename or em, f"{k_} median", float(np.median(v)), len(v), unit_txt); rec("expected-channel in-mask signal", ename or em, f"{k_} mean", float(np.mean(v)), len(v), unit_txt)
-                rec("expected-channel in-mask signal", ename or em, f"{k_} minimum", float(np.min(v)), len(v), unit_txt); rec("expected-channel in-mask signal", ename or em, f"{k_} maximum", float(np.max(v)), len(v), unit_txt)
-                rec("expected-channel in-mask signal", ename or em, f"{k_} SD", float(np.std(v, ddof=1)) if len(v) > 1 else np.nan, len(v), unit_txt)
+                rec("expected-channel in-mask signal", ename or em, f"{k_} median", float(np.median(v)), len(v), note_); rec("expected-channel in-mask signal", ename or em, f"{k_} mean", float(np.mean(v)), len(v), note_)
+                rec("expected-channel in-mask signal", ename or em, f"{k_} minimum", float(np.min(v)), len(v), note_); rec("expected-channel in-mask signal", ename or em, f"{k_} maximum", float(np.max(v)), len(v), note_)
+                rec("expected-channel in-mask signal", ename or em, f"{k_} SD", float(np.std(v, ddof=1)) if len(v) > 1 else np.nan, len(v), note_)
                 if len(v) >= 3:
-                    bs = [np.mean(RNG.choice(v, len(v))) for _ in range(4000)]; rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI low", float(np.percentile(bs, 2.5)), len(v), unit_txt); rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI high", float(np.percentile(bs, 97.5)), len(v), unit_txt)
-        # channel ratio: expected channel over each other fluorescence channel, both per second of exposure as in criterion c3 of the
-        # flags; raw grey values, and said so, where the exposure time of a channel of one of the images is not recorded
-        def ratios(lst, sg):
-            out = {}
-            for i in lst:
-                ch = sg[i][1]
-                if ch is None: continue
-                r = D.rat[(D.rat.item_id == i) & (D.rat.num_channel.astype(str) == ch) & (D.rat.population == sg[i][2])]
-                for den, val, dc in zip(r.den_em_class, r.ratio_of_means_popbg, r.den_channel): out.setdefault(den, []).append((i, val, exposure(i, dc) / exposure(i, ch)))
-            return out
-        rg, rr = ratios(items, sig), ratios(refs, rsig); dens = [d for d in ("blue", "cyan", "green", "yellow", "red", "farred") if d in rg]
-        raw_ = [d for d in dens if any(np.isfinite(v) and not np.isfinite(f) for _, v, f in rg[d] + rr.get(d, []))]
-        rg, rr = ({d: [(i, v if d in raw_ else v * f) for i, v, f in x_] for d, x_ in r_.items()} for r_ in (rg, rr))
+                    bs = [np.mean(RNG.choice(v, len(v))) for _ in range(4000)]; rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI low", float(np.percentile(bs, 2.5)), len(v), note_); rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI high", float(np.percentile(bs, 97.5)), len(v), note_)
         for k, d in enumerate(dens):
             for i, v in rg[d]:
                 if np.isfinite(v) and v > 0: ax2.plot(k - 0.18 + RNG.uniform(-0.07, 0.07), v, "o", ms=3.5, color=EVC.get(ev[i], EVC["none"]), mec="k", mew=0.3)
             for i, v in rr.get(d, []):
                 if np.isfinite(v) and v > 0: ax2.plot(k + 0.18 + RNG.uniform(-0.07, 0.07), v, "o", ms=3.5, color=EVC["ref"], mec="none")
-            rnote = "raw grey values: exposure times not known for every image" if d in raw_ else "corrected for the exposure times"
+            rnote = "raw grey values: exposure times not known" if d in raw_ else "corrected for the exposure times"
             a_ = [v for _, v in rg[d] if np.isfinite(v)]; r_ = [v for _, v in rr.get(d, []) if np.isfinite(v)]
             if a_: rec("channel ratio expected/other", f"{em}/{d}", "group median", float(np.median(a_)), len(a_), rnote)
             if r_: rec("channel ratio expected/other", f"{em}/{d}", "references median", float(np.median(r_)), len(r_), rnote)
@@ -533,7 +549,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         if len(cr): ax3.plot(grid, np.clip(cr.mean(0), 1e-7, 1), color="#444444", lw=2, label=f"references, mean of {len(cr)} images")
         if len(cg): ax3.plot(grid, np.clip(cg.mean(0), 1e-7, 1), color="#0072B2", lw=2, label=f"this group, mean of {len(cg)} images")
         ax3.set_xscale("log"); ax3.set_yscale("log"); ax3.set_ylim(1e-6, 1.5); ax3.set_xlabel("grey value above background (raw units; exposure NOT normalised on this panel)"); ax3.set_ylabel("fraction of tissue-mask pixels above")
-        ax3.set_title("Averaged pixel-intensity distribution (thin lines: single images; thick: mean over images)" + ("" if absolute_ok or is_ref else f"  [{'settings differ between sets' if not tier_ok else 'sets not comparable'}: shape only]"), loc="left"); ax3.legend(loc="lower left")
+        ax3.set_title("Averaged pixel-intensity distribution (thin lines: single images; thick: mean over images)" + ("" if absolute_ok or same_set else "  [settings differ: shape only]" if is_ref else f"  [{'settings differ between sets' if not tier_ok else 'sets not comparable'}: shape only]"), loc="left"); ax3.legend(loc="lower left")
         if len(cg):
             for q in (10, 100, 1000):
                 j = int(np.argmin(np.abs(grid - q))); rec("fraction of mask pixels above background + x", f"x = {q}", "group mean", float(cg.mean(0)[j]), len(cg)); 
@@ -654,7 +670,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
             y = 0.915; rvv = rv[np.isfinite(rv)] if len(rv) else np.array([])
             head = (f"References: n = {len(rvv)} images" + (f", median {ename or em} signal {fnum(np.median(rvv))} {unit_txt}" if len(rvv) else "") + ".  Control tier of the images in this group: "
                     + ", ".join(f"{k_} ({v_} image{'s' if v_ != 1 else ''})" for k_, v_ in tiers.items()) + ".  "
-                    + ("Absolute comparison permitted." if absolute_ok else ("Settings differ for some or all images" if not tier_ok else "Not every image was compared in absolute values by the flags") + ": the ratio to the reference median is descriptive, not a calibrated fold change.") + ("  " + ex_note if ex_note else ""))
+                    + ("Each image may be compared in absolute values with references of its own kind; the ratios below pool single planes and stacks and are descriptive only." if absolute_ok and pooled_kinds else "Absolute comparison permitted." if absolute_ok else ("Settings differ for some or all images" if not tier_ok else "Not every image was compared in absolute values by the flags") + ": the ratio to the reference median is descriptive, not a calibrated fold change.") + ("  " + ex_note if ex_note else ""))
             hl = _tw.wrap(head, 118); fig.text(0.07, y, "\n".join(hl), fontsize=7.5, va="top", linespacing=1.25); y -= 0.0145 * len(hl) + 0.012
             # strip plot: expected-channel signal of every image, by evidence class, next to the references
             cats = [("ref", "references", rvv)] + [(c_, c_.split(" (")[0].replace(" evidence", "").replace("intensity flag only", "intensity only"), np.array([sig[i][0] for i in items if ev[i] == c_])) for c_ in EV + ["none"]]
@@ -685,7 +701,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                     any_ev = any_ev or cls in EV
                     txt = f"no signal given: the flags of these images rest on another channel than {ename or em}" if not np.isfinite(v).any() and set(ids_) <= set(other) else "no signal given: no value in the unit of this page for these images (see the cover page)" if not np.isfinite(v).any() else f"median signal {fnum(np.nanmedian(v))} {unit_txt}{'' if nv == len(v) else f' ({nv} of {len(v)} images have a value)'}; ratio of medians to references = {est:.3g}" + (f" (95 % interval {lo_:.3g} to {hi_:.3g}; {how})" if np.isfinite(lo_) else f" ({how})")
                     tl_ = _tw.wrap(txt, 120); fig.text(0.09, y, "\n".join(tl_), fontsize=7.5, va="top", linespacing=1.25); y -= 0.0135 * len(tl_) + 0.0065
-                    cl_ = cls if cls != "none" else "no evidence (contrast class, not flagged)"; rec("ratio of median expected-channel signal to reference median", cl_, "estimate", est, nv, how); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI low", lo_, nv); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI high", hi_, nv)
+                    cl_ = cls if cls != "none" else "no evidence (contrast class, not flagged)"; rec("ratio of median expected-channel signal to reference median", cl_, "estimate", est, nv, how + ("; single planes and stacks pooled, descriptive only" if pooled_kinds else "")); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI low", lo_, nv); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI high", hi_, nv)
                     if True:   # item lines for every class, including the contrast class, so the reason is visible
                         for i in ids_[:3]:
                             r = g[g.item_id == i].iloc[0]; fo = D.ifl.c1_fold_over_ctrl_max.get(i)

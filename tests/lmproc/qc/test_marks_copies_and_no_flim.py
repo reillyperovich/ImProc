@@ -71,6 +71,16 @@ class TestMarkedAsNotAssessable(tables.Base):
         self.steps("intensity-flags")
         self.assertEqual(self.flags().control_items_used["IT-05"], "IT-01")
 
+    def test_an_image_derived_from_another_one_can_be_marked_itself(self):
+        """The hard check of intensity-report, that a derived image has the flag of its parent, does not hold for one that is marked."""
+        self.cell(schema.T04, "IT-06", "parent_item", "IT-04")
+        self.cell(schema.T04, "IT-06", "unit_role", "derived")
+        for both in (False, True):
+            for i in ("IT-06", "IT-04") if both else ("IT-06",):
+                self.cell(schema.T04, i, "assessability", "not assessable: frame mostly empty")
+            self.steps("intensity-flags", "intensity-report", "consolidate")
+            self.assertEqual(self.flags().flag[["IT-04", "IT-06"]].tolist(), ["not assessable" if both else "above control", "not assessable"])
+
     def test_the_reason_is_read_from_the_text(self):
         for text, reason in ((FOCUS, "out of focus"), ("not assessable", "no reason given"), ("not assessable: frame mostly empty", "frame mostly empty"),
                              ("assessable", None), ("not assessable: not converted (x)", None), (np.nan, None)):
@@ -86,12 +96,22 @@ class TestMessages(tables.Base):
         txt = self.steps("intensity-flags", rc=1)                      # up to 1.4.0 KeyError: 0
         self.assertIn("expected_channels of IT-04", txt)
         self.assertNotIn("Traceback", txt)
+        for column, value in (("assessability", FOCUS), ("control_items", np.nan)):      # never compared: nothing to correct
+            kept = self.table(schema.T04)
+            self.cell(schema.T04, "IT-04", column, value)
+            self.steps("validate", "intensity-flags")
+            kept.to_csv(os.path.join(self.qc, schema.T04), index=False)
 
     def test_an_empty_excitation_of_a_flim_image_is_named(self):
         self.cell(schema.T03, "IT-04", "excitation", np.nan)
         self.assertNotIn("excitation is empty", self.steps("validate"))
         self.cell(schema.T04, "IT-04", "flim", "y")
         self.assertIn("excitation is empty in 2 row(s) of FLIM images", self.steps("validate"))
+        t = self.table(schema.T03)                                     # a transmitted-light channel has no lifetime
+        t.loc[(t.item_id == "IT-04") & (t.channel == 0), "em_class"] = "transmitted"
+        t.to_csv(os.path.join(self.qc, schema.T03), index=False)
+        self.cell(schema.T04, "IT-04", "expected_channels", "1")
+        self.assertIn("excitation is empty in 1 row(s) of FLIM images", self.steps("validate"))
 
     def test_no_tier_is_none_in_the_summary_by_date(self):
         self.cell(schema.T04, "IT-05", "control_tier", "none: no reference")
@@ -114,7 +134,11 @@ class TestMessages(tables.Base):
     def test_a_further_round_is_advised_only_where_it_helps(self):
         self.steps("intensity-flags", "intensity-report")
         key = os.path.join(self.qc, "visual_review", "review_key_UNBLINDED.csv")
-        for grey, helps in (("reference", True), ("candidate", False)):                # the key of 1.4.0; an image of tier D
+        # the key of 1.4.0; an image whose tier was corrected after round 1; an image of tier D
+        for grey, helps in (("reference", True), ("candidate", True), ("candidate", False)):
+            if not helps:
+                self.cell(schema.T04, "IT-04", "control_tier", "D other date")
+                self.steps("intensity-flags", "intensity-report")
             pd.DataFrame([dict(item_id=i, why=w, signal_units="counts", ctrl_pooled_p99_9=np.nan if w == grey else 9.0, display_channel=0)
                           for i, w in (("IT-01", "reference"), ("IT-02", "reference"), ("IT-04", "candidate"), ("IT-05", "random"))]).to_csv(key, index=False)
             txt = self.steps("consolidate")
@@ -199,7 +223,7 @@ class TestStudyWithoutFlim(tables.Base):
             self.assertIn("2 acquisitions. Decay re-fitted", text)
             self.assertIn("1 x lifetime consistent with fluorophore", text)
             self.assertNotIn("2 x lifetime consistent", text)
-            self.assertIn("2 image(s) that would have been counted as separate observations (IT-02, IT-05) are treated as copies", text)
+            self.assertIn("2 image(s) are treated as copies and are not counted (IT-02, IT-05)", text)
             self.assertIn("consistent with a substitute reference range 0", text)
             self.assertNotIn("not decided", text)
 

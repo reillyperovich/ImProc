@@ -255,7 +255,8 @@ def main(argv=None):
     inh = fl[fl["inherited_from"].notna()]
     qa["n_inherited"] = int(len(inh))
     qa["n_inherited_flag_differs_from_parent"] = int(sum(fli.loc[r.inherited_from, "flag"] != r.flag for r in inh.itertuples()))
-    der = ca[ca["parent_item"].isin(ca["item_id"])]
+    from lmproc.qc.schema import marked_not_assessable
+    der = ca[ca["parent_item"].isin(ca["item_id"]) & ca["assessability"].map(marked_not_assessable).isna()]      # one that table 04 marks itself has its own flag
     qa["n_derived_with_parent_in_catalogue"] = int(len(der))
     qa["n_derived_with_parent_not_inheriting"] = int((~der["item_id"].isin(inh["item_id"])).sum())
     refs_used = set(i for s in fl["control_items_used"].dropna() for i in str(s).split(";") if i)

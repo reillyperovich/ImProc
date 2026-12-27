@@ -114,14 +114,16 @@ def tables_of_flim(qc, t04):
     return None
 
 def new_round_helps(qc) -> bool:
-    """Whether a reference image that had the grey middle panel in round 1 has a control scale now: only then can new sheets hide the
-    references better. An image of tier D has the grey panel in every round."""
+    """Whether an image that had the grey middle panel in round 1 has a control scale now, a reference or another one: only then can new
+    sheets hide the references better. An image of tier D has the grey panel in every round."""
     from lmproc.qc.review_select import compared_references
     from lmproc.qc.schema import ID_DTYPES
     key = pd.read_csv(os.path.join(qc, "visual_review", "review_key_UNBLINDED.csv"), low_memory=False, dtype=ID_DTYPES)
-    grey = key[key.why.astype(str).str.startswith("reference") & (key.signal_units.isna() | key.ctrl_pooled_p99_9.isna())]
+    grey = key[key.signal_units.isna() | key.ctrl_pooled_p99_9.isna()]; ref = grey.why.astype(str).str.startswith("reference")
     now = compared_references(os.path.join(qc, "intensity", "thresholds.csv"))
-    return any(pd.notna(now[i][3]) for i in grey.item_id if i in now)
+    fl = pd.read_csv(os.path.join(qc, "intensity", "intensity_flags.csv"), low_memory=False, dtype=ID_DTYPES)
+    scale = set(fl.item_id[fl.signal_units.notna() & fl.ctrl_pooled_p99_9.notna()])
+    return any(pd.notna(now[i][3]) for i in grey.item_id[ref] if i in now) or bool(set(grey.item_id[~ref]) & scale)
 
 
 def main(argv=None):

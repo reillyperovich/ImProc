@@ -78,7 +78,7 @@ def copies_sentence(qc, tf, dup) -> tuple:
         t = "dup-hash was not run (duplicates/duplicate_sets_raw.csv is missing), so identical images that nobody has named are counted as separate observations"
         if len(dup): t += f"; duplicate_sets.csv decides {dup.dup_set.nunique()} set(s)"
     if left_out:
-        t += f". {len(left_out)} image(s) that would have been counted as separate observations ({', '.join(left_out)}) are treated as copies"
+        t += f". {len(left_out)} image(s) are treated as copies and are not counted ({', '.join(left_out)})"
         rel = sum("relabelled" in act[i] for i in left_out)
         if rel: t += f"; {rel} of them carried a label different from the kept copy and took its label"
     if still: t += f". {len(still)} image(s) are decided to be copies, but are still counted ({', '.join(still)}): run dup-apply and the steps after it again"
@@ -107,6 +107,9 @@ def build_report():
     L_all = pd.read_csv(os.path.join(AVG, "avg_build_log.csv")); L = L_all[L_all.status == "ok"]
     # groups avg-build did not build are named in the report (page 1 and the index) and on the console; an ERROR
     # row makes this step return 1 (main), so an incomplete set of documents is never summarised without a word
+    if "sampling_date" not in L:                       # a log of 1.4.0 or earlier: one document per session folder, family and treatment
+        k_ = tf[["session_folder", "acq_date", "organism"]].drop_duplicates("session_folder").set_index("session_folder")
+        L = L.assign(sampling_date=L.session.map(k_.acq_date), group_organism=L.session.map(k_.organism))
     not_built = L_all[L_all.status != "ok"]
     n_err = int(not_built.status.astype(str).str.startswith("ERROR").sum()); n_skip = len(not_built) - n_err
     from lmproc.qc.duplicates import decisions
@@ -133,7 +136,7 @@ def build_report():
         gm = c[(c.quantity == "expected-channel in-mask signal") & c.statistic.isin(["group median", "references median"])].set_index("statistic").value
         for cls, d in m.groupby("channel"):
             s = d.set_index("statistic").value
-            rat.append(dict(session_folder=q.session, ch_family=q.family, label=q.label, evidence_class=cls, ratio_to_reference_median=s.get("estimate"), ci_low=s.get("95% CI low"), ci_high=s.get("95% CI high"),
+            rat.append(dict(sampling_date=q.sampling_date, organism=q.group_organism, session_folder=q.session, ch_family=q.family, label=q.label, evidence_class=cls, ratio_to_reference_median=s.get("estimate"), ci_low=s.get("95% CI low"), ci_high=s.get("95% CI high"),
                             n_images=int(d.n_images.iloc[0]), n_references=q.n_references, absolute_ok=b(q.absolute_ok), group_median=gm.get("group median"), references_median=gm.get("references median")))
     rat = pd.DataFrame(rat)
     bg = bg.reset_index(); bg.assign(credit=CREDIT).to_csv(os.path.join(QC, "treatment_flag_summary_by_group.csv"), index=False)
@@ -198,7 +201,7 @@ def build_report():
             ax.text(x + 1.2, y_ + h - 1.2, head, fontsize=8, weight="bold", va="top")
             ax.text(x + 1.2, y_ + h - 4.4, "\n".join(sum([tw.wrap(p_, int(w * 1.5)) or [""] for p_ in body.split("\n")], [])), fontsize=6.6, va="top", linespacing=1.25)
         def arrow(x0, y0, x1, y1): ax.annotate("", xy=(x1, y1), xytext=(x0, y0), arrowprops=dict(arrowstyle="-|>", color="#444444", lw=1.0, shrinkA=0, shrinkB=0))
-        vs = tr.visual_score.value_counts(); fl_ = tr.intensity_flag.value_counts()
+        vs = tr.visual_score.value_counts(); marked_s = int(((tr.visual_score == "S") & (tr.ev == "not assessable")).sum()); fl_ = tr.intensity_flag.value_counts()
         # row 1: what each image is and what it is compared with (sequential)
         box(2, 83, 30, 15, "1  Catalogue", f"Input tables built by the study from the lmproc catalogue: {len(tf)} rows, {tf.session_folder.nunique()} sessions.\nUnit: independent raw acquisition (n = {len(io)}). Projections, deconvolved copies and pixel-identical duplicates inherit from their parent.")
         box(35, 83, 30, 15, "2  Treatment per image", f"From table 04 (treatment and reference class, decided by the study).\n{len(tr)} treated, {len(pc)} positive controls, {len(rf)} references (untreated, unstained or negative control).")
@@ -210,7 +213,8 @@ def build_report():
         box(2, 56, 30, 21, "4a  Intensity rule (pre-specified)", "In the tissue mask, after background subtraction: (i) mean above every matched reference, AND (ii) bright-pixel fraction above every reference, AND (iii) ratio to every other channel above the references.\n"
             f"Treated images: above control {int(fl_.get('above control', 0))}, candidate {int(fl_.get('candidate', 0))}, not above {int(fl_.get('not above control', 0))}, not assessable {int(fl_.get('not assessable', 0))}.", fc="#E8F1F8")
         box(35, 56, 30, 21, "4b  Blinded visual review", f"{int((~tr.visual_score.isin(['not reviewed'])).sum())} of {len(tr)} treated images, with blinded references and positive controls, on the reference grey scale; scored without the treatment label.\n"
-            f"S clear structured signal {int(vs.get('S', 0))}; S? possible {int(vs.get('S?', 0))}; A autofluorescence-like {int(vs.get('A', 0))}; N none {int(vs.get('N', 0))}; U unassessable {int(vs.get('U', 0))}. Only S counts as evidence.", fc="#FBF1DD")
+            f"S clear structured signal {int(vs.get('S', 0))}; S? possible {int(vs.get('S?', 0))}; A autofluorescence-like {int(vs.get('A', 0))}; N none {int(vs.get('N', 0))}; U unassessable {int(vs.get('U', 0))}. Only S counts as evidence."
+            + (f" {marked_s} of the S images are marked as not assessable in table 04 and do not count." if marked_s else ""), fc="#FBF1DD")
         box(68, 56, 30, 21, "4c  Lifetime (FLIM only)", f"{len(ffl)} acquisitions. Decay re-fitted per pulse; compared with the untreated baseline of the same date and excitation where there is one, else of another date, and with a published lifetime where one exists.\n"
             + "; ".join(f"{k} {v}" for k, v in flim_counts(ffl, CFG["flim"]).items()) + ".", fc="#F6E8F0")
         for x_, xt in ((17, 30), (50, 50), (83, 70)): arrow(x_, 55.6, xt, 50.6)
@@ -229,7 +233,7 @@ def build_report():
         arrow(50, 29.6, 50, 26.6)
         box(8, 12, 84, 14, "6  Averaged analysis per treatment x sampling date x instrument", f"{len(L)} documents ({int((~L.is_ref.map(b)).sum())} treated or positive-control groups, {int(L.is_ref.map(b).sum())} reference groups): representative images with scale bars, "
             "expected-channel signal and channel ratios against the references, pixel-intensity distributions, emission and Z profiles, lifetimes, and the images with evidence set against the reference autofluorescence, by class.")
-        box(2, 0.5, 96, 8.5, "Validity checks carried with every result", ("pixel-hash duplicate scan" if os.path.exists(os.path.join(QC, "duplicates", "duplicate_sets_raw.csv")) else "NO pixel-hash duplicate scan") + f" ({n_copies} copies left out of the counts)  |  excitation lines of image versus references ({int(ex_none.sum())} treated images without a matched reference)  |  leave-one-out of the references  |  positive controls  |  stability under alternative definitions", fc="#FFFFFF")
+        box(2, 0.5, 96, 8.5, "Validity checks carried with every result", ("pixel-hash duplicate scan" if os.path.exists(os.path.join(QC, "duplicates", "duplicate_sets_raw.csv")) else "NO pixel-hash duplicate scan") + f" ({n_copies} copies, not counted)  |  excitation lines of image versus references ({int(ex_none.sum())} treated images without a matched reference)  |  leave-one-out of the references  |  positive controls  |  stability under alternative definitions", fc="#FFFFFF")
         save(pdf, fig)
         with plt.rc_context({"savefig.bbox": "standard"}): fig.savefig(os.path.join(QC, "treatment_flag_workflow_model.png"), dpi=200)
         _prov.embed_png(os.path.join(QC, "treatment_flag_workflow_model.png"), "lmproc", "qc.avg-summary")
@@ -365,7 +369,7 @@ def build_report():
         save(pdf, fig); plt.close(fig)
 
         # ================= index of the per-group documents =================
-        Ls = L.merge(tf[["session_folder", "acq_date", "organism"]].drop_duplicates("session_folder"), left_on="session", right_on="session_folder", how="left").sort_values(["acq_date", "session", "is_ref", "label"])
+        Ls = L.sort_values(["sampling_date", "session", "group_organism", "is_ref", "label"])
         def head(fig):
             fig.text(0.07, 0.955, "Index of the averaged-analysis documents", fontsize=11, weight="bold")
             fig.text(0.07, 0.93, f"{'n':>3} {'refs':>4} {'pages':>5}  file in <session>\\analysis_AVG\\", fontsize=5.6, family="monospace", va="top", weight="bold"); return 0.915
@@ -377,8 +381,8 @@ def build_report():
         if len(not_built): y -= 0.006
         for r in Ls.itertuples():
             if y < 0.06: save(pdf, fig); plt.close(fig); page += 1; fig = newpage(TITLE, page); y = head(fig); last = None
-            if r.session != last:
-                y -= 0.004; fig.text(0.07, y, f"{r.acq_date}  {r.organism}  {r.session}", fontsize=6, family="monospace", va="top", weight="bold"); y -= 0.0115; last = r.session
+            if (r.sampling_date, r.group_organism, r.session) != last:
+                y -= 0.004; fig.text(0.07, y, f"{r.sampling_date}  {r.group_organism}  {r.session}", fontsize=6, family="monospace", va="top", weight="bold"); y -= 0.0115; last = (r.sampling_date, r.group_organism, r.session)
             fig.text(0.07, y, f"{int(r.n_images):3d} {int(r.n_references):4d} {int(r.pages):5d}  {os.path.basename(r.pdf)}", fontsize=5.6, family="monospace", va="top"); y -= 0.0108
         save(pdf, fig); plt.close(fig)
     _prov.embed_pdf(os.path.join(QC, "treatment_flag_summary.pdf"), "lmproc", "qc.avg-summary")

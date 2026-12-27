@@ -8,7 +8,9 @@ Covered, on one small study with a red label
     * two groups of a session never share a file name, and other names stay as they were;
     * one document per sampling date and organism;
     * each reference is read in the voxel population in which the flags compared it, and what is plotted is checked;
-    * no value in counts per second without an exposure time; channel ratios are corrected for the exposure times, or called raw;
+    * no value in counts per second without an exposure time; channel ratios are corrected for the exposure times, an image without
+      one is left out and named, and ratios are called raw where no image has both;
+    * an image that the study marks as empty is not averaged; medians over planes and stacks are called descriptive;
     * an absolute comparison is called permitted only where the flags made it for every image;
     * a reference class is described in the channel in which the flags compared it;
     * FLIM: a laser line that is not recorded, the repetition rate of the configuration, images without a baseline of their own;
@@ -56,6 +58,9 @@ def items():
     yield "T3", (300, 64), 3, e, "mixed", A, PLANES + STACKS, d, o
     yield "G1", (300, 300), 1, e, "plane beside stacks", A, STACKS, d, o
     yield "E1", (300, 240), 1, (0.1, 0.4), "longer exposure", AM, PLANES, d, o
+    yield "K1", (300, 240), 1, (0.1, None), "never recorded", AM, PLANES, d, o
+    yield "Z1", (300, 84), 1, e, "with an empty frame", A, PLANES, d, o
+    yield "Z2", (300, 5), 1, e, "with an empty frame", A, PLANES, d, o                    # marked as empty in table 04
     yield "M1", (300, 240), 1, (0.1, 0.4), "one without exposure", AM, PLANES, d, o
     yield "M2", (300, 240), 1, (0.1, None), "one without exposure", AM, PLANES, d, o
     for n, name in enumerate(("dye (+)", "dye (-)", "DYE", LONG + "1", LONG + "2")):
@@ -93,7 +98,7 @@ def make(base):
                         parent_item=None, unit_role="independent observation (raw acquisition)", treatment=treatment, reference_class=qc_synth.REF_CLASS if ref else None,
                         expected_colour=None if ref else "red", expected_channels=None if ref else "1", secondary_channels=None,
                         channel_map_status="reference (no expected fluorophore channel)" if ref else "resolved", fl_classes="green;red", flim="n", flim_no_stored_decay=False,
-                        assessability="assessable", objective="obj 10x", control_tier=tier, n_control=len(controls), control_items=";".join(controls) or None, tif_path=tif,
+                        assessability="empty frame" if i == "Z2" else "assessable", objective="obj 10x", control_tier=tier, n_control=len(controls), control_items=";".join(controls) or None, tif_path=tif,
                         analysis_dir=os.path.join(root, "S1", "analysis")))
     for name, r in (("01_sheet_catalogue_reconciliation.csv", r01), ("03_acquisition_settings_per_channel.csv", r03), ("04_control_assignment.csv", r04)):
         pd.DataFrame(r).to_csv(os.path.join(qc, name), index=False)
@@ -169,6 +174,19 @@ class TestAveragedDocuments(unittest.TestCase):
         t = pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_ratios.csv")).set_index("label").group_median
         self.assertAlmostEqual(t["dye (+)"], self.flags.item_mask_bgsub_mean["N0"], places=6)
         self.assertAlmostEqual(t["dye (-)"], self.flags.item_mask_bgsub_mean["N1"], places=6)
+        t = pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_ratios.csv"))
+        for label, column, one in (("two days", "sampling_date", {"2000-01-01": "D1", "2000-01-02": "D2"}), ("two organisms", "organism", {"orgA": "O1", "orgB": "O2"})):
+            t_ = t[t.label == label].drop_duplicates(column).set_index(column).group_median
+            for v, i in one.items():                                   # each row says which document it is from
+                self.assertAlmostEqual(t_[v], self.flags.item_mask_bgsub_mean[i], places=6)
+        text = " ".join(pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")).split())
+        for head in ("2000-01-01 orgA S1", "2000-01-01 orgB S1", "2000-01-02 orgA S1"):
+            self.assertEqual(text.count(head), 1, head)
+        qc = self.copy()                                               # the log of an earlier version has neither column
+        p = os.path.join(qc, "averages", "avg_build_log.csv")
+        pd.read_csv(p).drop(columns=["sampling_date", "group_organism"]).to_csv(p, index=False)
+        rc, out, err = run("avg-summary", "--qc", qc, "--root", self.root, "--config", self.cfg)
+        self.assertEqual(rc, 0, out + err)
 
     def test_one_document_per_date_and_organism(self):
         for label, column, column_, values, ids in (("two days", "sampling_date", "Sampling date", ("2000-01-01", "2000-01-02"), ("D1", "D2")),
@@ -228,10 +246,57 @@ class TestAveragedDocuments(unittest.TestCase):
         self.assertAlmostEqual(t.value["group median"], raw["E1"] / 4, places=6)
         fold = t.value["group median"] / raw[PLANES].max()
         self.assertAlmostEqual(fold, self.flags.ratio_min_fold_over_ctrl_max["E1"], places=6)       # criterion c3
-        text, table = self.document("one without exposure")
-        t = table[table.quantity == "channel ratio expected/other"]
+        text, table = self.document("one without exposure")           # M2 is left out, and the ratio of M1 stays corrected
+        t = table[table.quantity == "channel ratio expected/other"].set_index("statistic")
+        self.assertTrue((t.note == "corrected for the exposure times").all())
+        self.assertAlmostEqual(t.value["group median"], raw["M1"] / 4, places=6)
+        self.assertEqual(int(t.n_images["group median"]), 1)
+        self.assertIn("No channel ratio is given for 1 image(s), because an exposure time is not recorded: M2.", text)
+        self.assertIn("only channel ratios and lifetimes are comparable", text)
+        text, table = self.document("never recorded")
+        t = table[table.quantity == "channel ratio expected/other"].set_index("statistic")
         self.assertTrue(t.note.str.startswith("raw grey values").all())
+        self.assertAlmostEqual(t.value["group median"], raw["K1"], places=6)
         self.assertIn("raw grey values, exposure times not known", text)
+        self.assertIn("only lifetimes are comparable (raw channel ratios are not", text)
+        self.assertNotIn("only channel ratios and lifetimes", text)
+
+    def test_an_empty_frame_is_not_averaged(self):
+        text, table = self.document("with an empty frame")
+        t = self.signal(table)
+        self.assertIn("averaged: n = 1 ", text)
+        self.assertIn("permitted (tiers A, B or C: matched settings)", text)
+        self.assertAlmostEqual(t.value["group minimum"], self.flags.item_mask_bgsub_mean["Z1"], places=6)
+        qc = self.copy()                                               # other words of the study for the same
+        p = os.path.join(qc, "treatment_flags.csv")
+        t = pd.read_csv(p)
+        t.loc[t.item_id.isin(["Z1", "Z2"]), "assessability"] = "out of focus, not assessable"
+        t.to_csv(p, index=False)
+        rc, said, _ = self.one(qc, "with an empty frame")
+        self.assertEqual((rc, "None | layout issues" in said), (0, True), said)
+
+    def test_planes_and_stacks_are_descriptive_only(self):
+        text, table = self.document("mixed")
+        self.assertIn("This group holds single planes and stacks.", text)
+        self.assertIn("single planes and stacks are pooled, so the ratio is descriptive only", text)
+        self.assertNotIn("; matched settings", text)
+        self.assertTrue(self.signal(table).note.str.endswith("single planes and stacks pooled, descriptive only").all())
+        self.assertNotIn("holds single planes and stacks", self.document("longer exposure")[0])
+
+    def test_reference_images_with_other_settings(self):
+        text, table = self.document(qc_synth.REF_CLASS)
+        self.assertIn("so brightness is comparable. Right", text)
+        for column, value in (("sig_strict", "red 0.1, laser 2 %"), ("exposure_s", 0.4)):
+            qc = self.copy()
+            p = os.path.join(qc, "03_acquisition_settings_per_channel.csv") if column == "sig_strict" else os.path.join(qc, "intensity", "per_image_channel_metrics.csv")
+            t = pd.read_csv(p)
+            t.loc[(t.item_id == "R1") & (t.channel == 1), column] = value
+            t.to_csv(p, index=False)
+            B.set_paths(qc, self.root); B.SEED = 1
+            r = B.build("S1", "SpinSR_SD", qc_synth.REF_CLASS, True)
+            self.assertIn("their brightness is not comparable", pdf_text(r["pdf"]))
+            self.assertIn("so brightness is comparable only between images with the same settings", pdf_text(r["pdf"]))
+            self.assertTrue(self.signal(pd.read_csv(r["csv"])).note.str.contains("not comparable").all())
 
     def test_absolute_comparison_only_where_the_flags_made_it(self):
         text, _ = self.document("plane beside stacks")

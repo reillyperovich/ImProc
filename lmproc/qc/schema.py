@@ -480,6 +480,8 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                                             f"(treated as not recorded): {_examples(bad['item_id'])}"))
             if "flim-flags" in steps and t04 is not None and {"item_id", "flim"} <= set(t04.columns):
                 bad = t03[t03["excitation"].isna() & t03["item_id"].isin(t04.loc[t04["flim"] == "y", "item_id"])]
+                if "em_class" in t03:                # a transmitted-light channel has no lifetime
+                    bad = bad[bad["em_class"].isin(FL_CLASSES)]
                 if len(bad):
                     out.append(("WARNING", T03, f"excitation is empty in {len(bad)} row(s) of FLIM images "
                                                 f"(the lifetimes of such a channel are not assessable): {_examples(bad['item_id'].unique())}"))
@@ -537,6 +539,10 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             bad, dark = [], []
             # an item with one of these words is not compared, whatever its expected channel is
             idle = set(t04.loc[t04["channel_map_status"].astype(str).str.startswith(_CHANNEL_STATUS[1:]), "item_id"]) if "channel_map_status" in t04 else set()
+            if "assessability" in t04:               # nor is one that was not converted or that the study marked
+                idle |= set(t04.loc[t04["assessability"].map(lambda s: "not converted" in str(s) or marked_not_assessable(s) is not None), "item_id"])
+            if "control_items" in t04:               # nor one without a reference
+                idle |= set(t04.loc[t04["control_items"].isna(), "item_id"])
             for i, s in zip(t04["item_id"], t04["expected_channels"]):
                 for e in _ids(s):
                     try:
