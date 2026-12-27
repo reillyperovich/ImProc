@@ -446,9 +446,14 @@ Also in all earlier releases, without a message.
 - `mrc`, 8-bit volumes: whether the voxels of mode 0 are signed is known only when the header has the stamp of the program IMOD and its flag. ImProc reads all others as unsigned, as FIB-SEM programs write them. Only `truez` and the cross-check use the voxels. When a program wrote signed values, as MRC2014 says, the negative ones are read as 128 to 255, and the cross-check with `mrcfile` cannot show it. The note in
   `mrc_crosscheck.csv` says so. Until fixed: compare the grey values of one slice with the program that wrote the volume.
 - `session-read`: on images with as many columns as rows the order of x and y cannot be tested. The table says `not applicable`, and a `WARNING` is printed when no control could be made. Until fixed: compare one object with an export made inside Dragonfly (`export-compare`).
-- `session-read`: a right session can fail with a layout control, because the control judges the picture. It happens with an image that is nearly square (201 x 200 pixels, for example), with a very noisy image, and with a large region that is as bright as its surroundings. The console shows `[FAIL] (control)` and `FAILED: ... layout control(s)`, exit code 1. All hard checks are `ok`, and the two numbers of the control are nearly equal. When the order of x and y is really wrong, the second number is clearly higher. Until fixed: look at both numbers. When they are nearly equal, compare one object with an export made in Dragonfly (`export-compare`), and set `session_read.controls: report`.
+- `session-read`: a right session can still fail with a layout control, because the control judges the picture. Since 1.4.1 it fails only when the exchanged order of x and y fits the picture better than the right one. That can happen by chance
+  with a very noisy image, or with a region that is as bright as its surroundings. When the right order fits better, but not clearly, the row says `not decisive`, and it is no failure. Until fixed: look at the two numbers in the row, compare one
+  object with an export made in Dragonfly (`export-compare`), and set `session_read.controls: report`.
 - `mrc`: a volume that ends in slices of zeros gets a `WARNING` and exit code 0, because an aligned volume can end in empty slices too. Compare the file with the original.
-- `--session` without `--tag`: the tag is made from the file name. Two session files of the same name in different folders get the same tag, and the tables of the second replace those of the first. The column `source_session` holds the file name only, so it does not show this. Give each session a `--tag`.
+- `--session` without `--tag`: the tag is made from the file name. Two session files of the same name in different folders get the same tag. Since 1.4.1 the second one is refused with exit code 2, and the message asks for a `--tag`. The file
+  `session_tags.csv` in the folder of the step says which tag belongs to which file. Tables that an earlier version wrote are not in it.
+- `mesh` compares volumes. A surface that was smoothed or thinned out in Dragonfly loses volume, and can then differ by more than 5 % from the voxels: `does not agree`, exit code 1. In a public example 10 rounds of smoothing took 10.5 %, and a
+  step of 2 voxels took 52 %. Compare a surface that was not smoothed.
 - A `work_dir` that is the folder of the session file is accepted. The step folders then stand beside the session. No source file is changed. To avoid it, choose another `work_dir`.
 - The Dragonfly export macro writes each TIFF directly under its final name. When Dragonfly is stopped while it writes, a part of a file stays, and a second run of the macro leaves it as it is (`skipped (file exists)`). Since 1.4.1 `export-compare` finds such a file (`different`). Then delete that file and export again.
 
@@ -461,12 +466,14 @@ Also in all earlier releases, without a message.
   of `micrographs.csv`). The tolerance of the cross-check is the setting `catalog.calibration_tolerance` (default
   0.5 %), recorded in `micrographs.csv` and `run_info.json`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
 - Changed in 1.4.1: a file without a field width is compared with another value of its header (Zeiss: `ap_pixel_size` or the fourth unnamed value; Hitachi: `Magnification` and `DataSize`), and with the raster that the header
-  names. The scaling to the stored raster rests on 398 public SmartSEM headers of 40 instruments: field width / value is 1023.6 to 1024.4 columns.
-- Still open: a size that has no second value is used as stored, and a `WARNING` names the image (5 of 816 public micrographs). An image that was cropped and then enlarged to its first size, a montage that keeps the header of one
-  frame, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is not read, because that needs text recognition (not a dependency).
+  names. The scaling to the stored raster rests on 398 public SmartSEM headers of 41 instruments: field width / value is 1023.6 to 1024.4 columns.
+- Still open: a size that has no second value is used as stored, and a `WARNING` names the image (5 of 816 public micrographs; for one of them the size was scaled from 5.825 to 11.65 nm by the rule above). An image that was cropped and then
+  enlarged to its first size, a montage that keeps the header of one frame, an image cropped by less than 0.5 % of its width, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is
+  not read, because that needs text recognition (not a dependency).
 - All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
 - Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
   one micrograph per session against its data bar before choosing either.
+- In one public Hitachi file (SU3800) the bar in the picture and the pixel size of the sidecar differ by 2.3 %. Which one is right cannot be told from the file, and ImProc does not see the difference.
 
 #### 206. SEmProc: the outputs of an earlier run stay when the micrograph fails later
 
@@ -638,6 +645,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   the size of the header was used with the status `ok`, and the scale bar and the `PhysicalSize` of the OME-TIFF were wrong by the factor of the change. Of two sidecars that name one image, the first in alphabetical order was used
   (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80). An image that the header calls an image of the ion beam
   (`FIB Imaging` other than `SEM`) is never confirmed: no public file shows whether the pixel size of the header holds for one.
+  A Hitachi size of one of the twelve models that were measured in public files that is more than 5 % away from the field width of the instrument (127 mm / Magnification; TM3000 164 mm) is a contradiction: no pixel size, no scale bar, and the reason is named.
+  In 617 of 620 public Hitachi pictures whose own bar could be read, the pixel size of the header agrees with that bar within 0.28 %. The two pictures above were wrong in 1.4.0, and in one (SU3800) the bar in the picture and the header differ by 2.3 %
+  (open issue 12).
 - **135.** SEmProc, in all earlier releases: after `catalog` was run again with another setting, and `convert` or `render` left out, the table, the OME-TIFF and the drawn bar could hold different sizes, with exit code 0. `render` stops
   for such a micrograph now, and `report` compares the three (entry 80).
 - In part: **136.** vEmProc, in all earlier releases: `mrc` listed 0, a negative number or the 1 Å of a missing size as voxel size without a word; `truez` passed when header and sidecar disagreed; `traced` gave slice numbers to label frames on a grid
@@ -707,11 +717,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   time series mixes planes that do not belong together (11 time points of 7 planes came as 7 images of 11 "planes"; 2 and 3 positions of 31 planes as 3 images of 20 and 5 of 18; a recording that was stopped after 810 of 920 frames as time
   series over all planes and positions). In two, 2 and 4 colour channels came as as many planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
   (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
-- **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
-  public files are written so (entry 80).
+- **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. 32 older instruments in the
+  public files are written so (365 of the 394 headers with a serial number; entry 80).
 - **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit
-  code 0 (0.12 % in a public example; a region wholly above the limit was empty). Both records are read now, and a region with one record on such a grid is named. Label images on such grids are refused, because the layout of their second table is not
-  known (entry 81).
+  code 0 (0.12 % in a public example; a region wholly above the limit was empty). Both records are read now, and a region with one record on such a grid is named. Label images on such grids are refused where the file stores the limits of its
+  runs a second time (`LLBeginInt`, `LLEndInt`), because no example with such limits was at hand to test the layout (entry 81).
 - **110** (what 1.4.0 left open), **174.** Zeiss `.czi`, in all earlier releases: Bio-Formats 8.0.0 gave black, empty, incomplete, cut, moved or exchanged images of rare files, and ImProc wrote them with the status `ok`. `catalog` refuses such a file now,
   with the reason (entry 111). Every block of the file is compared with the place that Bio-Formats gives it (new module `lmproc/czi_planes.py`).
   - Three of 891 public files: a line scan over Z and over time (1,920 of 2,000 planes were black: `LineScan_T80_Z25.czi`, Zenodo 10577621); a slide scan of which the file holds smaller copies only (an empty image: `13507-right-medial_CV.czi`,
@@ -833,7 +843,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   (a) `morpho`: a label without a stored name, and regions chosen by a prefix that share a title, had no row in `morphometrics.csv`. A comparison with a mistyped title or label was `n/a` and passed.
   (b) `mesh`: the step was `ok` whatever the numbers were. The volume of a surface with gaps or with turned triangles is no volume, and was given all the same. When two labels had the same name, the first one was taken.
   (c) `morpho`, `session-index`, `export-compare`, `traced` and `mesh`: with `--session`, the tables of a second session replaced those of the first, and most of them had no column that names the session.
+  Since 1.4.1 all tables name their session, and a second session with a used tag is refused (entry 136).
   (d) `session-read`: on an image with as many columns as rows, or without an image, the order of x and y was not tested, and nothing said so. A region that fills all its slices made a right session fail. A title in `export_titles` that no object has was only printed. The TIFFs were not read back.
+  A control could also fail for a right session with a bright cell in the middle of the image, in 1.4.0 with exit code 1; the numbers of the session were right (entry 137).
   (e) `export-compare`: when the export macro had been run twice into one folder, the files of the first run were not compared.
   (f) `session-index`: regions were missing in the table of classes, and objects of the same title and grid were one row without a number. A title above 200 characters was left out, and `&` was written as `&amp;`.
   (g) `mrc`: a volume in a folder called `NA` stopped the step. The table of an earlier cross-check stayed beside new headers. The cross-check said `agree` for 8-bit volumes, although the two programs read values above 127 differently (as 196 and as -60, for example). A header with the stamp of IMOD can say that its bytes are signed; that was not read.
@@ -862,6 +874,18 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **19.** `lmproc.qc references`, 1.2.0 to 1.4.0: the time of the run stood in `references.bib`, the `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, also with `--identical-bytes` (entry 133).
 - **208.** LmProc `convert`, in all earlier releases: an Olympus `.oif` keeps each plane in a `.tif` file of its folder. When one of them was cut short, Bio-Formats wrote zeros for the rows that it lacked, without an error, and the image got the
   status `ok`. Each `.tif` file is checked now, and the `.oif` is refused when one is incomplete ([docs/UPGRADING.md](docs/UPGRADING.md), entry 134). A `.tif` file that is missing altogether was always refused.
+- **210.** SEmProc `report`, in all earlier releases: `METHODS_sem.md` called a pixel size "not recorded" that the file holds and SEmProc had refused, gave the landing energy of one micrograph as that of all, and named a second detector although its
+  signal was not mixed in. `summary.md` counted refused sizes as missing ones. The tables were right. Compare a methods text that you used with
+  `acquisition_table.csv`, or run `report` again (entry 135).
+- **211.** SEmProc `catalog`, in all earlier releases: a float micrograph with a pixel that is infinite or not a number stopped with a Python error. It was not converted then and is not now; the message says why.
+- **212.** vEmProc `export-compare`, in all earlier releases: a folder that `session-read` itself had written was taken for an export of Dragonfly. The reader was compared with itself, and the result was `voxel-identical`. Such files are named
+  now, and the step is not verified when there are no others. You are concerned when `export_compare.export_dir` names the folder of `session-read` (entry 137).
+- **213.** vEmProc `mesh`, in all earlier releases: the step stopped with "mesh box does not match the grid box in mm; unit unknown" for every label that does not reach all sides of the grid, and for a grid that was turned in Dragonfly. The message
+  named the wrong reason. No table with a wrong volume came of it. A text STL, an empty STL and a label without voxels gave a Python error (entry 138).
+- **214.** vEmProc `traced`, in all earlier releases: the line "objects with both direct evidence and detector call" counted titles, not objects. Two objects of one title were one. The table of the slices was right.
+- **215.** vEmProc `truez`, in all earlier releases: a volume with empty slices, such as a copy that was stopped, and a volume of one slice ended with a Python error. With a sidecar whose Z falls from slice to slice `virtual_dz_nm` was negative (entry 139).
+- **216.** vEmProc `morpho`, `versions` and `inventory`, in all earlier releases: `morpho` was `ok` when `compare_roi_to_label` was given without `compare_session` and nothing was compared; `versions` was `ok` when no session file had the name that
+  was asked for; `inventory` was `ok` with an empty list of folders, had no row for a folder that is empty or missing, and counted the unreadable entries of `.../ab` for `.../a`, too (entry 139).
 - **220.** LmProc `analyse`, in all earlier releases: `<base>__flim_fit_ch<k>.csv`, `<base>__flim_phasor_ch<k>.csv` and `<base>__rgb_histogram.csv` did not hold every value of their figure, although the documents say so of every figure. They do now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 140).
 - **221.** LmProc `catalog`, in all earlier releases: with `olympus_oif.enabled: false`, `.oif` files were converted all the same, and the files of their folders counted as exported TIFFs. They are left out and named now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 141).
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.

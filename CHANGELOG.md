@@ -36,11 +36,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `session-read`: every TIFF written with `export_titles` is read back with two readers, tifffile and Pillow, and compared voxel for voxel (known issue 187; UPGRADING, entry 119).
 - SEmProc `convert`: every OME-TIFF is read back with a second reader, Pillow, too: column `pixel_sha256_readback_2` in the table of the conversion (known issue 188; UPGRADING, entry 120).
 - The manifest of every step holds `settings_sha256`, the hash of all settings of the run (known issue 189; UPGRADING, entry 120).
-- vEmProc: the tables of `morpho`, `session-index`, `export-compare`, `traced` and `mesh` say which session they describe (`tag`, `source_session`; known issue 187; UPGRADING, entry 119).
+- vEmProc: all tables of the steps that read a session say which session they describe (`tag`, `source_session`; known issue 187; UPGRADING, entry 119).
 - vEmProc `mrc`: the column `zero_slices_at_end` and a `WARNING` name a volume that ends in slices of zeros, as a copy does that was stopped after its full size was reserved (known issue 187; UPGRADING, entry 119).
 - Tests of what vEmProc must not leave out (`tests/emproc/vem/test_nothing_left_out.py`).
 - LmProc `report`: the methods text and `summary.json` (`pixel_size_x_of_series_converted_ok`) say how many pixel sizes a second reading of the file confirmed, how many were replaced, and how many rest on Bio-Formats alone.
 - A test that every known issue and every UPGRADING entry that the code or a document names is there (`tests/tools/test_numbers_in_texts.py`).
+- vEmProc: `session_tags.csv` in the folder of each step that reads a session: which tag belongs to which session file (known issue 187; UPGRADING, entry 136).
 
 ### Changed
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
@@ -48,6 +49,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   licence conditions.
 - LmProc: `render`, `analyse` or `report` without a catalogue end with one line that says what to run first, and not with a Python error; an empty list in `render.scale_bar.allowed_mantissas`, which removed every scale bar, is refused.
 - LmProc: a merge in `render.merges` can hold `TL` beside colours (`[green, TL]`); it was never made, and `png_skipped.csv` said that there is no such channel. `render.max_png_px`, the colours of the scale bar and `font_path` are checked before the run.
+- SEmProc: `convert`, `render`, `analyse` and `report` refuse a catalogue of a version before 1.4.1 (UPGRADING, entry 135).
+- vEmProc: a tag that belongs to another session file is refused, and the tags of the configuration are checked as `--tag` is (UPGRADING, entry 136).
+- vEmProc: an empty `inventory.roots` or `versions.roots` is an error of the configuration (UPGRADING, entry 139).
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -229,7 +233,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **vEmProc `morpho` measures every label and every region.** Labels without a stored name, and regions that share a title, were in no table (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
 - **vEmProc `morpho` no longer ends with `ok` when it compared nothing**, because of a mistyped title, label or prefix, or because `compare_roi_to_label` was not given (known issues 21 and 187; UPGRADING, entry 119). Also in all earlier releases.
 - **vEmProc `mesh` judges its comparison.** It ended with `ok` for a surface with gaps, for a shifted surface and for the surface of another label (known issue 187; UPGRADING, entry 119). Also in all earlier releases. A name that two labels have is refused.
-- **vEmProc: a second session with the same configuration no longer replaces the tables of the first** in `morpho`, `session-index`, `export-compare`, `traced` and `mesh` (known issue 187; UPGRADING, entry 119). Also in all earlier releases. The tag comes from `--tag`, or from the file name: two session files of the same name need a `--tag` each.
+- **vEmProc: a second session with the same configuration no longer replaces the tables of the first** in `morpho`, `session-index`, `export-compare`, `traced` and `mesh` (known issue 187; UPGRADING, entry 119). Also in all earlier releases. The tag comes from `--tag`, or from the file name. Two session files of the same name need a `--tag` each; without it the second one is refused (UPGRADING, entry 136).
 - vEmProc `session-read` says which layout controls it could not make, and why; a region that fills its slices no longer fails a right session; a title in `export_titles` that no object has fails the step (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
 - vEmProc `export-compare` compares the files that a second run of the export macro left as they were. Before, they were passed over (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
 - **vEmProc `traced` no longer calls an interpolated slice traced by hand because its neighbour was erased.** Such a slice is `uncertain` now (known issue 187; UPGRADING, entry 119). Also in all earlier releases.
@@ -262,6 +266,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   220; UPGRADING, entry 140). The figures were right. Also in all earlier releases.
 - LmProc `render`: a snapshot in colour in a `.lif` that an earlier version converted gets its picture without a new conversion. It ended with an error at every run.
 - LmProc `catalog`: `olympus_oif.enabled: false` leaves `.oif` files out (known issue 221; UPGRADING, entry 141). It changed nothing.
+- **SEmProc: a Hitachi pixel size that contradicts the magnification gives no size and no scale bar** (known issue 134; UPGRADING, entry 135). Also in all earlier releases.
+- SEmProc `report`: the methods text and `summary.md` name refused pixel sizes, and say how many micrographs have a landing energy or a mixed second signal (known issue 210; UPGRADING, entry 135). Also in all earlier releases.
+- SEmProc: a float micrograph with infinite or missing values is named in one sentence (known issue 211). Also in all earlier releases.
+- SEmProc: an OME-TIFF that fails its check does not stay under its final name (UPGRADING, entry 135).
+- **vEmProc `export-compare` no longer compares the reader with itself** (known issue 212; UPGRADING, entry 137). Also in all earlier releases.
+- vEmProc `session-read`: a right session no longer fails because of a bright region in the middle of the image (known issue 187; UPGRADING, entry 137). Also in all earlier releases.
+- **vEmProc `mesh` works for labels that do not reach the sides of the grid, and on turned grids** (known issue 213; UPGRADING, entry 138). Also in all earlier releases.
+- vEmProc `traced` counts objects, not titles (known issue 214). Also in all earlier releases.
+- vEmProc `truez` reads signed bytes of IMOD, and names empty slices (known issue 215; UPGRADING, entry 139). Also in all earlier releases.
+- vEmProc `morpho` and `versions` fail when they compared or found nothing (known issue 216; UPGRADING, entry 139). Also in all earlier releases.
+- vEmProc `mrc`: no note on the space group for a header without the MAP stamp.
 
 ## 1.4.0 - 2026-12-26
 

@@ -23,7 +23,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 77 | LmProc `render`, `analyse`, `lmproc.qc` | [Scale bars lie wholly in the picture](#77-scale-bars-lie-wholly-in-the-picture) | | | another place of the bar, or none, on flat, narrow and very small images; other contact sheets |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
 | 80 | SEmProc | [Pixel sizes are confirmed, or named](#80-semproc-pixel-sizes-are-confirmed-or-named) | 0 → 1 where a file contradicts itself, and with `report` where table, OME-TIFF and bar differ | | no size and no bar for a cropped, resized or renamed picture; column `calibration_basis`; other `instrument` and `serial` for older Zeiss instruments |
-| 81 | vEmProc | [Voxel sizes and large regions](#81-vemproc-voxel-sizes-and-large-regions) | 0 → 1 where sizes or grids contradict each other, and for label images above 2³² voxels | | new columns; other numbers for regions on grids of more than 2³² voxels |
+| 81 | vEmProc | [Voxel sizes and large regions](#81-vemproc-voxel-sizes-and-large-regions) | 0 → 1 where sizes or grids contradict each other, and for some label images above 2³² voxels | | new columns; other numbers for regions on grids of more than 2³² voxels |
 | 82 | LmProc `convert`, `render`, `analyse` | [Values below 0 and pixels without a number are drawn as they are](#82-values-below-0-and-pixels-without-a-number-are-drawn-as-they-are) | 1 when `render` runs alone over such images of an earlier version | | other PNGs and display ranges for signed and floating-point images with such values; column `not_finite_px` |
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
@@ -75,6 +75,11 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 132 | LmProc `catalog` | [Files that LmProc does not read, and unused rows of `sessions.csv`, are named](#132-files-that-lmproc-does-not-read-and-unused-rows-of-sessionscsv-are-named) | | | `reason` in `catalog_files.csv` |
 | 133 | `lmproc.qc`, `improc quickstart` | [`--identical-bytes` leaves the time out of the reference tables](#133---identical-bytes-leaves-the-time-out-of-the-reference-tables) | | | with the switch, no time in the files of `references` |
 | 134 | LmProc `convert` | [An `.oif` or `.nd2` file that was cut short is refused in two more cases](#134-an-oif-or-nd2-file-that-was-cut-short-is-refused-in-two-more-cases) | 0 → 1 for such a file | | such a file has no output |
+| 135 | SEmProc | [Tables of earlier versions, and Hitachi sizes that contradict the magnification](#135-semproc-tables-of-earlier-versions-are-refused-and-a-hitachi-size-that-contradicts-the-magnification-gives-no-bar) | 0 → 1 with `convert`, `render`, `analyse` or `report` alone on such a table, and for such a size | | columns `mixing`, `calibration_decision`; other sentences in `METHODS_sem.md` |
+| 136 | vEmProc | [A tag stands for one session](#136-vemproc-a-tag-stands-for-one-session) | 0 → 2 for a used tag and for a tag of the configuration that no file name can hold | | new file `session_tags.csv` |
+| 137 | vEmProc | [Layout controls, and files of the own reader](#137-vemproc-session-read-and-export-compare-what-a-control-decides-and-files-of-the-own-reader) | 1 → 0 for a control that is not decisive; 0 → 1 for an export made by `session-read` | | |
+| 138 | vEmProc `mesh` | [A label may lie anywhere in the grid](#138-vemproc-mesh-a-label-may-lie-anywhere-in-the-grid) | 1 → 0 for such labels | | new row `label_box_um` |
+| 139 | vEmProc | [A search that finds nothing is no success](#139-vemproc-a-search-or-a-comparison-that-finds-nothing-is-no-success) | 0 → 1 for `morpho` and `versions`, 0 → 2 for an empty list of folders | | more rows in `inventory_summary.csv` |
 | 140 | LmProc `analyse` | [Three tables of figures hold every plotted value](#140-three-tables-of-figures-hold-every-plotted-value) | | new columns and rows in three tables | |
 | 141 | LmProc `catalog` | [`olympus_oif.enabled: false` leaves `.oif` files out](#141-olympus_oifenabled-false-leaves-oif-files-out) | | | only with this setting |
 
@@ -150,8 +155,8 @@ the software of the microscope. A program that reads the statuses in `conversion
 - A Hitachi image belongs to the sidecar with its own name. An image is left out and named when its own sidecar names another image; one that is named only by the sidecar of another picture beside it fails.
 - The model and the serial number of older Zeiss instruments are split at the right place (known issue 172).
 
-**What you see.** The line `pixel size confirmed by a second reading of the file: N of M image(s)`, `WARNING` lines with names, and exit code 1 where a file contradicts itself. Pictures whose size is confirmed keep their bytes, apart from the
-version in them.
+**What you see.** The line `pixel size confirmed by a second reading of the file: N of M image(s)`, `WARNING` lines with names, and exit code 1 where a file contradicts itself. Pictures whose size is confirmed keep their pixels and their bar; the
+record inside them has the new version and the new citation.
 
 **What to do.** Run `--steps all` again on finished archives: SEmProc makes every OME-TIFF and picture again. Read the names in the warnings, and compare these images with the bar in the picture before you measure. Replace the pictures of images that
 get another size now, or none.
@@ -161,7 +166,7 @@ get another size now, or none.
 **What changed.** Known issues 136 and 173. New columns: `voxel_size_note` in `mrc_headers.csv`, and `voxel_x_nm`, `voxel_y_nm` and `voxel_z_nm` at the end of `morphometrics.csv`. An MRC size of 0 is an empty cell now.
 
 **What you see.** Warnings that name files and objects. `session-read`, `traced`, `truez`, `mesh`, `export-compare` and `morpho` can end with exit code 1 where they passed before: when two sizes of one object, or the header and the sidecar,
-contradict each other, when two grids are not the same, when several objects have the title that you named, and for a label image on a grid of more than 2³² voxels.
+contradict each other, when two grids are not the same, when several objects have the title that you named, and for a label image on a grid of more than 2³² voxels whose file stores the limits of its runs a second time.
 
 **What to do.** Run the steps again on finished sessions, first of all where an image has more than 4,294,967,296 voxels (nx × ny × nz in `session_index_objects.csv`): `session-read`, `morpho` and `traced`. Compare the sizes that a warning names with
 the record of the acquisition. Run `truez` again where `virtual_dz_nm` is larger than `physical_dz_nm_median`: the milled spacing was too large there. The new column `n_physical_dz_left_out` counts the distances that are not used, because the
@@ -429,7 +434,7 @@ with the command that applies it. `analyse` compares the settings of the figures
 ### 108. Float micrographs, methods text, Hitachi files and linked folders
 
 **What changed.** (1) `min`, `max` and the histogram of float micrographs hold the values of the image. (2) The methods text names only the steps that ran, says for how many micrographs no date was read, and gives the chamber pressure of Zeiss
-micrographs that were not recorded in high vacuum. (3) A Hitachi TIFF with several images is a failed item. A text file that begins with `[SemImageFile]` is always treated as a sidecar. Lines of vendor text that are no key of their own are kept
+micrographs that were not recorded in high vacuum, and says for how many. (3) A Hitachi TIFF with several images is a failed item. A text file that begins with `[SemImageFile]` is always treated as a sidecar. Lines of vendor text that are no key of their own are kept
 as `<key> (line <number>)`. A folder below a source that is a link gets a warning; it is not scanned, as before (known issue 170).
 
 **What you see.** Exit code 1 and a row in `catalog/errors.csv` for (3), and perhaps more micrographs.
@@ -580,13 +585,13 @@ number of images whose figures the next `analyse` makes again. When PNGs are the
 ### 119. vEmProc: nothing is left out, and a comparison of nothing is no success
 
 **What changed.** Known issues 21 and 187. `morpho` measures labels without a name and all regions that share a title. `morpho`, `mesh`, `session-read` and `export-compare` fail when they could not compare or write what the configuration asks for. `mesh` fails when the volumes of surface and voxels
-differ by more than 5 %, or when the lower corner of the surface lies more than one voxel from the lower corner of the voxels of the label. A surface with gaps or with turned triangles has no volume, and is `NOT VERIFIED`. The tables name their session. In `traced`, a slice inside an object that has an empty slice on one side only is `uncertain`, not `yes`. `mrc` names volumes that end in slices of zeros.
+differ by more than 5 %, or when the lower corner of the surface lies more than one voxel from the lower corner of the voxels of the label (entry 138). A surface with gaps or with turned triangles has no volume, and is `NOT VERIFIED`. The tables name their session. In `traced`, a slice inside an object that has an empty slice on one side only is `uncertain`, not `yes`. `mrc` names volumes that end in slices of zeros.
 
 **What you see.** New rows and columns. `class_name` is empty for a label without a name. Regions that share a title have the beginning of their identifier behind it, as in `mito 1 [4B43B0AE]`. With `--session` or `--tag` the tables of `session-index`, `export-compare`, `morpho`, `traced` and `mesh` have the tag at the end of
 their names, such as `morphometrics_friday.csv`. Exit code 1, with a line that names the reason, where a step passed over something before. A run whose results were complete gives the same numbers as before.
 
 **What to do.** Run `morpho` again on finished sessions that can have labels without a name or regions with the same title. Run `traced` again when slices of an object were erased after the interpolation. Read the row `result` of `mesh_vs_voxels.csv`. Run `export-compare` again when `export_manifest.csv` holds `skipped (file exists)`. A script that reads
-`morphometrics.csv` after a run with `--session` has to read the name with the tag. A table without the tag that an earlier version made with `--session` stays in the folder and has no column `tag`: move it away. A script that takes the last three columns for the voxel size has to use the names `voxel_x_nm`, `voxel_y_nm` and `voxel_z_nm`. A `--tag` with `/`, `:` or another character that no file name can hold is refused (exit code 2): choose another one. Add the target of a linked folder to `inventory.roots` (and to `versions.roots`): it is then read, and the link is no longer named. When you use `--session` for two files of the same name, give each a `--tag`.
+`morphometrics.csv` after a run with `--session` has to read the name with the tag. A table without the tag that an earlier version made with `--session` stays in the folder and has no column `tag`: move it away. A script that takes the last three columns for the voxel size has to use the names `voxel_x_nm`, `voxel_y_nm` and `voxel_z_nm`. A `--tag` with `/`, `:` or another character that no file name can hold is refused (exit code 2): choose another one. Add the target of a linked folder to `inventory.roots` (and to `versions.roots`): it is then read, and the link is no longer named. When you use `--session` for two files of the same name, give each a `--tag` (entry 136).
 
 ### 120. Records that were damaged count, and images are read back twice
 
@@ -715,6 +720,55 @@ missing too (known issue 54).
 other formats do.
 
 **What to do.** Copy the file again, for an `.oif` with its whole folder, from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
+
+### 135. SEmProc: tables of earlier versions are refused, and a Hitachi size that contradicts the magnification gives no bar
+
+**What changed.** (1) `convert`, `render`, `analyse` and `report` stop when `catalog/micrographs.csv` was written by a version before 1.4.1, because that version did not say when nothing confirmed a pixel size. (2) A Hitachi pixel size that is
+more than 5 % away from the field width of the instrument (127 mm / Magnification; TM3000 164 mm) is a contradiction, for the models that were measured in public files (known issue 134). A smaller difference, and any difference of a model that was not among the public files, is named as not confirmed, and the size is used. (3) An OME-TIFF that fails its check is removed.
+Without Pillow the files are named as not read with a second reader; that is no failure. (4) The methods text and `summary.md` name refused sizes (known issue 210). `acquisition_table.csv` has two more columns, `mixing` and
+`calibration_decision`.
+
+**What you see.** For (1) one line that begins with `error: catalog/micrographs.csv was written by a version before 1.4.1`, and exit code 1. For (2) a `WARNING` with the name of the image and exit code 1.
+
+**What to do.** Run `--steps all` over the finished archive, with the source files in their place. A script that takes the columns of `acquisition_table.csv` by number has to use their names.
+
+### 136. vEmProc: a tag stands for one session
+
+**What changed.** The folder of each step that reads a session holds `session_tags.csv`, which says which tag belongs to which session file. A second session file with a used tag is refused before anything is written. `session.tag` and
+`export_compare.tag` in the configuration are checked in the same way as `--tag`. Tags that begin with `summary`, `comparison` or `detector_validation` are refused, because other tables have these names. All tables hold `tag` and `source_session`, as columns, or as rows in the tables of the form measure, value.
+
+**What you see.** Exit code 2 and a sentence that asks for another `--tag`. A tag of more than 100 characters is refused, too. When `session.path` in the configuration names another session than in the last run, a `NOTE` says that its tables are replaced, as before.
+
+**What to do.** Give each session file a `--tag` of its own. A session that was saved again in its place, or moved without a change, is recognized. When it was moved and saved again, delete the row of its tag in `session_tags.csv`.
+
+### 137. vEmProc `session-read` and `export-compare`: what a control decides, and files of the own reader
+
+**What changed.** A layout control fails only when the exchanged order of x and y fits the picture better. Where the right order fits better, but not clearly, the row says `not applicable` and `not decisive`. `export-compare` does not compare
+files that `session-read` wrote: their result is `written by this reader (not compared)` (known issue 212).
+
+**What you see.** Sessions that ended with exit code 1 only because of such a control pass now. When no control decided, a `WARNING` says so. `export-compare` is `NOT VERIFIED` with exit code 1 when the folder holds only files of
+`session-read`.
+
+**What to do.** Give `export_compare.export_dir` a folder that the export macro wrote inside Dragonfly.
+
+### 138. vEmProc `mesh`: a label may lie anywhere in the grid
+
+**What changed.** The unit and the place of a surface are tested against the box of the voxels of its label, no longer against the box of the grid. Each side of the two boxes has to agree within 2 voxels or 1 %. The boxes
+lie along the axes of the grid, so that a turned grid can be compared. A surface that does not fit such a grid is `NOT VERIFIED`, because it was not tested in which coordinates Dragonfly writes it. A label of many small objects is also compared
+with the marching-cubes surface of the same voxels, because such a surface cuts their corners off. `mesh_vs_voxels.csv` has the new row `label_box_um`. The table of an earlier run goes to `_superseded/`. (Known issue 213.)
+
+**What you see.** Labels that stopped with "unit unknown" are compared. A surface that was smoothed or thinned out can be `does not agree`, with exit code 1 (known issue 187).
+
+**What to do.** Run `mesh` again for labels that stopped before.
+
+### 139. vEmProc: a search or a comparison that finds nothing is no success
+
+**What changed.** `morpho` fails when `compare_roi_to_label` is given and nothing could be compared; `versions` fails when no session file has the name that was asked for (known issue 216). An empty `inventory.roots` or `versions.roots` is refused.
+`truez` names the slices without a value, and stops; it reads volumes with signed bytes of IMOD (known issues 187 and 215): their grey values are the stored value + 128. `inventory_summary.csv` has a row for every folder of `inventory.roots`.
+
+**What you see.** Exit code 1 for the first two, 2 for an empty list, 1 for `truez` on a volume with empty slices.
+
+**What to do.** Correct the name or the list. Compare a volume that ends in empty slices with the original: the copy may have been stopped.
 
 ### 140. Three tables of figures hold every plotted value
 
@@ -2279,9 +2333,10 @@ is stored, nothing checks the scaled value (known issue 12).
 **What to do.** Re-run SEmProc on SmartSEM micrographs without `ap_image_pixel_size` on frames other than 1,024
 pixels wide, and replace measurements and figures taken from them. Check one micrograph per instrument and frame
 width against its data bar; `python -m emproc.sem.tools.calibration_agreement` shows, per micrograph, how far the
-header and the field width differ with and without the scaling. This scaling rests on one public micrograph today (512 columns;
-[paper/README.md](../paper/README.md)); the tolerance of 0.5 % is unchanged and its reason is not recorded
-(TODO).
+header and the field width differ with and without the scaling. Since 1.4.1 this scaling rests on 398 public SmartSEM
+headers of 41 instruments (field width / value is 1023.6 to 1024.4 columns). The tolerance of 0.5 % is unchanged:
+in the public files, headers that agree differ by at most 0.13 %, and headers that contradict each other by 0.97 %
+or more.
 
 ### 15. Unreadable source files and embedded records
 
