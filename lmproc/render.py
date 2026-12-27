@@ -107,7 +107,7 @@ SOURCE_NOT_RECORDED = "not recorded"        # a projection written by 1.1.0 or e
 PIXEL_SIZE_SOURCE_TEXT = {
     "bioformats": "value of the source as given by Bio-Formats",
     "bioformats_corrected": "value worked out from what the source states, in place of a wrong one that Bio-Formats gives "
-                            "(known issues 126 and 128)",
+                            "(known issues 126, 128, 147, 155 and 156)",
     "vendor": "vendor metadata value, written into the empty OME-XML field",
     "vendor_on_mismatch": "vendor metadata value, written over the Bio-Formats value after a mismatch "
                           "(convert.on_pixel_size_mismatch: vendor)",
@@ -219,7 +219,7 @@ def check_display_groups(groups) -> list:
 def _projection(row: dict):
     """(npz, projection meta) of a converted series (meta/<base>.proj.npz). A file that is not the one that `convert`
     wrote with the OME-TIFF is refused: its picture would not show the image that was verified (KNOWN_ISSUES 87)."""
-    from .convert import projection_changed, projection_cut_at_zero, recorded_conversion
+    from .convert import projection_changed, projection_of_an_earlier_version, recorded_conversion
     meta_dir = os.path.join(os.path.dirname(os.path.dirname(row["out_tif"])), "meta")
     path = os.path.join(meta_dir, row["out_base"] + ".proj.npz")
     with open(nm.lp(path), "rb") as fh:           # read once: what is compared is what is drawn
@@ -229,7 +229,7 @@ def _projection(row: dict):
     if why:
         raise ValueError(f"{os.path.basename(path)} is not the file that convert wrote ({why}): run convert")
     d = np.load(io.BytesIO(data))
-    why = projection_cut_at_zero(rec, d)
+    why = projection_of_an_earlier_version(rec, d)
     if why:
         raise ValueError(f"{os.path.basename(path)}: {why}: run convert, with the source file in its place")
     meta = json.loads(bytes(d["meta"]).decode())

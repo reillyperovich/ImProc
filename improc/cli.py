@@ -500,7 +500,7 @@ def verify(args) -> int:
                     counts["missing"] += 1
                     print(f"  MISSING  manifest   {m.relative_to(target).as_posix()}  (of an earlier run; it can list some of the {n} files "
                           "below that are not checked. Put the folder _superseded/ back, or copy it again with the archive; or run all "
-                          "steps again with --force)")
+                          "steps again with --force, then qa_full_run if it was used)")
             print(f"NOT CHECKED: {len(alone)} file(s) that no manifest below this folder lists: " + ", ".join(names)
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
                   "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "

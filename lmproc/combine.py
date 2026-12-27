@@ -69,7 +69,7 @@ CREDIT = "Reilly Perovich (ORCID 0009-0002-2767-9060, https://orcid.org/0009-000
 
 # (group label, regex on the figure kind = file name minus '<base>__' and '.pdf')
 GROUPS = [
-    ("intensity", re.compile(r"^(ch\d+_intensity|intensity.*|z_profile|t_profile|rgb_histogram)$")),
+    ("intensity", re.compile(r"^(ch\d+_intensity|intensity.*|z_profile|t_profile|rgb_histogram(_c\d+)?)$")),
     ("spectral", re.compile(r"^(spectral.*|emission_profile)$")),
     ("LAS X FLIM maps", re.compile(r"^flim_lasx_")),
     ("own decay-curve fits", re.compile(r"^flim_(fit|tailfit|decay)")),

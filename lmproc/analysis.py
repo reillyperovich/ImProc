@@ -2082,13 +2082,14 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
     import matplotlib.pyplot as plt
     import pandas as pd
     icfg = acfg["intensity"]
-    idx, srows, rows, bins = [], [], [], {}
+    idx, srows, bins = [], [], {}
     names = ["R", "G", "B"]
     cols = {"R": "#D55E00", "G": "#009E73", "B": "#0072B2"}
     for c, d in per_ch.items():
         hs = d.get("rgb_hists")
         if not hs:
             continue
+        rows = []                                 # of this colour channel only: each has a figure and a table of its own
         stem = os.path.join(out_dir, f"{base}__rgb_histogram" + (f"_c{c}" if len(per_ch) > 1 else ""))
         bins = [h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"]) for h in hs]
         binning = {names[s] if s < 3 else f"S{s}": b[3] for s, b in enumerate(bins)}

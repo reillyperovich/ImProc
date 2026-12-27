@@ -87,5 +87,56 @@ class TestDates(unittest.TestCase):
                           "no_zone": ("", "hold:NODATE"), "none": ("", "hold:NODATE")})
 
 
+class TestColourChannels(unittest.TestCase):
+    setUpClass = classmethod(tl.WithBioFormats.setUpClass.__func__)
+    setUp, run_steps = tl.WithBioFormats.setUp, tl.WithBioFormats.run_steps
+
+    def test_each_colour_channel_has_its_own_picture_and_table(self):
+        """WORKFLOW.md: a colour-camera image with several colour channels has the pictures `rgb`, `rgb_c1`, ... Up to 1.4.0 `rgb` was the maximum of all
+        of them, because `convert` took the number of a channel for the number of a sample (known issue 171). An image that 1.4.0 converted is made again."""
+        import json
+
+        import pandas as pd
+        from PIL import Image
+        from lmproc.convert import RESUME_COLOUR_CHANNELS
+        a = [np.random.default_rng(c).integers(1, 200, (40, 64, 3), dtype=np.uint8) for c in range(3)]             # blue, green, red
+        os.remove(os.path.join(self.src, "a.lif"))
+        for name, planes in (("three", [(x, {"C": c}) for c, x in enumerate(a)]), ("one", [(a[0], {})])):
+            czi.write_czi(os.path.join(self.src, name + ".czi"), planes)
+        self.cfg.update(undated={"inherit_container_date": True, "action": "convert"})
+        self.run_steps(*STEPS)
+        found = {n: os.path.join(d, n) for d, _, names in os.walk(self.out) for n in names if "_superseded" not in d}
+
+        def pictures(name):
+            return {n[len(name) + 2:-4]: np.asarray(Image.open(found[n]).convert("RGB")) for n in found if n.startswith(name + "__") and n.endswith(".png") and "histogram" not in n}
+
+        def right():
+            got = pictures("three")
+            self.assertEqual(sorted(got), ["rgb", "rgb_c1", "rgb_c2"])
+            for c, name in enumerate(sorted(got)):
+                np.testing.assert_array_equal(got[name], a[c][..., ::-1])
+        right()
+        for c, x in enumerate(a):
+            table = pd.read_csv(found[f"three__rgb_histogram_c{c}.csv"])
+            for k, sample in enumerate("BGR"):
+                rows = table[table["sample"] == sample]
+                self.assertEqual({v: n for v, n in zip(rows.bin_lo, rows["count"]) if n}, dict(zip(*np.unique(x[..., k], return_counts=True))))
+        # as 1.4.0 left it
+        records = {n: found[n + ".conversion.json"] for n in ("one", "three")}
+        for path in records.values():
+            with open(path, encoding="utf8") as fh:
+                rec = json.load(fh)
+            del rec["projection"]["values"]
+            with open(path, "w", encoding="utf8") as fh:
+                json.dump(rec, fh)
+        before = {n: os.stat(found[n + ".ome.tif"]).st_mtime_ns for n in records}
+        Image.fromarray(np.zeros((40, 64, 3), np.uint8)).save(found["three__rgb_c1.png"])
+        logs = self.run_steps(*STEPS)
+        right()
+        self.assertEqual({n: os.stat(found[n + ".ome.tif"]).st_mtime_ns != t for n, t in before.items()}, {"one": False, "three": True})
+        said = [x for x in logs if "NOT ACCEPTED AS DONE" in x]
+        self.assertEqual((len(said), "three" in said[0], RESUME_COLOUR_CHANNELS in said[0]), (1, True, True), said)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

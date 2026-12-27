@@ -764,6 +764,16 @@ def projection_cut_at_zero(record: dict, projection) -> str:
     return RESUME_CUT_AT_ZERO
 
 
+def projection_of_an_earlier_version(record: dict, projection) -> str:
+    """Why the projection that an earlier version made of a series can be wrong, or "": see projection_cut_at_zero, and an image with several
+    colour channels, of which 1.4.0 and earlier laid all on the first (known issue 171)."""
+    made, info = record.get("projection"), record.get("series_info") or {}
+    samples = int(info.get("rgb_channel_count") or 1)
+    if samples > 1 and int(info.get("size_c") or 0) > samples and not (isinstance(made, dict) and made.get("values")):
+        return RESUME_COLOUR_CHANNELS
+    return projection_cut_at_zero(record, projection)
+
+
 def names_of_another_lif_image(record: dict, row: dict) -> bool:
     """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
     the record has other channel names than the catalogue has now: they were those of the image that liffile keeps."""
@@ -969,12 +979,12 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     def read(*a):
         return np.ascontiguousarray(_read_plane(src, *a))
 
-    def tiles_of_plane(i, h, cc, t):
+    def tiles_of_plane(i, h, c, t):
         for y0 in range(0, H, band):
             hh = min(band, H - y0)
             a = read(s, i, 0, y0, W, hh)
             h.update(a.tobytes())
-            proj.add_band(a, y0, cc, t)
+            proj.add_band(a, y0, c, t)
             for ty0 in range(0, hh, tile):
                 for x0 in range(0, W, tile):
                     tl = a[ty0: ty0 + tile, x0: x0 + tile]
@@ -987,19 +997,18 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     set_step(STEP_WRITE)
     with tifffile.TiffWriter(tmp, bigtiff=bool(big), ome=False, byteorder="<") as tw:
         for i in range(nplanes):
-            z, c, t = zct[i]
-            cc = c // spp if spp > 1 else c
+            z, c, t = zct[i]                          # c counts the channels of a colour camera, not their samples
             h = hashlib.sha256()
             shape = (H, W, spp) if spp > 1 else (H, W)
             kw = dict(photometric=photometric, planarconfig="contig" if spp > 1 else None,
                       compression="zlib", compressionargs={"level": level}, metadata=None, software="lmproc",
                       description=xml if i == 0 else None, maxworkers=int(tcfg.get("threads", 8)))
             if tiled:
-                tw.write(tiles_of_plane(i, h, cc, t), shape=shape, dtype=dtype, tile=(tile, tile), **kw)
+                tw.write(tiles_of_plane(i, h, c, t), shape=shape, dtype=dtype, tile=(tile, tile), **kw)
             else:
                 a = read(s, i)
                 h.update(a.tobytes())
-                proj.add_band(a, 0, cc, t)
+                proj.add_band(a, 0, c, t)
                 tw.write(a, rowsperstrip=max(1, min(H, 256)), **kw)
             plane_hashes.append(h.hexdigest())
     t_write = time.time() - t_start
@@ -1315,7 +1324,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_changed(r, file_sha256_now(proj)) if os.path.exists(lp(proj)) else ""
         if why:
             return False, f"{RESUME_PROJECTION}: {why}"
-        why = projection_cut_at_zero(r, proj)
+        why = projection_of_an_earlier_version(r, proj)
         if why:
             return False, why
         why = lif_not_compared_and_in_doubt(r) or nd2_not_compared_and_in_doubt(r) or values_not_compared_and_in_doubt(r)
@@ -1415,6 +1424,7 @@ RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
+RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, which laid all colour channels of an image over one another (known issue 171)"
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
