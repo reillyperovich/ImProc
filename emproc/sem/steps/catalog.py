@@ -68,7 +68,9 @@ SIZE_KEYS = ("PixelSize", "DataSize", "FOV", "Magnification")       # sidecar ke
 
 
 def _walk(cfg, errors: Errors) -> list[dict]:
-    """Every file of every source (sorted), minus exclude_globs."""
+    """Every file of every source (sorted), minus exclude_globs. A linked folder below a source is not entered (links can
+    form a loop): it gets a warning."""
+    is_junction = getattr(os.path, "isjunction", lambda _p: False)       # Python 3.12, whose os.walk leaves them out, too
     out = []
     for si, src in enumerate(cfg.sources):
         root = Path(os.path.abspath(src))
@@ -78,6 +80,12 @@ def _walk(cfg, errors: Errors) -> list[dict]:
 
         for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
             dirnames.sort()
+            for dn in dirnames:
+                p = Path(dirpath) / dn
+                rel = p.relative_to(root).as_posix() + "/"
+                if (p.is_symlink() or is_junction(p)) and not any(fnmatch.fnmatchcase(rel, g) for g in cfg.exclude_globs):
+                    errors.add(p, "linked folder: not scanned. To read it, give the folder that it points to under sources",
+                               "warning")
             for fn in sorted(filenames):
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()

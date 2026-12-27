@@ -9,6 +9,7 @@
 # Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 
 # Folders scanned recursively for SEM micrographs. They are opened read-only.
+# A folder below them that is a link is not scanned; it gets a warning in catalog/errors.csv.
 sources:
   - <data-root>
 

@@ -388,6 +388,22 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertTrue(all(c["status"] == "ok" and c["databar_roi"] == "true" and c["ome_structure"] == "ok"
                                 for c in conv))
 
+    def test_a_linked_folder_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif")
+            synth.write_zeiss(Path(d) / "elsewhere" / "b.tif", frame=synth.content(seed=2))
+            try:
+                for name in ("session", "left_out"):
+                    (src / name).symlink_to(Path(d) / "elsewhere", target_is_directory=True)
+            except OSError as err:                                               # Windows without the right to make links
+                self.skipTest(f"no symbolic link could be made: {err}")
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w, exclude_globs=["left_out/*"])
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 0)
+            self.assertEqual([f["relpath"] for f in read_csv(w / "catalog" / "files.csv")], ["a.tif"])
+            errs = read_csv(w / "catalog" / "errors.csv")
+            self.assertEqual([(Path(e["file"]).name, e["severity"]) for e in errs], [("session", "warning")])
+
     def test_databar_method_none(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"
