@@ -213,6 +213,14 @@ class TestReferencesAndCounts(Base):
         self.steps("intensity-flags", "intensity-report")
         self.assertEqual(self.flags().control_items_used["IT-04"], "IT-01;IT-03")
 
+    def test_a_copy_stands_for_an_original_that_cannot_be_used(self):
+        self.cell(schema.T04, "IT-02", "parent_item", "IT-01")
+        self.cell(schema.T04, "IT-02", "unit_role", "duplicate acquisition of IT-01")
+        self.cell("intensity/per_image_mask.csv", "IT-01", "mask_fraction", 0.0)
+        self.steps("intensity-flags")
+        f = self.flags().loc["IT-04"]
+        self.assertEqual((f.control_items_used, f.references_excluded), ("IT-02;IT-03", "IT-01: tissue mask failed"))
+
     def test_an_image_without_a_date_or_family_is_counted(self):
         self.cell(schema.T04, "IT-04", "acq_date", np.nan)
         self.cell(schema.T04, "IT-05", "ch_family", np.nan)

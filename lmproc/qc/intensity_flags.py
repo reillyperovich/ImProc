@@ -378,23 +378,21 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     out = dict(item_id=iid, E=E, E_name=Erow["name"], tier=tier, comp_class=cls, n_assigned=len(assigned),
                excluded=[], notes=[])
     want = {"plane": "plane", "stack": "stack", "projection": "stack", "deconvolved": "deconvolved"}[cls]
-    from lmproc.qc.schema import same_acquisition
-    # a copy of another reference, or an image derived from it, is no further reference (since 1.4.1); deconvolved images are
-    # always derived ones and are compared with each other
-    again = {} if cls == "deconvolved" else same_acquisition(assigned, d.parent, d.copies)
     usable = []
     for c in assigned:
         rc = d.comp_class(c)
         if (rc == "deconvolved") != (cls == "deconvolved"):
             out["excluded"].append(f"{c}: deconvolved versus raw")
             continue
-        if c in again:
-            out["excluded"].append(f"{c}: the same acquisition as {again[c]}")
-            continue
         if c not in d.mask.index or not (d.mask.loc[c, "mask_fraction"] >= MASK_MIN_FRACTION):
             out["excluded"].append(f"{c}: tissue mask failed")
             continue
         usable.append((c, rc))
+    if cls != "deconvolved":                    # a copy of another usable reference, or an image derived from it, is no further reference
+        from lmproc.qc.schema import same_acquisition              # (since 1.4.1); deconvolved images are always derived ones and are compared with each other
+        again = same_acquisition([c for c, _ in usable], d.parent, d.copies)
+        out["excluded"] += [f"{c}: the same acquisition as {o}" for c, o in again.items()]
+        usable = [(c, rc) for c, rc in usable if c not in again]
     like_refs = [c for c, rc in usable if rc == want]
     like = len(like_refs) > 0
     out["n_like"] = len(like_refs)
