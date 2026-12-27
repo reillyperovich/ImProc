@@ -17,7 +17,7 @@ knows, was taken without a message and did something else than it said: `action:
     words   WORDS: the values that the steps know. A word in another case is refused and not guessed, as for
             convert.on_pixel_size_mismatch
     lists   the entries of constructs.windows, their rules and duplicates.rank_patterns: their keys (the template has
-            empty lists there, so that it cannot name them), dates and regular expressions
+            empty lists there, so that it cannot name them), dates and regular expressions; the colours of render.merges
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
@@ -58,7 +58,10 @@ EMPTY_ITEMS_COUNT = ("sources", "deconvolved_suffixes", "session_containers", "d
                      "duplicates.deprioritize_name_patterns", "lasx_derived.name_patterns")     # '' would match every name
 PATTERN_LISTS = ("session_containers", "duplicates.backup_patterns", "duplicates.deprioritize_name_patterns",
                  "lasx_derived.name_patterns")
+MERGE_COLOURS = (*COLOURS, "*", "TL")
 RANGES = ("render.fl_percentiles", "render.tl_percentiles", "analysis.flim.display.tau_percentiles",
+          "analysis.flim.fit.tau_bounds_ns", "analysis.flim.fit.sigma_bounds_ns", "analysis.flim.fit.tau_irf_bounds_ns",
+          "analysis.flim.fit.chi2_red_range",
           "render.scale_bar.plausible_um_per_px", "analysis.spectral.axis_nm")                  # [low, high]
 REQUIRED = ("sources", "timezone", "deconvolved_suffixes")          # no step has a default for them
 NOT_EMPTY = ("tiff", "render")                                      # sections that the steps read without a default
@@ -204,6 +207,27 @@ def window_problems(windows) -> list:
             if not isinstance(r.get("label"), str):
                 out.append(f"'{rkey}.label' is {r.get('label')!r}; it must be a text")
             out += _colour(rkey, r, "fp_channel")
+    names = [str(w.get("name") or "") for w in windows if isinstance(w, dict)] if isinstance(windows, list) else []
+    same = sorted({n for n in names if names.count(n) > 1})           # catalog finds the no_match_label by the name of the window
+    if same and any(isinstance(w, dict) and w.get("no_match_label") and str(w.get("name") or "") in same for w in windows):
+        out.append(f"'constructs.windows' holds {names.count(same[0])} windows with the name {same[0]!r}; with a no_match_label each window "
+                   "needs a name of its own")
+    return out
+
+
+def merge_problems(merges) -> list:
+    """render.merges: with a colour that no channel can have, the merge would be missing for every image."""
+    out = []
+    for name, spec in merges.items() if isinstance(merges, dict) else ():
+        key = f"render.merges.{name}"
+        colours = spec.get("colours") if isinstance(spec, dict) else None
+        if not isinstance(colours, list) or not colours:
+            if spec is None or isinstance(spec, dict) and not colours:          # another type: type_problems
+                out.append(f"'{key}' needs a list of colours; leave the whole line out for no such merge")
+            continue
+        bad = [x for x in colours if x not in MERGE_COLOURS]
+        if bad:
+            out.append(f"'{key}.colours' holds {bad[0]!r}; valid values: {_words(MERGE_COLOURS)}")
     return out
 
 
@@ -242,6 +266,9 @@ def value_problems(cfg: dict, allowed: dict) -> list:
         out += [f"'naming.organisms.{k}' is {v!r}; it must be a list, also for one word: [{v!r}]" for k, v in organisms.items()
                 if v is not None and not isinstance(v, list)]
     out += window_problems(sub("constructs", "windows")) + rank_problems(sub("duplicates", "rank_patterns"))
+    out += merge_problems(sub("render", "merges"))
+    if isinstance(cfg.get("render"), dict) and "merges" in cfg["render"] and cfg["render"]["merges"] is None:
+        out.append("'render.merges' is empty; write {} for no merges")
     if cfg.get("flim"):                           # read by no step: `analyse` takes the FLIM settings under analysis.flim
         out.append("'flim' has no effect at this place; put it under 'analysis' (analysis: {flim: {...}})")
     return out

@@ -101,6 +101,24 @@ class TestKeysInsideLists(Case):
         self.refused(w(rules=[{"match": "x"}]), "rules[0].label")
         self.refused(self.changed("constructs.windows", ["v1"]), "constructs.windows[0]")
 
+    def test_windows_with_a_no_match_label_need_names_of_their_own(self):
+        """catalog looks for the no_match_label by the name of the window: the last window with that name gave it."""
+        two = [{"start": None, "end": "2030-01-01", "rules": [], "no_match_label": "stain 1"},
+               {"start": "2030-01-01", "end": None, "rules": [], "no_match_label": "stain 2"}]
+        self.refused(self.changed("constructs.windows", two), "2 windows with the name ''")
+        self.refused(self.changed("constructs.windows", [dict(w, name="v") for w in two]), "2 windows with the name 'v'")
+        cli.check_config(self.changed("constructs.windows", [dict(w, name=n) for w, n in zip(two, "ab")]), REPO)
+        cli.check_config(self.changed("constructs.windows", [dict(w, name="v", no_match_label=None) for w in two]), REPO)
+
+    def test_the_colours_of_a_merge(self):
+        """With a colour that no channel can have, the merge was missing for every image, and only png_skipped.csv said so."""
+        for value in ({"colours": ["gren", "red"]}, {"colours": ["Green", "red"]}, {"colours": []}, {}, None):
+            with self.subTest(value=value):
+                self.refused(self.changed("render.merges.green_red", value), "'render.merges.green_red")
+        self.refused(self.changed("render.merges", None), "'render.merges'")
+        cli.check_config(self.changed("render.merges.green_red", {"colours": ["cyan", "yellow"]}), REPO)
+        cli.check_config(self.changed("render.merges", {}), REPO)
+
     def test_the_colours_are_those_of_the_channels(self):
         known = {c for _, _, c in channels.NAME_RULES} | set(channels.LUT_COLOURS.values())
         self.assertEqual(known, set(config_values.COLOURS))
@@ -123,6 +141,7 @@ class TestTypesAndWords(Case):
                            ("second_decoder", False), ("second_decoder.enabled", "false"), ("second_decoder.enabled", None),
                            ("render", None), ("tiff.zlib_level", "6"), ("jvm_heap", 4), ("analysis", "on"), ("convert", "refuse"),
                            ("analysis.flim.fit.rel_tol", "1e-9"), ("render.fl_percentiles", [99.99, 1]), ("render.tl_percentiles", [0.5]),
+                           ("analysis.flim.fit.tau_bounds_ns", [50.0, 0.01]), ("analysis.flim.fit.chi2_red_range", [1.5, 0.8]),
                            ("render.merges.green_red.colours", "green"), ("session_containers", ["("]), ("naming.organisms", {"Ab": "ab"}),
                            ("cs_projection.suffix_regex", "(")):
             with self.subTest(key=key, value=value):
