@@ -115,7 +115,8 @@ TABLES = {
             ("flim", ("flim-flags", "review-select", "consolidate"), "'y' for FLIM acquisitions, else 'n'"),
             ("flim_no_stored_decay", ("flim-flags",), "True when a FLIM acquisition has no stored decay histogram"),
             ("assessability", ("intensity-metrics", "intensity-flags", "flim-flags", "review-select", "consolidate", "avg-build"),
-             "'assessable', or a reason: text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
+             "'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing "
+             "'not converted' (no OME-TIFF) or 'empty' (frame mostly empty)"),
             ("objective", ("review-select",), "objective name"),
             ("control_tier", ("intensity-flags", "flim-flags", "consolidate", "avg-build"),
              "first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description"),
@@ -160,6 +161,15 @@ def with_groups(t, columns=("acq_date", "session_folder", "organism", "ch_family
     """The table with NOT_RECORDED in the empty cells of the columns by which images are counted. pandas leaves rows with an empty
     key out of every count: up to 1.4.0 such an image was missing from the summaries without a message."""
     return t.assign(**{c: t[c].astype(object).where(t[c].notna(), NOT_RECORDED) for c in columns if c in t})
+
+
+def marked_not_assessable(assessability):
+    """The reason that the study gives in table 04 when it says that an image cannot be used ('not assessable: out of focus', or a text
+    with 'empty'), else None. Up to 1.4.0 the intensity flags did not look for the words 'not assessable'."""
+    s = " ".join(str(assessability).split())
+    if "not converted" in s or not ("not assessable" in s or "empty" in s):
+        return None
+    return (s[len("not assessable"):].lstrip(": ") if s.startswith("not assessable") else s) or "no reason given"
 
 
 def copies_of_items(t04) -> set:
@@ -410,7 +420,8 @@ def validate(qc: str, steps=None, cfg=None) -> list:
         p = os.path.join(qc, name)
         if not os.path.exists(p):
             lvl = "ERROR" if name in (T01, T03, T04) else "WARNING"
-            out.append((lvl, name, f"file missing (needed by: {', '.join(sorted({s for c, u, _ in spec['columns'] for s in u} & set(steps)))})"))
+            out.append((lvl, name, f"file missing (needed by: {', '.join(sorted({s for c, u, _ in spec['columns'] for s in u} & set(steps)))}"
+                                   + (" when dup-hash finds identical images" if name.startswith("duplicates/") else "") + ")"))
             continue
         try:
             df = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)          # ids as text (see ID_DTYPES)
@@ -467,6 +478,11 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             if len(bad):
                 out.append(("WARNING", T03, f"excitation is not a JSON list of {{\"nm\": ...}} in {len(bad)} row(s) "
                                             f"(treated as not recorded): {_examples(bad['item_id'])}"))
+            if "flim-flags" in steps and t04 is not None and {"item_id", "flim"} <= set(t04.columns):
+                bad = t03[t03["excitation"].isna() & t03["item_id"].isin(t04.loc[t04["flim"] == "y", "item_id"])]
+                if len(bad):
+                    out.append(("WARNING", T03, f"excitation is empty in {len(bad)} row(s) of FLIM images "
+                                                f"(the lifetimes of such a channel are not assessable): {_examples(bad['item_id'].unique())}"))
     out += [("ERROR", t, m) for t, m in word_problems(tabs, steps)]
     if t04 is not None:
         out += [("ERROR", T04, m) for m in config_words(t04, cfg, steps)]
@@ -517,16 +533,23 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                                             f"and have no parent_item: {_examples(alone['item_id'])}"))
         if "expected_channels" in t04 and t03 is not None and {"item_id", "channel"} <= set(t03.columns):
             chs = t03.groupby("item_id")["channel"].apply(lambda s: set(pd.to_numeric(s, errors="coerce").dropna().astype(int)))
-            bad = []
+            em = {(i, int(c)): k for i, c, k in zip(t03["item_id"], pd.to_numeric(t03["channel"], errors="coerce").fillna(-1), t03["em_class"])} if "em_class" in t03 else {}
+            bad, dark = [], []
+            # an item with one of these words is not compared, whatever its expected channel is
+            idle = set(t04.loc[t04["channel_map_status"].astype(str).str.startswith(_CHANNEL_STATUS[1:]), "item_id"]) if "channel_map_status" in t04 else set()
             for i, s in zip(t04["item_id"], t04["expected_channels"]):
                 for e in _ids(s):
                     try:
                         if int(float(e)) not in chs.get(i, set()):
                             bad.append(i)
+                        elif em and i not in idle and em[i, int(float(e))] not in FL_CLASSES:
+                            dark.append(f"{i} (channel {int(float(e))}, em_class {em[i, int(float(e))]})")
                     except ValueError:
                         bad.append(i)
             if bad:
                 out.append(("ERROR", T04, f"expected_channels not present in {T03} for {len(bad)} item(s): {_examples(sorted(set(bad)))}"))
+            if dark:                                 # up to 1.4.0 intensity-flags ended in a traceback (KeyError: 0)
+                out.append(("ERROR", T04, f"expected_channels name a channel that is not a fluorescence channel in {T03} for {len(dark)} item(s): {_examples(dark)}"))
         if "tif_path" in t04 and "intensity-metrics" in steps and "assessability" in t04:
             conv = t04[~t04["assessability"].astype(str).str.contains("not converted")]
             miss = conv[~conv["tif_path"].map(lambda p: isinstance(p, str) and os.path.exists(p))]

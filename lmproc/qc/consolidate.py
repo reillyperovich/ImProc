@@ -8,7 +8,8 @@ Inputs
     <qc>/04_control_assignment.csv                          per-image treatment, expected channel, control tier
     <qc>/03_acquisition_settings_per_channel.csv            excitation lines (reference_excitation_match)
     <qc>/intensity/intensity_flags.csv                      pre-specified intensity rule (intensity-flags)
-    <qc>/flim/flim_flags.csv, flim_flags_sensitivity.csv    lifetime flags (flim-flags); files carry "#" comment lines
+    <qc>/flim/flim_flags.csv, flim_flags_sensitivity.csv    lifetime flags (flim-flags); files carry "#" comment lines. A study without
+                                                            a FLIM image needs none: the missing tables are written without rows
     <qc>/visual_review/visual_review_unblinded.csv          blinded visual scores, round 1
     <qc>/visual_review/visual_review_round2_unblinded.csv   blinded visual scores, round 2 (blind repeats dropped)
     <qc>/visual_review/review_key*_UNBLINDED.csv            the channel that was shown (where the keys are there, since 1.4.1): an
@@ -28,7 +29,8 @@ Definitions
     evidence_summary_posthoc  DEFINED AFTER UNBLINDING, descriptive only.  Visual evidence = blinded score S.
                               S and any intensity evidence -> 'intensity and visual evidence'; S alone -> 'visual evidence only';
                               flag above control/candidate without S -> 'intensity flag only (not supported by eye)';
-                              otherwise 'no evidence of signal above autofluorescence' (or 'not assessable').
+                              otherwise 'no evidence of signal above autofluorescence' (or 'not assessable'). An image that
+                              table 04 marks as not assessable is 'not assessable', whatever its score (since 1.4.1).
     Derived images and duplicate acquisitions (parent_item set) take the visual score of their parent (of the
     nearest parent with a score, where the parent is itself a copy) and are not independent observations.
     An empty date, session, organism, family or treatment is the group '(not recorded)' of the summary by date.
@@ -36,7 +38,7 @@ Parameters
     --qc DIR (required)
 Exit code
     0 written; 1 intensity-metrics or intensity-report recorded a failed check for <qc>/intensity, or the tables are not those
-    that intensity-report checked (nothing is written; one line says why); 2 --qc lies inside the code repository. Without <qc>/intensity/qa_checks.json the
+    that intensity-report checked, or the study has FLIM images and the tables of flim-flags are missing (nothing is written; one line says why); 2 --qc lies inside the code repository. Without <qc>/intensity/qa_checks.json the
     step runs as before and says that the intensity tables were used without those checks. Item ids are read as
     text (lmproc.qc.schema.ID_DTYPES).
 How to run
@@ -66,6 +68,7 @@ def role(r):
 def summary(r):
     if r.item_role == "reference": return "reference image"
     if r.item_role.startswith("not evaluable"): return "not evaluable"
+    if getattr(r, "marked_not_assessable", False): return "not assessable"
     ie, v = r.intensity_evidence, r.visual_score
     q = ie in ("above control", "candidate", "absolute criteria met, ratio criterion not met")
     if v == "S" and q: return "intensity and visual evidence"
@@ -98,11 +101,34 @@ def exclass(r):
     return "some references share the excitation lines"
 
 
+def tables_of_flim(qc, t04):
+    """None, or what is missing: a study without a FLIM image needs no flim-flags (since 1.4.1; before, a traceback). Its tables are then
+    written without rows, for this step and for the averaged documents."""
+    missing = [n for n in ("flim_flags.csv", "flim_flags_sensitivity.csv") if not os.path.exists(os.path.join(qc, "flim", n))]
+    if "flim" in t04 and (t04["flim"] == "y").any():
+        return (f"consolidate: {' and '.join(missing)} missing in {os.path.join(qc, 'flim')}, and table 04 has {int((t04['flim'] == 'y').sum())} FLIM image(s): "
+                "run flim-flags all, reference and sensitivity first. Nothing was written") if missing else None
+    from lmproc.qc.lifetime import write_empty_tables
+    new = write_empty_tables(os.path.join(qc, "flim"), keep=True)
+    if new: print(f"no FLIM image in table 04 (column flim): {len(new)} table(s) without rows written to {os.path.join(qc, 'flim')}")
+    return None
+
+def new_round_helps(qc) -> bool:
+    """Whether a reference image that had the grey middle panel in round 1 has a control scale now: only then can new sheets hide the
+    references better. An image of tier D has the grey panel in every round."""
+    from lmproc.qc.review_select import compared_references
+    from lmproc.qc.schema import ID_DTYPES
+    key = pd.read_csv(os.path.join(qc, "visual_review", "review_key_UNBLINDED.csv"), low_memory=False, dtype=ID_DTYPES)
+    grey = key[key.why.astype(str).str.startswith("reference") & (key.signal_units.isna() | key.ctrl_pooled_p99_9.isna())]
+    now = compared_references(os.path.join(qc, "intensity", "thresholds.csv"))
+    return any(pd.notna(now[i][3]) for i in grey.item_id if i in now)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc consolidate", allow_abbrev=False, description="One row per catalogue item with every flag.")
     ap.add_argument("--qc", required=True, help="QC folder"); QC = ap.parse_args(argv).qc
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
-    from lmproc.qc.schema import ID_DTYPES, with_groups          # item ids are text
+    from lmproc.qc.schema import ID_DTYPES, marked_not_assessable, with_groups          # item ids are text
     refuse_inside_repository({"--qc (output treatment_flags*.csv)": QC})
     refusal, note = intensity_hard_checks(os.path.join(QC, "intensity"))
     if refusal:
@@ -110,6 +136,9 @@ def main(argv=None):
     print(note)
     CA = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False, dtype=ID_DTYPES)
     IF = pd.read_csv(os.path.join(QC, "intensity", "intensity_flags.csv"), low_memory=False, dtype=ID_DTYPES)
+    refusal = tables_of_flim(QC, CA)
+    if refusal:
+        print(refusal, file=sys.stderr); return 1
     FF = pd.read_csv(os.path.join(QC, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES)
     FS = pd.read_csv(os.path.join(QC, "flim", "flim_flags_sensitivity.csv"), comment="#", low_memory=False,
                      dtype=ID_DTYPES)
@@ -138,11 +167,13 @@ def main(argv=None):
     from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
     T.loc[m_, "visual_score"] = from_[m_].map(par.visual_score); T.loc[m_, "visual_note"] = from_[m_].map(par.visual_note)
     T.loc[m_ & T.visual_score.notna(), "visual_basis"] = "inherited from parent acquisition"
-    T.loc[m_ & T.visual_score.notna() & T.parent_item.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag"
+    T.loc[m_ & T.visual_score.notna() & from_.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag"
     T["visual_score"] = T.visual_score.fillna("not reviewed")
 
     T["intensity_evidence"] = T.apply(intensity_evidence, axis=1)
     T["item_role"] = T.apply(role, axis=1)
+    marked = set(CA.item_id[CA.assessability.map(marked_not_assessable).notna()]) if "assessability" in CA else set()
+    T["marked_not_assessable"] = T.item_id.isin(marked) | T.inherited_from.isin(marked)
     T["evidence_summary_posthoc"] = T.apply(summary, axis=1)
     # ---- do the references share the excitation lines of the image? ----
     # Channel ratios and absolute intensities depend on the excitation wavelength (decisive for multiphoton data, where the
@@ -181,7 +212,7 @@ def main(argv=None):
     for c in short.values():
         if c not in bd: bd[c] = 0
     bd["n_images"] = bd[list(short.values())].sum(axis=1); bd["n_any_evidence"] = bd[["intensity+visual", "visual only", "intensity only"]].sum(axis=1)
-    tiers = tr.groupby(key).control_tier.agg(lambda x: "; ".join(sorted({str(t)[:2].strip() for t in x.dropna()}))).rename("control_tiers").reset_index()
+    tiers = tr.groupby(key).control_tier.agg(lambda x: "; ".join(sorted({(str(t)[:2].strip() if not str(t).startswith("none") else "none") for t in x.dropna()})) or "none").rename("control_tiers").reset_index()
     bd = bd.merge(tiers, on=key)[key + ["n_images", "intensity+visual", "visual only", "intensity only", "no evidence", "not assessable", "n_any_evidence", "control_tiers"]]
     bd.to_csv(os.path.join(QC, "treatment_flags_summary_by_date.csv"), index=False)
     print("treatment_flags.csv rows", len(chk), "| roles:", chk.item_role.str.slice(0, 22).value_counts().to_dict())
@@ -193,7 +224,8 @@ def main(argv=None):
     told = references_could_be_told(QC)
     if told:
         print(f"WARNING: round 1 of the visual review was not fully blind: {told} had a grey middle panel (no control scale), so the scorer could tell references and other images apart. "
-              "Say so with the scores, or run review-select and review-sheets again and have them scored again", file=sys.stderr)
+              + ("Say so with the scores, or run review-select and review-sheets again and have them scored again" if new_round_helps(QC) else
+                 "Say so with the scores. New sheets would have the same grey panels (known issue 178)"), file=sys.stderr)
     print("summary groups:", len(bd), "| with any evidence:", int((bd.n_any_evidence > 0).sum()))
     return 0
 

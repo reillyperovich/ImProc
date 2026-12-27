@@ -6,7 +6,8 @@ lmproc.qc.averages_summary -- cross-date summary report and workflow model of th
 Inputs
     <qc>/treatment_flags.csv                      one row per catalogue item (consolidate)
     <qc>/averages/avg_build_log.csv + the per-group *_analysis_AVG.csv files under --root (avg-build)
-    <qc>/intensity/reference_leave_one_out_summary.csv, <qc>/duplicates/duplicate_sets.csv,
+    <qc>/intensity/reference_leave_one_out_summary.csv,
+    <qc>/duplicates/duplicate_sets_raw.csv, pixel_hashes.csv (dup-hash) and duplicate_sets.csv (the decisions; not needed without a set),
     reference_lifetimes.csv (--references; default <qc>/references/reference_lifetimes.csv if present, else the table
     shipped in lmproc/qc/references/), <qc>/averages/_thumbs/<item>.npz
 Outputs
@@ -57,6 +58,41 @@ def para(fig, x, y, text, width=112, fs=8, gap=0.008, **kw):
     fig.text(x, y, "\n".join(lines), fontsize=fs, va="top", linespacing=1.25, **kw)
     return y - len(lines) * fs * 1.2 * 1.25 / 72 / 11.69 - gap      # line height = font size x 1.2 (ascent + descent) x line spacing
 
+def copies_sentence(qc, tf, dup) -> tuple:
+    """(the sentence on identical images, how many images are not counted as copies). The sets are those that dup-hash has found; a set is
+    not decided when more than one of its images is counted and duplicate_sets.csv does not name all of them."""
+    from lmproc.qc.schema import ID_DTYPES
+    counted, known = set(tf.item_id[tf.independent_observation.map(b)]), set(tf.item_id)
+    named = dup[dup.action.notna()]; act = dict(zip(named.item_id, named.action.astype(str))); copy = [i for i, a in act.items() if a.startswith("duplicate") and i in known]
+    left_out, still = [i for i in copy if i not in counted], [i for i in copy if i in counted]
+    raw, hashes = (os.path.join(qc, "duplicates", n) for n in ("duplicate_sets_raw.csv", "pixel_hashes.csv"))
+    if os.path.exists(raw):
+        sets = pd.read_csv(raw, dtype=ID_DTYPES).groupby("dup_set").item_id.agg(list)
+        n = int((pd.read_csv(hashes, dtype=ID_DTYPES).status == "ok").sum()) if os.path.exists(hashes) else 0
+        t = f"the pixel hashes of {n or 'the'} images show {len(sets) or 'no'} set{'' if len(sets) == 1 else 's'} of identical images"
+        separate = [(any(i not in act for i in s), [i for i in s if i in counted and i not in copy]) for s in sets]
+        open_ = [s for unnamed, s in separate if unnamed and len(s) > 1]; ids = [i for s in open_ for i in s]
+        if open_: t += (f"; {len(open_)} of them not decided in duplicate_sets.csv, so these images are counted as separate observations: "
+                        + ", ".join(ids[:12]) + (f" and {len(ids) - 12} more" if len(ids) > 12 else ""))
+    else:
+        t = "dup-hash was not run (duplicates/duplicate_sets_raw.csv is missing), so identical images that nobody has named are counted as separate observations"
+        if len(dup): t += f"; duplicate_sets.csv decides {dup.dup_set.nunique()} set(s)"
+    if left_out:
+        t += f". {len(left_out)} image(s) that would have been counted as separate observations ({', '.join(left_out)}) are treated as copies"
+        rel = sum("relabelled" in act[i] for i in left_out)
+        if rel: t += f"; {rel} of them carried a label different from the kept copy and took its label"
+    if still: t += f". {len(still)} image(s) are decided to be copies, but are still counted ({', '.join(still)}): run dup-apply and the steps after it again"
+    return f"Data integrity: {t}.", len(left_out)
+
+def flim_counts(fl, c) -> dict:
+    """Number of acquisitions per kind of lifetime flag; together they are all of them. c: the section flim of the configuration."""
+    sub_, away = fl == c["class_substitute"], fl == c["class_substitute_away"]
+    out = {"Untreated baselines": fl.str.startswith("reference image"), "consistent with the fluorophore": fl.str.startswith("lifetime consistent"),
+           "consistent with a substitute reference range": sub_, "not distinguishable from autofluorescence": fl.str.startswith("not distinguishable"),
+           "shifted, not toward the reference": away | fl.str.startswith("lifetime shifted"), "pending": fl.str.startswith("pending"),
+           "not assessable": fl.str.startswith("not assessable")}
+    return {k: int(v.sum()) for k, v in out.items()}
+
 def build_report():
     B.style()
     if B.D is None: B.D = B.Data()                     # the channel of the flag, the FLIM fits
@@ -73,13 +109,16 @@ def build_report():
     # row makes this step return 1 (main), so an incomplete set of documents is never summarised without a word
     not_built = L_all[L_all.status != "ok"]
     n_err = int(not_built.status.astype(str).str.startswith("ERROR").sum()); n_skip = len(not_built) - n_err
-    dup = pd.read_csv(os.path.join(QC, "duplicates", "duplicate_sets.csv"), dtype=ID_DTYPES)
+    from lmproc.qc.duplicates import decisions
+    dup, missing = decisions(QC)
+    if missing: print(f"avg-summary: WARNING: {missing}. The report says that such images are counted as separate observations", file=sys.stderr)
+    copies_text, n_copies = copies_sentence(QC, tf, dup)
     loo = pd.read_csv(os.path.join(QC, "intensity", "reference_leave_one_out_summary.csv"), dtype=ID_DTYPES)
     rl = pd.read_csv(REFS, comment="#")
     n_ev = tr.ev.value_counts().reindex(ORDER, fill_value=0)
     # ---------- tables ----------
     bt = tr.pivot_table(index=["organism", "treatment"], columns="ev", values="item_id", aggfunc="count", fill_value=0).reindex(columns=ORDER, fill_value=0)
-    bt["n_images"] = bt.sum(axis=1); bt["n_visual_S"] = tr[tr.visual_score == "S"].groupby(["organism", "treatment"]).size().reindex(bt.index, fill_value=0)
+    bt["n_images"] = bt.sum(axis=1); seen = (tr.visual_score == "S") & (tr.ev != "not assessable"); bt["n_visual_S"] = tr[seen].groupby(["organism", "treatment"]).size().reindex(bt.index, fill_value=0)
     bt["n_sessions"] = tr.groupby(["organism", "treatment"]).session_folder.nunique()
     bt.reset_index().assign(credit=CREDIT).to_csv(os.path.join(QC, "treatment_flag_summary_by_treatment.csv"), index=False)
     key = ["acq_date", "session_folder", "organism", "ch_family", "treatment"]
@@ -111,16 +150,17 @@ def build_report():
         y = para(fig, 0.07, y, "For every image: is the channel expected for its treatment (stain or fluorescent-protein fusion) above what untreated tissue gives in that channel, and, for FLIM acquisitions, "
                  "does the lifetime match the fluorophore? Then, per treatment and sampling date, how do the images with evidence compare with the reference autofluorescence?")
         y -= 0.006; fig.text(0.07, y, "Answer", fontsize=9.5, weight="bold", va="top"); y -= 0.022
-        nS = int((tr.visual_score == "S").sum()); sup = tr[tr.visual_score == "S"].groupby(["organism", "treatment"]).size(); tot = tr.groupby(["organism", "treatment"]).size()
+        sup = tr[seen].groupby(["organism", "treatment"]).size(); tot = tr.groupby(["organism", "treatment"]).size()
         orgn = ORGN
         y = para(fig, 0.08, y, f"- {int(n_ev['intensity + visual'] + n_ev['visual only'])} of {len(tr)} treated images show a clear, structured signal in the expected channel by blinded visual score "
                  f"({int(n_ev['intensity + visual'])} of them also meet intensity criteria against their references). A further {int(n_ev['intensity only'])} images are flagged by intensity alone and have no visual score S; "
                  f"{int(n_ev['no evidence'])} show no evidence above autofluorescence; {int(n_ev['not assessable'])} could not be assessed.", indent="  ")
-        y = para(fig, 0.08, y, "- Visually supported signal occurs in: " + "; ".join(f"{orgn.get(o, o)} {t} ({int(v)} of {int(tot[(o, t)])})" for (o, t), v in sup.sort_values(ascending=False).items()) + ".", indent="  ")
-        ffl = tf.flim_flag.dropna(); ft = ffl[~ffl.str.startswith("reference image")]
-        y = para(fig, 0.08, y, f"- FLIM ({len(ffl)} acquisitions, {int(ffl.str.startswith('reference image').sum())} of them untreated baselines): "
-                 f"{int(ft.str.startswith('lifetime consistent').sum())} treated acquisition(s) with a lifetime consistent with the fluorophore; "
-                 + "; ".join(f"{v} x {k}" for k, v in ft.str.replace(r" \(parent dye.*", "", regex=True).value_counts().items()) + ".", indent="  ")
+        y = para(fig, 0.08, y, "- Visually supported signal occurs in: " + "; ".join(f"{orgn.get(o, o)} {t} ({int(v)} of {int(tot[(o, t)])})" for (o, t), v in sup.sort_values(ascending=False).items()) + "." if len(sup) else
+                 "- No treated image has a visually supported signal.", indent="  ")
+        ffl = io.flim_flag.dropna().astype(str); ft = ffl[~ffl.str.startswith("reference image")]
+        y = para(fig, 0.08, y, "- FLIM: no acquisition." if not len(ffl) else f"- FLIM ({len(ffl)} acquisitions, {int(ffl.str.startswith('reference image').sum())} of them untreated baselines): "
+                 f"{int(ft.str.startswith('lifetime consistent').sum())} treated acquisition(s) with a lifetime consistent with the fluorophore"
+                 + "".join(f"; {v} x {k}" for k, v in ft.str.replace(r" \(parent dye.*", "", regex=True).value_counts().items()) + ".", indent="  ")
         y -= 0.006; fig.text(0.07, y, "How far the answer can be trusted", fontsize=9.5, weight="bold", va="top"); y -= 0.022
         again = B.scored_in_another_channel(tf)
         if again: y = para(fig, 0.08, y, "- " + again, indent="  ")
@@ -140,12 +180,9 @@ def build_report():
         sq_g = rf[rf.visual_score == "S?"].groupby("organism").size(); sq_ = ("all in " + orgn.get(sq_g.index[0], sq_g.index[0])) if len(sq_g) == 1 else ", ".join(str(v) + " in " + orgn.get(o, o) for o, v in sq_g.items())
         y = para(fig, 0.08, y, f"- Specificity check: treating each reference image in turn as if it were treated gave 'above control' in {int(r0.n_above_control)} and 'candidate' in {int(r0.n_candidate)} of {int(r0.n_tests_evaluable)} "
                  f"evaluable comparisons ({int(r0.n_reference_images)} reference images). Blinded visual review scored {int((rf.visual_score == 'S').sum())} of {int((rf.visual_score != 'not reviewed').sum())} reviewed references as clear signal "
-                 f"({int((rf.visual_score == 'S?').sum())} as 'possible', {sq_}).", indent="  ")
+                 f"({int((rf.visual_score == 'S?').sum())} as 'possible'{', ' + sq_ if len(sq_g) else ''}).", indent="  ")
         y = para(fig, 0.08, y, "- " + CFG["summary"]["visual_score_note"], indent="  ")
-        dd = dup[dup.action.astype(str).str.startswith("duplicate")]
-        y = para(fig, 0.08, y, f"- Data integrity: a pixel hash of every image found {dup.dup_set.nunique()} sets of identical images; {len(dd)} images that had been counted as separate observations "
-                 f"({', '.join(dd.item_id.astype(str))}) are now treated as copies."
-                 + (f" {int(dd.action.astype(str).str.contains('relabelled').sum())} of them carried a label different from the kept copy and took its label." if dd.action.astype(str).str.contains("relabelled").any() else ""), indent="  ")
+        y = para(fig, 0.08, y, "- " + copies_text, indent="  ")
         y = para(fig, 0.08, y, "- Images of one session are not independent biological replicates (the tables do not say which animal, plant or culture and which field each image is from); all n are images.", indent="  ")
         if len(not_built):
             y = para(fig, 0.08, y, f"- Averaged analyses NOT built: {n_err} group(s) with an avg-build error and {n_skip} skipped (no assessable independent image), "
@@ -161,7 +198,7 @@ def build_report():
             ax.text(x + 1.2, y_ + h - 1.2, head, fontsize=8, weight="bold", va="top")
             ax.text(x + 1.2, y_ + h - 4.4, "\n".join(sum([tw.wrap(p_, int(w * 1.5)) or [""] for p_ in body.split("\n")], [])), fontsize=6.6, va="top", linespacing=1.25)
         def arrow(x0, y0, x1, y1): ax.annotate("", xy=(x1, y1), xytext=(x0, y0), arrowprops=dict(arrowstyle="-|>", color="#444444", lw=1.0, shrinkA=0, shrinkB=0))
-        nfl = tf.flim_flag.notna().sum(); vs = tr.visual_score.value_counts(); fl_ = tr.intensity_flag.value_counts()
+        vs = tr.visual_score.value_counts(); fl_ = tr.intensity_flag.value_counts()
         # row 1: what each image is and what it is compared with (sequential)
         box(2, 83, 30, 15, "1  Catalogue", f"Input tables built by the study from the lmproc catalogue: {len(tf)} rows, {tf.session_folder.nunique()} sessions.\nUnit: independent raw acquisition (n = {len(io)}). Projections, deconvolved copies and pixel-identical duplicates inherit from their parent.")
         box(35, 83, 30, 15, "2  Treatment per image", f"From table 04 (treatment and reference class, decided by the study).\n{len(tr)} treated, {len(pc)} positive controls, {len(rf)} references (untreated, unstained or negative control).")
@@ -174,8 +211,8 @@ def build_report():
             f"Treated images: above control {int(fl_.get('above control', 0))}, candidate {int(fl_.get('candidate', 0))}, not above {int(fl_.get('not above control', 0))}, not assessable {int(fl_.get('not assessable', 0))}.", fc="#E8F1F8")
         box(35, 56, 30, 21, "4b  Blinded visual review", f"{int((~tr.visual_score.isin(['not reviewed'])).sum())} of {len(tr)} treated images, with blinded references and positive controls, on the reference grey scale; scored without the treatment label.\n"
             f"S clear structured signal {int(vs.get('S', 0))}; S? possible {int(vs.get('S?', 0))}; A autofluorescence-like {int(vs.get('A', 0))}; N none {int(vs.get('N', 0))}; U unassessable {int(vs.get('U', 0))}. Only S counts as evidence.", fc="#FBF1DD")
-        box(68, 56, 30, 21, "4c  Lifetime (FLIM only)", f"{int(nfl)} acquisitions. Whole-image decay re-fitted per excitation pulse; compared with the untreated baseline of the same date and excitation, and with a published lifetime where one exists.\n"
-            f"Consistent with fluorophore {int(ffl.str.startswith('lifetime consistent').sum())}; not distinguishable from autofluorescence {int(ffl.str.startswith('not distinguishable').sum())}; shifted, not toward reference {int(ffl.str.startswith('lifetime shifted').sum())}; not assessable {int(ffl.str.startswith('not assessable').sum())}.", fc="#F6E8F0")
+        box(68, 56, 30, 21, "4c  Lifetime (FLIM only)", f"{len(ffl)} acquisitions. Decay re-fitted per pulse; compared with the untreated baseline of the same date and excitation where there is one, else of another date, and with a published lifetime where one exists.\n"
+            + "; ".join(f"{k} {v}" for k, v in flim_counts(ffl, CFG["flim"]).items()) + ".", fc="#F6E8F0")
         for x_, xt in ((17, 30), (50, 50), (83, 70)): arrow(x_, 55.6, xt, 50.6)
         box(8, 30, 84, 20, "5  Evidence class per image (defined after unblinding)",
             "Intensity evidence = flag above control or candidate, or criteria (i) and (ii) met without (iii). Visual evidence = score S. The pre-specified flag stays the primary column.")
@@ -192,7 +229,7 @@ def build_report():
         arrow(50, 29.6, 50, 26.6)
         box(8, 12, 84, 14, "6  Averaged analysis per treatment x sampling date x instrument", f"{len(L)} documents ({int((~L.is_ref.map(b)).sum())} treated or positive-control groups, {int(L.is_ref.map(b).sum())} reference groups): representative images with scale bars, "
             "expected-channel signal and channel ratios against the references, pixel-intensity distributions, emission and Z profiles, lifetimes, and the images with evidence set against the reference autofluorescence, by class.")
-        box(2, 0.5, 96, 8.5, "Validity checks carried with every result", f"pixel-hash duplicate scan ({len(dd)} copies removed from the counts)  |  excitation lines of image versus references ({int(ex_none.sum())} treated images without a matched reference)  |  leave-one-out of the references  |  positive controls  |  stability under alternative definitions", fc="#FFFFFF")
+        box(2, 0.5, 96, 8.5, "Validity checks carried with every result", ("pixel-hash duplicate scan" if os.path.exists(os.path.join(QC, "duplicates", "duplicate_sets_raw.csv")) else "NO pixel-hash duplicate scan") + f" ({n_copies} copies left out of the counts)  |  excitation lines of image versus references ({int(ex_none.sum())} treated images without a matched reference)  |  leave-one-out of the references  |  positive controls  |  stability under alternative definitions", fc="#FFFFFF")
         save(pdf, fig)
         with plt.rc_context({"savefig.bbox": "standard"}): fig.savefig(os.path.join(QC, "treatment_flag_workflow_model.png"), dpi=200)
         _prov.embed_png(os.path.join(QC, "treatment_flag_workflow_model.png"), "lmproc", "qc.avg-summary")
@@ -309,11 +346,12 @@ def build_report():
         if CFG["summary"]["lifetime_note"]:
             y = para(fig, 0.07, y, CFG["summary"]["lifetime_note"])
         y -= 0.008; fig.text(0.07, y, "FLIM flags by group", fontsize=9, weight="bold", va="top"); y -= 0.024
-        fd = tf[tf.flim_flag.notna()].groupby(["acq_date", "treatment", "flim_flag"]).size().reset_index(name="n")
+        fd = io[io.flim_flag.notna()].groupby(["acq_date", "treatment", "flim_flag"]).size().reset_index(name="n")
         for _, r in fd.iterrows():
             fig.text(0.07, y, f"{r.acq_date}  {str(r.treatment).split(' (')[0][:42]:42} {int(r.n):3d} x {str(r.flim_flag).split(' (')[0][:74]}", fontsize=6.3, family="monospace", va="top"); y -= 0.0122
         y -= 0.012
-        prov = tf[tf.flim_flag_provisional.astype(str).str.startswith("provisional")]
+        if fd.empty: fig.text(0.07, y, "none: no FLIM acquisition", fontsize=6.3, family="monospace", va="top"); y -= 0.0122
+        prov = io[io.flim_flag_provisional.astype(str).str.startswith("provisional")]
         para(fig, 0.07, y, f"Limits: lifetimes are from whole-image decay histograms, not per pixel, so a small labelled structure is diluted by tissue autofluorescence. The pulse-resolved fit settings are fixed analysis choices; "
              f"{len(prov)} acquisitions change class under the alternative settings (flim-flags sensitivity) and are marked provisional ({', '.join(prov.item_id.astype(str)) or 'none'})." + (f" {B.poor_fits()}. Only the relative comparison with the baseline is used." if B.poor_fits() else ""))
         save(pdf, fig); plt.close(fig)
@@ -321,7 +359,7 @@ def build_report():
         # ================= page 9: open items =================
         page += 1; fig = newpage(TITLE, page); fig.text(0.07, 0.955, "Open items and what would strengthen the result", fontsize=11, weight="bold"); y = 0.915
         ne = tf[tf.item_role.str.startswith("not evaluable")]
-        items = [f"Not evaluable: {len(ne)} catalogue rows have no fluorescence channel, an unresolved treatment or no converted image (largest groups: " + "; ".join(f"{k_.split(' (')[0]}, {v_}" for k_, v_ in ne.treatment.astype(str).value_counts().head(4).items()) + ")."] \
+        items = [f"Not evaluable: {len(ne)} catalogue rows have no fluorescence channel, an unresolved treatment or no converted image" + (" (largest groups: " + "; ".join(f"{k_.split(' (')[0]}, {v_}" for k_, v_ in ne.treatment.fillna("(not recorded)").astype(str).value_counts().head(4).items()) + ")" if len(ne) else "") + "."] \
                 + list(CFG["summary"]["open_items"])
         for k, t in enumerate(items, 1): y = para(fig, 0.08, y, f"{k}. {t}", indent="   ", gap=0.012)
         save(pdf, fig); plt.close(fig)

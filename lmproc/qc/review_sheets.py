@@ -186,8 +186,17 @@ def render_round1(WS: str, QC: str) -> list:
             sheet.save(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png")); strips = []
             _prov.embed_png(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png"), "lmproc", "qc.review-sheets")
         pd.DataFrame(log).to_csv(os.path.join(WS, "review", "render_log.csv"), index=False)
-    print("rendered", len(log), "errors", sum(1 for x in log if x["status"] != "ok"))
+    _print_result(log)
     return log
+
+
+def _print_result(log):
+    """How many rows were drawn, and each reason for one that was not, or not whole, with its number of rows."""
+    from collections import Counter
+    bad = Counter(x["status"] for x in log if x["status"] != "ok")
+    print("rendered", len(log), "errors", sum(bad.values()))
+    for why, n in bad.most_common(5): print(f"  {n} x {why}")
+    if len(bad) > 5: print(f"  and {len(bad) - 5} other reason(s): see the render log in review/")
 
 
 def render_round2(WS: str) -> list:
@@ -243,7 +252,7 @@ def render_round2(WS: str) -> list:
             sheet.save(os.path.join(out, f"sheet_{n:02d}.png")); strips = []
             _prov.embed_png(os.path.join(out, f"sheet_{n:02d}.png"), "lmproc", "qc.review-sheets")
         pd.DataFrame(log).to_csv(os.path.join(WS, "review", "render_log_round2.csv"), index=False)
-    print("rendered", len(log), "errors", sum(1 for x in log if x["status"] != "ok"))
+    _print_result(log)
     return log
 
 

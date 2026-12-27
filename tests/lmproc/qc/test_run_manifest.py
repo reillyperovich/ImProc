@@ -727,8 +727,9 @@ class TestQcRunManifests(unittest.TestCase):
         apply(1, "would be lost: treatment of IT-05.")
         table.write_bytes(whole)
         sets.rename(qc / "later.csv")
-        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "third change")), self.assertRaises(FileNotFoundError):
-            run("dup-apply", "--qc", str(qc))
+        with mock.patch.object(duplicates, "rows_of", saved(duplicates.rows_of, "third change")):
+            rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "duplicates/duplicate_sets.csv is missing" in err), (1, True))
         (qc / "later.csv").rename(sets)
         apply(1, "would be lost: treatment of IT-05.")
         pv.write_manifest(qc, [table], pv.record("lmproc", "qc.dup-apply"), pv.run_record())             # as 1.3.1 listed it then
@@ -747,8 +748,8 @@ class TestQcRunManifests(unittest.TestCase):
         qc, table, copy, _, apply = self.dup_apply_folder("qc_not_ended", (1, 0, "duplicate"))
         first, sets = table.read_bytes(), qc / "duplicates" / "duplicate_sets.csv"
         sets.rename(qc / "later.csv")
-        with self.assertRaises(FileNotFoundError):
-            run("dup-apply", "--qc", str(qc))
+        rc, _, err = run("dup-apply", "--qc", str(qc))
+        self.assertEqual((rc, "duplicates/duplicate_sets.csv is missing" in err), (1, True))
         self.assertEqual((copy.exists(), table.read_bytes()), (False, first))              # no copy either
         (qc / "later.csv").rename(sets)
         shutil.copyfile(table, copy)                                     # as 1.3.1 left it

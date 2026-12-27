@@ -457,7 +457,7 @@ the raw path stored in the OME-XML agree:
 
 **References.** Only the `control_items` assigned in input table 04 are used, and only for the item they were assigned to. A reference that is named
 twice is used once. A copy of another usable reference, or an image derived from it, is not used (`references_excluded`; not for deconvolved images). Positive-control
-images are never references. A reference is dropped for a comparison when (a) its tissue mask failed, (b) it is saturated in the
+images are never references. A reference is dropped for a comparison when (a) table 04 says that it is not assessable, or its tissue mask failed, (b) it is saturated in the
 matched channel in at least 0.1 % of the pixels analysed (its p99.9 is then the saturation value), or (c) it is raw and the item is
 deconvolved (or the reverse). `n_control_assigned` is the number in table 04; `n_control` is the number actually used and is printed beside
 every threshold.
@@ -528,7 +528,7 @@ explicitly that this is a control maximum, not a statistical limit. No distribut
 (`inherited_from`); its own evaluation is kept in `own_flag` for information. Derived images are never counted as observations
 (`independent_observation` = False).
 
-**Not assessable (reason given).** Not converted; no fluorescence channel; empty frame (table 04) or failed tissue mask; treatment
+**Not assessable (reason given).** Not converted; no fluorescence channel; empty frame, or another reason in the column `assessability` (table 04); failed tissue mask; treatment
 unresolved; channels unnamed; reference image (no expected fluorophore channel; its leave-one-out result is in the `loo_*` columns);
 expected channel not acquired; no reference; no deconvolved reference; saturated reference; no criterion evaluable.
 

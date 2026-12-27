@@ -178,7 +178,9 @@ class TestTypedWords(Base):
 
     def test_a_word_for_a_channel_without_fluorescence_is_named(self):
         self.assertNotIn("em_class", self.steps("validate"))
-        self.cell(schema.T03, "IT-04", "em_class", "gren")
+        t = self.table(schema.T03)
+        t.loc[(t.item_id == "IT-04") & (t.channel == 1), "em_class"] = "gren"      # the other channel; the expected one has to have a class of fluorescence
+        t.to_csv(os.path.join(self.qc, schema.T03), index=False)
         self.assertIn("used as channels without fluorescence: 'gren' (", self.steps("validate"))
 
     def test_texts_that_have_a_meaning_of_their_own_are_taken(self):

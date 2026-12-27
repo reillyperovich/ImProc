@@ -360,6 +360,20 @@ def pops_for(cls: str, ref_cls: str, opt: dict, like: bool) -> tuple:
     return "mip", "mip"                                   # projection vs MIP of reference stacks
 
 
+def marked_by_the_study(d: Data, iid: str):
+    """The reason when table 04 says that image iid, or for a copy or derived image one that it comes from, is not assessable
+    (since 1.4.1), else None."""
+    from lmproc.qc.schema import marked_not_assessable
+    seen = set()
+    while isinstance(iid, str) and iid in d.cai.index and iid not in seen:
+        why = marked_not_assessable(d.cai.loc[iid, "assessability"])
+        if why or iid not in d.copies:
+            return why
+        seen.add(iid)
+        iid = d.parent.get(iid)
+    return None
+
+
 def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     """Assemble target + reference observations for item row x and expected channel E, evaluate,
     decide. With loo=True also evaluates every reference against the remaining references."""
@@ -368,6 +382,9 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     a = d.acq_by[iid]
     exp_all = [int(float(e)) for e in str(x.expected_channels).split(";")]
     sec = [int(float(e)) for e in str(x.secondary_channels).split(";")] if pd.notna(x.secondary_channels) else []
+    if E not in a.index:                        # up to 1.4.0 a traceback (KeyError)
+        raise SystemExit(f"intensity-flags: expected_channels of {iid} in 04_control_assignment.csv name channel {E}, which is not a fluorescence channel "
+                         "in 03_acquisition_settings_per_channel.csv (column em_class); nothing was written")
     Erow = a.loc[E]
     other_rows = {int(c): a.loc[c] for c in a.index if c not in exp_all and c not in sec}
     assigned = list(dict.fromkeys(c for c in str(x.control_items).split(";") if c))      # one named twice is one image (since 1.4.1)
@@ -383,6 +400,10 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
         rc = d.comp_class(c)
         if (rc == "deconvolved") != (cls == "deconvolved"):
             out["excluded"].append(f"{c}: deconvolved versus raw")
+            continue
+        why = marked_by_the_study(d, c)
+        if why:                                 # up to 1.4.0 such a reference set the threshold all the same
+            out["excluded"].append(f"{c}: not assessable according to table 04 ({why.replace(';', ',')})")
             continue
         if c not in d.mask.index or not (d.mask.loc[c, "mask_fraction"] >= MASK_MIN_FRACTION):
             out["excluded"].append(f"{c}: tissue mask failed")
@@ -490,6 +511,9 @@ def pre_reason(d: Data, x) -> str | None:
         return cms
     if "empty" in s:
         return "empty frame (Phase 1: frame mostly empty)"
+    from lmproc.qc.schema import marked_not_assessable
+    if marked_not_assessable(s):
+        return f"not assessable according to table 04: {marked_not_assessable(s)}"
     if cms.startswith("unresolved: treatment"):
         return "treatment unresolved (treatment or fluorophore not named)"
     if cms.startswith("unresolved: channels unnamed"):
@@ -582,7 +606,7 @@ def main(argv=None):
     configure(load_config(a.config))
     out = a.out or os.path.join(a.qc, "intensity")
     from lmproc.qc.guards import refuse_inside_repository
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.schema import ID_DTYPES, marked_not_assessable                       # item ids are text
     refuse_inside_repository({"--out" if a.out else "--qc (output <qc>/intensity)": out})
     from lmproc.qc.guards import metrics_not_verified
     wrong = metrics_not_verified(out)
@@ -709,7 +733,7 @@ def main(argv=None):
     def resolved(src: dict, iid: str):
         """Flag of item iid after inheritance from parent_item (when the parent is in the catalogue)."""
         x = d.cai.loc[iid]
-        if "not converted" in str(x["assessability"]):
+        if "not converted" in str(x["assessability"]) or marked_not_assessable(x["assessability"]):
             return src[iid]["flag"], None
         root, seen = iid, {iid}
         while True:                                       # follow the parent chain to the raw acquisition

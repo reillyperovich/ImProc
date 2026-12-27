@@ -30,6 +30,9 @@ Conventions
   `item_id` of table 04 in case or by a space (`IT-01; IT-02`), and for a `ch_family` or `treatment` that differs in this way from
   a name in the configuration (`intensity.families_without_exposure_normalisation`, `flim.reference_rules`). `em_class` can hold any
   text for a channel without fluorescence: a word that is not known (`gren`) is not refused there, and `validate` names it in a warning.
+* An image that cannot be used, for example because it is out of focus, gets `not assessable: <reason>` in `assessability`. Since 1.4.1
+  it has no intensity flag and no evidence class, and it sets no threshold as a reference; the same holds for its copies and derived images. The
+  reason is in `reason` of the image and in `references_excluded` of the images that were to be compared with it.
 * An empty `acq_date`, `session_folder`, `organism`, `ch_family` or `treatment` is allowed. The image is counted in a group `(not
   recorded)` (since 1.4.1; before, it was missing from the counts). Without a `session_folder` avg-build cannot place the document
   and says so (exit code 1).
@@ -111,7 +114,7 @@ One row per catalogue item: treatment, expected channel and the reference images
 | `fl_classes` | review-select | emission classes of the fluorescence channels (empty = none) |
 | `flim` | flim-flags, review-select, consolidate | 'y' for FLIM acquisitions, else 'n' |
 | `flim_no_stored_decay` | flim-flags | True when a FLIM acquisition has no stored decay histogram |
-| `assessability` | intensity-metrics, intensity-flags, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
+| `assessability` | intensity-metrics, intensity-flags, flim-flags, review-select, consolidate, avg-build | 'assessable', or a reason: 'not assessable: <reason>' (the image gets no flag and is no reference), or text containing 'not converted' (no OME-TIFF) or 'empty' (frame mostly empty) |
 | `objective` | review-select | objective name |
 | `control_tier` | intensity-flags, flim-flags, consolidate, avg-build | first word = tier code A, B, C, A-, B-, C-, D or none, followed by its description |
 | `n_control` | intensity-flags, dup-apply | number of assigned reference items |
@@ -122,6 +125,7 @@ One row per catalogue item: treatment, expected channel and the reference images
 ## `duplicates/duplicate_sets.csv`
 
 Decision per member of a set of pixel-identical images (written by the study after dup-hash). Key: `item_id` (unique).
+The file is not needed when dup-hash found no set (since 1.4.1). A set without a decision is named in the summary.
 
 | column | read by | meaning |
 |---|---|---|
@@ -168,10 +172,11 @@ Round-1 scores by code only (typed by the scorer before unblinding). Key: `code`
 Errors (exit code 1): a required file or column is missing; `item_id` repeated or empty; an item of table 04 not in
 table 01, or of table 03 not in table 04; `channel` not an integer or repeated per item; a `reference_class` value
 outside the configured vocabulary; a word that the steps do not know (see Words, above), with `control_tier` not starting
-with a tier code and `flim` other than `y` / `n`; `control_items` naming an unknown item; an `expected_channels` index that table 03 does not list for the item.
+with a tier code and `flim` other than `y` / `n`; `control_items` naming an unknown item; an `expected_channels` index that table 03 does not list for the item,
+or that is no fluorescence channel there (`em_class`).
 Warnings: items of table 01 without a row in table 04; `excitation` that is not a JSON list of `{"nm": ...}` (treated
 as not recorded: flim-flags marks the pulses of such a channel `not assessable: excitation line not recorded`; it treats
-an empty list `[]` the same way, which `validate` does not warn about); items used in `control_items` without a reference class; `n_control` different from the number of
+an empty list `[]` the same way, which `validate` does not warn about); an empty cell in `excitation` of a FLIM image, for the same reason; items used in `control_items` without a reference class; `n_control` different from the number of
 `control_items`; `control_items` naming a reference twice, or beside a copy of it (it is used once); an item that is
 not an independent observation and has no `parent_item`; an empty cell in a column by which images are counted; `parent_item` not in the table (the item is evaluated on its own); `tif_path` missing for a converted
 item (only when intensity-metrics is checked); no fluorescence emission class in table 03; a word in `em_class` other than the fluorescence classes, `transmitted` and `none`.

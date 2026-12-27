@@ -52,6 +52,7 @@ uninformative.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
   not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
   and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
+  A reference that table 04 marks as not assessable is not used either (since 1.4.1).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
   on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.
@@ -102,6 +103,8 @@ uninformative.
   wording), "not distinguishable from autofluorescence", "not assessable" with the reason. Cross-date comparisons are
   marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative
   settings (`sensitivity`). The comparison with the published lifetime is made with the reported setting only.
+* **No FLIM image.** When no row of table 04 has `flim` = y, flim-flags writes its tables without rows and says so. The step can also be left
+  out: consolidate then writes these tables (since 1.4.1).
 * **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
 
 ## 5. Blinded visual review (review-select, review-sheets)
@@ -127,7 +130,8 @@ The number of scorers and who they are must be reported with the results.
 `treatment_flags.csv` has one row per catalogue item. Evidence classes are descriptive and defined after unblinding:
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
 c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable; no evidence of
-signal above autofluorescence (everything else). The pre-specified intensity flag stays the primary column. Where the keys of the
+signal above autofluorescence (everything else). An image that table 04 marks as not assessable (`assessability`), and its copies and derived
+images, are "not assessable", whatever their score. The pre-specified intensity flag stays the primary column. Where the keys of the
 visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the one of their flag
 (column `visual_basis`), and says so when the middle
 panels of round 1 let the scorer tell references and other images apart.
@@ -136,7 +140,7 @@ panels of round 1 let the scorer tell references and other images apart.
 
 dup-hash computes the SHA-1 of the pixel array (with shape and data type) of every OME-TIFF and lists sets of identical
 images. An item whose OME-TIFF is named in table 01 but is missing or unreadable has no hash and is absent from
-duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv); dup-apply marks every other
+duplicate detection; dup-hash lists such items and ends with exit code 1. The study decides per set which member is kept (duplicates/duplicate_sets.csv; not needed when there is no set); dup-apply marks every other
 member as a copy of the kept one and removes it from every reference list, always starting from the copy that it keeps of the
 untouched table 04, so it can be repeated. When that copy has fewer rows than table 04, is not complete or was
 changed after dup-apply had made it, dup-apply changes no file and ends with exit code 1. So it does when table 04
