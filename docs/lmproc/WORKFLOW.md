@@ -987,7 +987,7 @@ SHA-256 before and after the run is recorded and must be equal.
    tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
    increment) is listed as not compared, with the value in the file: it neither passes nor fails. Since 1.4.1 a pixel size fails
-   where the source gives no size for that axis: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
+   where the source gives no size for that axis and the file has the one of Bio-Formats all the same: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
    (known issue 127), a file that was never calibrated, the resolution of a screen. Since 1.4.1 also `DeltaT` of an `.oir` time series and
    `ExposureTime` of a `.czi` are compared, with the times that the file itself records (section 3.2, step 1): another time fails, and so does one
    that Bio-Formats gives and the file does not prove. For the other formats, a time of a plane that differs, and planes for which the checked file states no time, are listed as

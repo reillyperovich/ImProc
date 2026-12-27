@@ -176,7 +176,7 @@ get another size now, or none.
 contradict each other, when two grids are not the same, when several objects have the title that you named, and for a label image on a grid of more than 2³² voxels whose file stores the limits of its runs a second time.
 
 **What to do.** Run the steps again on finished sessions, first of all where an image has more than 4,294,967,296 voxels (nx × ny × nz in `session_index_objects.csv`): `session-read`, `morpho` and `traced`. Compare the sizes that a warning names with
-the record of the acquisition. Run `truez` again where `virtual_dz_nm`, taken without its sign, is as large as `physical_dz_nm_median` or larger: the milled spacing can be too large there (median, `p95` or `max`). The new column `n_physical_dz_left_out` counts the distances that are not used, because the
+the record of the acquisition. Run `truez` again on every finished volume: in a table of 1.4.0 or earlier the milled spacing (median, `p95` or `max`) can be too large, and the table does not always show it. The new column `n_physical_dz_left_out` is above 0 where this was so; it counts the distances that are not used, because the
 sidecar does not name the slices between.
 
 ### 82. Values below 0 and pixels without a number are drawn as they are
@@ -267,7 +267,7 @@ earlier version made without it is not made again; use `--force` for it.
   10⁻¹³ µm of Bio-Formats.
 - An image gets no pixel size, and so no scale bar, on an axis for which an `.lsm` states two different sizes (in its first entry and in its scan settings), in X and Y when an `.lsm`
   holds the mean of regions or a point scan, and where the two settings texts of an `.oir` differ and the image cannot be compared with the last one. None of the 380 public `.lsm` and
-  `.oir` is so; `pixel_size_x_note` in `conversion_log.csv` gives the reason.
+  `.oir` is so; `reports/metadata_corrections.csv` gives the reason for each axis.
 
 **What you see.** `pixel_size_check` in `conversion_log.csv` is `ok`, and `pixel_size_x_check` is `confirmed`. The OME-TIFF of a line scan has `PhysicalSizeX` only, and its scale bar is as before. What was left out is
 in `reports/metadata_corrections.csv`. `python -m lmproc verify` fails for a line scan that has the `PhysicalSizeY` of Bio-Formats.
@@ -305,11 +305,11 @@ that passed (known issue 152). It is now the mean time between the time points, 
   planes have no times.
 - In an `.oif` or `.oib`, planes without a time of their own (images of the reference scan) had the times 0 s, 1 s, 2 s and so on (`DeltaT`). They have none now.
 
-**What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are converted again, because of their date (entry 100); for a time series without a date in the file, run `--steps catalog,convert --match "[.]lsm$" --force`. The `.oif` and `.oib` images of an earlier
-version stay as they are: while their source files are there, `convert` names those with a wrong interval in a `WARNING`. An image whose source file is not there is named only as one whose pixel size was not compared (entry 78); its interval can be wrong, too: look at `TimeIncrement` in the OME-TIFF. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
+**What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are converted again, because of their date (entry 100); one whose file states no date is not. The `.oif` and `.oib` images of an earlier
+version stay as they are: `convert` names those with a wrong interval in a `WARNING`. Images whose source files are not there are named only while the catalogue still holds them: run `--steps convert` alone, before `catalog`; after a `catalog`, copy the earlier catalogue back first (entry 122). `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
 The time of each plane (`DeltaT`) was right, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes.
 
-**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](oif|oib)$" --force`, then the other steps. Speeds, rates and
+**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](lsm|oif|oib)$" --force`, then the other steps. Speeds, rates and
 time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.
 
 ### 93. Several FLIM images in one series
@@ -367,7 +367,7 @@ The scans and the other photo of the file are converted as before.
 scale bar now (known issue 158). An `.ims` with 1 µm on one or two axes only keeps its size, and is named in `run.log` when these are X and Y (entry 78).
 An `.ims` whose unit is no length, such as `Pixel`, has no size either; an image that 1.3.1 or earlier made of it, with the number as micrometres, is made again.
 
-**What you see.** A row in `scale_bar_missing.csv`; the reason is in `pixel_size_x_note` of `conversion_log.csv` and in `metadata_corrections.csv`. `convert` makes such images of an earlier version again.
+**What you see.** A row in `scale_bar_missing.csv`; the reason is in `reports/metadata_corrections.csv` and in `pixel_size_x_note` of `conversion_log.csv`. `convert` makes such images of an earlier version again.
 
 **What to do.** Take the pixel size from the record of the microscope. If it is truly 1 µm on all three axes, convert this image with
 `convert.on_pixel_size_mismatch: ome`, `--force` and `--match`; the size of Bio-Formats then stays.
@@ -457,8 +457,8 @@ as `<key> (line <number>)`. A folder below a source that is a link gets a warnin
 
 **What you see.** Exit code 1 and a row in `catalog/errors.csv` for (3), and perhaps more micrographs.
 
-**What to do.** Run all steps again for folders with float micrographs, or whose methods text you used. Save each image of a Hitachi TIFF as a file of its own with a sidecar of its own. For a sidecar that could not be read, work on a copy of the folder and save the sidecar there as UTF-8 or UTF-16 text
-under the same name (SEmProc reads UTF-16, UTF-8 and cp1252 only; put back an encoding that you had taken out of `catalog.sidecar_encodings`), or leave the file out with `exclude_globs`. Give the folder that a link points to under `sources`.
+**What to do.** Run all steps again for folders with float micrographs, or whose methods text you used. Save each image of a Hitachi TIFF as a file of its own with a sidecar of its own. For a sidecar that could not be read, save it as UTF-8 text under the same name in a copy
+of the folder (SEmProc reads UTF-16, UTF-8 and cp1252 only), or leave the file out with `exclude_globs`. Give the folder that a link points to under `sources`.
 
 ### 109. PNGs of thin line scans and of further colour channels
 
@@ -466,7 +466,7 @@ under the same name (SEmProc reads UTF-16, UTF-8 and cp1252 only; put back an en
 
 **What you see.** PNGs that were missing. `convert` makes images with several colour channels again (`NOT ACCEPTED AS DONE` in `run.log`), and each table `<base>__rgb_histogram_c<N>.csv` holds its own channel only. `png_skipped.csv` can have the variant `all` for a series that ended with an error.
 
-**What to do.** Run all steps once over an earlier output that holds such images. For a line scan that is longer than `render.max_png_px`, `render` then says that the projection `has no pixels`, and the exit code is still 1: run `--steps catalog,convert,render,analyse,report --match "<part of its path>" --force` for it.
+**What to do.** Run all steps once over an earlier output that holds such images. When `render` then says that the projection of an image `has no pixels` (a line scan of one or two rows that is much longer than `render.max_png_px`), the exit code is still 1: run `--steps catalog,convert,render,analyse,report --match "<part of its path>" --force` for it.
 
 ### 110. Times of `.oir` time series, and exposure times of `.czi` images
 
@@ -589,7 +589,7 @@ Give the place that a linked folder leads to under `sources`, or name the link i
 ### 118. Figures of `analyse` as the methods document says, and a methods text of what was done
 
 **What changed.** A wavelength scan of a Leica `.lif` has no time profile and no bleaching ratio. All bins of a histogram of whole numbers have one width. The histogram of a colour camera is divided by the width of its bins. The
-image panel of a member of a display group has the range of the group, like its PNG (known issue 185). The methods text and `summary.json` take their facts from the tables and records of the archive (known issue 186). All other numbers in
+image panel of a member of a display group has the range of the group, like its PNG (known issue 185). The methods text and `summary.json` take their facts from the tables and records of the archive (but for the rule for the length of the scale bars and `render.time_mode`, which are those of the configuration; known issue 186). All other numbers in
 the tables of `analyse` are the same.
 
 **What you see.** The first `analyse` over an earlier folder makes these images again, says why in `run.log`, and moves the earlier files to `_superseded/`: wavelength scans with a time profile, colour images with values above 1023,
@@ -640,7 +640,7 @@ Then run the quality-control steps again, with the sizes of the present files in
 
 Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration and run `--steps render,analyse,report --force`: the pictures, the figures and the combined PDFs are made again without a
 scale bar (without `--force`, the figures of the earlier version stay, with their bars). An image whose size is seen to be wrong without the source gets the status `WRONG_PIXEL_SIZE` and no picture, its earlier ones go to `_superseded/`, and the exit code is 1 (entry 78).
-For a `.lif`, `analyse` also reads the source file. Without it, the image ends with the status `partial` and exit code 1: its PNGs and intensity figures are made again, but its spectral and FLIM figures and its combined PDF are not, and the earlier combined PDF is in `_superseded/`. The pixel size in the tables and on the first page of a combined PDF can still be a wrong one. If you did run
+For a `.lif`, `analyse` also reads the source file. Without it, the image ends with the status `partial` and exit code 1: its PNGs and intensity figures are made again; its spectral and FLIM figures with their tables, and its combined PDF, are not, and the earlier ones are in `_superseded/`. The pixel size in the tables and on the first page of a combined PDF can still be a wrong one. If you did run
 `catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.
 
 ### 123. Source files that change between two steps

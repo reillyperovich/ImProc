@@ -25,12 +25,14 @@ Conventions
   `expected_colour`, `control_tier`, `flim`, `reference_class`, `visual_score` and `action` exactly. Since 1.4.1 a word in
   another case, with a space or with a hyphen (`Red`, `S `, `Far-red`, `Duplicate`), and a word that is not known where the list
   is closed, is refused: `validate` lists it as an error, and every step that reads the column stops with exit code 1
-  before it computes anything. (`consolidate` has no `--config` and does not check the words of `reference_class`: run
-  `validate` or `intensity-flags` first after a change there.) The message names the table, the column, the item, the row and the word to write. The same
+  before it computes anything. The message names the table, the column, the item, the row and the word to write. The same
   holds for an item id in `control_items`, `parent_item`, table 03, `duplicate_sets.csv` or a table of scores that differs from
   `item_id` of table 04 in case or by a space (`IT-01; IT-02`), and for a `ch_family` or `treatment` that differs in this way from
   a name in the configuration (`intensity.families_without_exposure_normalisation`, `flim.reference_rules`). `em_class` can hold any
   text for a channel without fluorescence: a word that is not known (`gren`) is not refused there, and `validate` names it in a warning.
+  The words of the configuration are compared by `validate` and by the steps that use them: `reference_class` by `intensity-flags`,
+  `intensity-report`, `flim-flags` and `review-select`, `ch_family` by `intensity-flags`, `treatment` by `flim-flags`. `consolidate` and the
+  `avg-` steps do not compare them: after a change in table 04 run `validate --config <file>` first.
 * An image that cannot be used, for example because it is out of focus, gets `not assessable: <reason>` in `assessability`. Since 1.4.1
   it has no intensity flag and no evidence class, and it sets no threshold as a reference; the same holds for its copies and derived images. The
   reason is in `reason` of the image and in `references_excluded` of the images that were to be compared with it.

@@ -1113,7 +1113,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         "source_check": source_check or {"outcome": "not checked", "reason": "no check was made"},
         "series_info": info, "channels": chans, "enriched": filled,
         # per axis: the pixel size in the OME-XML (micrometres) and its source: "bioformats" (the value of the
-        # source as Bio-Formats gives it), "bioformats_corrected" (a .czi: put right when the file was opened), "vendor" (a vendor
+        # source as Bio-Formats gives it), "bioformats_corrected" (put right when the file was opened), "vendor" (a vendor
         # value that filled an empty field), "vendor_on_mismatch" or "none"
         "physical_size_written": written_px,
         "channel_name_inheritance": name_rec,

@@ -107,7 +107,7 @@ SOURCE_NOT_RECORDED = "not recorded"        # a projection written by 1.1.0 or e
 PIXEL_SIZE_SOURCE_TEXT = {
     "bioformats": "value of the source as given by Bio-Formats",
     "bioformats_corrected": "value worked out from what the source states, in place of a wrong one that Bio-Formats gives "
-                            "(known issues 126, 128, 147, 155 and 156)",
+                            "(known issues 126, 128, 147 and 156)",
     "vendor": "vendor metadata value, written into the empty OME-XML field",
     "vendor_on_mismatch": "vendor metadata value, written over the Bio-Formats value after a mismatch "
                           "(convert.on_pixel_size_mismatch: vendor)",
