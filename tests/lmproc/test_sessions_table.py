@@ -573,21 +573,24 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "setxattr"), "access control lists of Linux")
     def test_a_table_that_is_shared_with_an_access_control_list(self):
-        """setfacl -m u:1002:rw: the new table, the list and the copy have the same list, and in it the person whose file the table was and who does not own the new one."""
+        """setfacl -m u:<number>:rw: the new table, the list and the copy have the same list, and in it the person whose file the table was and who does not own the new one
+        (only root can give the file away for the test; for others the table is their own, and nothing is added)."""
         def acl(entries):
             return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in entries)
-        nobody = 0xFFFFFFFF
+        nobody, me = 0xFFFFFFFF, os.getuid()
         rows = self.tokyo("18 15", names={19: "Cd root"})
         try:
-            os.setxattr(self.path, "system.posix_acl_access", acl([(1, 6, nobody), (2, 6, 1002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]))
-            os.chown(self.path, 1001, -1)
+            os.setxattr(self.path, "system.posix_acl_access", acl([(1, 6, nobody), (2, 6, me + 2002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]))
         except OSError as e:
-            self.skipTest(f"no such list here, or no right to give a file away: {e}")
+            self.skipTest(f"no such list on this disk: {e}")
+        with contextlib.suppress(PermissionError):
+            os.chown(self.path, me + 2001, -1)
+        owner = [(2, 6, me + 2001)] if os.stat(self.path).st_uid != me else []
         with mock.patch.object(os, "chown", side_effect=PermissionError(1, "Operation not permitted")):
             self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Cd root"})
         for f in ("lsm_names_up_to_1.4.0.csv", "sessions.csv", "sessions_up_to_1.4.0.csv"):
             self.assertEqual(os.getxattr(os.path.join(self.cfg["config_dir"], f), "system.posix_acl_access"),
-                             acl([(1, 6, nobody), (2, 6, 1001), (2, 6, 1002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]), f)
+                             acl([(1, 6, nobody), *owner, (2, 6, me + 2002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]), f)
 
     def test_a_folder_in_which_a_person_can_only_write_the_table(self):
         """As up to 1.4.0 it is written in its place. The run that has to write the list of the .lsm images beside it stops before it changes anything."""
