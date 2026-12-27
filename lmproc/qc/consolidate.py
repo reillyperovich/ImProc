@@ -138,6 +138,7 @@ def main(argv=None):
     from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
     T.loc[m_, "visual_score"] = from_[m_].map(par.visual_score); T.loc[m_, "visual_note"] = from_[m_].map(par.visual_note)
     T.loc[m_ & T.visual_score.notna(), "visual_basis"] = "inherited from parent acquisition"
+    T.loc[m_ & T.visual_score.notna() & T.parent_item.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag"
     T["visual_score"] = T.visual_score.fillna("not reviewed")
 
     T["intensity_evidence"] = T.apply(intensity_evidence, axis=1)
@@ -186,8 +187,8 @@ def main(argv=None):
     print("treatment_flags.csv rows", len(chk), "| roles:", chk.item_role.str.slice(0, 22).value_counts().to_dict())
     print("independent treated:", len(tr), tr.evidence_summary_posthoc.value_counts().to_dict())
     if other:
-        print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the expected one (column visual_basis; review-select of 1.4.0 or earlier "
-              "showed the green channel for a label in another channel). Run review-select and review-sheets again and score them again: "
+        print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the one that their flag rests on (column visual_basis; review-select of 1.4.0 or earlier "
+              "showed the green channel, or the first of several expected channels). Run review-select and review-sheets again and score them again: "
               + ", ".join(sorted(other)), file=sys.stderr)
     told = references_could_be_told(QC)
     if told:
