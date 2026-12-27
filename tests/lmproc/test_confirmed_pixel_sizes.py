@@ -293,9 +293,9 @@ class ThroughTheCommandLine(unittest.TestCase):
         with open(cv.record_path(self.row), encoding="utf8") as fh:
             rec = json.load(fh)
 
-        def other(base, version, status="ok", image=True):
+        def other(base, version, status="ok", image=True, source="/gone/a.lif"):
             with open(os.path.join(folder, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
-                json.dump(dict(rec, status=status, versions={"lmproc": version} if version else {}), fh)
+                json.dump(dict(rec, status=status, source=source, versions={"lmproc": version} if version else {}), fh)
             if image:
                 open(os.path.join(folder, "tif", base + ".ome.tif"), "wb").close()
         other("early", "1.4.0"), other("no_version", ""), other("of_now", "1.4.1"), other("later", "1.10.0")
@@ -306,6 +306,14 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(len(said), 1, log)
         self.assertIn("WARNING convert: the pixel size of 2 image(s) that an earlier version converted", said[0])
         self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early, 2030-01-01_Xx_other/no_version"), said[0])
+        self.assertNotIn("have another folder or name now", log)
+        other("dated_wrongly", "1.4.0", source=rec["source"])                # the same image, which the catalogue puts elsewhere now
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        said = [x for x in log.splitlines() if "have another folder or name now" in x]
+        self.assertEqual(len(said), 1, log)
+        self.assertTrue(said[0].endswith(f": 2030-01-01_Xx_other/dated_wrongly -> {self.row['out_folder']}/{self.row['out_base']}"), said[0])
+        self.assertIn("the pixel size of 2 image(s)", log)
         # a size that is known to be wrong is a failure as long as the image is there
         other("known", "1.4.0", cv.STATUS_WRONG_PIXEL_SIZE)
         code, log = self.lmproc("convert", second_reading(0.5))

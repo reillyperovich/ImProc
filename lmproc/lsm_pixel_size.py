@@ -32,6 +32,7 @@ NO_PLACES = (5, 10)                                                 # of these, 
 OTHER = {5: "the mean of regions in time", 7: "a spline scan", 8: "a spline scan in Z", 9: "a spline scan in Z and time", 10: "a point scan"}
 SPACING = {0x1000001C: "x", 0x1000001D: "y", 0x1000001E: "z"}           # SampleSpacing, LineSpacing, PlaneSpacing
 SCAN_MODE = 0x10000008
+START = 0x10000036                                    # Sample0Time: when the scan began, in days since 1899-12-30 (lmproc.plane_times)
 NAMES = {"x": "column", "y": "row", "z": "plane"}
 SMALLEST, LARGEST = 1e-12, 1e-3                                  # metres; a number outside is no pixel size (1e-19: none, 1: not calibrated)
 
@@ -48,7 +49,7 @@ def lsm(path: str, infos: list) -> list:
 
 def read_head(path: str) -> dict:
     """The numbers of the tag 34412: size (metres), count (DimensionX, Y, Z) and scan (ScanType); and of the scan settings, if there are any:
-    spacing (micrometres) and mode (ScanMode)."""
+    spacing (micrometres), mode (ScanMode) and start (Sample0Time, days since 1899-12-30; None without one)."""
     with open(path, "rb") as f:
         def read(form, at):
             f.seek(at)
@@ -61,7 +62,7 @@ def read_head(path: str) -> dict:
         if at is None or read("<I", at)[0] not in MAGIC:
             raise ValueError("the first image has no such tag")
         out = {"count": dict(zip("xyz", read("<3i", at + 8))), "size": dict(zip("xyz", read("<3d", at + 40))), "scan": read("<H", at + 88)[0],
-               "spacing": {}, "mode": ""}
+               "spacing": {}, "mode": "", "start": None}
         try:
             settings = read("<I", at + 124)[0]
             if not settings or read("<I", settings)[0] != 0x10000000:
@@ -73,6 +74,8 @@ def read_head(path: str) -> dict:
                     break
                 if entry in SPACING and size == 8:
                     out["spacing"][SPACING[entry]] = struct.unpack("<d", f.read(8))[0]
+                elif entry == START and size == 8:
+                    out["start"] = struct.unpack("<d", f.read(8))[0]
                 elif entry == SCAN_MODE and size < 100:
                     out["mode"] = f.read(size).split(b"\0")[0].decode("latin-1")
                 else:

@@ -766,6 +766,20 @@ def names_of_another_lif_image(record: dict, row: dict) -> bool:
     return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
 
 
+def lsm_date_was_late(record: dict, row: dict) -> bool:
+    """True when the record of an .lsm has a date of acquisition that is 5 hours after the one of the catalogue (lmproc.plane_times.LSM_LATE):
+    the OME-TIFF then holds the wrong one."""
+    from .plane_times import LSM_LATE
+    if not str(row.get("path")).lower().endswith(".lsm"):
+        return False
+    try:
+        was, now = (dt.datetime.fromisoformat(str(x).rstrip("Z")) for x in ((record.get("series_info") or {}).get("acquisition_date"),
+                                                                            row.get("acquisition_date")))
+    except ValueError:                            # one of them has no date
+        return False
+    return abs(was - now - LSM_LATE) <= dt.timedelta(seconds=2)
+
+
 def projection_changed(record: dict, sha256: str) -> str:
     """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
     (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
@@ -1296,6 +1310,8 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             return False, f"{RESUME_IN_DOUBT}: {why}"
         if names_of_another_lif_image(r, row):
             return False, RESUME_OTHER_NAMES
+        if lsm_date_was_late(r, row):
+            return False, RESUME_LATE_DATE
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1389,6 +1405,7 @@ RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159 and 160)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
+RESUME_LATE_DATE = "version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164)"
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"
@@ -1510,12 +1527,20 @@ SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the 
 
 
 def outside_the_catalogue(output_root: str, rows: list) -> tuple:
-    """(not_compared, wrong): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    """(not_compared, wrong, moved): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
-    SIZES_COMPARED_SINCE wrote the record, which says "ok"; `wrong`: the record says STATUS_WRONG_PIXEL_SIZE. rows: the whole catalogue."""
+    SIZES_COMPARED_SINCE wrote the record, which says "ok"; `wrong`: the record says STATUS_WRONG_PIXEL_SIZE; `moved`: like `not_compared`, but
+    the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example). rows: the whole
+    catalogue."""
+    def place(path, series):
+        return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
+    now = {}
+    for r in rows:
+        if r.get("action") == "convert" and isinstance(r.get("out_tif"), str) and r["out_tif"]:
+            now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
-    old, wrong, end = [], [], ".conversion.json"
+    old, wrong, moved, end = [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
         meta = os.path.join(output_root, folder, "meta")
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
@@ -1528,13 +1553,17 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     rec = json.load(fh)
                 version = str((rec.get("versions") or {}).get("lmproc") or "")
                 status = rec.get("status")
-            except (OSError, ValueError, AttributeError):
+                same = [r for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
+            except (OSError, ValueError, AttributeError, TypeError):
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
             elif status == "ok" and tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < SIZES_COMPARED_SINCE:
-                old.append(f"{folder}/{base}")
-    return old, wrong
+                if same:
+                    moved.append(f"{folder}/{base} -> {same[0]['out_folder']}/{same[0]['out_base']}")
+                else:
+                    old.append(f"{folder}/{base}")
+    return old, wrong, moved
 
 
 def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
@@ -1548,7 +1577,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong = outside_the_catalogue(output_root, rows)
+    old, wrong, moved = outside_the_catalogue(output_root, rows)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or they have another name or "
            "folder now")
     lines = []
@@ -1560,6 +1589,11 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
                      f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, entries 76 to 110). Put "
                      f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    if moved:
+        lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier version converted have another folder or name now, because their date, "
+                     "their place or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
+                     "step looks at them any more: use the new ones, and delete the earlier ones with their pictures when you have checked them: "
+                     f"{names(moved)}")
     return lines, len(wrong)
 
 

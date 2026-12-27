@@ -12,12 +12,20 @@ Bio-Formats (8.0.0) gives another number than the time that passed:
 Here an image with one time point gets none. A time series gets the mean time between its time points, or none when they are not at equal
 intervals. A plane of an .oif or .oib without a time of its own gets the number of the plane in seconds from Bio-Formats: that is left out, too.
 
+The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
+1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are put right when
+they differ by exactly that, so that a version of Bio-Formats without the fault stays as it is. The file does not say which clock it means; like the
+times of the other formats, it is taken as UTC.
+
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import datetime as dt
+
 UNEQUAL = 0.1                               # two time points further from the mean interval than this share of it: no equal intervals
+LSM_LATE = dt.timedelta(hours=5)            # by this much the date that Bio-Formats gives for an .lsm is too late
 SAME = 1e-6                                 # relative: the two numbers are the same
 
 
@@ -27,9 +35,10 @@ def correct_times(src) -> dict:
     from ome.units import UNITS
     from ome.units.quantity import Time
     olympus, out = not str(src.path).lower().endswith(".lsm"), {}
+    dates = {} if olympus else correct_lsm_dates(src)
     for s in range(src.series_count):
         src.reader.setSeries(s)
-        n, m, changes = int(src.reader.getSizeT()), src.meta, {}
+        n, m, changes = int(src.reader.getSizeT()), src.meta, dates.get(s, {})
         planes = int(m.getPlaneCount(s))
         if olympus and n == 1 and planes > 1:
             times = [seconds(m.getPlaneDeltaT(s, p)) for p in range(planes)]
@@ -51,6 +60,33 @@ def correct_times(src) -> dict:
         if changes:
             out[s] = changes
     src.reader.setSeries(0)
+    return out
+
+
+def correct_lsm_dates(src) -> dict:
+    """Corrects the date of every series of an .lsm when Bio-Formats gives one that is LSM_LATE after the time in the file."""
+    from ome.xml.model.primitives import Timestamp
+
+    from .lsm_pixel_size import read_head
+    try:
+        days = read_head(str(src.path))["start"]
+        start = dt.datetime(1899, 12, 30) + dt.timedelta(days=days)
+    except Exception:                       # no such entry, or none that can be read: there is nothing to compare with
+        return {}
+    given = {}
+    for s in range(src.series_count):
+        date = src.meta.getImageAcquisitionDate(s)
+        try:
+            given[s] = dt.datetime.fromisoformat(str(date.getValue()).rstrip("Z"))
+        except (AttributeError, ValueError):                                        # no date
+            continue
+    if not any(abs(g - LSM_LATE - start) <= dt.timedelta(seconds=2) for g in given.values()):
+        return {}
+    out = {}
+    for s, was in given.items():
+        date = (was - LSM_LATE).isoformat(timespec="milliseconds" if was.microsecond else "seconds")
+        src.meta.setImageAcquisitionDate(Timestamp(date), s)
+        out[s] = {"Image.AcquisitionDate(corrected)": f"{was.isoformat()} -> {date}: Sample0Time of the file; Bio-Formats is 5 hours late"}
     return out
 
 

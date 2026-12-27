@@ -5,6 +5,7 @@
 Run:     PYTHONPATH=<ImProc> python -m unittest test_plane_times     (in this folder, lmproc environment)
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import datetime as dt
 import os
 import shutil
 import struct
@@ -14,6 +15,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lmproc import bf                                                              # noqa: E402
+from lmproc import convert as cv                                                   # noqa: E402
 from lmproc.plane_times import interval, seconds                                   # noqa: E402
 from test_lsm_pixel_size import settings, write_lsm                                # noqa: E402
 
@@ -63,6 +65,33 @@ class Lsm(unittest.TestCase):
             got = self.read(2.0, t=3, scan=3, stamps=stamps)                       # no times, one too few, and a pause
             self.assertIsNone(got[0])
             self.assertIn(why, got[1]["Pixels.TimeIncrement(removed)"])
+
+    def test_the_date_is_that_of_the_file(self):
+        """Bio-Formats 8.0.0 gives a date 5 hours later (known issue 164): an evening then belongs to the next day."""
+        from unittest import mock
+
+        from lmproc import lsm_pixel_size
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        when = dt.datetime(2030, 1, 5, 20, 30)
+        days = struct.pack("<IIId", 0x10000036, 5, 8, (when - dt.datetime(1899, 12, 30)) / dt.timedelta(days=1))
+        path = write_lsm(os.path.join(tmp, "a.lsm"), info=settings((0.1, 0.1, 1.0), more=days))
+        with bf.Source(path) as src:
+            now = src.series_info(0)["acquisition_date"]
+            self.assertEqual(now, "2030-01-05T20:30:00")
+            self.assertIn("2030-01-06T01:30:00 -> 2030-01-05T20:30:00", src.times_corrected[0]["Image.AcquisitionDate(corrected)"])
+        for start in (None, 47488.0, float("nan"), 1e300):                    # no time in the file, another one, or none that is a date
+            with mock.patch.object(lsm_pixel_size, "read_head", return_value={"start": start}), bf.Source(path) as src:
+                self.assertEqual(src.series_info(0)["acquisition_date"], "2030-01-06T01:30:00")
+                self.assertNotIn("Image.AcquisitionDate(corrected)", src.times_corrected.get(0, {}))
+
+        def late(was, ext=".lsm", now=now):
+            return cv.lsm_date_was_late({"series_info": {"acquisition_date": was}}, {"path": "a" + ext, "acquisition_date": now})
+        self.assertTrue(late("2030-01-06T01:30:00"))
+        self.assertTrue(late("2030-01-06T01:30:00", ".LSM"))
+        for args in (("2030-01-05T20:30:00",), ("2030-01-06T02:30:00",), (None,), ("2030-01-06T01:30:00", ".czi"),
+                     ("2030-01-06T01:30:00", ".lsm", float("nan"))):
+            self.assertFalse(late(*args), args)
 
 
 if __name__ == "__main__":
