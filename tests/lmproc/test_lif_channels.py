@@ -758,11 +758,9 @@ class WithBioFormats(unittest.TestCase):
         self.assertFalse([x for x in self.run_steps("convert") if "known issue 101" in x], logs)
         self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), rec)}, {"ok"})
 
-    def test_without_the_source_the_tables_stay(self):
-        """The laser lines are read from the source: without a whole one `analyse` cannot make them again, and says so."""
+    def test_a_source_that_is_another_file_now(self):
+        """The figures are not those of the file that stands under the name now (known issue 142): moved aside, until the file is back."""
         self.run_steps("catalog", "convert", "render", "analyse", "report")
-        self.edit("scan", "__analysis.json", lambda j: j["inputs"].pop(an.STATED_BITS))
-        self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)
         source = os.path.join(self.src, "a.lif")
         with open(source, "rb") as fh:
             whole = fh.read()
@@ -771,8 +769,27 @@ class WithBioFormats(unittest.TestCase):
         with open(os.path.join(self.src, "b.lif"), "rb") as fh:
             another = fh.read()                                         # a whole file with images of the same names
         os.remove(os.path.join(self.src, "b.lif"))
+        for state in (whole[:200] + b"\xff\xdc" * 50 + whole[300:], another):
+            self.put(source, state)
+            logs = self.run_steps("render", "analyse")
+            self.assertEqual(len([x for x in logs if x.startswith("WARNING: the source file of 5 image(s) is not the file")]), 1, logs)
+            self.assertEqual(self.files("__analysis.json"), {})
+            self.assertEqual({r["status"] for r in map(lambda k: self.json_of(k, ".conversion.json"), ("scan", "one"))}, {"ok"})
+            self.put(source, whole)
+            logs = self.run_steps("render", "analyse")
+            self.assertFalse([x for x in logs if x.startswith("WARNING: the source file")], logs)
+            self.assertEqual(set(self.statuses().values()), {"ok"})
+
+    def test_without_the_source_the_tables_stay(self):
+        """The laser lines are read from the source: without a whole one `analyse` cannot make them again, and says so."""
+        self.run_steps("catalog", "convert", "render", "analyse", "report")
+        self.edit("scan", "__analysis.json", lambda j: j["inputs"].pop(an.STATED_BITS))
+        self.assertEqual(self.statuses()["scan"], an.STATUS_OF_AN_EARLIER_READING)
+        source = os.path.join(self.src, "a.lif")
+        with open(source, "rb") as fh:
+            whole = fh.read()
         os.remove(source)
-        for state in (None, b"", whole[:5000], whole[:-100], whole[:200] + b"\xff\xdc" * 50 + whole[300:], another):
+        for state in (None, b"", whole[:5000], whole[:-100]):
             if state is not None:
                 self.put(source, state)
             self.assertEqual(self.statuses()["scan"], "ok")
