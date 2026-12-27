@@ -771,8 +771,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   tiles that were exported from a mosaic, and one recording of 8 of 9 tiles. Not found: a missing tile of a scene that has fewer tiles than another. Nothing said either that planes of a recording that was stopped within a stack are black because
   they were never recorded: 1 to 28 planes in 8 of 1,882 public `.czi`. Leave them out of measurements over time or Z.
 - **163.** `python -m lmproc verify`, in all earlier releases: it did not ask whether the source file is whole. `VERIFIED` against a cut file only says that both files hold the same zeros.
-- **167.** LmProc, in all earlier releases: channel names that hold a fluorophore and also a word for transmitted light (`GFP trans-Golgi`, `PH-GFP`) got the role `TL`: drawn as a grey transmitted-light picture, and in no merge by colour. See the column
-  `role` of `reports/channel_table.csv`.
+- **167.** LmProc, in all earlier releases: channel names that hold a fluorophore and also a word for transmitted light (`GFP trans-Golgi`, `PH-GFP`) got the role `TL`: drawn as a grey transmitted-light picture, and in no merge by colour. So did names with a pH, which the software of Nikon writes for some dyes
+  (`Alexa Fluor 660 goat anti-mouse IgG antibody/pH 7.2`, in 2 of 42 public `.nd2` files). See the column `role` of `reports/channel_table.csv`.
 - **168.** `analyse`, in all earlier releases: `__rgb_histogram` of a colour-camera image with grey values above 1023 shows counts of bins that grow in width, without saying so; the bright end is too high. The tables are right. Images of 8 bits are not
   concerned.
 - **169.** LmProc `render`, in all earlier releases: some changed settings under `render:` did nothing, or changed only a part of a display group, and no message said so. To find it, look in `display_ranges.csv` for members of one `display_group` with

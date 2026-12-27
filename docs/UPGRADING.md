@@ -429,9 +429,10 @@ metadata state, for one in which some planes of a mosaic lack tiles that others 
 
 ### 105. Channel names that can be read in two ways
 
-**What changed.** A channel whose name holds a fluorophore and also a word for transmitted light, such as `GFP trans-Golgi`, has the role `UNKNOWN` (known issue 167).
+**What changed.** A channel whose name holds a fluorophore and also a word for transmitted light, such as `GFP trans-Golgi`, has the role `UNKNOWN` (known issue 167). `pH` in a name is no such word any more:
+a channel `Alexa Fluor 660 goat anti-mouse IgG antibody/pH 7.2` of a Nikon `.nd2` has the role `FL` and a colour, and is in the merges.
 
-**What you see.** Such a channel is drawn in grey and is in no merge; its PNGs have other names, and the earlier ones go to `png/_superseded/`.
+**What you see.** A channel that is `UNKNOWN` is drawn in grey and is in no merge. PNGs with other names or more merges; the earlier ones go to `png/_superseded/`.
 
 **What to do.** No setting changes this. Use the grey PNG or the OME-TIFF of the channel, or give the channel another name in the software of the microscope, save the file, and run all steps again.
 
