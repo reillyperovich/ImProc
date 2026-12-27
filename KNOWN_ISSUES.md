@@ -898,6 +898,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **19.** `lmproc.qc references`, 1.2.0 to 1.4.0: the time of the run stood in `references.bib`, the `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, also with `--identical-bytes` (entry 133).
 - **208.** LmProc `convert`, in all earlier releases: an Olympus `.oif` keeps each plane in a `.tif` file of its folder. When one of them was cut short, Bio-Formats wrote zeros for the rows that it lacked, without an error, and the image got the
   status `ok`. Each `.tif` file is checked now, and the `.oif` is refused when one is incomplete ([docs/UPGRADING.md](docs/UPGRADING.md), entry 134). A `.tif` file that is missing altogether was always refused.
+  In 1.3.1 and 1.4.0 the message on a `.vsi` with a cut `.ets` file did not say which of its files is cut; for an `.oif` and a `.vsi` it names the file now, and says how many others are so.
 - **210.** SEmProc `report`, in all earlier releases: `METHODS_sem.md` called a pixel size "not recorded" that the file holds and SEmProc had refused, gave the landing energy of one micrograph as that of all, and named a second detector although its
   signal was not mixed in. `summary.md` counted refused sizes as missing ones. The tables were right. Compare a methods text that you used with
   `acquisition_table.csv`, or run `report` again (entry 135).

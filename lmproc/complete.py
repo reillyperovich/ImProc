@@ -51,6 +51,8 @@ What is not checked
 Result (check)
     {"outcome": "complete" | "ends in zeros" | "not closed" | "incomplete" | "not checked", "reason": text (of
      check 1), "missing_bytes": int or None, "zero_bytes_at_end": int, "warning": text or ""}
+    For an .oif and a .vsi, whose pixels lie in other files, the text begins with the name of the file that it is about, and says how many
+    others have the same outcome.
     Only "incomplete" is refused. TO_LOOK_AT are the outcomes with which a series is converted and gets the status
     "ok" although planes can be missing; the log, the tables and the summary name them.
 
@@ -523,6 +525,11 @@ def check(path: str) -> dict:
     worst = min(results, key=lambda r: order.index(r["outcome"]), default=None)
     if errors and (worst is None or worst["outcome"] != INCOMPLETE):
         raise errors[0]
+    if ets:                                                      # the .oif or .vsi itself is a small file, and not the one to look at
+        n = sum(r["outcome"] == worst["outcome"] for r in results) - 1
+        which = os.path.relpath(worst["file"], os.path.dirname(path)) + (
+            f" (and {n} other file{'s' * (n > 1)} with the outcome '{worst['outcome']}')" if n else "")
+        worst.update({k: f"{which}: {worst[k]}" for k in ("reason", "warning") if worst[k]})
     stacks = stack_folders(path)                                 # of a .vsi
     empty = [os.path.basename(s) for s in stacks if not any(p.startswith(s + os.sep) for p in ets)]
     if stacks and not ets:

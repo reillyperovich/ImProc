@@ -744,7 +744,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 **What changed.** Every `.tif` file in the folder `<name>.oif.files` of an `.oif` is compared with its own tables (known issue 208). An `.nd2` without its index is refused when the block with the width, the height and the channels of its images is
 missing too (known issue 54).
 
-**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line that names the file and what is missing. The output of an earlier version goes to `_superseded/`. An `.oif` whose last pixels are black can get the mark `ends in zeros`, as
+**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line that says what is missing. For an `.oif` and a `.vsi` it also names the `.tif` or `.ets` file, and says how many others are so; the columns `reason`, `warning` and `source_check_note` of the tables say the same. The output of an earlier version goes to `_superseded/`. An `.oif` whose last pixels are black can get the mark `ends in zeros`, as
 other formats do.
 
 **What to do.** Copy the file again, for an `.oif` with its whole folder, from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.

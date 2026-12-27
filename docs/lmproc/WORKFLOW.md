@@ -515,6 +515,7 @@ itself, without Java and by reading a few small parts of it:
   at. Such a `.vsi` is refused by `convert` when Bio-Formats can still open it, or when it was cut short after the
   catalogue was made and `convert` runs alone.
 * An `.oif` keeps each plane in a `.tif` file of its folder `<name>.oif.files`; the tables of each `.tif` are compared with its size (since 1.4.1).
+* The message on an `.oif` or a `.vsi` begins with the name of the `.tif` or `.ets` file that it is about, and says how many others of its files have the same outcome (since 1.4.1).
 * A structure that the check does not know is *not checked*, never refused. So are `.oib` and every other format.
 * A file whose data end with 4096 or more zero bytes *ends in zeros*. That is the unfilled end of a copy that stopped,
   or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is

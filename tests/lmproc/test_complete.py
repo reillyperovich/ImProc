@@ -507,6 +507,29 @@ class TestPaths(PathCase):
         self.put("a.oif.files/s_C001Z002.TIF", b"no TIFF, but as long as one" * 9)
         self.assertEqual(co.check(v)["outcome"], "not checked")
 
+    def test_the_text_names_the_file_that_it_is_about(self):
+        """1.4.1 said "the last 411,649 bytes of the file are zero" of a public .oif of 63,728 bytes: they are in one of its .tif files, and two more are so."""
+        tif, tile = lsm(pages=1), ets()
+        for ext, data, folder in ((".oif", tif, "a.oif.files"), (".vsi", tile, "_a_/stack1")):
+            source = self.put("a" + ext, b"x" * 40)
+            for n in "123":
+                self.put(f"{folder}/f_{n}{'.tif' if ext == '.oif' else '.ets'}", data)
+            name = {n: f"{folder}/f_{n}{'.tif' if ext == '.oif' else '.ets'}" for n in "123"}
+            said = lambda key: co.check(source)[key].replace(os.sep, "/")
+            with self.subTest(ext):
+                self.assertEqual(said("warning"), "")
+                self.put(name["2"], data[:-9])
+                self.assertTrue(said("reason").startswith(name["2"] + ": "), said("reason"))
+                self.put(name["3"], data[:-9])
+                self.assertTrue(said("reason").startswith(name["2"] + " (and 1 other file with the outcome 'incomplete'): "), said("reason"))
+                for n in "123":
+                    self.put(name[n], b"no known kind of file" + b"\0" * (co.ZERO_RUN + int(n)))
+                self.assertTrue(said("warning").startswith(name["1"] + " (and 2 other files with the outcome 'ends in zeros'): the last "
+                                                           f"{co.ZERO_RUN + 1:,} bytes of the file are zero"), said("warning"))
+        alone = self.put("a.lif", b"no known kind of file" + b"\0" * co.ZERO_RUN)               # a file by itself: as before
+        self.assertTrue(co.check(alone)["warning"].startswith(f"the last {co.ZERO_RUN:,} bytes of the file are zero"))
+        self.assertTrue(co.check(self.put("b.lif", lif()[:-10]))["reason"].startswith("the pixel data of "))
+
     def test_the_side_files_of_macos_are_no_ets_files(self):
         v = self.put("a.vsi", b"II*\0" + pixels(300))
         self.put("_a_/stack1/frame_t_0.ets", ets())

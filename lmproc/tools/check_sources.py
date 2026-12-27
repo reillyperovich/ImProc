@@ -17,7 +17,7 @@ Output   one line per file that is incomplete, could not be read, ends in a long
          --counts prints the numbers only, without a path.
          --out CSV, one row per file: path, ext, bytes, outcome ('complete' | 'ends in zeros' | 'not closed' |
          'incomplete' | 'not checked' | 'ERROR'), reason, missing_bytes, zero_bytes_at_end, warning, file (the .ets
-         file of a .vsi that the row is about).
+         file of a .vsi or the .tif file of an .oif that the row is about; reason and warning begin with its name).
          An earlier table of that name is moved to _superseded/. The name must end in .csv, so that it can never be
          that of a source file.
 Limits   those of lmproc/complete.py: it finds files that were cut short, not every damage. Only a checksum of the

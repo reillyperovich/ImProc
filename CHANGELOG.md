@@ -267,6 +267,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Public sentences that promised more than the program does say what holds now: the exit code of files that end in zeros, the tracing of a picture that another program changed, the pixels drawn at full brightness, copies inside `.lif` files, the corrected metadata fields, "above control" with one fluorescence channel, and the lock files for Windows.
 - **LmProc: an Olympus `.oif` with a cut-short `.tif` in its folder was converted with black rows, with the status `ok`** (known issue 208; UPGRADING, entry 134). Every `.tif` file of the folder is checked now, and such an `.oif` is refused as
   incomplete. Also in all earlier releases.
+- LmProc: a message on a cut or unfilled `.oif` or `.vsi` names the `.tif` or `.ets` file that it is about, and says how many others are so (known issue 208; UPGRADING, entry 134). The other formats are one file, and their messages are as before.
 - **LmProc: an `.nd2` that was cut just behind its images could give images of another width, height and number of channels**, with the status `ok` and the mark `not closed` (known issue 54; UPGRADING, entry 134). It is refused now. Also in
   all earlier releases.
 - LmProc `analyse`: three tables did not hold every value that their figure shows: the fit that LAS X stored with a decay, the phasor plot, and the saturation line of the histogram of a colour camera. They have new columns and rows (known issue
