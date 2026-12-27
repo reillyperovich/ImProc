@@ -940,6 +940,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
             save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
         log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
+        along_x = sorted({f"{x['out_folder']}/{x['base']}" for x in bars if x.get("anisotropic")})
+        if along_x:
+            log(f"WARNING render: the scale bar of {len(along_x)} image(s) holds along X only, because their pixels are not square; "
+                "its label has the words \"(X)\" where there is room. Both sizes are in scale_bars.csv: "
+                + ", ".join(along_x[:20]) + (f", and {len(along_x) - 20} more" if len(along_x) > 20 else ""))
         if n_blind:
             log(f"render: the projections of {n_blind} series could not be compared with what convert wrote: their conversion "
                 "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")

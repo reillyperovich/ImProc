@@ -679,8 +679,9 @@ states none, the fewest of 8, 10, 12, 14 and 16 that hold the image. Floating-po
 and a maximum-over-time (`__Tmax`) version.
 
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
-PNG block-averaging factor (X because the bar is horizontal; an X/Y difference above `anisotropy_tolerance` is
-recorded). The value comes from the one function that also sets the value the read-backs compare
+PNG block-averaging factor (X because the bar is horizontal). When X and Y differ by more than `anisotropy_tolerance`,
+the bar holds along X only: its label then reads `5 µm (X)` where that fits, in PNGs and figures, `run.log` has a warning
+with the names, and both sizes are in `scale_bars.csv`. The value comes from the one function that also sets the value the read-backs compare
 (`lmproc.verify.pixel_sizes_written`, saved by `convert` in `proj.npz`); its source (`bioformats`, `bioformats_corrected` (a `.czi`,
 since 1.4.1), `vendor`, `vendor_on_mismatch` or `none`; `not recorded` for a projection converted by 1.1.0 or earlier) is in the PNG text (`PixelSize_source`,
 `ScaleBar_calibration`) and in the column `physical_size_x_source` of `scale_bars.csv` and `scale_bar_missing.csv`. Since 1.4.1 the PNG text `PixelSize_check` and the column `pixel_size_x_check` say whether a second reading of the source file

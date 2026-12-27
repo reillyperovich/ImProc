@@ -94,9 +94,10 @@ def drawn_text(text, size, line):
 NUMBERS = [f"{m * 10.0 ** n:.6f}".rstrip("0").rstrip(".") for n in range(-3, 5) for m in (1, 2, 2.5, 3, 5)]
 
 
-def find_label(rgb, bar, size, reach=(4, None)):
+def find_label(rgb, bar, size, reach=(4, None), more=""):
     """The number (um) of the label that stands above the bar, WHOLLY in the picture; None when no text fits its pixels. size:
-    height of the letters in pixels. reach: how many rows and columns from its usual place, centred above the bar, it may be."""
+    height of the letters in pixels. reach: how many rows and columns from its usual place, centred above the bar, it may be.
+    more: words that have to stand behind the unit."""
     h, w = rgb.shape[:2]
     x0, x1, y0, _ = bar
     line = 1
@@ -104,7 +105,7 @@ def find_label(rgb, bar, size, reach=(4, None)):
         line += 1                                                    # the frame of the bar is as wide as the line round the letters
     hits = []
     for number in NUMBERS:
-        letters, both = drawn_text(f"{number} \u00b5m", size, line)
+        letters, both = drawn_text(f"{number} \u00b5m{more}", size, line)
         th, tw = both.shape
         if tw > w:
             continue
@@ -225,8 +226,8 @@ class TestRenderedPng(InAFolder):
               (40, 40), (64, 64), (512, 40), (1000, 60), (1500, 128), (2048, 200), (4100, 300), (4097, 4099), (30, 30), (2500, 6000)]
     SIZES = [0.0123, 0.1, 0.65, 7.7]
 
-    def pictures(self, shapes, sizes, **scale_bar):
-        """Render an image of each shape and pixel size: (what, PNG, its row in scale_bars.csv or None, reason, ruler in um)."""
+    def pictures(self, shapes, sizes, y_by_x=1, **scale_bar):
+        """Render an image of each shape and pixel size in X (in Y: y_by_x times that): (what, PNG, its row in scale_bars.csv or None, reason, ruler in um)."""
         from lmproc import render
         from lmproc.convert import Projector
         cfg = config(self.d)
@@ -241,7 +242,7 @@ class TestRenderedPng(InAFolder):
             proj.add_band(a, 0, 0, 0)
             meta = os.path.join(self.d, FOLDER, "meta", r["out_base"])
             proj.save(meta + ".proj.npz", dict(channels=json.loads(r["channels"]), bin=proj.f, size_t=1, size_z=1, physical_size_x_um=px,
-                                               physical_size_y_um=px, physical_size_x_source="bioformats"))
+                                               physical_size_y_um=px * y_by_x, physical_size_x_source="bioformats"))
             with open(meta + ".conversion.json", "w", encoding="utf8") as fh:
                 json.dump({"status": "ok", "series_info": {"pixel_type": "uint16"}}, fh)
             bars, missing = [], []
@@ -287,6 +288,43 @@ class TestRenderedPng(InAFolder):
         """render.scale_bar.allowed_mantissas: 2.5 um was labelled "2 um" (KNOWN_ISSUES 130)."""
         seen = [self.check(self.pictures([(512, 512)], [px], allowed_mantissas=[2.5])) for px in (0.0325, 0.325, 3.25)]
         self.assertEqual(seen, [1, 1, 1])
+
+    def test_a_bar_that_holds_along_x_only_says_so(self):
+        """Pixels that are not square: the ruler lies along X, so the bar is right, and "(X)" stands behind its unit."""
+        for y_by_x in (0.3, 1, 1.0005, 5):              # 1.0005: within render.scale_bar.anisotropy_tolerance
+            for what, rgb, _, bars, missing, ruler_um, _ in self.pictures([(512, 512), (40, 512), (2500, 6000)], [0.1], y_by_x=y_by_x):
+                with self.subTest(what, y_by_x=y_by_x):
+                    bar_px, ruler_px, bar = measure_png(rgb)
+                    size = max(10, round(0.035 * rgb.shape[0]))
+                    label, along_x = find_label(rgb, bar, size), find_label(rgb, bar, size, more=" (X)")
+                    self.assertEqual((label is None, along_x is None), (y_by_x in (0.3, 5), y_by_x not in (0.3, 5)))
+                    self.right(label or along_x, bar_px, ruler_px, ruler_um, 0, what)
+                    self.assertEqual((float(bars[0]["scale_bar_um"]), missing), (label or along_x, []))
+        for what, rgb, _, bars, _, ruler_um, _ in self.pictures([(40, 40)], [0.1], y_by_x=5):      # no room for the longer label
+            bar_px, ruler_px, bar = measure_png(rgb)
+            self.right(find_label(rgb, bar, 10), bar_px, ruler_px, ruler_um, 0, what)
+            self.assertTrue(bars[0]["anisotropic"], what)
+
+    def test_the_log_names_the_images_whose_bar_holds_along_x_only(self):
+        """`python -m lmproc --steps render` on two finished conversions: one warning, with the name of the one image."""
+        from lmproc import cli
+        from test_cli_strict import filled
+        for y_by_x, shape in ((1, (64, 256)), (5, (64, 300))):
+            list(self.pictures([shape], [0.1], y_by_x=y_by_x))
+        cfg = filled(self.d)
+        cfg.update(output_root=self.d, work_dir=os.path.join(self.d, "_pipeline"))
+        os.makedirs(cfg["work_dir"], exist_ok=True)
+        pd.DataFrame([row_of(self.d, base) for base in ("i64x256_0.1", "i64x300_0.1")]).to_csv(os.path.join(cfg["work_dir"], "catalog_series.csv"), index=False)
+        with open(os.path.join(self.d, "c.yaml"), "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+        with mock.patch("lmproc.bf.start_jvm"), mock.patch.object(cli, "collect_versions", return_value={"lmproc": "test", "git_commit": "x"}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["--config", os.path.join(self.d, "c.yaml"), "--steps", "render"]), 0)
+        with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+            said = [line for line in fh if "along X only" in line]
+        self.assertEqual(len(said), 1)
+        self.assertIn("the scale bar of 1 image(s) holds along X only", said[0])
+        self.assertTrue("i64x300_0.1" in said[0] and "i64x256_0.1" not in said[0], said[0])
 
     def test_a_bar_that_cannot_be_seen_is_not_claimed(self):
         """A bar in the colour of its frame: the pixels that are counted after the drawing are not the intended ones."""
@@ -398,13 +436,13 @@ class TestAnalysedFigures(InAFolder):
                     enlarged = got[0][1] / (n / f)                 # pixels of the picture for a pixel of the panel
                     self.right(label, *got[0], n * px, 2 / enlarged, f"{w} x {h}, {kind}")
 
-    def maps(self, name, **lif):
+    def maps(self, name, y_by_x=1, **lif):
         """{kind of figure: (label or None, note, [(pixels of the bar, pixels of the ruler)])} of the FLIM maps, PNG at 300 dpi."""
         path = os.path.join(self.d, name + ".lif")
         write_flim_lif(path, **lif)
         r = row_of(self.d, name, path, *lif["series"])
         r["name"] = "scan"
-        write_ome(r["out_tif"], ruler_image(*lif["series"], 6)[0][None], "CYX", lif["series_um"])
+        write_ome(r["out_tif"], ruler_image(*lif["series"], 6)[0][None], "CYX", lif["series_um"], lif["series_um"] * y_by_x)
         self.folder, _ = self.analysed(r)
         out = {}
         for kind in ("lasx_meantau", "lasx_components", "lasx_fitqc", "fastflim", "phasor"):
@@ -414,6 +452,20 @@ class TestAnalysedFigures(InAFolder):
             with Image.open(stem + ".png") as im:
                 out[kind] = said["scale_bar_um"], said["notes"], measure_figure(np.asarray(im.convert("RGB")))
         return out
+
+    def test_figures_of_pixels_that_are_not_square(self):
+        """The image and the FLIM maps: "(X)" stands behind the unit in every panel. The labels are read before matplotlib brings
+        the panel to the size of the figure, because its letters cannot be compared pixel by pixel afterwards."""
+        import matplotlib.axes
+        real, panels = matplotlib.axes.Axes.imshow, []
+        for y_by_x in (5, 1):
+            panels.clear()
+            with mock.patch.object(matplotlib.axes.Axes, "imshow", lambda ax, x, *a, **k: panels.append(np.asarray(x)) or real(ax, x, *a, **k)):
+                self.maps(f"y{y_by_x}", series=(240, 300), maps=(240, 300), series_um=0.2, map_um=0.2, y_by_x=y_by_x)
+            seen = [(x, find_bar(x)) for x in panels if x.ndim == 3 and x.dtype == np.uint8]
+            words = [find_label(x, bar, 10, more=" (X)") for x, bar in seen if bar]
+            self.assertGreaterEqual(len(words), 6)
+            self.assertEqual({w is not None for w in words}, {y_by_x == 5})
 
     def test_flim_maps_have_the_size_of_their_own_pixels(self):
         """LAS X can calculate a FLIM image with binning: 64 x 64 map pixels for an image of 128 x 128 (KNOWN_ISSUES 149)."""

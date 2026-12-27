@@ -1964,11 +1964,11 @@ def map_pixel_size(shape, grid, cal, stated) -> tuple:
     return cal * f, ""
 
 
-def _barred(rgb, um_per_px, b, render_cfg, no_size=""):
+def _barred(rgb, um_per_px, b, render_cfg, no_size="", y_by_x=1.0):
     from . import scalebar
     if no_size:                                   # map_pixel_size
         return rgb, None, no_size
-    out, rec, why = scalebar.bar_for(rgb, um_per_px, um_per_px, b, render_cfg)
+    out, rec, why = scalebar.bar_for(rgb, um_per_px, um_per_px and um_per_px * y_by_x, b, render_cfg)
     return out, (rec.get("scale_bar_um") if not why else None), why
 
 
@@ -2101,7 +2101,8 @@ def own_fit_skip_reason(fd, channel: int, raw_format, raw_note: str = "", ptu_re
 
 # ---------------------------------------------------------------------------
 def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cfg: dict,
-                     um_per_px: float | None, size_yx: tuple | None = None) -> list[dict]:
+                     um_per_px: float | None, size_yx: tuple | None = None,
+                     um_per_px_y: float | None = None) -> list[dict]:
     """
     Analyse one raw FLIM acquisition (`image_path` = liffile path of a
     LifFlimImage) and write every output into `out_dir` as
@@ -2111,6 +2112,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
     um_per_px: pixel size of the converted series (OME PhysicalSizeX, um).
     If None, the acquisition's own vendor calibration (RawData VoxelSizeX)
     is used; the source is recorded. Never assumed.
+    um_per_px_y: its pixel size in Y, when it is known: the label of a bar says
+    so when it holds along X only.
     size_yx: rows and columns of the converted series, which um_per_px belongs
     to (None: those of the acquisition); map_pixel_size.
     Sources are opened read-only; nothing is written next to them.
@@ -2142,6 +2145,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             cal, cal_src = vx, "LAS X RawData VoxelSizeX of the FLIM acquisition (vendor metadata)"
         else:
             cal, cal_src = None, "uncalibrated: no pixel size in OME or LAS X RawData"
+        vy = um_per_px_y if um_per_px is not None else (ra.get("VoxelSizeY") or 0) * 1e6
+        y_by_x = float(vy) / cal if cal and vy and vy > 0 else 1.0          # 1.0: square, or Y is not known
         dets = _detectors(flim)
         nch = int(_fl(fd, "LifetimeDecays/NumberChannels", len(dets)) or len(dets)) if fd is not None else len(dets)
         container = ancestor(flim.xml_element)
@@ -2236,7 +2241,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         lo_, hi_ = mid * 0.99, mid * 1.01
                     imax = float(np.percentile(I, fc["display"]["intensity_percentile"])) or 1.0
                     rgb = lifetime_rgb(V, I, lo_, hi_, imax, fc["display"]["tau_cmap"])
-                    rgb, sb, why = _barred(rgb, um, b, render_cfg, no_um)
+                    rgb, sb, why = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                     _show(ax, rgb, title, why)
                     _cbar(fig, ax, lo_, hi_, fc["display"]["tau_cmap"], label)
                     return sb, why, (lo_, hi_, imax)
@@ -2290,7 +2295,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             A = _block(np.nan_to_num(av), b, "sum")
                             hi_a = float(np.percentile(A, fc["display"]["intensity_percentile"])) or 1.0
                             rgb = grey_rgb(A, 0.0, hi_a, fc["display"]["map_cmap"])
-                            rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um)
+                            rgb, sbc2, why2 = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                             _show(axs[1, j], rgb, f"amplitude A{comp}", why2)
                             _cbar(fig, axs[1, j], 0, hi_a, fc["display"]["map_cmap"], "A (LAS X units, binned sum)")
                             st_a = _map_stats(f"FlimAmplitude {comp}", av, np.ones_like(av), "LAS X amplitude units",
@@ -2349,7 +2354,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         lo_q, hi_q = (np.percentile(fin, [1, 99]) if fin.size else (0, 1))
                         hi_q = hi_q if hi_q > lo_q else lo_q + 1e-6
                         rgb = grey_rgb(V, lo_q, hi_q, fc["display"]["map_cmap"])
-                        rgb, sbq, why = _barred(rgb, um, b, render_cfg, no_um)
+                        rgb, sbq, why = _barred(rgb, um, b, render_cfg, no_um, y_by_x)
                         _show(axs[0, j], rgb, t_, why)
                         _cbar(fig, axs[0, j], lo_q, hi_q, fc["display"]["map_cmap"], f"{t_} [{u_}]" if u_ != "ns" else t_)
                         nq.append(f"{k_}: median {st.get('photon_weighted_median', float('nan')):.4g} {u_}, unit {uc['status']}")
@@ -2588,7 +2593,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                             lo_, hi_ = 0.0, 5.0
                         imax = float(np.percentile(_block(mean_, b, "sum"), fc["display"]["intensity_percentile"])) or 1.0
                         rgb = lifetime_rgb(V, _block(mean_, b, "sum"), lo_, hi_, imax, fc["display"]["tau_cmap"])
-                        rgb, sbp, whyp = _barred(rgb, um_p, b, render_cfg, no_um_p)
+                        rgb, sbp, whyp = _barred(rgb, um_p, b, render_cfg, no_um_p, y_by_x)
                         _show(axm, rgb, nm + " (phasor-derived)", whyp)
                         _cbar(fig, axm, lo_, hi_, fc["display"]["tau_cmap"], nm.split()[1] + " lifetime (ns)")
                     axh = fig.add_subplot(gs[1, 1])

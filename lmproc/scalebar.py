@@ -10,7 +10,8 @@ RULES (all parameters in config `render.scale_bar`)
                  factor `bin` (lmproc.convert.Projector). X is used because the
                  bar is horizontal; when X and Y differ by more than
                  `anisotropy_tolerance` (relative) the PNG is still barred with
-                 X and the anisotropy is recorded (scale_bars.csv, PNG text).
+                 X, the label reads '5 um (X)' where that fits, and the
+                 anisotropy is recorded (scale_bars.csv, PNG text, run.log).
     no bar       when the pixel size is absent, not finite, <= 0 or outside
                  `plausible_um_per_px` (e.g. LAS X plot images stored with
                  10000 um 'pixels'), NO bar is drawn and the PNG is listed in
@@ -50,6 +51,7 @@ The bar is drawn on the 8-bit display copy only. OME-TIFFs are never touched.
 """
 from __future__ import annotations
 
+import itertools
 import math
 import os
 
@@ -210,10 +212,12 @@ def ink_box(txt: str, f, line: int, bb: tuple) -> tuple:
     return b[0] - x, b[1] - y, b[2] - x, b[3] - y
 
 
-def burn(arr: np.ndarray, length_um: float, um_per_px: float, sb: dict) -> tuple:
+def burn(arr: np.ndarray, length_um: float, um_per_px: float, sb: dict, x_only: bool = False) -> tuple:
     """
     Return (new uint8 array, geometry record). `arr` is HxW (grey) or HxWx3.
     The bar's white run is exactly round(length_um / um_per_px) pixels long.
+    x_only: the pixels are not square; the label says that the bar holds along
+    X only, or is as always where the longer label does not fit.
     The record has the key "problem", and the array is `arr`, when bar, frame
     and label cannot lie wholly inside the picture, or the pixels of the
     drawn bar are not as many as they should be.
@@ -225,13 +229,14 @@ def burn(arr: np.ndarray, length_um: float, um_per_px: float, sb: dict) -> tuple
     dr = ImageDraw.Draw(im)
     dark, white = tuple(sb["outline_rgb"]), tuple(sb["bar_rgb"])
     f, bb, ink, above = None, (0, 0, 0, 0), (0, 0, 0, 0), 0   # above: rows needed over the bar for its label
-    for side in dict.fromkeys((h, min(h, w))):               # a tall, narrow image: bar and label as in a square of its width
+    # a tall, narrow image: bar and label as in a square of its width
+    for more, side in itertools.product((" (X)", "") if x_only else ("",), dict.fromkeys((h, min(h, w)))):
         g = geometry(h, w, length_um / um_per_px, sb, side)
         o, g["label"] = g["outline"], ""
         if sb.get("label", True):
             size = max(int(sb["min_label_px"]), int(round(sb["label_height_fraction"] * side)))
             f, fname, micro_ok = label_font(sb, size)
-            txt = format_um(length_um) if micro_ok else format_um(length_um).replace("\u00b5m", "um")
+            txt = (format_um(length_um) if micro_ok else format_um(length_um).replace("\u00b5m", "um")) + more
             bb = dr.textbbox((0, 0), txt, font=f, stroke_width=o)
             ink = ink_box(txt, f, o, bb)
             above = o + 2 + math.ceil(bb[3] - ink[1])
@@ -277,7 +282,7 @@ def bar_for(arr: np.ndarray, px_x, px_y, bin_factor: int, cfg_render: dict) -> t
     L = nice_length_um(w, upp, sb)
     if L is None:
         return arr, rec, f"no allowed bar length fits (width {w} px x {upp:.6g} um/px)"
-    out, g = burn(arr, L, upp, sb)
+    out, g = burn(arr, L, upp, sb, rec["anisotropic"])
     if "problem" in g:
         return arr, rec, g["problem"]
     rec.update(scale_bar_um=L, scale_bar_px=L / upp, scale_bar_px_drawn=g["length_px_drawn"],

@@ -1450,7 +1450,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
         # ---------------- FLIM (separate track) ---------------------------------
         if str(row.get("path", "")).lower().endswith(".lif"):
             fres = run_flim_hook(row, out_dir, base, acfg, px, lif_occurrence, log=log, size_yx=(st.sy, st.sx),
-                                 render=cfg.get("render"))
+                                 render=cfg.get("render"), um_per_px_y=st.px_y)
             idx += fres["index"]
             skipped += fres["skipped"]
             errors += fres.get("errors", [])
@@ -1519,7 +1519,7 @@ def flim_stems(base: str, images: list) -> list:
     return out
 
 
-def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, size_yx=None, render=None) -> dict:
+def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, size_yx=None, render=None, um_per_px_y=None) -> dict:
     """FLIM track of one .lif series: {'index', 'skipped', 'errors'}. 'errors' holds the failures that make the
     series not 'ok' (LIF structure unreadable, FLIM module unavailable, a FLIM image that raised); products that
     lmproc.flim reports as not makeable (record with 'skipped') and a series without FLIM data are not errors."""
@@ -1551,7 +1551,7 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
             if p in imgs[:i]:                     # analyse_lif_flim takes the first image of a path
                 raise ValueError("two raw FLIM images of this series have the same name: only the first is analysed")
             res = fn(row["path"], p, out_dir, stem, {**({"render": render} if render else {}), **(acfg.get("flim") or {})}, um_per_px,
-                     **({} if size_yx is None else {"size_yx": size_yx}))
+                     **({} if size_yx is None else {"size_yx": size_yx}), **({} if um_per_px_y is None else {"um_per_px_y": um_per_px_y}))
             if isinstance(res, dict):
                 res = res.get("index") or res.get("outputs") or [res]
             for r in (res or []):

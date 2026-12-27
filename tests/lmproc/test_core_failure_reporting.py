@@ -416,7 +416,7 @@ class TestAnalysisStatus(unittest.TestCase):
             return an.analyse_series(self.lif, self.cfg, VERSIONS, self.acfg, log=lambda *x: None)
 
     def test_flim_failures_are_not_ok(self):
-        def raises(*a):
+        def raises(*a, **k):
             raise RuntimeError("fit diverged")
         for name, images, fn in (("LIF structure unreadable", dict(side_effect=OSError("truncated")), raises),
                                  ("FLIM module unavailable", dict(return_value=["img/FLIM"]), None),
@@ -426,7 +426,7 @@ class TestAnalysisStatus(unittest.TestCase):
             self.assertNotEqual(self.status_of(self.lif), "ok", name)
 
     def test_flim_skips_by_design_stay_ok(self):
-        def skipped(*a):
+        def skipped(*a, **k):
             return [dict(file="", kind="flim_decay_fit+phasor", channel=1, skipped="no decay histogram stored")]
         for name, images in (("not a FLIM acquisition", dict(return_value=[])),
                              ("product not makeable", dict(return_value=["img/FLIM"]))):
