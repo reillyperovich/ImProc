@@ -21,6 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc: where the pixels of an image are not square, the label of its scale bar reads "5 µm (X)", because the bar holds along X only, and `run.log` names these images.
 - LmProc: `run.log` names the images of an earlier version that the catalogue no longer holds, because their source file is gone: nothing compared their pixel size (UPGRADING, entry 78).
 - **Tests that measure every kind of scale bar of LmProc in the pixels of the finished pictures** (`tests/lmproc/test_drawn_bars.py`): PNGs, figures, combined PDF, contact sheets and averages.
+- Tests that measure the drawn scale bar in finished SEmProc pictures and read its label (`tests/emproc/sem/test_drawn_bars.py`).
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -61,6 +62,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry
   92; new module `lmproc/plane_times.py`): 1 % too long for 100 time points of an `.oib`, 4 to 5 % too short in five public `.lsm`, and 1 s in images with one time point. It is now the mean of the times
   between the planes. The time of each plane was right, and so are the time courses of `analyse`.
+- **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
+  134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
+- SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

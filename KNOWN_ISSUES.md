@@ -432,26 +432,18 @@ Also in 1.3.1 and earlier.
 
 ### SEmProc (2D SEM)
 
-#### 12. A pixel size is cross-checked only where a field width is stored
+#### 12. A pixel size without a second value in the file is used as stored
 
 - Changed in 1.2.0: when the SmartSEM key `ap_image_pixel_size` is absent, `ap_pixel_size`, which SmartSEM
   defines for a 1024-pixel raster, is scaled to the stored raster (× 1024 / columns; column `pixel_size_scaling`
   of `micrographs.csv`). The tolerance of the cross-check is the setting `catalog.calibration_tolerance` (default
   0.5 %), recorded in `micrographs.csv` and `run_info.json`. See [CHANGELOG.md](CHANGELOG.md) and [docs/UPGRADING.md](docs/UPGRADING.md).
-- Still open: the pixel size of a micrograph is compared with its stored field width only. A micrograph that
-  stores no field width is not compared: its row reads `calibration_check = not_checked` and its pixel size is
-  used as stored. A cross-check against the data bar needs its label read, which needs text recognition (not a
-  dependency). A disagreement above the tolerance is not passed on: by default the micrograph is treated as
-  uncalibrated, gets no scale bar, and the run ends with exit code 1 (`catalog.on_calibration_mismatch`, see
-  [docs/emproc/sem/WORKFLOW.md](docs/emproc/sem/WORKFLOW.md)).
-- Not yet checked: the scaled value rests on one public micrograph today (512 columns, 5.825 nm in the header, a
-  stored field width of 5.965 µm, 11.65 nm after scaling; `paper/README.md`). TODO: micrographs of other
-  instruments and frame widths. The reason for the default tolerance of 0.5 % is not recorded (TODO). The
-  measurement for both is `python -m emproc.sem.tools.calibration_agreement` on a catalogue (per micrograph the
-  relative difference with and without the scaling; a summary without file names or values); it has not been run
-  on instrument data yet.
-- Until fixed: for micrographs that read `not_checked`, check the pixel size against the data bar before
-  measuring. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
+- Changed in 1.4.1: a file without a field width is compared with another value of its header (Zeiss: `ap_pixel_size` or the fourth unnamed value; Hitachi: `Magnification` and `DataSize`), and with the raster that the header
+  names. The scaling to the stored raster rests on 398 public SmartSEM headers of 40 instruments: field width / value is 1023.6 to 1024.4 columns.
+- Still open: a size that has no second value is used as stored, and a `WARNING` names the image (5 of 816 public micrographs). An image that was cropped and then enlarged to its first size, a montage that keeps the header of one
+  frame, and another picture under the same name cannot be found from the file. The bar in the picture is found, but its label is not read, because that needs text recognition (not a dependency).
+- All values in a file come from one calibration of the microscope, so none of them shows that the calibration is right.
+- Until fixed: for the micrographs that a `WARNING` names, compare the scale bar with the one in the picture before you measure. The settings `field_width` and `pixel_size` apply to every mismatching micrograph of a run; check
   one micrograph per session against its data bar before choosing either.
 
 ### All arms
@@ -609,6 +601,11 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
 - **133.** Every format, in all earlier releases: a program that knows no pixel size often writes the resolution of a screen, 72 or 96 dots per inch, which is 352.8 or 264.6 µm per pixel. In a public
   `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78).
+- **134.** SEmProc, in all earlier releases: a pixel size was compared with the stored field width only. Where the file had none (every Hitachi file without `FOV`), or the picture was cropped, resized or renamed after it was saved,
+  the size of the header was used with the status `ok`, and the scale bar and the `PhysicalSize` of the OME-TIFF were wrong by the factor of the change. Of two sidecars that name one image, the first in alphabetical order was used
+  (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80).
+- **135.** SEmProc, in all earlier releases: after `catalog` was run again with another setting, and `convert` or `render` left out, the table, the OME-TIFF and the drawn bar could hold different sizes, with exit code 0. `render` stops
+  for such a micrograph now, and `report` compares the three (entry 80).
 - **137.** Signed and floating-point images (background-subtracted, deconvolved, ratio and difference images), in all earlier releases: values below 0 were drawn as 0 in the PNGs and in the image panels of
   `analyse`, and `display_ranges.csv` gave a wrong range, with the status `ok`. One pixel without a number (NaN) made the PNG black and stopped `analyse` for the image. The OME-TIFFs and the measured numbers were right. The pictures of a
   camera or a detector hold no such values (entry 82).
@@ -646,6 +643,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
   In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
   1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+- **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
+  public files are written so (entry 80).
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

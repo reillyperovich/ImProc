@@ -22,6 +22,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
 | 77 | LmProc `render`, `analyse`, `lmproc.qc` | [Scale bars lie wholly in the picture](#77-scale-bars-lie-wholly-in-the-picture) | | | another place of the bar, or none, on flat, narrow and very small images; other contact sheets |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
+| 80 | SEmProc | [Pixel sizes are confirmed, or named](#80-semproc-pixel-sizes-are-confirmed-or-named) | 0 → 1 where a file contradicts itself, and with `report` where table, OME-TIFF and bar differ | | no size and no bar for a cropped, resized or renamed picture; column `calibration_basis`; other `instrument` and `serial` for older Zeiss instruments |
 | 82 | LmProc `convert`, `render`, `analyse` | [Values below 0 and pixels without a number are drawn as they are](#82-values-below-0-and-pixels-without-a-number-are-drawn-as-they-are) | 1 when `render` runs alone over such images of an earlier version | | other PNGs and display ranges for signed and floating-point images with such values; column `not_finite_px` |
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
@@ -98,6 +99,21 @@ width / height.
 **What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
 look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image under `NOT COMPARED`, compare a scale bar with
 the software of the microscope. A program that reads the statuses in `conversion_log.csv` has to know `WRONG_PIXEL_SIZE`; it is not `ok`.
+
+### 80. SEmProc: pixel sizes are confirmed, or named
+
+**What changed.**
+- Every pixel size is compared with a second value of the file (known issues 134 and 135). The new column `calibration_basis` in `micrographs.csv` says with which one. A size that nothing confirms is used as stored, and named. Where two values
+  contradict each other, there is no size and no scale bar.
+- `catalog.calibration_tolerance` must be above 0 and at most 0.1. A configuration file with a larger value is refused with exit code 2.
+- A Hitachi image belongs to the sidecar with its own name. An image is left out and named when its own sidecar names another image; one that is named only by the sidecar of another picture beside it fails.
+- The model and the serial number of older Zeiss instruments are split at the right place (known issue 172).
+
+**What you see.** The line `pixel size confirmed by a second reading of the file: N of M image(s)`, `WARNING` lines with names, and exit code 1 where a file contradicts itself. Pictures whose size is confirmed keep their bytes, apart from the
+version in them.
+
+**What to do.** Run `--steps all` again on finished archives: SEmProc makes every OME-TIFF and picture again. Read the names in the warnings, and compare these images with the bar in the picture before you measure. Replace the pictures of images that
+get another size now, or none.
 
 ### 82. Values below 0 and pixels without a number are drawn as they are
 
