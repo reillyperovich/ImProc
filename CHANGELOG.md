@@ -43,6 +43,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: a pixel size and a scale bar where the file states no length**: Leica snapshots and the rows of line scans (known issue 132), and the resolution of a screen, 72 or 96 dots per inch (known issue 133). They have none
   now, with the reason. Also in all earlier releases.
 - **LmProc: images of a `.vsi` with a missing stack folder got the width, the height and the pixel size of another image.** Such a file is refused (known issue 146; UPGRADING, entry 87). Also in all earlier releases.
+- **LmProc: an `.nd2` of which Bio-Formats gives other numbers of planes, time points, positions or colour values than the file holds is refused.** 1.2.0 to 1.4.0 wrote mixed or striped images with the status `ok` (known issue 176; UPGRADING, entry 113).
+  Images of these versions are found and not accepted.
+- **LmProc: the step in Z of an `.nd2` is read from the file where Bio-Formats leaves it out**, and `pixel_size_x_note` says how far the pixel size of an `.ims` is known, because Imaris writes six digits only (known issues 147 and 151). A `WARNING` names
+  the images whose pixel size is not known to 1 %.
 - **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
 - **LmProc: an `.nd2` that also holds a former calibration got that one in X.** In one of 836 public files the scale bar was 1.5 times too long. The valid size is put in (known issue 147; UPGRADING, entry 88; new
   module `lmproc/pixel_size_corrections.py`). Also in all earlier releases.

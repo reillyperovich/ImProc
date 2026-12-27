@@ -42,6 +42,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
 | 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
+| 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 
@@ -183,7 +184,8 @@ where it is not certain. Do not use what 1.4.0 or earlier made of such a file: t
 
 **What changed.** The pixel size and the Z step of an `.nd2` are read a second time with the library nd2, and compared (known issue 147). When the file says that the image was never calibrated, the OME-TIFF has no `PhysicalSize`
 and the PNGs have no scale bar; up to 1.4.0 it had 1 µm per pixel. A file that NIS-Elements wrote again, for example when a field was recorded with another zoom under the same name, can hold the former calibration too. Bio-Formats then takes X from
-it, and Y from the valid one. The valid size is put in for X when nd2 reads the same value in X and Y as Bio-Formats in Y; every other difference is refused.
+it, and Y from the valid one. The valid size is put in for X when nd2 reads the same value in X and Y as Bio-Formats in Y; every other difference is refused. Where Bio-Formats gives no step in Z and the file states one, it is put in. An image that an
+earlier version made without it is not made again; use `--force` for it.
 
 **What you see.** A row in `reports/metadata_corrections.csv` for a size that was put right. `pixel_size_check` in `conversion_log.csv` is `ok` where it was `not_checked`. An image without a calibration has a row in `scale_bar_missing.csv`.
 
@@ -1428,6 +1430,16 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line with the number of missing bytes for a file that was cut short. The output of an earlier version goes to `_superseded/`.
 
 **What to do.** Copy the file again from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
+
+### 113. An `.nd2` that Bio-Formats cuts otherwise than the file says is refused
+
+**What changed.** The numbers of planes, time points, positions, pixels and values per pixel that the library nd2 reads in an `.nd2` have to be those that Bio-Formats gives (known issue 176). Up to 1.4.0, an image with other numbers was
+recorded as `not compared` and passed. A recording that was stopped before its end, an `.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`.
+
+**What you see.** `FAILED_VERIFICATION` with `second decoder: the file holds 11 time point(s), 7 plane(s) in a stack, 1 position(s), and Bio-Formats gives 1, 11, 7` in `run.log`, the image in `tif/_failed/`, no pictures, and exit code 1. An image that an
+earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/` with its pictures.
+
+**What to do.** Do not use the earlier image, its projection or numbers measured in it. Read the file with NIS-Elements, or with the library nd2 in Python (`nd2.imread`).
 
 ### 104. SEmProc: micrographs whose grey values run from light to dark are refused
 

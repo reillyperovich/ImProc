@@ -424,7 +424,7 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, second_decoder_check,
+                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, second_decoder_check,
                      verify_with_bioformats, verify_with_tifffile)
 from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
@@ -1034,6 +1034,8 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
             # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series). Their number
             # shows with a UniqueID too whether liffile has every image of that name
             occurrence, n_named = lif_series_occurrence(src, s)
+        elif second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".nd2":
+            n_named = int(getattr(src, "series_count", 0) or 0) or None         # one series for each position of the file
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named)
         if (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".ims":
@@ -1305,7 +1307,7 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_cut_at_zero(r, proj)
         if why:
             return False, why
-        why = lif_not_compared_and_in_doubt(r)
+        why = lif_not_compared_and_in_doubt(r) or nd2_not_compared_and_in_doubt(r)
         if why:
             return False, f"{RESUME_IN_DOUBT}: {why}"
         if names_of_another_lif_image(r, row):
@@ -1402,7 +1404,7 @@ RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
-RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159 and 160)"
+RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160 and 176)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
 RESUME_LATE_DATE = "version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164)"
@@ -1522,6 +1524,10 @@ def pixel_size_lines(rows: list) -> tuple:
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    rough = [name for of in found.values() for name, text in of if any(float(p) > 1 for p in re.findall(r"([\d.]+) % larger", text))]
+    if rough:
+        lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "
+                     f"scale bar can be wrong by as much: {names(rough)}. How much is in the column pixel_size_x_note of conversion_log.csv (step report)")
     return lines, len(wrong)
 
 

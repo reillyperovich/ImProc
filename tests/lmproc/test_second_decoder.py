@@ -328,6 +328,7 @@ class StandInNd2Attributes:
 
     def __init__(self, n_ch, comps, y, x):
         self.channelCount, self.componentCount, self.heightPx, self.widthPx = n_ch, n_ch * comps, y, x
+        self.sequenceCount = None                                # as in the files without it; a test of a stopped recording sets it
 
 
 class StandInNd2:
@@ -475,12 +476,12 @@ class SecondDecodeNd2(unittest.TestCase):
                 self.assertEqual((rec["status"], rec["planes"]), ("identical", 4), rec)
         info = dict(info_of(size_z=2, size_c=2), series=3)
         rec = V.second_decode_nd2("x.nd2", info, zct, bf, nd=StandInNd2(frames, loops))
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
-        self.assertIn("3 position(s)", rec["reason"])
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("the file holds 3 position(s), and Bio-Formats gives 4", rec["reason"])
 
-    def test_files_the_two_readers_cut_differently_are_not_compared(self):
-        """For example a file that nd2 gives as T 11 and Z 7 with no positions and Bio-Formats as 7 series of
-        Z 11; or loops or axes that have no counterpart in one series."""
+    def test_another_number_of_planes_or_samples_than_the_file_holds_fails(self):
+        """Known issue 176: a public file of 11 time points and 7 planes that Bio-Formats 8.0.0 gives as 7 series of 11 planes, and one of 4
+        colour channels of which it gives 4 planes of stripes. 1.4.0 wrote both with the status "ok"."""
         rng = np.random.default_rng(18)
         frames = rng.integers(0, 4095, size=(77, 1, 4, 5, 1), dtype=np.uint16)
         loops = [{"T": t, "P": 0, "Z": z} for t in range(11) for z in range(7)]
@@ -489,8 +490,43 @@ class SecondDecodeNd2(unittest.TestCase):
             with self.subTest(series=series):
                 info = dict(info_of(size_z=11, size_c=1, y=4, x=5), series=series)
                 rec = V.second_decode_nd2("x.nd2", info, zct, ["0"] * 11, nd=StandInNd2(frames, loops))
-                self.assertEqual((rec["status"], rec["passed"], rec["match"]), ("not compared", None, "none"))
-                self.assertIn("do not cut the file alike", rec["reason"])
+                self.assertEqual((rec["status"], rec["passed"], rec["nd2_sizes"]["T"]), ("MISMATCH", False, 11))
+                self.assertIn("the file holds 11 time point(s), 7 plane(s) in a stack", rec["reason"])
+                self.assertIn("mix planes that do not belong together", rec["reason"])
+        # a recording that was stopped: its loops state more than it holds, and nothing is known
+        stopped = StandInNd2(frames, loops)
+        stopped.attributes.sequenceCount = 60
+        rec = V.second_decode_nd2("x.nd2", info, zct, ["0"] * 11, nd=stopped)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
+        # positions that are missing altogether show only in the number of series
+        frames, loops = nd2_frames(self.data, 3, 2)
+        five = StandInNd2(np.concatenate([frames] * 5), [dict(d, P=p) for p in range(5) for d in loops])
+        got = [V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=five, n_series=n) for n in (None, 5, 1)]
+        self.assertEqual([r["status"] for r in got], ["identical", "identical", "MISMATCH"])
+        self.assertIn("the file holds 5 position(s), and Bio-Formats gives 1", got[2]["reason"])
+        colours = np.zeros((1, 4, 5, 7, 3), np.uint8)
+        info = dict(info_of(size_c=4, y=5, x=7, pixel_type="uint8"), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(0, c, 0) for c in range(4)], ["0"] * 4, nd=StandInNd2(colours, [{}]), n_series=1)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("12 sample(s) per pixel (4 channel(s) of 3), and Bio-Formats gives 4", rec["reason"])
+
+    def test_earlier_conversions_of_such_files_are_known_from_their_record(self):
+        """The words are those that 1.2.0 to 1.4.0 wrote into conversion.json, and this version writes neither of them."""
+        def doubt(reason, status="not compared", decoder="nd2 0.12.1"):
+            return bool(V.nd2_not_compared_and_in_doubt({"verification": {"second_decoder": {"status": status, "decoder": decoder, "reason": reason}}}))
+        cut = ("the two readers do not cut the file alike: Bio-Formats series 0 has sizes {'Z': 11, 'T': 1, 'Y': 3198, 'X': 3198}, 1 channel(s) with "
+               "1 sample(s) each; nd2 gives sizes {'T': 11, 'Z': 7, 'Y': 3198, 'X': 3198}, 1 channel(s) with 1 component(s) each and 77 frame(s)")
+        beyond = "Bio-Formats series 1, but nd2 gives 1 position(s): the two readers do not cut the file alike"
+        colours = "nd2 gives 4 channels of 3 components each; Bio-Formats may order their samples otherwise, so they are not paired"
+        self.assertEqual([doubt(cut), doubt(beyond), doubt(colours)], [True] * 3)
+        self.assertEqual([doubt(cut, "identical"), doubt(cut, decoder="h5py 3.12"), doubt("nd2 cannot open the file: OSError"),
+                          bool(V.nd2_not_compared_and_in_doubt({}))], [False] * 4)
+        with open(V.__file__, encoding="utf8") as fh:             # else every run would convert such an image again
+            layout = fh.read().split("def nd2_layout(")[1].split("def nd2_plane(")[0]
+        self.assertNotIn("do not cut the file alike", " ".join(layout.split()))
+        self.assertNotIn("may order their samples", layout)
+
+    def test_loops_and_axes_without_a_counterpart_are_not_compared(self):
         odd = self.nd(sizes={"U": 2, "Z": 3, "C": 2, "Y": 6, "X": 7})
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=odd)
         self.assertIn("'U'", rec["reason"])
@@ -616,6 +652,9 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         sd = rep["verification"]["second_decoder"]
         self.assertEqual((sd["status"], sd["n_mismatched"], sd["mismatched_planes"][0]["zct"]),
                          ("MISMATCH", 1, [0, 1, 0]))
+        rep = self.convert("nd2_cut_otherwise", self.data[:1], ext=".nd2")                 # the file holds one plane, Bio-Formats gives two
+        self.assertEqual((rep["status"], os.path.basename(os.path.dirname(rep["output"]))), ("FAILED_VERIFICATION", "_failed"))
+        self.assertIn("the file holds 1 plane(s) in a stack, and Bio-Formats gives 2", rep["reason"])
         self.assertTrue(rep["verification"]["bioformats_readback"]["passed"])
 
     def test_a_non_lif_source_is_not_compared_and_converts_as_before(self):

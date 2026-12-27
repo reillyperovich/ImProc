@@ -834,6 +834,18 @@ def lif_not_compared_and_in_doubt(record: dict) -> str:
     return ""
 
 
+def nd2_not_compared_and_in_doubt(record: dict) -> str:
+    """The same for an .nd2 (known issue 176): 1.2.0 to 1.4.0 passed an image of which the file holds other numbers of planes, time points,
+    positions or samples than Bio-Formats gave. This version refuses it, or says "not compared" in other words."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    reason = str(second.get("reason"))
+    if second.get("status") != "not compared" or not str(second.get("decoder")).startswith("nd2"):
+        return ""
+    if "do not cut the file alike" in " ".join(reason.split()):
+        return "nd2 and Bio-Formats did not give the same numbers of planes, time points and positions"
+    return "several colour channels in one file" if "Bio-Formats may order their samples" in reason else ""
+
+
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
                       occurrence: int = 0, lif=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .lif with liffile and compare their SHA-256 with `bf_hashes` (the
@@ -969,12 +981,13 @@ ND2_LOOP_AXES = ("T", "P", "Z")             # the nd2 package's names of the loo
 ND2_FRAME_AXES = ("C", "Y", "X", "S")       # ... and of the axes inside one frame
 
 
-def nd2_layout(nd, info: dict) -> tuple:
+def nd2_layout(nd, info: dict, n_series: int | None = None) -> tuple:
     """(layout, reason): where the planes of one Bio-Formats series of a .nd2 lie among the frames of the nd2
-    package, or (None, reason) when the two readers do not cut the file alike.
+    package, or (None, reason) when the planes are not paired. When the file holds another number of planes, time points,
+    positions, pixels or samples than Bio-Formats gives, `layout` has only "sizes" and "disagrees" (nd2_disagrees).
 
     `nd`: an open nd2.ND2File (or a stand-in with sizes, attributes, loop_indices, dtype and read_frame). `info`:
-    the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number).
+    the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number). `n_series`: how many series Bio-Formats gives.
 
     Bio-Formats gives each XY position of a .nd2 as a series, so series k is position P = k of nd2 (a file
     without positions holds series 0 only). A frame of nd2 holds every channel of one (T, P, Z), stored as
@@ -989,22 +1002,27 @@ def nd2_layout(nd, info: dict) -> tuple:
     sizes = {str(k): int(v) for k, v in dict(nd.sizes).items()}
     attrs = nd.attributes
     n_ch = int(getattr(attrs, "channelCount", None) or 1)
-    comps = int(getattr(attrs, "componentCount", None) or n_ch) // n_ch
+    samples = int(getattr(attrs, "componentCount", None) or n_ch)
+    comps = samples // n_ch
     height, width = int(attrs.heightPx), int(getattr(attrs, "widthPx", None) or -1)
     extra = [a for a in sizes if a not in ND2_LOOP_AXES + ND2_FRAME_AXES]
     if extra:
         return None, f"nd2 axes {extra} have no counterpart in the planes of one Bio-Formats series"
-    if comps not in (1, 3):
-        return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
     loops = [dict(d) for d in (nd.loop_indices or ())] or [{}]
     other = sorted({k for d in loops for k, v in d.items() if k not in ND2_LOOP_AXES and int(v)})
     if other:
         return None, f"nd2 loop(s) {other} have no counterpart in the planes of one Bio-Formats series"
     series = int(info.get("series", 0) or 0)
     positions = sizes.get("P", 1)
+    whole = math.prod(sizes.get(ax, 1) for ax in ND2_LOOP_AXES) == int(getattr(attrs, "sequenceCount", None) or len(loops))
+    if whole and not getattr(nd, "is_legacy", False):          # not a recording that was stopped, whose loops state more than it holds
+        disagrees = nd2_disagrees(sizes, samples, height, width, info, n_series)
+        if disagrees:
+            return {"sizes": sizes, "disagrees": disagrees}, nd2_size_verdict(disagrees, f"{n_ch} channel(s) of {comps}" if n_ch > 1 and comps > 1 else "")
+    if comps not in (1, 3):
+        return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
     if series >= positions:
-        return None, (f"Bio-Formats series {series}, but nd2 gives {positions} position(s): the two readers do "
-                      "not cut the file alike")
+        return None, f"Bio-Formats series {series}, but nd2 gives {positions} position(s), so the planes are not paired"
     frames = {}
     for i, d in enumerate(loops):
         if int(d.get("P", 0)) == series:
@@ -1014,8 +1032,7 @@ def nd2_layout(nd, info: dict) -> tuple:
     want = {"Z": int(info["size_z"]), "T": int(info["size_t"]), "Y": int(info["size_y"]), "X": int(info["size_x"])}
     got = {"Z": sizes.get("Z", 1), "T": sizes.get("T", 1), "Y": height, "X": width}
     if comps == 3 and n_ch > 1:
-        return None, (f"nd2 gives {n_ch} channels of 3 components each; Bio-Formats may order their samples "
-                      "otherwise, so they are not paired")
+        return None, f"nd2 gives {n_ch} channels of 3 components each, whose order in Bio-Formats is not known, so they are not paired"
     if rgb == comps and size_c // rgb == n_ch:
         mode = "planes"
     elif rgb == 1 and comps == 3 and size_c == 3:
@@ -1023,11 +1040,35 @@ def nd2_layout(nd, info: dict) -> tuple:
     else:
         mode = None
     if got != want or mode is None or len(frames) != want["Z"] * want["T"]:
-        return None, (f"the two readers do not cut the file alike: Bio-Formats series {series} has sizes {want}, "
+        return None, (f"the planes of the two readers are not paired: Bio-Formats series {series} has sizes {want}, "
                       f"{size_c} channel(s) with {rgb} sample(s) each; nd2 gives sizes {sizes}, {n_ch} channel(s) "
                       f"with {comps} component(s) each and {len(frames)} frame(s) for this position")
     return {"position": series, "frames": frames, "mode": mode, "shape": (n_ch, height, width, comps),
             "nd2_sizes": sizes}, ""
+
+
+ND2_WORDS = {"T": "time point(s)", "Z": "plane(s) in a stack", "P": "position(s)", "X": "pixel(s) in X", "Y": "pixel(s) in Y", "samples": "sample(s) per pixel"}
+
+
+def nd2_disagrees(sizes: dict, samples: int, height: int, width: int, info: dict, n_series: int | None) -> dict:
+    """{axis: (Bio-Formats, the file)} for the numbers in which the two readers differ, by the words of ND2_WORDS (since 1.4.1, known issue
+    176). A position is a series of Bio-Formats, and a sample one value of a pixel: 3 for a colour image, 1 for each other channel."""
+    series = int(info.get("series", 0) or 0)
+    given = {"T": int(info["size_t"]), "Z": int(info["size_z"]), "P": max(int(n_series or 0), series + 1),
+             "X": int(info["size_x"]), "Y": int(info["size_y"]), "samples": int(info["size_c"])}
+    held = {"T": sizes.get("T", 1), "Z": sizes.get("Z", 1), "P": sizes.get("P", 1), "X": width, "Y": height, "samples": samples}
+    if not n_series and series < held["P"]:
+        del given["P"]                             # how many Bio-Formats gives is not known
+    return {ax: (n, held[ax]) for ax, n in given.items() if n != held[ax] and held[ax] > 0}
+
+
+def nd2_size_verdict(disagrees: dict, channels: str = "") -> str:
+    """nd2_disagrees in words. channels: the channels that make up the samples, for example "4 channel(s) of 3"."""
+    held = ", ".join(f"{n} {ND2_WORDS[ax]}" + (f" ({channels})" if channels and ax == "samples" else "") for ax, (_, n) in disagrees.items())
+    given = ", ".join(str(n) for n, _ in disagrees.values())
+    what = ("the image would mix planes that do not belong together" if set(disagrees) & set("TZP") else
+            "the image would not hold the pixels of the file")
+    return f"the file holds {held}, and Bio-Formats gives {given}: {what}"
 
 
 def nd2_plane(frame, layout: dict, c: int):
@@ -1040,20 +1081,21 @@ def nd2_plane(frame, layout: dict, c: int):
     return fr[c] if layout["shape"][3] > 1 else fr[c, :, :, 0]
 
 
-def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20) -> dict:
+def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .nd2 with the nd2 package and compare their SHA-256 with `bf_hashes`
     (the digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the
-    (z, c, t) of each). `nd`: an open nd2.ND2File (else the file is opened here). One frame is in memory at a
-    time.
+    (z, c, t) of each). `nd`: an open nd2.ND2File (else the file is opened here). `n_series`: how many series Bio-Formats
+    gives. One frame is in memory at a time.
 
     Returns {"decoder", "status", "passed", "reason", "match", "nd2_sizes", "channel_pairing", "planes",
     "n_mismatched", "mismatched_planes", "seconds"}:
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
-          digests, at most `max_listed`);
-      status "not compared", passed None, with the reason: the two readers do not cut the file alike
-          (nd2_layout), they give other data types, or nd2 cannot open or decode the file ("exception" holds its
-          text). A disagreement found before such an exception still fails."""
+          digests, at most `max_listed`), or the file holds another number of planes, time points, positions, pixels or samples
+          than Bio-Formats gives (nd2_disagrees; no plane is listed);
+      status "not compared", passed None, with the reason: the planes are not paired (nd2_layout), the readers give
+          other data types, or nd2 cannot open or decode the file ("exception" holds its text). A disagreement found
+          before such an exception still fails."""
     import time
     t0 = time.time()
     try:
@@ -1077,9 +1119,11 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
         return done(reason=f"nd2 cannot open the file: {type(err).__name__}: {err}"[:300],
                     exception=f"{type(err).__name__}: {err}"[:300])
     try:
-        layout, why = nd2_layout(f, info)
+        layout, why = nd2_layout(f, info, n_series)
         if layout is None:
             return done(reason=why)
+        if "disagrees" in layout:
+            return done(status="MISMATCH", passed=False, reason=why, nd2_sizes=layout["sizes"])
         rec.update(match="position", nd2_sizes=layout["nd2_sizes"], channel_pairing=layout["mode"])
         want_dtype = np.dtype(BF_NUMPY_DTYPES.get(info.get("pixel_type"), str(info.get("pixel_type"))))
         got_dtype = np.dtype(f.dtype).newbyteorder("=")
@@ -1197,6 +1241,7 @@ def ims_extent(path: str) -> dict:
     to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
     "pixels": {axis: number of pixels of the image that the file states with this length}. "z_step": the distance of the planes of a stack of Andor
     Fusion (_ims_step), only where there is one. "rounded": {axis: text} the pixel size in the recording block of a Zeiss LSM, where Imaris kept it.
+    "unsure": {axis: how much the last digit of the ends can change the length, relative} (_ims_unsure).
     "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
     length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
@@ -1224,10 +1269,23 @@ def ims_extent(path: str) -> dict:
             continue
         if math.isfinite(size) and size > 0:
             out[ax] = size
+            out.setdefault("unsure", {})[ax] = _ims_unsure(lo, hi)
     step = _ims_step(settings, corners[2], pixels["z"]) if out["um_per_unit"] == 1 else None
     if step:
         out["z_step"] = step
     return out
+
+
+def _ims_unsure(*ends) -> float:
+    """How much the length between two ends can be wrong, relative to it, because Imaris writes a number with six digits: 25636.2 stands for any
+    number from 25636.15 to 25636.25. The ends are places on the stage, so a small image far from its origin has few digits left (27.2 um in
+    a public file, known to 0.4 %; KNOWN_ISSUES 151). More digits than six are taken as they are."""
+    half = 0.0
+    for text in ends:
+        value, shown = abs(float(text)), text.strip().lower().partition("e")[0]
+        digits = max(6, len(shown.lstrip("+-0.").replace(".", "")))
+        half += 0.5 * 10.0 ** (math.floor(math.log10(value)) + 1 - digits) if value else 0.0
+    return half / abs(float(ends[1]) - float(ends[0]))
 
 
 def _ims_fusion_settings(f) -> str:
@@ -1600,7 +1658,7 @@ def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_h
         return {"decoder": lib, "status": "not compared", "passed": None,
                 "reason": "switched off by the configuration (second_decoder.enabled: false)"}
     if ext == ".nd2":
-        return second_decode_nd2(path, info, zct, bf_hashes)
+        return second_decode_nd2(path, info, zct, bf_hashes, n_series=n_series)
     if ext == ".ims":
         rec = second_decode_ims(path, info, zct, bf_hashes)
         if rec.get("chunks_not_stored"):

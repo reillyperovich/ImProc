@@ -12,6 +12,7 @@ How to run
     python -m unittest discover -s tests/lmproc -p test_nd2_pixel_size.py -v    (repository root, environment lmproc; no Java)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import json
 import sys
 import types
 import unittest
@@ -68,6 +69,23 @@ class Nd2PixelSize(unittest.TestCase):
         v = read(shape={"T": 11, "Z": 7, "Y": 48, "X": 64}, infos=[{**INFO, "size_z": 11}] * 7)
         self.assertEqual({outcomes(r) for r in v}, {"==-"})
         self.assertIn("a stack of 7 planes and Bio-Formats gives 11", v[0]["no_length"]["z"])
+
+    def test_a_step_that_bio_formats_leaves_out_is_filled_in(self):
+        """CZ.nd2 of Zenodo record 24363428: every plane of one channel, then the next channel. Bio-Formats 8.0.0 gives no step."""
+        from lmproc import catalog
+        for more, filled in (({"physical_size_z_um": None}, {"physical_size_z_um": 0.3}), ({}, {}), ({"physical_size_z_um": None, "size_z": 1}, {})):
+            i = {**INFO, "series": 0, "name": "a", "size_c": 1, "size_t": 1, "image_count": 5, "is_rgb": False, "rgb_channel_count": 1, "pixel_type": "uint16",
+                 **more}
+            src = mock.MagicMock(series_count=1)
+            src.series_info.return_value, src.series_metadata.return_value, src.global_metadata.return_value = i, {}, {}
+            row = types.SimpleNamespace(path="a.nd2", ext=".nd2", name="a.nd2")
+            with mock.patch.object(catalog, "nd2_pixel_sizes", lambda path, infos: read(infos)), mock.patch.object(catalog.ch, "classify_generic", return_value=[]):
+                rows, _ = catalog.probe_file(row, {}, src)
+            enrich = json.loads(rows[0]["enrich"])
+            self.assertEqual({k: v for k, v in enrich.items() if k != "vendor_pixel_size"}, filled)
+            if filled:
+                z = check_pixel_size(i, enrich["vendor_pixel_size"], ".nd2")["axes"]["z"]
+                self.assertEqual((z["outcome"], "only value" in z["reason"]), ("not_checked", True))
 
     def test_what_cannot_be_read_is_not_checked(self):
         for more, says in (({"error": ValueError("no map")}, "no map"), ({"shape": {"X": 32, "Y": 48}}, "another than this series"),

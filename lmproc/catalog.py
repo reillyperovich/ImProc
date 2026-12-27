@@ -861,6 +861,11 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
     if level:
         out["convention"] = "2, 4, 8 ... x the pixel size of the full image, for a level of half its pixels and so on"
     unknown = ims_unknown_size(first)
+    unsure = {ax: 100 * part for ax, part in (extent.get("unsure") or {}).items() if part >= 5e-4 and ax not in unknown
+              and (f"{ax}_um" in out) and not (ax == "z" and extent.get("z_step"))}
+    if unsure:                                     # as for the three decimals of an .oif (lmproc.oif_pixel_size); convert.pixel_size_lines warns
+        out["source"] += "; the file states its ends with six digits, so the true size can be up to " + ", ".join(
+            f"{part:.1f} % larger or smaller in {ax.upper()}" for ax, part in unsure.items())
     if unknown:
         out["no_length"] = {ax: ("a smaller copy of the full image, whose " if level else "") + why for ax, why in unknown.items()}
     return out
@@ -992,6 +997,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                     enrich = {"vendor_pixel_size": ims_pixel_size(info, extent, infos[0])}
                 elif sizes:                        # with the reason in place of a value where the file states none for the image
                     enrich = {"vendor_pixel_size": sizes[s]}
+                    if row.ext == ".nd2":          # an empty field, for example the step in Z of a recording of channels first, then planes
+                        enrich.update({f"physical_size_{ax}_um": sizes[s][f"{ax}_um"] for ax in "xyz"
+                                       if info[f"physical_size_{ax}_um"] is None and sizes[s].get(f"{ax}_um")})
             if thumbs[s] and not only_thumbs:
                 action, sclass = "skip:thumbnail", "thumbnail"
             elif only_thumbs and row.ext == ".vsi":

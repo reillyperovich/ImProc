@@ -154,6 +154,39 @@ class AndorFusion(unittest.TestCase):
         self.assertEqual({s: {ax: v[0] for ax, v in a.items()} for s, a in P.of_ims(infos, extent).items()}, {0: {"z": 0.2}, 1: {"z": 0.2}})
 
 
+@unittest.skipIf(h5py is None, "h5py is not installed")
+class SixDigits(unittest.TestCase):
+    """Imaris writes the ends of an image with six digits (known issue 151); the first one is a public file, Zenodo record 17975750."""
+
+    def note(self, x, y=("0", "100"), pixels=1000, z=("0", "1")):
+        with tempfile.TemporaryDirectory() as folder:
+            extent = V.ims_extent(ims(folder, (pixels, pixels, 1), (x, y, z)))
+        full = info(0, (pixels, pixels, 1), (extent["x"] / pixels, extent["y"] / pixels, extent["z"]))
+        return V.check_pixel_size(full, cat.ims_pixel_size(full, extent, full), ".ims")
+
+    def test_how_far_the_size_is_known_is_said(self):
+        for ends, says in ((("25636.2", "25663.4"), "up to 0.4 % larger or smaller in X"), (("123457", "123463"), "up to 16.7 % larger or smaller in X"),
+                           (("-25663.4", "-25636.2"), "up to 0.4 % larger or smaller in X"), (("0", "318.8"), ""), (("0", "0.0123"), ""), (("1e+06", "1.0001e+06"), "up to 10.0 %"),
+                           (("25636.2134", "25663.4192"), "")):
+            with self.subTest(ends=ends):
+                rec = self.note(ends)
+                self.assertEqual(rec["axes"]["x"]["outcome"], "ok")
+                outcome, said = V.bar_size_check(rec, {"x": {"um": 0.5}, "y": {"um": 0.5}})
+                self.assertEqual((outcome, says in said, "true size" in said), (V.SIZE_CONFIRMED, True, bool(says)))
+        self.assertIn("up to 0.4 % larger or smaller in X, 0.4 % larger or smaller in Y", self.note(("25636.2", "25663.4"), ("25636.2", "25663.4"))["vendor_source"])
+
+    def test_a_size_that_is_not_known_to_one_per_cent_is_a_warning(self):
+        from lmproc import convert as cv
+        rows = [{"path": p, "out_folder": "s", "out_base": p} for p in ("rough.ims", "fine.ims", "small.oif")]
+        said = {"rough.ims": self.note(("123457", "123463"))["vendor_source"], "fine.ims": self.note(("25636.2", "25663.4"))["vendor_source"],
+                "small.oif": "it keeps three decimals only, so the true size can be up to 6.2 % larger"}
+        with mock.patch.object(cv, "recorded_bar_size_check", lambda r: (V.SIZE_CONFIRMED, said[r["path"]])), mock.patch.object(cv, "ims_not_compared", lambda r: False):
+            lines, wrong = cv.pixel_size_lines(rows)
+        self.assertEqual((wrong, len([x for x in lines if x.startswith("WARNING")])), (0, 1))
+        self.assertIn("2 image(s)", lines[-1])
+        self.assertIn("s/rough.ims, s/small.oif", lines[-1])
+
+
 class NoSizeKnown(unittest.TestCase):
     def test_one_micrometre_on_every_axis_of_an_ims_is_the_number_of_pixels(self):
         for um, says in (((1.0, 1.0, 1.0), "---"), ((5574.994 / 5575, 0.999999, 1.0), "---"), ((1.0, 1.0, 2.0), "==="), ((1.0, 1.0, None), "==?"),

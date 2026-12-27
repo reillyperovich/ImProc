@@ -68,13 +68,15 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   image of 11,941 in public files is concerned.
 - What to do: rename one of them in LAS X.
 
-#### 151. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
+#### 151. Olympus `.oif` and `.oib`, and Imaris `.ims`: the pixel size of some images has few digits
 
 - FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
   0.001 µm larger, and the scale bar is too long by as much: at 60x, zoom 50 and 256 pixels the file states 0.016 µm for 0.0166 µm (3.6 %). In 190 of 198 images
   of 191 public files the difference is below 0.7 %, in 6 it is 1.0 %, in 2 it is 3.6 %, measured against 18 mm / √2 / magnification / zoom / pixels of the full frame,
   which gives the stated size, cut after three decimals, in all 198.
-- What you see: below 0.1 µm, `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be larger.
+- Imaris writes the two ends of an image as places on the stage, each with six digits, so a small image far from the origin of the stage is known less well. In 1 of 19 public files, an image 27.2 µm wide from 25636.2 to 25663.4 µm, the
+  true pixel size can be 0.4 % larger or smaller; in the 18 others it is below 0.06 % in X and Y but for one (0.2 % in Y).
+- What you see: `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be wrong, for an `.oif` or `.oib` below 0.1 µm and for an `.ims` from 0.05 %. For more than 1 %, `run.log` has a `WARNING` with the names.
 - ImProc never calculates a pixel size from the objective: the scale bar follows the size that the file states. For a measurement in such an image, compare with the software of the microscope.
 
 #### 7. Display details of Leica LAS X channels
@@ -119,8 +121,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - Found so far: in the public `.nd2` test files converted for 1.2.0, one series, of an 8-bit RGB file
   2,223 pixels wide with 44 Z planes, differed in every plane. Every other series that the second decoder compared
   gave every plane unchanged; the series of one file were not compared, because `nd2` and Bio-Formats cut that file
-  differently (each record gives the reason). Compared outside `convert`, whole file against whole file, that file
-  holds the same planes in both readers, placed in other series and dimensions.
+  differently. Compared outside `convert`, whole file against whole file, that file
+  holds the same planes in both readers, placed in other series and dimensions. Its images were wrong; since 1.4.1 they are refused (entry 176 below).
 - Until fixed: no ImProc setting avoids it (`second_decoder.enabled: false` only hides it). Convert such a file with
   Bio-Formats 8.3.0 or later outside ImProc (for example `bfconvert`), or read it with the `nd2` package
   (`nd2.imread`). A newer Bio-Formats in the lmproc environment is planned for a later release. A `.nd2` series
@@ -647,7 +649,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   former pixel size in X. The first was shown on a changed copy of a public file. For the second there is a public example: a field that was recorded again with another zoom, under the same file name, got
   0.2445 instead of 0.3667 µm in X, so its scale bar was 1.5 times too long. Y was right. Of 836 public files, 275 hold former settings, and only in this one are they another pixel size. The size
   is compared now, the right one is put in, and it is left out when the image is not calibrated (entry 88). So is the distance of the planes when Bio-Formats took the time points for them, as in the
-  file of entry 25 above that `nd2` and Bio-Formats cut differently.
+  file of entry 25 above that `nd2` and Bio-Formats cut differently. The step in Z of a recording that takes all planes of one channel, or all channels of one plane, is read from the file where Bio-Formats leaves it out (a public file, 3.18 µm).
 - **148.** Olympus `.oif` and `.oib` and Zeiss `.lsm`, in all earlier releases: the rows of a line scan are times, and Bio-Formats gives them the height of a pixel in µm, which
   stood in the OME-TIFF as `PhysicalSizeY` (7 of 198 images in 191 public `.oif` and `.oib` files; none in 325 `.lsm` files). An image of one plane had a `PhysicalSizeZ` that its file does not state:
   1 µm in an `.oif` or `.oib`, 10⁻¹³ µm in an `.lsm`. Both are left out now (entry 89). The scale bar goes by X, and was right.
@@ -678,6 +680,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
   `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
+- **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Two of 56 public files: one of 11 time points and 7
+  planes came as 7 images of 11 "planes", so that each stack and its projection mixed two time points; one of 4 colour channels came as 4 planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
+  (entry 113). 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).
 - **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit

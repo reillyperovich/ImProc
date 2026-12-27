@@ -331,9 +331,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    samples), or, for one RGB channel that Bio-Formats gives as three channels of one sample, component c. nd2
    reads each frame where the file's chunk map places it and steps along the rows by the row length that the file
    records (`widthBytes`); Bio-Formats 8.0.0 computes that padding instead, which is where known issue 25 comes
-   from. Recorded as `not compared`, with the reason: a series that the two readers do not cut alike (other Z, T,
-   Y or X sizes; a loop other than T, position and Z; several RGB channels in one file, whose samples Bio-Formats
-   may order otherwise; another data type) and a file that nd2 cannot open or decode. The record names the pairing
+   from. When the file holds other numbers of planes, time points, positions, pixels or values per pixel than Bio-Formats gives, the
+   series fails (since 1.4.1, known issue 176). Recorded as `not compared`, with the reason: a recording that was stopped, so that its loops state more
+   than it holds; a loop other than T, position and Z; several RGB channels in one file, whose order in Bio-Formats is not
+   known; another data type; and a file that nd2 cannot open or decode. The record names the pairing
    (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
    `nd2_sha256`. For an Imaris `.ims` (since 1.4.0), h5py (Python, on the HDF5 library; see the end of this section) reads
    the planes of resolution level 0 from the HDF5 datasets that the Imaris 5.5 layout names
