@@ -371,18 +371,24 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         self.confirm({("exp1", "2021-11-18"): "Gh bud", ("exp1", "2021-11-19"): "Ef stem"})
         self.assertEqual(list(self.names(rows)[0].values()), ["Gh bud", "Gh bud", "Ef stem"])
 
+    @contextlib.contextmanager
+    def locked(self, how):
+        """sessions.csv is open in another program. open: it cannot be written at all; replace: only another file cannot take its name (found at the end)."""
+        def refused(name, *rest):
+            if os.fspath(rest[0] if how == "replace" else name) == self.path and (how == "replace" or rest and rest[0] == "rb+"):
+                raise PermissionError(13, "open in another program", self.path)
+            return real(name, *rest)
+        real = os.replace if how == "replace" else open
+        with mock.patch.object(os, "replace", refused) if how == "replace" else mock.patch.object(cat, "open", refused, create=True):
+            yield
+
     def test_1_4_0_used_again_and_the_table_was_open(self):
         """The first run after that cannot write sessions.csv: the list must not say already that the images were compared."""
         rows = self.tokyo("17 15", "18 15", names={19: "Cd root"})
         self.assertEqual(list(self.names(rows)[0].values()), ["", "Cd root"])
         now = self.names(rows, "1.4.0")[0]
         self.assertEqual(list(now.values()), ["Cd root", ""])                              # 1.4.0 finds the row of the 18th, which is of the second image now
-        write = pd.DataFrame.to_csv
-        def locked(t, path=None, **kw):
-            if path == self.path:
-                raise PermissionError(13, "open in another program", path)
-            return write(t, path, **kw)
-        with mock.patch.object(pd.DataFrame, "to_csv", locked), self.assertRaises(PermissionError):
+        with self.locked("replace"), self.assertRaises(PermissionError):
             self.catalogue(rows)
         self.assertEqual(sorted(f for f in os.listdir(self.cfg["config_dir"]) if f.startswith("lsm") or f.startswith(".")), ["lsm_names_up_to_1.4.0.csv"])
         for run in (1, 2):
@@ -481,17 +487,54 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
 
     def test_a_table_that_cannot_be_written(self):
         rows = self.tokyo("18 15", names={19: "Cd root"})
-        write, said = pd.DataFrame.to_csv, []
-        def locked(t, path=None, **kw):
-            if path == self.path:
-                raise PermissionError(13, "open in another program", path)
-            return write(t, path, **kw)
-        for _ in range(3):
-            with mock.patch.object(pd.DataFrame, "to_csv", locked), self.assertRaises(PermissionError):
+        said = []
+        for how, copies in (("open", []), ("open", []), ("replace", ["sessions_up_to_1.4.0.csv"]), ("replace", ["sessions_up_to_1.4.0.csv"])):
+            with self.locked(how), self.assertRaises(PermissionError):
                 cat.assign_dates_and_names(rows, self.cfg, all_sessions=["exp1"], log=said.append)
-        self.assertEqual(([x for x in os.listdir(self.cfg["config_dir"]) if "up_to" in x and x.startswith("sessions")], said), (["sessions_up_to_1.4.0.csv"], []))
+            self.assertEqual((sorted(x for x in os.listdir(self.cfg["config_dir"]) if x.endswith(".csv") or "tmp" in x), said), (["sessions.csv", *copies], []))
         self.confirm({("exp1", "2021-11-19"): "Ef stem"})                                   # the table was open because a person wrote into it
         self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Ef stem"})
+
+    def test_a_full_disk_leaves_the_table_as_it_was(self):
+        """What a person wrote is in no other file: neither the table nor a copy of it is ever cut short."""
+        rows = self.tokyo("18 15", names={19: "Cd root"})
+        write, copy = pd.DataFrame.to_csv, cat.shutil.copyfile
+
+        def full(t, file, **kw):
+            write(t, file, **kw)
+            if "status" in t:                                                               # the list before it was written whole
+                with open(file, "rb+") as fh:
+                    fh.truncate(os.path.getsize(file) // 2)
+                raise OSError(28, "No space left on device", file)
+
+        def full_copy(a, b):
+            with open(b, "w") as fh:
+                fh.write("session,date\nex")
+            raise OSError(28, "No space left on device", b)
+        with open(self.path, "rb") as fh:
+            before = fh.read()
+        for name, patch in (("copy", mock.patch.object(cat.shutil, "copyfile", full_copy)), ("table", mock.patch.object(pd.DataFrame, "to_csv", full))):
+            with self.subTest(name), patch, self.assertRaises(OSError):
+                self.catalogue(rows)
+            for f in os.listdir(self.cfg["config_dir"]):
+                if f.endswith(".csv"):
+                    with open(os.path.join(self.cfg["config_dir"], f), "rb") as fh:
+                        self.assertEqual(fh.read(), before, f)
+        self.assertIs(copy, cat.shutil.copyfile)
+        self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Cd root"})
+
+    @unittest.skipIf(os.name == "nt", "links and modes of Linux and macOS")
+    def test_a_table_that_is_a_link_or_that_a_group_writes(self):
+        rows = self.tokyo("18 15", names={19: "Cd root"})
+        os.makedirs(os.path.join(self.cfg["config_dir"], "shared"))
+        real = os.path.join(self.cfg["config_dir"], "shared", "table.csv")
+        os.rename(self.path, real)
+        os.chmod(real, 0o664)
+        os.symlink(real, self.path)
+        self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Cd root"})
+        self.assertEqual((os.path.islink(self.path), os.stat(real).st_mode & 0o777), (True, 0o664))
+        with open(real) as fh:
+            self.assertIn("2021-11-18", fh.read())
 
     def test_a_source_folder_with_another_path(self):
         """An external disk has another letter today: the images are the same ones, in the first run and when they come back."""

@@ -1860,10 +1860,20 @@ def keep_a_copy(path: str) -> str:
     for k in ("", *(f"_{n}" for n in range(2, 1000))):
         copy = f"{stem}_up_to_1.4.0{k}{ext}"
         if not os.path.exists(copy):
-            shutil.copyfile(path, copy)
+            with written_whole(copy) as tmp:
+                shutil.copyfile(path, tmp)
         if filecmp.cmp(path, copy, shallow=False):
             return os.path.basename(copy)
     raise OSError(f"{path}: no free name for a copy")
+
+
+def write_sessions(table: pd.DataFrame, path: str) -> None:
+    """sessions.csv holds what a person wrote: a full disk or a run that is stopped leaves the table of before, never a part of the new one. A link stays a link."""
+    path = os.path.realpath(path) if os.path.islink(path) else path
+    with written_whole(path) as tmp:
+        table.to_csv(tmp, index=False)
+        if os.path.exists(path):
+            shutil.copymode(path, tmp)                # a table that a group shares stays writable for all of them
 
 
 def some_rows(rows: dict, n: int = 10) -> str:
@@ -2072,15 +2082,17 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                       for o in prop.organism_confirmed]
     order = cols + conf_cols + ["status", "in_current_catalogue", VERSION_COLUMN]
     prop = prop[order + [c for c in prop.columns if c not in order]]
+    new_list = carried is not None and carried.seen is not None
+    for path in [sess_path] + [seen_path] * new_list:
+        if os.path.exists(path):
+            open(path, "rb+").close()             # open in another program, or read-only: the run stops before something is written
     copy = keep_a_copy(sess_path) if carried and carried.changed else ""
-    if carried and carried.seen is not None:      # it gets its name after the table is written: then the images have been compared
-        if os.path.exists(seen_path):
-            open(seen_path, "rb+").close()        # open in another program: the run stops before something is written
+    if new_list:                                  # it gets its name after the table is written: then the images have been compared
         with written_whole(seen_path) as tmp:
             carried.seen.to_csv(tmp, index=False)
-            prop.to_csv(sess_path, index=False)
+            write_sessions(prop, sess_path)
     else:
-        prop.to_csv(sess_path, index=False)
+        write_sessions(prop, sess_path)
     if carried and (copy or carried.moved):
         log("sessions.csv: up to 1.4.0 many Zeiss .lsm images stood under the day before or after (known issue 164; UPGRADING.md, entry 100). They stand under the day "
             "of the microscope's clock now, and what was confirmed goes with them where all images of a row had the same names"
