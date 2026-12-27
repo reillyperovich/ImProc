@@ -13,6 +13,7 @@ Purpose
     * Zeiss with only ap_pixel_size: the size belongs to the raster the header names, so a crop or a resize with
       unchanged proportions is refused; without a named raster it is never "ok", and for a number of columns that no
       SmartSEM raster has there is no size;
+    * a Zeiss image that the header calls an ion-beam image is never "ok": its header holds the sizes of both beams;
     * a pixel size of zero or below or outside 1 pm to 1 mm is no size, a negative field width confirms nothing;
     * a Hitachi image is read with the sidecar that names it; it fails when the sidecar with its own name names another
       image (renamed files) or when several different ones name it and none has its name, and it gets no size when the
@@ -63,6 +64,28 @@ def zeiss_fields(cols, rows, overrides=None, drop=(), unnamed=None):
     values = {f"_unnamed_{i:02d}": u for i, u in enumerate(z["unnamed"])}
     values.update((e["key"], e["raw"]) for e in z["entries"])
     return fields.normalise("zeiss", values, rows=rows, cols=cols)
+
+
+class ZeissIonImage(unittest.TestCase):
+    def test_ion_image_is_never_confirmed(self):
+        # A FIB-SEM stores the pixel sizes of both beams in every file; the header says which beam made the image.
+        for beam, check in (("SEM", "ok"), ("FIB", "not_checked"), ("", "ok")):
+            with self.subTest(beam=beam):
+                values = {"ap_image_pixel_size": "10.00 nm", "ap_width": "10.24 µm", "ap_height": "7.680 µm",
+                          "dp_image_store": "1024 * 768", "dp_fib_imaging": beam, "ap_fib_pixel_size": "37.30 nm"}
+                v, _m = fields.normalise("zeiss", values, rows=768, cols=1024)
+                self.assertEqual((v["calibration_check"], v["pixel_size_x_nm"]), (check, 10.0))
+                self.assertEqual("ion beam" in (fields.unchecked_text(v) or ""), check == "not_checked")
+        # A header that contradicts itself is refused, whatever the beam, and every text names the beam.
+        values.update(dp_fib_imaging="FIB", ap_width="5.120 µm", ap_height="3.840 µm")
+        for policy, size in (("refuse", None), ("field_width", 5.0), ("pixel_size", 10.0)):
+            with self.subTest(policy=policy):
+                v, _m = fields.normalise("zeiss", values, rows=768, cols=1024)
+                self.assertEqual(v["calibration_check"], "mismatch")
+                text = fields.apply_calibration_policy(v, policy) or fields.unchecked_text(v)
+                self.assertEqual(v["pixel_size_x_nm"], size)
+                self.assertRegex(text, r"[Tt]he header calls this an image of the ion beam \(FIB Imaging = FIB\)")
+                self.assertEqual(text.count("ion beam"), 1)
 
 
 class HitachiWithoutFieldWidth(unittest.TestCase):
@@ -199,6 +222,30 @@ class Pipeline(unittest.TestCase):
     def micro(self, base):
         return {Path(r["file"]).name: r for r in read_csv(base / "work" / "catalog" / "micrographs.csv")}
 
+    def test_ion_image_in_the_finished_texts(self):
+        base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
+        src = base / "source"
+        extra = [("DP_FIB_IMAGING", "FIB Imaging", "FIB"), ("AP_FIB_PIXEL_SIZE", "FIB Pixel Size", "37.30 nm")]
+        synth.write_zeiss(src / "ion.tif", tag=synth.czsem_bytes(extra=extra))
+        code, text = self.run_steps(base, src)
+        self.assertEqual(code, 0, text)
+        self.assertIn("WARNING: the pixel size of 1 image(s) could not be confirmed", text)
+        methods = (base / "work" / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+        self.assertIn("For 1 micrograph nothing in the files confirmed the pixel size, which was used as stored. 1 micrograph was "
+                      "recorded with the ion beam according to the header, and it is not known whether", methods)
+
+    def test_image_beside_a_sidecar_that_cannot_be_read(self):
+        base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
+        src = base / "source"
+        out = synth.write_hitachi(src, "cut")
+        data = Path(out["sidecar"]).read_bytes()
+        Path(out["sidecar"]).write_bytes(data[:len(data) // 2 | 1])                   # half a UTF-16 file, odd length
+        code, text = self.run_steps(base, src, "catalog")
+        self.assertEqual(code, 1, text)
+        self.assertNotIn("neither Zeiss SmartSEM files nor", text)
+        kinds = {f["relpath"]: (f["kind"], f["note"]) for f in read_csv(base / "work" / "catalog" / "files.csv")}
+        self.assertEqual(kinds["cut.tif"], ("tiff_other", "not read: cut.txt, which has its name, could not be read"))
+
     def test_warnings_reach_the_user(self):
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
         src = base / "source"
@@ -227,7 +274,7 @@ class Pipeline(unittest.TestCase):
         report = (base / "work" / "report" / "summary.md").read_text(encoding="utf-8")
         self.assertIn("| pixel size used as stored, NOT confirmed by a second reading of the file | 1 |", report)
         methods = (base / "work" / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
-        self.assertIn("For 1 micrograph the files hold no second value", methods)
+        self.assertIn("For 1 micrograph nothing in the files confirmed the pixel size", methods)
 
     def test_resized_hitachi_image_gets_no_scale_bar(self):
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))

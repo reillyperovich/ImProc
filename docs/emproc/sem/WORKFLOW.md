@@ -131,12 +131,14 @@ it is, since 1.4.1:
 
 * Zeiss: the fourth unnamed value of the tag (metres per pixel of a 1024-column raster) × 1024, or `ap_pixel_size` × 1024;
 * Hitachi: `PixelSize` × the columns of `DataSize`, which must be 127 mm / `Magnification` (164 mm for the TM3000), the
-  width of the photograph for which Hitachi defines the magnification. In 451 public files of four models this
+  width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this
   holds within 0.06 %, and the bar in the picture agrees. The pixel size is compared with it, never taken from it.
 
 A frame whose columns differ from the raster that the header names was cropped or resized after it was saved: it reads
 `mismatch`. Where only the rows differ and no field height is stored, it reads `not_checked`: the data bar may have been
-cut off (the size is right) or the picture squeezed (it is right for X only). A pixel size of zero, below zero, or outside 1 pm to 1 mm is no pixel size. An `ok` cannot show that a
+cut off (the size is right) or the picture squeezed (it is right for X only). So does a Zeiss image whose header says
+that it was made with the ion beam (`DP_FIB_IMAGING` is not `SEM`): no public file was found that shows whether `AP_IMAGE_PIXEL_SIZE` or `AP_FIB_PIXEL_SIZE`
+belongs to the pixels of such an image. The warning, the refusal and the methods text name it. A pixel size of zero, below zero, or outside 1 pm to 1 mm is no pixel size. An `ok` cannot show that a
 picture was cut out and enlarged back to its first raster: only the bar in the picture can. **Whatever is
 `not_checked` or has no size is a warning** in `errors.csv`, on the screen (with the names) and in `summary.md`; the
 exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` (a fraction above 0 and at most 0.1; default 0.005

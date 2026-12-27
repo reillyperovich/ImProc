@@ -471,6 +471,15 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
         # from the pixels; that needs text recognition, which is not a dependency.
         out["calibration_rel_diff"] = None
         out["calibration_check"] = "not_checked"
+    # A FIB-SEM stores the pixel sizes of both beams in every file. No public file made with the ion beam was found, so it is
+    # not known whether ap_image_pixel_size, or the field width, holds for one: such an image is never "ok".
+    beam = (values_by_key.get("dp_fib_imaging") or "").strip() if vendor == "zeiss" else ""
+    if beam and beam.upper() != "SEM":
+        ion = (f"{ION_IMAGE} (FIB Imaging = {beam}), and it is not known whether the pixel size and the field width of the header "
+               "hold for such an image" + ("; the header has another pixel size for that beam, ap_fib_pixel_size"
+                                           if values_by_key.get("ap_fib_pixel_size") else ""))
+        basis = ion if out["calibration_check"] == "ok" or not basis else f"{basis}; {ion}"
+        out["calibration_check"] = "not_checked" if out["calibration_check"] == "ok" else out["calibration_check"]
     code = codes.get("pixel_size_x_nm", "absent")
     out["calibration_basis"] = basis if px is not None else NO_SIZE_TEXT.get(
         code, f"the header entry {code.split(':')[1]} is no number that can be read, for example one with a decimal comma"
@@ -489,8 +498,15 @@ def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
     return out, missing
 
 
+ION_IMAGE = "the header calls this an image of the ion beam"     # start of the note in calibration_basis
 CALIBRATION_POLICIES = ("refuse", "field_width", "pixel_size")
 CHOSEN_DECISIONS = ("field_width", "pixel_size_accepted")       # a mismatch that the configuration decided
+
+
+def split_basis(values: dict) -> tuple[str, str]:
+    """The column calibration_basis in two parts: the second value that was used, and the note on an ion-beam image."""
+    before, mark, after = str(values.get("calibration_basis") or "").partition(ION_IMAGE)
+    return before.removesuffix("; "), mark + after
 
 
 def apply_calibration_policy(values: dict, policy: str) -> str | None:
@@ -523,12 +539,13 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
     values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = None
     values["calibration_decision"] = "refused_mismatch"
     return (f"pixel size of the header ({header:g} nm) and pixel size implied by the field width "
-            f"({values.get('calibration_basis') or 'stored field width'}: {width:g} nm"
+            f"({split_basis(values)[0] or 'stored field width'}: {width:g} nm"
             + (f" from the width, {height:g} nm from the height" if height else "") + ") differ by "
             f"{values['calibration_rel_diff']:.2%}: treated as uncalibrated (no physical pixel size, no scale bar). "
             + ("The width and the height give different pixel sizes, so field_width cannot be used; pixel_size holds if the image "
                "was only cropped (its data bar cut off, for example)" if both else
-               "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size"))
+               "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size")
+            + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
 
 
 def unchecked_text(values: dict) -> str:
@@ -541,7 +558,8 @@ def unchecked_text(values: dict) -> str:
         return f"no usable pixel size ({values.get('calibration_basis')}): no physical pixel size and no scale bar"
     if str(values.get("calibration_decision")) in CHOSEN_DECISIONS:
         return (f"the header states {values['pixel_size_header_nm']:g} nm, and the field width implies "
-                f"{values['pixel_size_field_width_nm']:g} nm: {px:g} nm is used, as chosen with catalog.on_calibration_mismatch")
+                f"{values['pixel_size_field_width_nm']:g} nm: {px:g} nm is used, as chosen with catalog.on_calibration_mismatch"
+                + (f"; {split_basis(values)[1]}" if split_basis(values)[1] else ""))
     if values.get("calibration_check") != "not_checked":
         return ""
     return (f"pixel size {px:g} nm NOT CHECKED: {values.get('calibration_basis') or 'no second value in the file'}. It is "
@@ -550,7 +568,7 @@ def unchecked_text(values: dict) -> str:
 
 def names_text(rows: list[dict], most: int = 10) -> str:
     """The file names of `rows` for one line on the screen, at most `most` of them."""
-    names = [str(r.get("relpath") or r.get("file")) for r in rows]
+    names = [re.sub(r"[\x00-\x1f\x7f]", "?", str(r.get("relpath") or r.get("file"))) for r in rows]
     return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 

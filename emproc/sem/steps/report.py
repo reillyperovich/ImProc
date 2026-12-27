@@ -35,6 +35,7 @@ from pathlib import Path
 
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
+from emproc.sem.fields import split_basis
 from emproc.sem.steps._common import need_table, optional_table, same_size
 from emproc.sem.tables import num, write_csv
 
@@ -95,6 +96,7 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
     n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
                                   ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
+    n_ion = sum(1 for r in rows if r.get("pixel_size_x_nm") and split_basis(r)[1])
     decel = [r for r in rows if r["landing_energy_kv"]]
     p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
@@ -125,8 +127,10 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
             if n_ref else "")
          + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
             "pixel size was used and no scale bar drawn." if n_side else "")
-         + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} the files hold no second value that could confirm the "
-            "pixel size, which was used as stored." if n_unc else ""),
+         + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
+            "which was used as stored." if n_unc else "")
+         + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
+            "known whether the pixel size of the header holds for such an image." if n_ion else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}; its rows "
           "were excluded from display scaling and image-quality measures but kept in the converted files. "
           if n_bar else "")

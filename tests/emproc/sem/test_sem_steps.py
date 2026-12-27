@@ -88,6 +88,8 @@ class PipelineCase(unittest.TestCase):
         self.assertEqual(kinds["notes.txt"], "other")
         self.assertEqual(kinds["other.tif"], "tiff_other")
         self.assertEqual(len(kinds), len(self.census_before))
+        self.assertIn("catalog: 1 TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are "
+                      "not read (kind tiff_other in catalog/files.csv): other.tif\n", self.out)
 
     def test_duplicates(self):
         self.assertEqual(len(self.micro), 6)          # 2 Zeiss unique + 4 Hitachi

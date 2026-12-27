@@ -228,9 +228,14 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
             continue
         rec["vendor"], rec["kind"], rec["note"] = "hitachi", "hitachi_image", f"sidecar {Path(claimed[img]).name}"
         by_path[claimed[img]]["note"] = f"image {Path(img).name}"
+    broken = {(Path(f["file"]).parent, Path(f["file"]).stem): Path(f["file"]).name for f in files
+              if f["kind"] in ("hitachi_sidecar_unreadable", "text_unreadable")}
     for f in files:                                 # a micrograph whose own sidecar names another file is left out: say so
         own = named_like.get((Path(f["file"]).parent, Path(f["file"]).stem))
-        if f["kind"] == "tiff_other" and own:
+        torn = broken.get((Path(f["file"]).parent, Path(f["file"]).stem))
+        if f["kind"] == "tiff_other" and torn:      # errors.csv names the sidecar already
+            f["note"] = f"not read: {torn}, which has its name, could not be read"
+        elif f["kind"] == "tiff_other" and own:
             f["note"] = f"left out: no sidecar names it; {Path(own).name} names another image or none"
             errors.add(f["file"], f"left out (no OME-TIFF, no picture): the sidecar with its name, {Path(own).name}, names "
                                   "another image or none (ImageName), and no other sidecar names this one", "warning")
@@ -515,6 +520,10 @@ def run(cfg) -> int:
         if named:
             print(f"catalog: WARNING: {len(named)} {what} (reasons in catalog/errors.csv): "
                   f"{fields.names_text([{'file': Path(f).name} for f in named])}")
+    other = [f for f in files if f["kind"] == "tiff_other" and not f.get("note")]
+    if other:
+        print(f"catalog: {len(other)} TIFF file(s) are neither Zeiss SmartSEM files nor named by a Hitachi sidecar, so they are not "
+              f"read (kind tiff_other in catalog/files.csv): {fields.names_text(other, 3)}")
     left = [f for f in files if str(f.get("note") or "").startswith("left out")]
     if left:
         print(f"catalog: WARNING: {len(left)} image(s) left out, because the sidecar with their name names another image "
