@@ -361,7 +361,7 @@ class TestTwoExpectedChannelsOfOneClass(Study):
         self.assertEqual(self.flags.expected_channel[["IT-04", "IT-05"]].tolist(), [1, 0])
         docs = self.averages()
         text, table = next(v for k, v in docs.items() if "construct-A" in k)
-        self.assertIn("the pages with signal describe RFP-1", text)
+        self.assertIn("the pages with signal describe RFP-1, the channel of 1 of the 2 flags of this group", text)
         self.assertIn("IT-05 (RFP-0, above control)", text)
         t = table[table.quantity == "expected-channel in-mask signal"].set_index("statistic")
         self.assertEqual(int(t.n_images["group median"]), 1)

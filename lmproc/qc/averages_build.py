@@ -342,7 +342,7 @@ def build(session, family, label, is_ref=False):
                       f"Reference images used: n = {len(refs)}" + (f" ({', '.join(refs[:10])}{' ... full list in treatment_flags.csv, column control_items_used' if len(refs) > 10 else ''})" if refs else " (none: no reference with usable settings)"),
                       "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else "NOT permitted for all images (settings differ or no reference): only channel ratios and lifetimes are comparable"),
                       f"Intensity unit on the comparison pages: in-mask background-subtracted mean, {unit_txt}"] + ([ex_note] if ex_note else [])
-        if other: lines.append(f"Several expected channels: the pages with signal describe {ename or em}, the channel of most flags of this group. The flag of {len(other)} image(s) rests on another channel, so they have no value there: "
+        if other: lines.append(f"Several expected channels: the pages with signal describe {ename or em}, the channel of {len(cls_) - len(other)} of the {len(cls_)} flags of this group. The flag of {len(other)} image(s) rests on another channel, so they have no value there: "
                                + "; ".join(f"{i} ({ifl.expected_channel_name.get(i)}, {ifl.flag.get(i)})" for i in other) + ".")
         if scored_in_another_channel(g): lines.append(scored_in_another_channel(g))
         nfl = int(g.flim.astype(str).eq("y").sum()); lines.append(f"FLIM acquisitions in the group: {nfl}")
