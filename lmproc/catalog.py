@@ -173,7 +173,7 @@ from .verify import ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
-# formats of microscopes and slide scanners that no step reads: named in catalog_files.csv and run.log since 1.4.1 (known issue 184)
+# formats of microscopes and slide scanners that no step reads: named in catalog_files.csv and run.log since 1.4.1 (known issue 200)
 NOT_READ_EXT = {".lof", ".xlef", ".xlif", ".dv", ".r3d", ".zvi", ".stk", ".svs", ".ndpi", ".scn", ".mrxs", ".sld", ".sldy", ".obf", ".msr"}
 # loose exported images: classified by extension only, never probed
 PICTURE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
@@ -1945,8 +1945,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
             unused = gone[[any(str(r.get(c) or "").strip() for c in conf_cols) for r in gone.fillna("").to_dict("records")]]
             if len(unused):
                 named = [f"{s} on {d}" for s, d in zip(unused.session, unused.date)]
-                log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because this catalogue has no such session and "
-                    "date (the folder was renamed or not read, or the time zone or the table was changed): " + ", ".join(named[:10])
+                log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because no image of such a session and date "
+                    "is converted (the folder was renamed or not read, its images are held, or the time zone or the table was changed): " + ", ".join(named[:10])
                     + (f" and {len(named) - 10} more" if len(named) > 10 else ""))
             prop = pd.concat([prop, gone.assign(in_current_catalogue=False, n_series=0)], ignore_index=True)
     else:
