@@ -1132,6 +1132,8 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
     nl_lo, nl_hi = np.array(nl_lo), np.array(nl_hi)
 
     def prof(v):
+        if not np.isfinite(v).all():                # a step of L-BFGS-B that left the numbers (seen on some machines): never the best
+            return math.inf, None
         v = np.clip(v, nl_lo, nl_hi)
         taus = np.exp(v[:n_exp]); t0, sg = v[n_exp], math.exp(v[n_exp + 1])
         ti = math.exp(v[n_exp + 2]) if emg else None
@@ -1162,8 +1164,10 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
         # L-BFGS-B on the smooth profile NLL (finite-difference gradient)
         o = minimize(lambda v: prof(v)[0], v0, method="L-BFGS-B", bounds=bnds,
                      options={"maxiter": int(fc["max_iter"]), "ftol": 1e-13, "gtol": 1e-7, "eps": 1e-7})
-        if best is None or o.fun < best[1]:
+        if np.isfinite(o.x).all() and np.isfinite(o.fun) and (best is None or o.fun < best[1]):
             best = (np.clip(o.x, nl_lo, nl_hi), o.fun)
+    if best is None:
+        raise ValueError("the fit gave no finite value from any start")
     v, _ = best
     # Nelder-Mead polish from the best start (robust to gradient noise)
     o = minimize(lambda v: prof(v)[0], v, method="Nelder-Mead",

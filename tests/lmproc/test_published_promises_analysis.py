@@ -263,14 +263,31 @@ class TestPulseFrequency(FolderCase):
                 # what 80 MHz (12.5 ns) would give: a poor fit, and another lifetime. In 25 ns are two such periods, so there the slope
                 # and with it the lifetime of the fit stay, and only the flag above and the phasor show it
                 t = (np.arange(bins) + 0.5) * step * 1e-9
-                try:
-                    wrong = F.fit_decay(y, t, step * 1e-9, 12.5e-9, 1, F.settings({"flim": {"fit": FAST}})["fit"])
-                except ValueError:                                 # in four such periods the model is not finite on some systems: no lifetime at all
-                    self.assertEqual(mhz, 20)
-                    continue
+                wrong = F.fit_decay(y, t, step * 1e-9, 12.5e-9, 1, F.settings({"flim": {"fit": FAST}})["fit"])
                 self.assertGreater(wrong["chi2_red"], 100)
                 if mhz != 40:
                     self.assertGreater(abs(wrong["tau1_ns"] / tau - 1), 0.2)
+
+    def test_a_step_of_the_search_that_is_no_number(self):
+        """The L-BFGS-B of SciPy can step to a value that is no number (seen on one test machine). The fit goes on from its other starts and
+        gives the same lifetime; up to 1.4.0 it ended with "array must not contain infs or NaNs"."""
+        import scipy.optimize
+        real, left = scipy.optimize.minimize, []
+
+        def minimize(fun, v0, **k):
+            if k["method"] == "L-BFGS-B" and not left:
+                left.append(fun(np.full_like(v0, np.nan)))
+                return scipy.optimize.OptimizeResult(x=np.full_like(v0, np.nan), fun=np.nan)
+            return real(fun, v0, **k)
+        y, step, fc = decay(300_000, [(1, 2.5)]), tp.STEP, F.settings({"flim": {"fit": FAST}})["fit"]
+        t = (np.arange(tp.BINS) + 0.5) * step
+        with mock.patch.object(scipy.optimize, "minimize", minimize):
+            got = F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)
+        self.assertEqual(left, [np.inf])
+        np.testing.assert_allclose(got["tau1_ns"], F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)["tau1_ns"], rtol=1e-4)
+        with mock.patch.object(scipy.optimize, "minimize", lambda fun, v0, **k: scipy.optimize.OptimizeResult(x=v0 * np.nan, fun=np.nan)):
+            with self.assertRaisesRegex(ValueError, "no finite value from any start"):
+                F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)
 
     def test_a_file_that_does_not_state_them(self):
         """The same sentence, "never assumed": without the frequency or the bin width in the file there is no lifetime, and a row that names
