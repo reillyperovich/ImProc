@@ -484,6 +484,12 @@ Also in all earlier releases, without a message.
 - What the user sees: a `WARNING` that names the OME-TIFF and the PNGs, not the histogram `analyse/analysis/<id>__hist.csv`. The exit code is 1 when the micrograph cannot be read any more, and 0 when another file has its name.
 - What to do: do not use the files that it names, or start with an empty `work_dir`.
 
+#### 239. SEmProc: white text on black below a picture that is black there, too, is not recognized as an information bar
+
+- What happens: the step `databar` finds an information bar by its edge. White text on a black band has none when the picture above it is also black, as with a reduced raster (1 of 159 public Zeiss pictures). The rows with the text then count as image in `min`, `max`, the mean and the histogram, and ImProc's scale bar can lie on the text. The bar and its length are right. In 2 more of these 159 pictures the microscope wrote its text straight into the image, without a band: ImProc's bar covers the magnification at the lower right there, not the microscope's own scale at the lower left.
+- What the user sees: the column `reason` of `catalog/databar.csv` says "no qualifying bar".
+- What to do: look at the lower edge of the pictures with this reason, and use the measures of such an image only after a look at its rows. It is the same in all earlier releases.
+
 ### All arms
 
 #### 15. Lock files and environment files
@@ -932,8 +938,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   file that is not calibrated; the PNG of `render` rightly had none. In the documents of `avg-build` and `avg-summary`, the label of the bar lay outside the picture on flat images, or the bar was cut or absent, without a word (nine line
   scans in public `.oib` files). On the review sheets, the bar of a tall, narrow image was up to 7 pixels too long or too short. All three are corrected: a bar is right, or there is none and the reason is named (entry 146).
 - **234.** SEmProc, in all earlier releases: some Hitachi pictures have the scale of the microscope drawn straight into the image at the bottom right, without an information bar. The box of ImProc's scale bar lay on it and covered
-  some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
-  ImProc's bar. The bar is at the top right in these pictures now (entry 147).
+  some of its strokes and part of its length (142 of 816 public micrographs, from SU8000, SU8200, SU3500, SU6600, S-3400 and TM4000). The bar and its label were right, but the half-covered length of the microscope could be read as the label of
+  ImProc's bar. The bar is at the top right in these pictures now (entry 147). In a copy that was made smaller or smoother, or saved as a JPEG of low quality, the scale of
+  the microscope can still be missed: look at the lower right of such pictures.
 - **237.** LmProc `analyse`, in 1.4.0 and before: in the intensity figures of images that are wider than high, for example mosaics, tile scans and the pictures of a camera with 1,388 x 1,040 pixels, the label of the scale bar could lose strokes of its digits,
   because the figure shows the picture smaller than it was drawn. Square images are not concerned. "50 µm" looked like "30 µm" in two channels of a public `.czi` mosaic of 1,178 x 486 pixels, and "200 µm" could not be read in a tile scan of 5,118 x 1,024 pixels. The bar and `scale_bar_um` in `analysis_index.csv` were
   right, and so were the PNGs of `render`. The label can be read now, or there is no bar and the reason is named. The words "no scale bar" were white on white beside or below very narrow and flat panels and on bright images;

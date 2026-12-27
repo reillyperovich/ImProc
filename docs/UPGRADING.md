@@ -872,7 +872,8 @@ that the picture really has.
 ### 147. The scale bar does not cover the scale of the microscope
 
 **What changed.** Where the microscope drew its own scale into the image at the bottom right, without an information bar behind it, and the box of ImProc's scale bar would cover it, the box is drawn at the top right. The bar has the same
-length and label as before (known issue 234). All other pictures are the same as before.
+length and label as before (known issue 234). This is done in Hitachi pictures only. The scale was found in all 142 public pictures that have one, but it can be missed in a copy that was made smaller or smoother, or saved as a JPEG of low quality.
+Pictures without such a scale are the same as before, unless the specimen shows eleven equal white lines or dots at this place ([docs/emproc/sem/WORKFLOW.md](emproc/sem/WORKFLOW.md), step render).
 
 **What you see.** New column `place` in `render/scale_bars.csv` (`bottom right`, `top right`, or empty without a bar), and the reason in the column `reason`.
 
