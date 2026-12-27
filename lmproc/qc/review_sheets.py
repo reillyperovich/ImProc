@@ -219,7 +219,10 @@ def main(argv=None) -> int:
     ap.add_argument("--round", type=int, choices=(1, 2), required=True)
     ap.add_argument("--work", required=True, help="folder that holds review/ (render_list*.csv from review-select)")
     ap.add_argument("--qc", default=None, help="QC folder (round 1: intensity/per_image_channel_metrics.csv)")
+    ap.add_argument("--work-dir", action="append", default=[], help="work_dir of the lmproc run (catalog_series.csv), when it is not in output_root")
     a = ap.parse_args(argv)
+    from lmproc.qc import earlier_sizes
+    earlier_sizes.WORK_DIRS[:] = a.work_dir
     from lmproc.qc.guards import refuse_inside_repository
     refuse_inside_repository({"--work (output <work>/review/sheets*)": a.work})
     if a.round == 1:

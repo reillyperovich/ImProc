@@ -19,7 +19,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 
 | # | Arm | Change | Exit code | Output names | Result |
 |---|---|---|---|---|---|
-| 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
+| 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | 0 → 1 with `render`, `analyse` or `report` alone for an image with another size than its file states | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
 | 77 | LmProc `render`, `analyse`, `lmproc.qc` | [Scale bars lie wholly in the picture](#77-scale-bars-lie-wholly-in-the-picture) | | | another place of the bar, or none, on flat, narrow and very small images; other contact sheets |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
 | 80 | SEmProc | [Pixel sizes are confirmed, or named](#80-semproc-pixel-sizes-are-confirmed-or-named) | 0 → 1 where a file contradicts itself, and with `report` where table, OME-TIFF and bar differ | | no size and no bar for a cropped, resized or renamed picture; column `calibration_basis`; other `instrument` and `serial` for older Zeiss instruments |
@@ -97,13 +97,14 @@ width / height.
 
 **What you see.**
 - `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C`. A `WARNING` names the images that nothing could confirm, those of
-  exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`.
+  exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`. An image of an earlier version is made again once also with this setting, because that version did not say that the sizes differ.
 - `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
-  `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`.
-- An image with a wrong size whose source file is not there cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, also in its `meta/<base>.conversion.json` (with `status_before` and `status_reason`), no later step uses it, a `WARNING` names it, and the exit code is 1.
+  `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`. The older column `pixel_size_check` keeps what the conversion itself compared: it can be `not_checked` for an image of an earlier version that is `confirmed` now.
+- An image with a wrong size whose source file is not there, or is refused as incomplete, cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, also in its `meta/<base>.conversion.json` (with `status_before` and `status_reason`), no later step uses it, a `WARNING` names it, and the exit code is 1.
 - An image of an earlier version that the catalogue no longer holds, because its source file is gone or it has another name or folder now, is compared with nothing, and its record still says `ok`. A `WARNING` names such images. The exit code is 1 only when
   the record says `WRONG_PIXEL_SIZE`.
+- With `--match`, `--match-base` or `--limit`, a `WARNING` names the images with a wrong size that the run did not select.
 - `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
 
 **What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
@@ -191,6 +192,8 @@ for example from another recording with the same name, gets no pixel size. Where
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.
 
+`python -m improc verify` reports an output that an earlier version made of such a file, and that is in `_superseded/` now, as `MISSING` with its new place, and ends with exit code 1 until the complete file was converted.
+
 **What to do.** Copy the `.vsi` again together with the whole folder `_<name>_`, and run all steps again. If the folder does not exist any more, `convert.on_incomplete_source: convert` writes what is there, without a pixel size
 where it is not certain. Do not use what 1.4.0 or earlier made of such a file: the width, the height and the scale bar can be those of another image.
 
@@ -238,7 +241,7 @@ of `render.scale_bar`.
 ### 91. `convert` moves the pictures of an earlier conversion away
 
 **What changed.** When `convert` writes another OME-TIFF for an image that was converted before, it also moves the PNGs, the figures and tables of `analyse` and the combined PDF of the earlier one to the `_superseded/` folder beside
-them (known issue 150). Up to 1.4.0 they stayed until `render` and `analyse` ran again. Nothing is deleted.
+them (known issue 150). It does so before the new conversion when the earlier image is known to be wrong, and also when its source file is refused as incomplete. Up to 1.4.0 they stayed until `render` and `analyse` ran again. Nothing is deleted.
 
 **What you see.** A line for each source file in `run.log`: `N picture(s) and table(s) of the earlier conversion of M image(s) are moved to _superseded/`. After `--steps convert` alone, such an image has no
 PNG. On Windows, a file that another program holds open stays, and a `WARNING` names it.
@@ -379,9 +382,14 @@ earlier version made is named (`NOT ACCEPTED AS DONE`) and goes to `_superseded/
 **What changed.** 1.4.0 and before did not compare every pixel size with the one that the source file states. `catalog` of 1.4.1 reads the stated size, and `convert` makes an image with another one again. A run of `render`, `analyse` or
 `report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74).
 
+The quality-control steps did the same: `review-sheets` and `avg-thumbnails` compare the size of table 01 with that of the OME-TIFF, and both hold the same wrong number then. They ask the catalogue now, too.
+
 **What you see.** `STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue in ...` in `run.log`, the number of images, and exit code 1 with `catalogue_of_an_earlier_version`. New column `catalog_version` in `catalog_series.csv`.
+`review-sheets` writes `no scale bar` on such an image, the reason into `render_log.csv` (`ImProc 1.4.0 did not compare this pixel size: run all steps of this version first`), and ends with exit code 1; `avg-thumbnails` names the images,
+and makes the thumbnails of 1.4.0 again. `avg-build` and `avg-summary` draw no bar on a thumbnail that 1.4.0 made.
 
 **What to do.** Run `--steps catalog,convert,render,analyse,report` once, with the source files in the folders that `sources` names. An image whose pixel size is right is not converted again.
+Then run the quality-control steps again, with the sizes of the present files in table 01. If `work_dir` is not in `output_root`, give it to `review-sheets` and `avg-thumbnails` with the new option `--work-dir`.
 
 Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration: `render`, `analyse` and `report` work and draw no scale bar. If you did run
 `catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.

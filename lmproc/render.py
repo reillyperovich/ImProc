@@ -479,11 +479,14 @@ class EarlierPngs:
         def of_this_series(f, path):
             if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
                 return False
+            limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None      # its own PNGs, of any size (max_png_px); only the text is read
             try:
                 with Image.open(path) as im:
                     of = str(im.info.get("OME-TIFF") or "")
             except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
                 return False
+            finally:
+                Image.MAX_IMAGE_PIXELS = limit
             return of.replace("\\", "/").rsplit("/", 1)[-1] == os.path.basename(row["out_tif"])
         n, held = 0, []
         for f in self._names[folder]:

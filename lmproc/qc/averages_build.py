@@ -49,6 +49,7 @@ import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
+from lmproc.qc.earlier_sizes import thumbnail_size
 warnings.filterwarnings("ignore")
 # QC folder and the folder that holds the session folders: set by set_paths() (command line --qc, --root)
 ROOT = None; QC = None
@@ -331,7 +332,7 @@ def build(session, family, label, is_ref=False):
                 for j, kcl in enumerate([str(x) for x in z["classes"]]):
                     x = z["chs"][j]; l2 = np.percentile(x, 1); h2 = max(np.percentile(x, 99.9), l2 + 1); x = np.clip((x - l2) / (h2 - l2), 0, 1)
                     for q in range(3): rgb[..., q] += x * MERGE.get(kcl, (1, 1, 1))[q] / max(1.0, len(z["classes"]) / 2.0)   # more than two channels: scale down so the sum does not saturate to white
-                a2.imshow(np.clip(rgb, 0, 1)); scale_bar(a1, float(z["um_per_px"]), Ww, Hh); scale_bar(a2, float(z["um_per_px"]), Ww, Hh); a1.set_xlim(-0.5, Ww - 0.5); a1.set_ylim(Hh - 0.5, -0.5); a2.set_xlim(-0.5, Ww - 0.5); a2.set_ylim(Hh - 0.5, -0.5)
+                a2.imshow(np.clip(rgb, 0, 1)); scale_bar(a1, thumbnail_size(z), Ww, Hh); scale_bar(a2, thumbnail_size(z), Ww, Hh); a1.set_xlim(-0.5, Ww - 0.5); a1.set_ylim(Hh - 0.5, -0.5); a2.set_xlim(-0.5, Ww - 0.5); a2.set_ylim(Hh - 0.5, -0.5)
                 tag = "reference image" if kind == "reference" else (ev[i].split(" (")[0] if ev[i] in EV else "no evidence")
                 a1.set_title(f"{i}  {tag}", fontsize=6.5, loc="left", pad=2); a2.set_title("merge, each channel auto-scaled", fontsize=6, loc="left", pad=2)
             for a in axs: a.set_xticks([]); a.set_yticks([]); [s_.set_visible(False) for s_ in a.spines.values()]

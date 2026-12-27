@@ -61,10 +61,11 @@ def made_from(tif, channels, um):
     thumbnail is old."""
     if not (isinstance(tif, str) and os.path.exists(tif)): return None
     from lmproc.convert import recorded_sha256
+    from lmproc.qc.earlier_sizes import SIZE_ASKED
     record = conversion(tif)[1]
     planes = record.get("plane_sha256") if recorded_sha256(record) else None
     sha = hashlib.sha256("".join(planes).encode()).hexdigest() if planes else file_sha256(tif)
-    return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um)))
+    return json.dumps(dict(image_sha256=sha, channels=[[int(float(c)), str(k)] for c, k in channels], pixel_size_um=str(um), **{SIZE_ASKED: True}))
 
 def conversion(tif):
     """(catalogue row, conversion record) of an OME-TIFF of LmProc; the record is {} for a file without one. ValueError for
@@ -140,7 +141,11 @@ def run(QC):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lmproc.qc avg-thumbnails", allow_abbrev=False, description="Cache per-channel thumbnails for the averaged analyses.")
     ap.add_argument("--qc", required=True, help="QC folder (reads treatment_flags.csv and tables 01, 03, 04)")
-    qc = ap.parse_args(argv).qc
+    ap.add_argument("--work-dir", action="append", default=[], help="work_dir of the lmproc run (catalog_series.csv), when it is not in output_root")
+    a = ap.parse_args(argv)
+    qc = a.qc
+    from lmproc.qc import earlier_sizes
+    earlier_sizes.WORK_DIRS[:] = a.work_dir
     from lmproc.qc.guards import intensity_hard_checks, refuse_inside_repository
     refuse_inside_repository({"--qc (output <qc>/averages/_thumbs)": qc})
     refusal, note = intensity_hard_checks(os.path.join(qc, "intensity"))

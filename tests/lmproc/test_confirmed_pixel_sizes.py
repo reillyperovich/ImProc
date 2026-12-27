@@ -226,7 +226,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertTrue(before)
         # the catalogue of this version states 5 um: no step takes the image as right
         code, log = self.lmproc("render", second_reading(5.0))
-        self.assertEqual((code, self.pngs()), (0, []), log)
+        self.assertEqual((code, self.pngs()), (1, []), log)
         self.assertIn("WARNING: 1 image(s) that an earlier version converted have a wrong pixel size (status WRONG_PIXEL_SIZE)", log)
         self.assertEqual(cv.recorded_conversion(self.row), (cv.STATUS_WRONG_PIXEL_SIZE, {}))
         code, log = self.lmproc("convert,render", second_reading(5.0))
@@ -361,6 +361,73 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertIn("already done 1", log)
         self.assertIn("WARNING convert: 1 image(s) keep the pixel size of Bio-Formats although the file states another one", log)
 
+    def test_the_setting_of_an_earlier_version_is_no_choice_for_an_image_that_it_did_not_compare(self):
+        """1.4.0 wrote on_pixel_size_mismatch: ome into the record of every image, also where it had nothing to compare with."""
+        for now in ("ome", "vendor"):
+            with self.subTest(now):
+                self.archive("ome_unseen_" + now, policy="ome")
+                self.assertEqual(self.lmproc("convert", {})[0], 0)
+                self.cfg["convert"]["on_pixel_size_mismatch"] = now
+                code, log = self.lmproc("convert", second_reading(5.0))
+                self.assertEqual(code, 0, log)
+                self.assertIn(f"{cv.RESUME_PIXEL_SIZE}: X 0.5 um, stated 5 um", log)
+                self.assertTrue(V._same_size(self.written(), 0.5 if now == "ome" else 5.0))
+                self.assertEqual("keep the pixel size of Bio-Formats although the file states another one" in log, now == "ome", log)
+                self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
+
+    def test_the_reason_when_the_catalogue_is_of_an_earlier_version(self):
+        """Nothing was compared because `catalog` of 1.4.0 read no second size: the microscope is not what helps then."""
+        said = "for 1 of these 1 image(s) nothing was compared, because 1.4.0 or an earlier version wrote the catalogue"
+        for version in ("", "1.4.1"):
+            with self.subTest(version):
+                self.archive("why_" + (version or "earlier"))
+                for more in ((), ("--force",)):
+                    code, log = self.lmproc("convert", {}, *more, version=version)
+                    self.assertEqual((code, said in log, "Run --steps catalog,convert" in log), (0, not version, not version), log)
+
+    def test_a_wrong_size_that_the_run_did_not_select_is_named(self):
+        self.archive("selected")
+        self.lmproc("convert", {})
+        first = dict(self.row)
+        table = os.path.join(self.cfg["work_dir"], "catalog_series.csv")
+        both = [dict(first, enrich=json.dumps(second_reading(5.0))), dict(first, out_base="other", out_tif=first["out_tif"].replace(first["out_base"], "other"))]
+        real = pd.DataFrame.to_csv
+
+        def two_rows(frame, path=None, *a, **k):
+            return real(pd.DataFrame(both) if path == table else frame, path, *a, **k)
+
+        with mock.patch.object(pd.DataFrame, "to_csv", two_rows):
+            code, log = self.lmproc("convert", {}, "--match-base", "^other$")
+        self.assertEqual(code, 0, log)
+        self.assertIn("WARNING: 1 image(s) that an earlier version converted, and that this run did not select, have a wrong pixel size", log)
+        self.assertIn(f"--limit: {first['out_folder']}/{first['out_base']}", log)
+
+    def test_a_kept_row_of_a_version_without_the_check_says_so(self):
+        self.archive("kept_rows")
+        self.lmproc("convert,render", second_reading(0.5))
+        table = os.path.join(self.cfg["work_dir"], "scale_bars.csv")
+        rows = pd.read_csv(table)
+        gone = rows.head(1).drop(columns=["pixel_size_x_check"]).assign(base="gone", out_folder="earlier", png="gone__ch00.png")
+        gone.to_csv(table, index=False)                                   # as 1.4.0 left it, for an image that is in no catalogue now
+        with mock.patch.object(cli, "set_aside_changed"):                 # a table that somebody edited goes to _superseded/
+            self.assertEqual(self.lmproc("render", second_reading(0.5))[0], 0)
+        now = pd.read_csv(table).groupby("base").pixel_size_x_check.agg(set).to_dict()
+        self.assertEqual(now, {"gone": {V.SIZE_CHECK_NOT_RECORDED}, self.row["out_base"]: {V.SIZE_CONFIRMED}})
+
+    def test_the_own_pngs_are_known_whatever_their_size(self):
+        """Pillow refuses to open a picture of more than 178,956,970 pixels, and `convert` called a good conversion failed for it."""
+        from PIL import Image
+        self.archive("large")
+        self.lmproc("convert,render", second_reading(0.5))
+        n = len(self.pngs())
+        with mock.patch.object(Image, "MAX_IMAGE_PIXELS", 100):
+            code, log = self.lmproc("convert", second_reading(0.5), "--force")
+            self.assertEqual(Image.MAX_IMAGE_PIXELS, 100)
+            self.assertEqual((code, len(self.pngs()) in (0, n)), (0, True), log)
+            from lmproc.render import EarlierPngs
+            EarlierPngs().set_aside(self.row)
+        self.assertEqual(self.pngs(), [])
+
     def test_a_wrong_size_whose_source_file_is_gone_is_named(self):
         self.archive("gone")
         self.lmproc("convert,render", {})
@@ -370,6 +437,21 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertNotEqual(cv.recorded_conversion(self.row)[0], "ok")
         self.assertIn("have a wrong pixel size, and could not be converted again", log)
         self.assertIn(f"{self.row['out_folder']}/{self.row['out_base']} (X, Y). Where X is wrong, the scale bar is, too.", log)
+
+    def test_a_wrong_size_whose_source_file_was_cut_since_is_named_and_recorded(self):
+        """The source file is refused, the image that an earlier version made of the whole file stays: its record must not say "ok"."""
+        self.archive("cut")
+        self.lmproc("convert,render", {})
+        found = dict(outcome="incomplete", reason="test", missing_bytes=30, zero_bytes_at_end=0, warning="")
+        with mock.patch("lmproc.jobs.check_source", return_value=found, create=True), mock.patch("lmproc.complete.check", return_value=found):
+            os.utime(self.src, (1.9e9, 1.9e9))
+            with open(self.src, "ab") as fh:                              # another content than the one that was converted
+                fh.write(b"x")
+            code, log = self.lmproc("convert,render", second_reading(5.0))
+        self.assertEqual((code, self.pngs()), (1, []), log)
+        with open(cv.record_path(self.row), encoding="utf8") as fh:
+            self.assertEqual(json.load(fh)["status"], cv.STATUS_WRONG_PIXEL_SIZE)
+        self.assertIn("because their source file is not there or was refused (status WRONG_PIXEL_SIZE", log)
 
     def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
         """`catalog` reads source files only: an image whose source file is gone is in no row, and no step compares its size."""

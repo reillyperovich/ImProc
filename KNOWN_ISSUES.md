@@ -702,7 +702,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
-  `convert` have run once (entry 122). `lmproc.qc` does not look at the catalogue: run all steps of `lmproc` before its review sheets.
+  `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
+  fault, because table 01 and the OME-TIFF hold the same number: they draw no bar for such an image now, and say why.
 
 ## Closed in 1.4.0
 

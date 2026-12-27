@@ -1437,8 +1437,8 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
 
     An earlier version compared the size for fewer formats, or not at all, so an output with the status "ok" can have a wrong one. The
     size in the record of the conversion is compared with the second reading that `catalog` of this version put into the row, with the
-    tolerance of the format (verify.check_pixel_size). Nothing is said where one of the two is missing, and where the user chose the
-    value of Bio-Formats for this conversion (convert.on_pixel_size_mismatch: ome). A record that says itself that the size is wrong
+    tolerance of the format (verify.check_pixel_size). Nothing is said where one of the two is missing, and where that conversion found
+    the difference and the user chose the value of Bio-Formats (convert.on_pixel_size_mismatch: ome). A record that says itself that the size is wrong
     (record_wrong_pixel_size) keeps saying it until the image is made again."""
     if rec is None:
         try:
@@ -1447,8 +1447,11 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
         except (OSError, ValueError):
             return ""
     recorded = (rec.get("verification") or {}).get("pixel_size_check") or {}
+    # "ome" is a choice for this image only where that conversion saw the difference: 1.4.0 wrote the setting into every record, also into
+    # those of formats of which it had compared nothing
+    chosen = recorded.get("policy") == "ome" and any(a.get("outcome") in ("mismatch", "no_length") for a in (recorded.get("axes") or {}).values())
     told = str(rec.get("status_reason") or RESUME_PIXEL_SIZE) if rec.get("status") == STATUS_WRONG_PIXEL_SIZE else ""
-    check = written_size_now(row, rec)[1] if (told or rec.get("status") == "ok") and recorded.get("policy") != "ome" else None
+    check = written_size_now(row, rec)[1] if (told or rec.get("status") == "ok") and not chosen else None
     if check is None:
         return told
     # a size in Z that the file does not state is no reason to make an image of one plane again: nothing is measured with it
@@ -1490,13 +1493,21 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
     return recorded
 
 
+def of_an_earlier_catalogue(row: dict) -> bool:
+    """Whether 1.4.0 or an earlier version wrote this row of catalog_series.csv: since 1.4.1 it says which version did."""
+    v = row.get("catalog_version")
+    return not (isinstance(v, str) and v.strip())
+
+
 def pixel_size_lines(rows: list) -> tuple:
     """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
     by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
     picture."""
-    found, wrong, own_line = {}, [], set()
+    found, wrong, own_line, unread = {}, [], set(), set()
     for r in rows:
         got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
+        if of_an_earlier_catalogue(r):
+            unread.add(name)
         if got:
             found.setdefault(got[0], []).append((name, got[1]))
             if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):
@@ -1515,8 +1526,8 @@ def pixel_size_lines(rows: list) -> tuple:
              + (f", another size stated {n[SIZE_MISMATCH]}" if SIZE_MISMATCH in n else "")]
     if wrong:
         lines.append(f"WARNING convert: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size, and could not be converted "
-                     f"again because their source file is not there (status {STATUS_WRONG_PIXEL_SIZE}; in brackets the axes): {names(wrong)}. Where X "
-                     "is wrong, the scale bar is, too. Put the source files back and run all steps again")
+                     f"again because their source file is not there or was refused (status {STATUS_WRONG_PIXEL_SIZE}; in brackets the axes): {names(wrong)}. Where X "
+                     "is wrong, the scale bar is, too. Put the whole source files back and run all steps again")
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
@@ -1525,6 +1536,10 @@ def pixel_size_lines(rows: list) -> tuple:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
                      f"scale bars rest on one reading of it alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
                      "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
+    if n_unread := sum(x in unread for x, _ in alone):
+        lines.append(f"WARNING convert: for {n_unread} of these {len(alone)} image(s) nothing was compared, because 1.4.0 or an earlier version wrote the "
+                     "catalogue, and it did not read the second size. Their pixel sizes can be wrong. Run --steps catalog,convert, then the other "
+                     "steps, with the source files in the folders of 'sources': an image with a wrong size is then converted again")
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")

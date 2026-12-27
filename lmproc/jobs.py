@@ -101,7 +101,7 @@ def check_source(path: str) -> dict:
 
 
 def refuse_source(path: str, records: list, found: dict, versions: dict, made_from_it, emit, log,
-                  suspect: bool = False) -> None:
+                  suspect: bool = False, move_pictures=None) -> None:
     """No series of an incomplete source file is converted; each is counted as failed.
 
     An output that an earlier run made from this same incomplete file can hold wrong planes, although its record says
@@ -111,7 +111,8 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
 
     made_from_it(row): whether the output under the name of the series was made from the file as it is now.
     suspect: the file can be incomplete and convert.on_suspect_source is "refuse"; `records` are then the series without
-    an output that is accepted, and made_from_it says which outputs are not the file that was verified."""
+    an output that is accepted, and made_from_it says which outputs are not the file that was verified.
+    move_pictures(row): moves the pictures and tables that were made of an output which is moved to _superseded/; true when it did."""
     from .convert import (STATUS_REFUSED_SOURCE, STATUS_REFUSED_SUSPECT, is_of_another_series, was_not_moved,
                           write_refusal_record)
     reason = (f"the source file may be incomplete: {found['warning']}" if suspect else
@@ -125,7 +126,9 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
                 "this output is not the file that was verified" if suspect else
                 "an earlier run made this output from the incomplete file, so planes can be wrong")
         if got == "set aside":
-            aside.append((f"{r['out_folder']}/{r['out_base']}", what))
+            pictures = move_pictures and move_pictures(r)
+            aside.append((f"{r['out_folder']}/{r['out_base']}", what + "; it is now in _superseded/" + (
+                "" if pictures else ". PNGs and analysis files made from it are still in png/ and analysis/")))
         elif got == "held":
             held.append((f"{r['out_folder']}/{r['out_base']}", what))
         kept += got == "kept"
@@ -136,8 +139,7 @@ def refuse_source(path: str, records: list, found: dict, versions: dict, made_fr
             "runs then leave its outputs as they are" if suspect else
             "If no complete file exists, convert.on_incomplete_source: convert converts what is there"))
     for name, what in aside:
-        log(f"SET ASIDE {name}: {what}; "
-            "it is now in _superseded/. PNGs and analysis files made from it are still in png/ and analysis/")
+        log(f"SET ASIDE {name}: {what}")
     for name, what in held:
         log(f"WARNING {name}: {what}, and it could "
             "not be moved to _superseded/ (is it open in another program?). Its record no longer says ok; do not use it")
@@ -200,12 +202,13 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         if held:
             log(f"WARNING {r['out_folder']}/{r['out_base']}: {len(held)} picture(s) or table(s) of the earlier conversion could not be "
                 f"moved to _superseded/ (open in another program?): {', '.join(held)}. Do not use them")
+        return True
 
     def pictures_moved():
         if earlier_pictures[0]:
             log(f"{path}: {earlier_pictures[1]} picture(s) and table(s) of the earlier conversion of {earlier_pictures[0]} image(s) are "
                 "moved to _superseded/, because these images were not accepted, or converted again. The steps render and analyse make "
-                "new ones")
+                "new ones, and report writes the tables again")
 
     read_now = set()                              # what --force has read here: it trusts no digest of an earlier run
 
@@ -224,6 +227,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         k = (f, size, mtime)
         return hcache.get(k) if not force or k in read_now else None
 
+    def wrong_size_stays(r):
+        """An image with a wrong pixel size that cannot be made again, because its source file is not there or was refused, is named at the end of the
+        step (cli.py), and its record says it, too (convert.record_wrong_pixel_size)."""
+        wrong = pixel_size_wrong(r)
+        if wrong:
+            try:
+                cv.record_wrong_pixel_size(r, wrong)
+            except (OSError, ValueError) as e:
+                log(f"WARNING {r['out_folder']}/{r['out_base']}: {wrong}; that could not be written into its record: {e!r}"[:600])
+
     # Is the source file complete? Asked before Bio-Formats opens it, which can give zeros for bytes that are not there
     # (lmproc/complete.py).
     found = check_source(path)
@@ -232,10 +245,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                         warning=found["warning"]))
     if found["outcome"] == complete.INCOMPLETE:
         if ((cfg.get("convert") or {}).get("on_incomplete_source", "refuse")) == "refuse":
-            refuse_source(path, records, found, versions, lambda r: source_state(r, known, digest)[0] == "same", emit, log)
+            refuse_source(path, records, found, versions, lambda r: source_state(r, known, digest)[0] == "same", emit, log,
+                          move_pictures=move_pictures)
+            for r in records:                     # an output of the whole file stays, and can be of an earlier version
+                wrong_size_stays(r)
+            pictures_moved()
             return
         log(f"WARNING {path}: the source file is incomplete: {found['reason']}. It is converted all the same "
-            "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing")
+            "(convert.on_incomplete_source: convert); planes can be black, scrambled or missing" + (
+                ", and an output can hold another image than its name says, because Bio-Formats counts only the images that are there"
+                if path.lower().endswith(".vsi") else ""))
     elif found["warning"]:
         log(f"WARNING {path}: {found['warning']}. Compare the file with the one that the microscope saved")
     # a file that can be incomplete, and a configuration that does not convert such files
@@ -254,16 +273,6 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
         if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
-
-    def wrong_size_stays(r):
-        """An image with a wrong pixel size that cannot be made again, because its source file is not there, is named at the end of the
-        step (cli.py), and its record says it, too (convert.record_wrong_pixel_size)."""
-        wrong = pixel_size_wrong(r)
-        if wrong:
-            try:
-                cv.record_wrong_pixel_size(r, wrong)
-            except (OSError, ValueError) as e:
-                log(f"WARNING {r['out_folder']}/{r['out_base']}: {wrong}; that could not be written into its record: {e!r}"[:600])
 
     def cut_as_recorded(r, state, text):
         """cut_photo for an output that is taken as done, by the size in its record, which holds for the file as it was converted."""
@@ -298,6 +307,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 cut = cut_as_recorded(r, state, text)
                 if cut:
                     refuse_photo(r, cut, found, versions, emit, log)
+                    move_pictures(r)
                     photos += 1
                     continue
         if done and force and not refuse_suspect:
@@ -323,8 +333,11 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     emit("skip", len(records) - len(rows) - len(refused) - photos)
     if refused:
         changed = [id(r) for r, why in refused if why.startswith((RESUME_CHANGED, RESUME_PIXEL_SIZE))]
-        refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
+        wrong_size = [id(r) for r, why in refused if why.startswith(RESUME_PIXEL_SIZE)]      # their pictures show it, too
+        refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True,
+                      move_pictures=lambda r: id(r) in wrong_size and move_pictures(r))
     if not rows:
+        pictures_moved()
         return
     late = changed_since_catalog(path, rows[0].get("source_stamp"))
     if late:                                      # names, channels and dates would be those of the earlier file
@@ -336,6 +349,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it is not converted again before catalog has run, the "
                 "present file and its record stay as they are")
             wrong_size_stays(r)
+        pictures_moved()
         return
 
     xml_chars = [None]                            # characters of the OME-XML of the file (None: not known)
@@ -421,6 +435,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     cut = cut_photo(path, info)               # what Bio-Formats gives now, not when `catalog` ran
                     if cut:
                         refuse_photo(r, cut, found, versions, emit, log)
+                        move_pictures(r)
                         break
                     other = other_image(info, r)
                     if other:

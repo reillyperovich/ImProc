@@ -130,8 +130,9 @@ item.
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 
 One PDF and one CSV per sampling date x instrument family x treatment, and per reference class: cover, representative
-images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %, else the image says "no scale
-bar"), signal in the expected channel against the references (absolute only for tiers A, B,
+images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %, and since 1.4.1 an image that an
+earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image says "no scale bar"; the
+same holds for the review sheets), signal in the expected channel against the references (absolute only for tiers A, B,
 C), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
 acquisitions are averaged; references are exactly the images the intensity flags used; the centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means

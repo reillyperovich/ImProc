@@ -153,10 +153,14 @@ class TestIncompleteSource(SourceCase):
             with open(os.path.join(root, FOLDER, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
                 json.dump(r, fh)
         before = core.read_bytes(self.tif(root, "b_01"))
-        failed, logs, _ = self.run_convert()
+        pictures = []
+        with mock.patch.object(cv, "set_aside_pictures", lambda r, cfg: (pictures.append(r["out_base"]) or 3, [])):
+            failed, logs, _ = self.run_convert()
         self.assertEqual(failed, 2, logs)
         self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
         self.assertEqual(len(self.lines(logs, f"SET ASIDE {FOLDER}/b_0")), 2, logs)
+        self.assertEqual(pictures, ["b_01", "b_02"])                          # what was drawn of these files goes with them (1.4.1)
+        self.assertEqual(sum("6 picture(s) and table(s) of the earlier conversion of 2 image(s) are moved to _superseded/" in x for x in logs), 1, logs)
         self.assertFalse(os.path.exists(self.tif(root, "b_01")))
         self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])    # moved, not deleted
         self.assertEqual(self.record(root, "b_01")["output_set_aside"], self.aside(root, "b_01")[0])

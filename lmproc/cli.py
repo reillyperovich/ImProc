@@ -658,6 +658,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     the length of their output paths), convert, render, analyse,
     combine (series), report (failed series in the report's summary),
     nothing_selected = 1 when a series step was requested but no series is selected or none is to convert,
+    wrong_pixel_size (series that have to be converted again before a later step can use them),
     catalogue_of_another_place (series selected; nothing was done) without catalog in a copied or moved archive, and
     catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
@@ -766,9 +767,20 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 log(f"WARNING: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size "
                     f"(status {STATUS_WRONG_PIXEL_SIZE}). No picture and no figure is made of them. Run --steps convert, then the other "
                     "steps: " + ", ".join(wrong[:20]) + (f", and {len(wrong) - 20} more" if len(wrong) > 20 else ""))
+                if {"render", "analyse", "analyze", "report"} & set(steps):
+                    failed["wrong_pixel_size"] = len(wrong)
             if {"render", "analyse"} & set(steps):  # pictures and figures with a bar are made: say which size nothing confirmed
                 for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"])[0]:
                     log(line)
+        rest = series[(series.action == "convert") & ~series.out_tif.isin(set(todo.out_tif))] if {"catalog", "convert"} & set(steps) else []
+        if len(rest):                             # --match, --match-base or --limit: the others are not converted again in this run
+            from .convert import STATUS_WRONG_PIXEL_SIZE, recorded_conversion
+            wrong = [f"{r['out_folder']}/{r['out_base']}" for r in rest.to_dict("records")
+                     if recorded_conversion(r)[0] == STATUS_WRONG_PIXEL_SIZE]
+            if wrong:
+                log(f"WARNING: {len(wrong)} image(s) that an earlier version converted, and that this run did not select, have a wrong pixel size "
+                    f"(status {STATUS_WRONG_PIXEL_SIZE}; where X is wrong, the scale bar is, too). Do not use their pictures. Run all steps without --match, --match-base and "
+                    "--limit: " + ", ".join(wrong[:20]) + (f", and {len(wrong) - 20} more" if len(wrong) > 20 else ""))
 
     if "convert" in steps:
         from . import jobs as _jobs
@@ -924,6 +936,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
+        from .verify import SIZE_CHECK_NOT_RECORDED
         from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
                              plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
@@ -990,6 +1003,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
             fp = os.path.join(wd, name)
             new = pd.DataFrame(rows_)
             old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
+            if name == "scale_bars.csv" and len(old):       # rows of a version without this check say so
+                was = old["pixel_size_x_check"] if "pixel_size_x_check" in old.columns else pd.Series("", index=old.index)
+                old["pixel_size_x_check"] = was.where(was.notna() & (was != ""), SIZE_CHECK_NOT_RECORDED)
             new = pd.concat([old, new], ignore_index=True) if len(old.columns) else new
             save_table(new, fp)
             if name == "display_ranges.csv":

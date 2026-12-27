@@ -45,10 +45,14 @@ def refuse_inside_repository(folders: dict) -> None:
 def pixel_size_for_bar(tif: str, stated) -> float:
     """The pixel size in um that a scale bar of this image may be drawn with. `stated`: pixel_size_um_xyz of table 01
     ('x;y;z') or its first value. ValueError, with the reason, when there is none, when the pixels are not square within
-    1 % (a bar would be right in one direction only), or when the table and the OME-TIFF differ by more than 1 %."""
+    1 % (a bar would be right in one direction only), when the table and the OME-TIFF differ by more than 1 %, or when an earlier version of
+    ImProc wrote the OME-TIFF and nothing has compared its size with the source file since (lmproc.qc.earlier_sizes)."""
     import math
     import tifffile
+    from lmproc.qc.earlier_sizes import why_no_bar
     from lmproc.verify import ome_xml_facts
+    if why := why_no_bar(tif):
+        raise ValueError(why)
     part = [] if stated is None else [p.strip() for p in str(stated).split(";")]
     num = [None if p.lower() in ("", "nan", "none") else float(p) for p in part[:2]]
     x, y = (num + [None, None])[:2]
