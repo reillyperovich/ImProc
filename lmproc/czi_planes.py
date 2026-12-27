@@ -186,7 +186,7 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
     scenes, i = {}, 0
     while i < len(core) and core[i] is not None:
         if i not in at:
-            return "it gives an image for a scene that the file does not hold"
+            return "it gives an image for a scene that the file does not hold (a file of the recording can be missing)"
         scenes.setdefault(tuple((a, k) for a, k in sorted(at[i].items()) if a in "BV"), []).append(at[i].get("S", 0))
         i += core[i][3]
     if any(s != sorted(s) for s in scenes.values()):

@@ -696,7 +696,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** `unreadable` in `catalog_files.csv` with "do not run from 0". `convert` names the images that an earlier version made of such a file.
 
-**What to do.** Export the image from ZEN, or save it as a new file, and convert that one. Do not use the earlier image.
+**What to do.** When the reason says that the metadata state more time points, Z planes or channels, a file of a divided recording can be missing (`Exp (1).czi`): copy it beside the others. Else export the image from ZEN, or save it as a new file, and convert that one. Do not use the earlier image.
 
 ### 129. Data types in `.ims` and `.nd2` files
 
@@ -904,9 +904,11 @@ says nothing about it, and the check of entry 102 counted the tiles of all scene
 **What you see.** Exit code 1 and `the recording was divided into several files, and 1 of them is not there: Exp (1).czi`. When the files do not state their numbers, the reason is, for example, `one is not there: scene 2 holds tile 4, but not tile 3 (counted from 1)`. The status is `REFUSED_INCOMPLETE_SOURCE`,
 and `convert` moves what an earlier version made of these files to `_superseded/`. Where Bio-Formats would also give black time points or a black scene, the files are `unreadable` in `catalog_files.csv`, with the same reason first; the earlier images then stay where they are, and a `WARNING` of `convert` names them
 (`were not compared with anything`). One file alone whose tiles have such a gap is converted with a `WARNING`, because a part of a recording can be exported; every run of `convert` says so, also for an image of an earlier version, which it does not make again.
+Files that were merged from others can have such a gap and be whole. Tiles that are numbered on from scene to scene are no gap; of such files that do not state their numbers a `WARNING` asks to see that all are there.
 When the missing file is there again, `convert` makes the images that were made without it again, once: `NOT ACCEPTED AS DONE <image>: it was made without a file of its recording that is there now (known issues 162 and 240): Exp (1).czi`. The earlier image and its pictures go to `_superseded/`.
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
+If the files are no divided recording, but tiles that were exported one by one, give them names without brackets, or put each into a folder of its own.
 Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
 
 ### 150. Times of the planes of a `.czi` that are no times

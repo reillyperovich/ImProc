@@ -46,6 +46,7 @@ import struct
 
 TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording from another, the better one first
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
+AXES = {b"B": "acquisition", b"V": "view", b"H": "phase", b"I": "illumination", b"R": "rotation"}
 NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
 WHAT_TO_DO = "Give the files names without brackets, or put each into a folder of its own"
 ONE_COPY = "Take the exact copy out of the folder and leave the other names as they are"
@@ -80,7 +81,8 @@ def entries(f, directory: int):
 
 def read_heads(file, blocks=True) -> dict:
     """What a .czi (its path, or its bytes) says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
-    recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
+    recording, "times", "sizes": from the metadata, "channels": how many its list of channels has, "tiles": {plane: [(x, y, width, height), ...]}
+    and "numbers": {plane: {the number of
     each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
     it has, "stored": {(width, height, stored width, stored height)} of all tiles, "blocks": the number of blocks in this
     file, with the smaller copies, "others": the numbers of the other parts in which it names blocks, "stacked": whether a block holds several
@@ -93,12 +95,14 @@ def read_heads(file, blocks=True) -> dict:
             raise ValueError("not a whole .czi file")
         part, directory, metadata = struct.unpack_from("<iqq", head, 32 + 48)
         out = {"part": part, "recording": head[32 + 16: 32 + 32], "times": {}, "sizes": {}, "tiles": {}, "numbers": {},
-               "pyramid": False, "resampled": False, "stored": set(), "blocks": 0, "others": set(), "stacked": False}
+               "channels": 0, "pyramid": False, "resampled": False, "stored": set(), "blocks": 0, "others": set(), "stacked": False}
         xml = metadata_xml(f, metadata, size)
         if xml:
             image = re.search(r"<Information>.*?<Image>(.*?)</Image>", xml, re.DOTALL)      # another, empty <Image> can come before
             text = re.sub(r"<Dimensions>.*?</Dimensions>", "", image[1], flags=re.DOTALL) if image else ""
             out["sizes"] = dict(re.findall(r"<Size([A-Z])>(\d+)</Size", text))
+            listed = re.search(r"<Dimensions>.*?<Channels>(.*?)</Channels>", image[1], re.DOTALL) if image else None
+            out["channels"] = len(re.findall(r"<Channel\b", listed[1])) if listed else 0
             out["times"] = {k: v.strip() for k, v in reversed(re.findall(rf"<({'|'.join(TIMES)})>([^<]+)</", xml))}
         for entry, axes, stored in entries(f, directory) if blocks else ():
             its_part = struct.unpack_from("<i", entry, 14)[0]
@@ -321,6 +325,12 @@ def moved_planes(heads: list) -> str:
                      "compared pixel by pixel, or export the images from ZEN") or ""
 
 
+def stated_number(heads: list, axis: str, held: int) -> int:
+    """How many channels ("C"), Z positions ("Z") and so on the metadata of these files state; 0: nothing. held: how many the files hold. A processing such as Airyscan
+    leaves channels out: SizeC can still count them, but the list of the channels has only those that are left (Zenodo 15490555)."""
+    return held if axis == "C" and held == max(h["channels"] for h in heads) else max(int(h["sizes"].get(axis, 0)) for h in heads)
+
+
 def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
     """missing_parts for the heads of the files of one recording; first: the name of the file that holds its part 0, later: how those of the others begin,
     names: of the files that are there."""
@@ -339,31 +349,37 @@ def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
     short = []
     for axis, what in ("C", "channels"), ("Z", "Z positions"), ("T", "time points"), ("S", "scenes"):
         held = {dict(plane).get(axis.encode(), 0) for h in heads for plane in h["tiles"]}
-        stated = max(int(h["sizes"].get(axis, 0)) for h in heads)
-        if 0 < len(held) < stated:
-            short.append(f"{len(held)} of the {stated} {what}")
-    numbers = {}                                                 # of each scene {plane: the numbers of its tiles}; ZEN counts them from 0 in the scene
+        said = stated_number(heads, axis, len(held))
+        if 0 < len(held) < said:
+            short.append(f"{len(held)} of the {said} {what}")
+    numbers = {}                    # of each scene, acquisition, view, phase ... {plane: the numbers of its tiles}; ZEN counts them from 0 in the scene
     for h in heads:
         for plane, its in h["numbers"].items():
-            numbers.setdefault(dict(plane).get(b"S", 0), {}).setdefault(plane, set()).update(its)
+            numbers.setdefault(tuple(v for v in plane if v[0] not in (b"C", b"Z", b"T")), {}).setdefault(plane, set()).update(its)
     tiles = set().union(*(its for planes in numbers.values() for its in planes.values()))
     stated = max(int(h["sizes"].get("M", 0)) for h in heads)     # of the scene that has the most
     scenes = {s: set().union(*planes.values()) for s, planes in sorted(numbers.items())}
     gaps = [(s, max(its) + 1, min(set(range(len(its))) - its) + 1) for s, its in scenes.items() if len(its) <= max(its) and len(its) < stated]
-    gap = gaps and "scene {} holds tile {}, but not tile {} (counted from 1)".format(gaps[0][0] + 1, *gaps[0][1:])
+    # no gap when the tiles are numbered on from scene to scene, or from one acquisition, view ... to the next
+    numbered_on = gaps and 0 in next(iter(scenes.values())) and [m for its in sorted(scenes.values(), key=min) for m in sorted(its)] == list(range(len(tiles)))
+    gaps = [] if numbered_on else gaps
+    gap = gaps and "scene {}{} holds tile {}, but not tile {} (counted from 1)".format(
+        dict(gaps[0][0]).get(b"S", 0) + 1, "".join(f", {AXES.get(a, a.decode())} {k + 1}" for a, k in gaps[0][0] if a != b"S"), *gaps[0][1:])
     if gaps and len(heads) > 1:                                  # one file alone can be a tile that was exported by itself
         return ("the recording was divided into several files, and one is not there: " + (gap if len(scenes) > 1 else
                 f"the {len(heads)} that are there hold {len(tiles)} of the {stated} tiles that their metadata state, and tile {gaps[0][2]} (counted from 1) "
-                "is in none of them")), ""
+                "is in none of them") + f". If these are tiles that were exported one by one: {WHAT_TO_DO}"), ""
     if 0 < len(tiles) < stated:
         short.append(f"{len(tiles)} of the {stated} tiles")
     look = [f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
             f"({next(n for n in map(called, itertools.count(1)) if n.endswith('.czi'))}, ...), or the recording was stopped, or only a part of it was exported"] if short else []
+    if numbered_on and len(heads) > 1 and there == {0}:          # files that do not state their numbers: what is left can look so when one is missing
+        look.append("the tiles are numbered on from scene to scene, or the first tiles of a scene are missing: see that all files of the recording are there")
     if gaps and len(tiles) >= stated:                            # tiles that another scene has
-        look.append(f"the numbers of its tiles have a gap: {gap}. The image is black or cut off there. A file of the recording is missing, or only a part of it was "
-                    "exported")
-    of_a_scene = [(planes, len(set().union(*planes.values()))) for planes in numbers.values()]
-    fewer = [len(its) < most for planes, most in of_a_scene for its in planes.values()]
+        look.append(f"the numbers of its tiles have a gap: {gap}. The image can be black or cut off there. A file of the recording is missing, or only a part of it was "
+                    "exported, or the file was merged from others")
+    # single pictures beside a mosaic are not counted
+    fewer = [len(its) < len(scenes[s]) for s, planes in numbers.items() if len(scenes[s]) > 1 for its in planes.values()]
     if any(fewer):
         look.append(f"in {sum(fewer):,} of the {len(fewer):,} planes of its mosaics tiles are missing that other planes of the scene have: they are black "
                     "there. The recording was stopped, or a file of it is missing")
@@ -394,7 +410,7 @@ def missing_parts(path: str) -> tuple:
     at; and so do its scenes and tiles, and planes that the file does not have, as of a recording that was stopped within a stack (known issue
     162). When files of the recording lie beside each other, one is missing if a part number below the highest one is not there, or if a tile of a
     scene is in none of them and a later one is (known issue 240). ZEN counts the tiles of each scene from 0. A scene with as many tiles as the metadata state
-    is whole, whatever their numbers are (a merged file, Zenodo 10724935).
+    is whole, whatever their numbers are (a merged file, Zenodo 10724935). Tiles that are numbered on from scene to scene have no gap; none of 805 public files is so.
     Not found: files that held only tiles at the end of a scene, when another scene has all of them: the metadata state only the highest number of
     tiles, and scenes can have fewer. Files beside it are read only when the file does not hold everything itself."""
     folder, name = os.path.split(os.path.abspath(path))
@@ -407,7 +423,8 @@ def missing_parts(path: str) -> tuple:
             beside = [n for n in sorted(os.listdir(folder)) if n != name and n.lower().endswith(".czi") and (
                       os.path.splitext(n)[0] == first or n.startswith((first + "(", first + " (")) and NUMBER.search(n))]
             ours = [n for n in beside if one_recording(heads[0], _head(*_asked([os.path.join(folder, n)])[0]))]
-            heads += [read_heads(os.path.join(folder, n)) for n in ours]
+            # an exact copy is no part of the recording
+            heads += [h for h in (read_heads(os.path.join(folder, n)) for n in ours) if h != heads[0]]
             if heads[0]["part"] == 0 and any(n.startswith((stem + "(", stem + " (")) for n in ours):
                 first = stem                                     # the first file can have a number itself: "Exp (1).czi", "Exp (1) (1).czi", "Exp (1) (2).czi"
         later = first + ("(" if any(n.startswith(first + "(") for n in (name, *beside)) else " (")

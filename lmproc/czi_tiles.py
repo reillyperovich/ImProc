@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import struct
 
-from .czi_names import is_czi, read_heads
+from .czi_names import is_czi, read_heads, stated_number
 
 PICTURES = "label image", "macro image"                            # the names that Bio-Formats gives the pictures of the label and of the whole slide
 
@@ -63,9 +63,11 @@ def numbered_otherwise(path: str, used: list) -> str:
     for axis, name in ((b"C", "channels"), (b"Z", "Z planes"), (b"T", "time points")):
         n = sorted({dict(plane).get(axis, 0) for h in heads for plane in h["tiles"]})
         if n and n[:-1 if axis == b"T" else None] != list(range(len(n) - (axis == b"T"))):
-            shown = ", ".join(map(str, n[:6])) + (f", ... {n[-1]}" if len(n) > 6 else "")
+            shown, said = ", ".join(map(str, n[:6])) + (f", ... {n[-1]}" if len(n) > 6 else ""), stated_number(heads, axis.decode(), len(n))
             return (f"the numbers of the {name} in the file are {shown}, and do not run from 0 without a gap: Bio-Formats gives black planes for "
-                    "the missing numbers" + (", and leaves out planes that are there" if axis == b"T" else "") + ". Export the image from ZEN, or "
+                    "the missing numbers" + (", and leaves out planes that are there" if axis == b"T" else "")
+                    + (f". The metadata state {said} {name}, so a file of the recording can be missing: copy it beside the others. If none is missing, export"
+                       if said > len(n) else ". Export") + " the image from ZEN, or "
                     f"save it there as a new file, and see that the new one has {len(n)} {name}")
     return ""
 

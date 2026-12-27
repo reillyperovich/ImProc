@@ -166,6 +166,15 @@ class Tiles(unittest.TestCase):
                 self.assertEqual(bool(said), not right, said)
         self.assertIn("the numbers of the Z planes in the file are 2, 3, 4, and do not run from 0", numbered_otherwise(paths[2], [paths[2]]))
         self.assertIn("leaves out planes that are there", numbered_otherwise(paths[0], [paths[0]]))
+        self.assertIn(". Export the image from ZEN, or save it there as a new file, and see that the new one has 3 Z planes", numbered_otherwise(paths[2], [paths[2]]))
+        said = ". The metadata state {} {}, so a file of the recording can be missing: copy it beside the others. If none is missing, export the image from ZEN"
+        listed = "<Dimensions><Channels><Channel/><Channel/></Channels></Dimensions>"                  # as after a processing that left one out
+        for axis, name, there, size, more in (("T", "time points", (0, 1, 4, 5), 6, ""), ("C", "channels", (0, 2), 3, ""), ("C", "channels", (0, 2), 3, listed)):
+            files = [self.put(n, [(picture(k), {axis: k}, 0) for k in its], info=f"<Image><Size{axis}>{size}</Size{axis}>{more}</Image>")
+                     for n, its in (("Exp.czi", there[:len(there) // 2]), ("Exp (2).czi", there[len(there) // 2:]))]
+            why = numbered_otherwise(files[0], files)
+            self.assertIn(f"see that the new one has {len(there)} {name}", why)
+            self.assertEqual(said.format(size, name) in why, not more, why)
         row = {"path": paths[2], "series": 0, "name": "", "size_x": 20, "size_y": 24, "size_z": 5}
         with mock.patch("lmproc.convert.recorded_conversion", return_value=("ok", {})):                 # an image of an earlier version
             self.assertEqual(czi_of_one_tile([{**row, "out_tif": "x"}], [{**row, "out_tif": "x"}]), [{**row, "out_tif": "x"}])

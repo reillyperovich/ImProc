@@ -270,7 +270,8 @@ class Names(unittest.TestCase):
         self.assertEqual(found((0, 3), four, **numbered), {
             ("incomplete", "the recording was divided into several files, and 2 of them are not there: Exp (1).czi, Exp (2).czi")})
         self.assertEqual(found((0, 1, 3), four, **own), {
-            ("incomplete", "the recording was divided into several files, and one is not there: scene 2 holds tile 4, but not tile 3 (counted from 1)")})
+            ("incomplete", "the recording was divided into several files, and one is not there: scene 2 holds tile 4, but not tile 3 (counted from 1). "
+             f"If these are tiles that were exported one by one: {WHAT_TO_DO}")})
         self.assertEqual(found((0, 1, 2), four, **own), {("complete", "")})               # not found: tiles at the end of a scene
         [(outcome, why)] = found((0,), [tiles[:4] + tiles[5:]])                           # one file alone: a recording can be cut in ZEN
         self.assertEqual(outcome, "complete")
@@ -279,6 +280,42 @@ class Names(unittest.TestCase):
         self.assertEqual(outcome, "incomplete")
         self.assertEqual(found((0, 1), [tiles[:4], tiles[4:]], part=lambda k: k * (2 ** 31 - 1)), {("incomplete", "the recording was divided into several files, and "
                          f"more than 8 of them are not there: part 1, {', '.join(f'Exp ({k}).czi' for k in range(2, 9))}, ...")})
+
+    def test_tiles_that_are_numbered_on_from_scene_to_scene(self):
+        info = "<Image><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
+        def found(*files, numbered=True, axis="S"):
+            """files: of each one its tiles as (scene, number)"""
+            said = set()
+            for k, its in enumerate(files):
+                self.put(f"Exp ({k}).czi" if k else "Exp.czi", [(picture(m), {axis: s, "M": m, "X": 900 * s + 18 * m}) for s, m in its], info=info,
+                         **{"part": k} if numbered else {"recording": bytes([k + 1])})
+            for n in os.listdir(self.tmp):
+                r = complete.check(os.path.join(self.tmp, n))
+                said.add((r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]))
+            for n in os.listdir(self.tmp):
+                os.remove(os.path.join(self.tmp, n))
+            [(outcome, why)] = said
+            return outcome, why
+        for axis in "SBVHIR":
+            for tiles in [(0, 0), (0, 1), (1, 2), (1, 3)], [(0, 0), (1, 1), (2, 2), (3, 3)]:
+                self.assertEqual([found(tiles, axis=axis), found(tiles[:3], tiles[3:], axis=axis)], [("complete", "")] * 2, (axis, tiles))
+        # without part numbers a recording of two scenes with four tiles each looks so when its second file is missing
+        outcome, why = found([(0, 0), (0, 1)], [(1, 2), (1, 3)], numbered=False)
+        self.assertEqual(outcome, "complete")
+        self.assertIn("numbered on from scene to scene, or the first tiles of a scene are missing: see that all files of the recording are there", why)
+        for files in ([(0, 2), (0, 3), (1, 0)], [(1, 1)]), ([(0, 0), (0, 1)], [(1, 1), (1, 3)]), ([(0, 0), (0, 2)], [(1, 1), (1, 3)]):         # these are gaps
+            self.assertEqual(found(*files, numbered=False)[0], "incomplete", files)
+
+    def test_the_gap_is_named_with_its_acquisition(self):
+        for axis, name in dict(B="acquisition", V="view", H="phase", I="illumination", R="rotation").items():
+            info = f"<Image><Size{axis}>2</Size{axis}><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
+            blocks = [(picture(m), {axis: k, "M": m, "X": 18 * m}) for k, its in enumerate((range(4), (0, 1, 3))) for m in its]
+            one = self.put("a.czi", blocks, info=info)
+            said = f"scene 1, {name} 2 holds tile 4, but not tile 3 (counted from 1)"
+            self.assertIn(f"have a gap: {said}. The image can be black or cut off there. A file of the recording is missing, or only a part of it was exported, or the "
+                          "file was merged from others", complete.check(one)["warning"])
+            for p in [self.put("Exp.czi", blocks[:5], info=info), self.put("Exp (1).czi", blocks[5:], info=info, recording=b"\2")]:
+                self.assertIn(f"one is not there: {said}", complete.check(p)["reason"])
 
     def test_the_reason_names_no_file_that_is_there(self):
         """The first file can have a number in its own name, and a file another number in its name than in its head."""
@@ -309,6 +346,38 @@ class Names(unittest.TestCase):
         for k in range(1, 7):                                                             # a file that holds everything itself: nothing beside it is looked at
             self.put(f"Slide ({k}).czi", [*uneven, (picture(4), {"S": 1, "M": 1, "X": 2700})], info=info(1), recording=bytes([k]))
         self.assertEqual(lists(), 6)
+
+    def test_whole_files_of_which_nothing_is_missing(self):
+        def found(path):
+            r = complete.check(path)
+            return r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]
+        info = "<Image><SizeC>2</SizeC><SizeM>4</SizeM>{}</Image><Document><CreationDate>1</CreationDate></Document>"
+        def tiles(n, x=0, **at):
+            return [(picture(m), {"M": m, "X": x + 18 * (m % 2), "Y": 22 * (m // 2), **at}) for m in range(n)]
+        for c in range(2):                                                                # a tile that was exported by itself, and an exact copy
+            one = self.put("tile.czi", tiles(4)[2:3], info=info)
+            for p in [one, self.copy(one, "tile (1).czi")][:c + 1]:
+                outcome, why = found(p)
+                self.assertEqual(outcome, "complete")
+                self.assertIn("the file holds 1 of the 2 channels, 1 of the 4 tiles that its metadata state", why)
+        os.remove(one)
+        self.put("tile (3).czi", tiles(4)[3:], info=info)                                 # two of them look like a divided recording without its first file
+        for n in (1, 3):
+            outcome, why = found(os.path.join(self.tmp, f"tile ({n}).czi"))
+            self.assertEqual(outcome, "incomplete")
+            self.assertIn(f"in none of them. If these are tiles that were exported one by one: {WHAT_TO_DO}", why)
+        both = info.replace("2</SizeC>", "1</SizeC>")
+        for axis in "BVHIR":                                                              # images of their own: the second one has a tile fewer
+            blocks = tiles(4) + tiles(3, **{axis: 1})
+            self.assertEqual(found(self.put("a.czi", blocks, info=both)), ("complete", ""), axis)
+        stopped = tiles(4) + tiles(3, C=1) + [(picture(s), {"S": s, "X": 900 * s}) for s in range(1, 40)]          # a mosaic and 39 single pictures
+        self.assertIn("in 1 of the 2 planes of its mosaics tiles are missing", found(self.put("a.czi", stopped, info=info))[1])
+        listed = "<Dimensions><Channels>{}</Channels></Dimensions>".format
+        a, b = '<Channel Id="Channel:0"><ChannelUnit/></Channel>', '<Channel Id="Channel:2"/>'
+        for channels, whole in ((a, True), (a + b, False), ("", False)):                  # a processing left the other channel out; or it is missing
+            why = found(self.put("a.czi", tiles(4), info=info.format(listed(channels))))[1]
+            self.assertEqual(why == "", whole, channels)
+            self.assertEqual("the file holds 1 of the 2 channels" in why, not whole)
 
     def test_the_missing_part_is_the_first_reason_in_the_catalogue(self):
         """The rules for planes that are not numbered from 0 and for scenes that are not there see the gap, too, and advise to export what is left."""

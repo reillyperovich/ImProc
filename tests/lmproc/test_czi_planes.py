@@ -173,7 +173,7 @@ class Planes(unittest.TestCase):
         self.wrong(scenes([20], [20], [20], numbers=(1, 2, 3)), [[{300: 480}], [{100: 480}], [{200: 480}]], "each other's names and places")
         self.wrong(scenes([20] * 2, [20] * 2, smaller=True, numbers=(1, 2)), [[{200: 480, 201: 480}], [{100: 480, 101: 480}]], "names and places")
         self.wrong(scenes([20] * 2, [20] * 2, smaller=True, numbers=(0, 2)), [[{100: 480, 101: 480}], [{0: 240}], [{200: 480, 201: 480}]],
-                   "an image for a scene that the file does not hold")
+                   r"an image for a scene that the file does not hold \(a file of the recording can be missing\)")
 
     def test_time_points(self):
         for numbers in ((0, 1, 2), (0, 1, 3), (3,)):

@@ -495,6 +495,10 @@ itself, without Java and by reading a few small parts of it:
   `source_check_note` (since 1.4.1): they were never recorded, as in a `.lif` that was stopped, or nothing was seen there. Not found is a missing file, the last one or, when each
   file has an identifier of its own, any other, that held only tiles at the end of a scene, when another scene has all its tiles: the metadata state only the highest number
   of tiles, and a scene can have fewer. Count the files of a divided recording after you copied them. An image that was made without a file of its recording is made again when that file lies beside the others.
+  An exact copy beside a file is no part of the recording, and each scene, acquisition, view and phase is looked at by itself. Tiles that are numbered on from scene to scene have no gap; when such files
+  do not state their numbers, a `WARNING` asks to see that all are there, because what is left of a recording can look so. Channels are not missed when the list of channels in the
+  metadata has as many as the file holds: a processing such as Airyscan leaves channels out. By their heads alone, two tiles that were exported one by one as `tile (1).czi` and `tile (3).czi`
+  look like a divided recording without its first file: they are refused, and the reason says what to do.
 * A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
   file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
   and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (since 1.4.0).
