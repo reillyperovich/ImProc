@@ -142,6 +142,14 @@ class TestTheNumbersOfAnalyse(unittest.TestCase):
         self.assertEqual(got.otsu_mask_n_pixels, signal.size)
         np.testing.assert_allclose((got.mean_in_mask, got.sd_in_mask), (signal.mean(), signal.std()), rtol=1e-3)
 
+    def test_an_image_without_any_number_says_so(self):
+        """Up to 1.4.0 the error was ValueError('cannot convert float NaN to integer')."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, row = ta.base_cfg(tmp), ta.row_for(tmp, "f", chans=CHANNEL)
+            ta.write_ome(row["out_tif"], np.where(Y % 2, np.nan, np.inf).astype(np.float32), "YX", PhysicalSizeX=0.5, PhysicalSizeY=0.5)
+            with self.assertRaisesRegex(ValueError, "channel 0 has no pixel with a number in it"):      # the run goes on, exit code 1
+                an.analyse_series(row, cfg, ta.VERSIONS, an.settings(cfg, ta.REPO))
+
 
 class TestThePicture(unittest.TestCase):
     def setUp(self):

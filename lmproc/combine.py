@@ -67,20 +67,21 @@ ALL_SUFFIX = "__analysis_ALL.pdf"
 DEFAULT_COMBINED_DIR = "analysis_ALL"
 CREDIT = "Reilly Perovich (ORCID 0009-0002-2767-9060, https://orcid.org/0009-0002-2767-9060)"
 
+FLIM_IMAGE = r"(?P<image>[A-Za-z0-9._+-]{1,44}__)?"      # the name of the FLIM image stands before flim_ when a series has several (lmproc.analysis.flim_stems)
 # (group label, regex on the figure kind = file name minus '<base>__' and '.pdf')
 GROUPS = [
     ("intensity", re.compile(r"^(ch\d+_intensity|intensity.*|z_profile|t_profile|rgb_histogram(_c\d+)?)$")),
     ("spectral", re.compile(r"^(spectral.*|emission_profile)$")),
-    ("LAS X FLIM maps", re.compile(r"^flim_lasx_")),
-    ("own decay-curve fits", re.compile(r"^flim_(fit|tailfit|decay)")),
-    ("phasor", re.compile(r"^flim_phasor")),
-    ("fast FLIM", re.compile(r"^flim_fastflim")),
+    ("LAS X FLIM maps", re.compile(rf"^{FLIM_IMAGE}flim_lasx_")),
+    ("own decay-curve fits", re.compile(rf"^{FLIM_IMAGE}flim_(fit|tailfit|decay)")),
+    ("phasor", re.compile(rf"^{FLIM_IMAGE}flim_phasor")),
+    ("fast FLIM", re.compile(rf"^{FLIM_IMAGE}flim_fastflim")),
 ]
 OTHER = "other"
 # The kinds that `analyse` writes under the name of a series (lmproc/analysis.py, spectral.py, flim.py). A file
-# <base>__<something else> was put there by somebody and is never moved or left out.
+# <base>__<something else> was put there by somebody and is never moved or left out (for the names of FLIM images see is_product).
 PRODUCTS = re.compile(r"^(ch\d+_intensity|intensity_stats|[zt]_profile|rgb_histogram(_c\d+)?|spectral_windows|"
-                      r"emission_profile|flim_(lasx_(meantau|components|tauhist|fitqc)_ch\d+|"
+                      rf"emission_profile|{FLIM_IMAGE}flim_(lasx_(meantau|components|tauhist|fitqc)_ch\d+|"
                       r"lasx_(phasorplot|fitparams|mapstats)|fastflim_ch\d+|fit_ch\d+|fits|phasor(_ch\d+)?|summary))$")
 # QA statuses that are not a failure of the combine step; every other status is counted as failed by lmproc.cli.
 # 'not-verified' (conversion or analysis status not ok: nothing combined) is counted by the analyse step that
@@ -98,9 +99,16 @@ def group_of(kind: str) -> tuple[int, str]:
     return len(GROUPS), OTHER
 
 
-def is_product(kind: str) -> bool:
-    """True for a kind of figure or table that `analyse` writes itself (PRODUCTS)."""
-    return bool(PRODUCTS.match(kind))
+def is_product(kind: str, beside=None) -> bool:
+    """True for a kind of figure or table that `analyse` writes itself (PRODUCTS). beside: the names in the same folder (names_beside). A name before
+    flim_ is that of a FLIM image only when its flim_summary.json, which `analyse` writes for each, is one of them; otherwise somebody put the file there."""
+    m = PRODUCTS.match(kind)
+    return bool(m) and (not m["image"] or beside is None or m["image"] + "flim_summary.json" in beside)
+
+
+def names_beside(names, base: str) -> set:
+    """The names of the files of one series, without <base>__ (for is_product)."""
+    return {f[len(base) + 2:] for f in names if f.startswith(base + "__")}
 
 
 def item_bases(analysis_dir: str) -> list[str]:
@@ -238,8 +246,9 @@ def combine_item(analysis_dir: str, base: str, meta: dict | None = None, all_bas
     out = os.path.join(out_dir, base + ALL_SUFFIX)
     inputs = item_inputs(analysis_dir, base, all_bases if all_bases is not None else item_bases(analysis_dir))
     stems = None if listed is None else {os.path.splitext(f)[0] for f in listed}
+    beside = names_beside(os.listdir(analysis_dir), base) if inputs else ()
     old = [r["file"] for r in inputs
-           if stems is not None and is_product(r["kind"]) and os.path.splitext(r["file"])[0] not in stems]
+           if stems is not None and is_product(r["kind"], beside) and os.path.splitext(r["file"])[0] not in stems]
     inputs = [r for r in inputs if r["file"] not in old]
     left_out = "" if not old else "not of the last analysis, left out: " + ", ".join(old)
     row = {"item": base, "out_folder": meta.get("out_folder", ""), "analysis_dir": analysis_dir,
@@ -437,7 +446,7 @@ def run_combine(todo, wd: str, acfg: dict, versions: dict, force: bool = False, 
             why = [f"analysis status {ast}{f' ({gone})' if gone else ''}, run the {steps} analyse"]
         # figures without the record of the conversion (a `convert` that was stopped: nothing says that they show the image
         # that is there now) or without that of the analysis, which `analyse` writes last (stopped: some may be missing)
-        if not why and (cst is None or not aj) and any(is_product(p["kind"]) for p in
+        if not why and (cst is None or not aj) and any(is_product(p["kind"], names_beside(os.listdir(adir), r["out_base"])) for p in
                                                        item_inputs(adir, r["out_base"], bases_cache[adir])):
             why = ["conversion status NOT_CONVERTED (no conversion record), run the step convert" if cst is None else
                    f"analysis status NOT_ANALYSED (figures without {r['out_base']}__analysis.json), run the step analyse"]

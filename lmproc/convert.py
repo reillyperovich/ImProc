@@ -1788,14 +1788,14 @@ def _holds_only(folder: str, bases) -> bool:
     earlier ones in _superseded/ count, but no OME-TIFF there or in tif/_failed/: it can be the only one of another recording. A PNG says in its text of which
     OME-TIFF it was made; a figure or table has one of the names of `analyse`; the OME-TIFF has the size that its record states. False when a folder
     cannot be read."""
-    from .combine import ALL_SUFFIX, is_product
+    from .combine import ALL_SUFFIX, is_product, names_beside
     from .naming import owner_of
     from .render import made_of
 
     def stop(error):
         raise error
 
-    def ours(of, name, path):
+    def ours(of, name, path, names):
         if of in ("tif", "meta"):
             ends = (".ome.tif",) if of == "tif" else (".conversion.json", ".original_metadata.json", ".proj.npz")
             base = next((name[:-len(e)] for e in ends if name.endswith(e)), None)
@@ -1807,18 +1807,24 @@ def _holds_only(folder: str, bases) -> bool:
         if base is None or of not in ("png", "analysis", "analysis_ALL"):
             return False
         kind, ext = os.path.splitext(name[len(base) + 2:])
+        if of == "analysis" and name.endswith("__flim_summary.json"):    # that of `analyse` names the FLIM image; somebody can have put another one there
+            with open(lp(path), encoding="utf8") as fh:
+                made = json.load(fh)
+            own = name[:-len("__flim_summary.json")]                     # a copy under another name is no file of ImProc: it can be the only one of an earlier fit
+            return isinstance(made, dict) and not {"image_path", "flim_image"}.isdisjoint(made) and made.get("base", own) == own
         return (made_of(path) == base + ".ome.tif" if of == "png" else name == base + ALL_SUFFIX if of == "analysis_ALL" else
-                name == base + "__analysis.json" or ext in (".json", ".csv", ".pdf", ".png") and is_product(kind))
+                name == base + "__analysis.json" or ext in (".json", ".csv", ".pdf", ".png") and is_product(kind, names_beside(names, base)))
     try:
         for d, _, names in os.walk(lp(folder), onerror=stop, followlinks=True):
             of, *below = os.path.relpath(d, lp(folder)).split(os.sep)
+            plain = [re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", n) for n in names] if below == ["_superseded"] else names
             for name in names:
                 path = os.path.join(d, name)
                 if below == ["_superseded"] and of != "tif":
                     name = re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", name)
                 elif below:
                     return False
-                if not ours(of, name, path):
+                if not ours(of, name, path, plain):
                     return False
         return True
     except (OSError, ValueError, AttributeError):

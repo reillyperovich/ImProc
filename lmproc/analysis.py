@@ -1425,11 +1425,12 @@ PRODUCT_EXTS = (".png", ".pdf", ".csv", ".json")       # what one figure or tabl
 def products_among(names, row: dict) -> list:
     """Those of the file names that are figures and tables of this series, of a kind that `analyse` makes. A file
     <base>__<something else> was put there by somebody (lmproc.combine.is_product) and is not one of them."""
-    from .combine import is_product
+    from .combine import is_product, names_beside
     from .naming import owner_of
     base = str(row["out_base"])
+    beside = names_beside(names, base)
     mine = [f for f in sorted(names) if f.startswith(base + "__") and f.lower().endswith(PRODUCT_EXTS)
-            and is_product(os.path.splitext(f)[0][len(base) + 2:])]
+            and is_product(os.path.splitext(f)[0][len(base) + 2:], beside)]
     bases = bases_beside(row) if mine else []
     return [f for f in mine if owner_of(f, bases) == base]
 
@@ -1493,6 +1494,7 @@ def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
     from .convert import move_aside
     folder, base = analysis_dir(row, acfg), row["out_base"]
     paths = [os.path.join(folder, f) for f in product_files(row, acfg)]
+    paths.sort(key=lambda p: p.endswith("__flim_summary.json"))      # last: it says that the others are of a FLIM image (lmproc.combine.is_product), also after a run that was stopped here
     if combined:
         paths.append(os.path.join(combined_dir_of(folder, acfg.get("combined_dir") or DEFAULT_COMBINED_DIR),
                                   base + ALL_SUFFIX))
@@ -1503,6 +1505,9 @@ def set_aside_products(row: dict, acfg: dict, combined: bool = False) -> tuple:
         return 0, [record, *([os.path.basename(p) for p in paths if os.path.exists(p)] if combined else [])]
     held = []
     for p in paths:
+        name = os.path.basename(p)
+        if name.endswith("__flim_summary.json") and any(f.startswith(name[:-len("summary.json")]) for f in held):
+            continue                              # it stays with the file of this FLIM image that could not be moved: the next run knows that one by it
         try:
             n += move_aside(p) is not None
         except OSError:
@@ -1671,6 +1676,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 mv = mip[mask].astype(np.float64) if nmask else np.zeros(0)
                 pcts = sorted(set(icfg["table_percentiles"]) | set(icfg["percentiles"]))
                 s_all = d["hist"].stats(pcts)
+                if not s_all["n"]:
+                    raise ValueError(f"channel {c} has no pixel with a number in it (all are NaN or infinite), so the image is not analysed")
                 hm = Hist(mip.dtype)
                 hm.add(mip)
                 s_mip = hm.stats(pcts)
@@ -1834,6 +1841,9 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
         try:
             if p in imgs[:i]:                     # analyse_lif_flim takes the first image of a path
                 raise ValueError("two raw FLIM images of this series have the same name: only the first is analysed")
+            if len(imgs) > 1:                     # the real one replaces it at the end: the files of an analysis that stops before that are known by it (lmproc.combine.is_product)
+                os.makedirs(out_dir, exist_ok=True)
+                write_json(dict(status="begun", flim_image=p), os.path.join(out_dir, stem + "__flim_summary.json"))
             res = fn(row["path"], p, out_dir, stem, {**({"render": render} if render else {}), **(acfg.get("flim") or {})}, um_per_px,
                      **({} if size_yx is None else {"size_yx": size_yx}), **({} if um_per_px_y is None else {"um_per_px_y": um_per_px_y}))
             if isinstance(res, dict):
