@@ -1055,23 +1055,28 @@ def panel_sides(row: dict, acfg: dict) -> list:
     return [side_file(folder, os.path.basename(p)) for p in paths]
 
 
-def panels_of_another_range(row: dict, acfg: dict, record: dict) -> bool:
-    """Whether the image panels were drawn on another display range than the one that `render` uses now: its percentiles were changed,
-    or the range of the display group (or 1.4.0 or earlier did not look at the group)."""
+def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
+    """Why the image panels do not show the display range that `render` uses now, in words: its percentiles were changed, or the range
+    of the display group (or 1.4.0 or earlier did not look at the group); or they do not name the group of the image as it is now,
+    also when `render` refuses the image. Else ""."""
+    other, name = "the display range of its image panels is not the one that render uses now", ""
     from .convert import recorded_conversion
     if not acfg.get("_render"):
-        return False
+        return ""
     was, sides, now = record.get("render_display"), panel_sides(row, acfg), render_display(acfg["_render"])
     if sides and isinstance(was, dict) and {k: was.get(k) for k in now} != now:
-        return True
+        return other
     chans = recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), [])
     for side in sides:
         shown, c = side.get("display") or {}, side.get("channel")
         now = group_range(row, acfg, chans, c, int(_f(row.get("size_t")) or 1)) if isinstance(c, int) and c < len(chans) else {}
         if "lo" in now and not (_same_size(now["lo"], shown.get("lo")) and _same_size(now["hi"], shown.get("hi"))) or \
                 "lo" not in now and shown.get("range_source") in ("reference", "fixed"):
-            return True
-    return False
+            return other
+        if shown.get("display_group") != now.get("display_group"):
+            name = "its image panels do not name the display group that it is in now" if now else \
+                "its image panels name a display group that it is not in now"
+    return name
 
 
 def bins_that_grow(row: dict, acfg: dict) -> bool:
@@ -1099,8 +1104,8 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
                 break
     if any(side.get("histogram_binning") == "float" and side.get("saturation_value") is not None for side in panel_sides(row, acfg)):
         out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
-    if panels_of_another_range(row, acfg, record):
-        out.append("the display range of its image panels is not the one that render uses now")
+    if panels := panels_of_another_range(row, acfg, record):
+        out.append(panels)
     return "; ".join(out)
 
 

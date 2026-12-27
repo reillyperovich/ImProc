@@ -224,7 +224,7 @@ class Wavelengths(Base):
                         os.rename(lif, lif + "_")
                         self.assertEqual(an.analysis_status(row, acfg)[0], "ok")
                         said = self.step(self.cfg, row)
-                        self.assertIn("do not use these figures", said)
+                        self.assertIn("do not use the figures that this names", said)
                         os.rename(lif + "_", lif)
                     self.step(self.cfg, row)
                     self.assertFalse([f for f in os.listdir(folder) if f.startswith(base + "__t_profile")])
@@ -280,6 +280,12 @@ class PanelRange(Base):
         self.assertEqual((shown["range_source"], shown["percentiles"]), ("own percentiles", [1.0, 99.99]))
         self.assertIn("mCherry", shown["range_own_because"])
         self.assertEqual(an.analysis_status(self.rows["control"], an.settings(cfg, REPO))[0], "ok")
+        # its panels name the group: they are made again when it is in no group any more, and those of 1.4.0 that name none
+        status = an.analysis_status(self.rows["control"], an.settings(self.cfg, REPO))
+        self.assertEqual((status[0], "is not in now" in status[2]), (an.STATUS_DRAWN_OTHERWISE, True))
+        self.shown("control", self.cfg)
+        status = an.analysis_status(self.rows["control"], an.settings(cfg, REPO))
+        self.assertEqual((status[0], "do not name the display group" in status[2]), (an.STATUS_DRAWN_OTHERWISE, True))
 
     def test_other_percentiles_of_render_make_the_panels_again(self):
         row, cfg = self.rows["sample"], self.with_render(fl_percentiles=[30.0, 60.0])

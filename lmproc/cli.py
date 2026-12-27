@@ -1446,7 +1446,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
         log(f"WARNING analyse: {n} series keep {text}")
     for name, why in drawn:
         log(f"WARNING analyse {name}: {why} (known issue 185, or a setting of render was changed). It cannot be analysed again now, "
-            "because its .lif or its saved metadata is not there, cannot be read or is another file: do not use these figures")
+            "because its .lif or its saved metadata is not there, cannot be read or is another file: do not use the figures that this names")
     if bins:
         log(f"NOTE analyse: the histograms of {len(bins)} series were drawn by version 1.4.0 or earlier with bins that grow in width with "
             "the grey value. They are right and say \"log-spaced bins\"; since 1.4.1 all bins of a histogram have one width. To draw "
