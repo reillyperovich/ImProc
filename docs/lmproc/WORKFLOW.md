@@ -690,7 +690,7 @@ sparse bright structures are not clipped. Merge = additive RGB of v × colour, c
 Variants (`render.merges`; a variant whose colours are absent is not made and is listed in `png_skipped.csv`):
 `merge_all` (every FL channel + TL), `merge_noTL`, `green_red`, `green_magenta`, `green_magenta_red`, `red_magenta`;
 every FL channel alone in its colour and in grey, TL and UNKNOWN channels in grey (`render.single_channels`); colour
-camera images once (`rgb`): 8-bit values as they are; for more bits per sample, 0 to 2^bits − 1 is drawn as 0 to 255, for red,
+camera images once (`rgb`; when the image has several colour channels, the further ones as `rgb_c1`, `rgb_c2`, since 1.4.1): 8-bit values as they are; for more bits per sample, 0 to 2^bits − 1 is drawn as 0 to 255, for red,
 green and blue alike (up to 1.4.0 the values were cut at 255, known issue 138). The bits are those that the source file states; when it
 states none, the fewest of 8, 10, 12, 14 and 16 that hold the image. Floating-point samples: 0 to the highest value. The first stored row is at the top; Imaris draws it at the bottom (known issue 112). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
 and a maximum-over-time (`__Tmax`) version; with `render.time_mode: first` (since 1.4.1) only the first.

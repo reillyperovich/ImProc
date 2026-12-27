@@ -59,6 +59,7 @@ VARIANTS (config render.merges; skipped with a recorded reason when the
         chNN_<name>_<colour> and chNN_<name>_grey   every FL channel alone
         chNN_<name>_grey   transmitted light / unrecognised channels alone
         rgb                colour-camera images: 8-bit values as they are, more bits on the full range of the bits
+        rgb_c1, rgb_c2     the further channels of an image that has several colour channels
         FLIM_AUX channels (Leica TauContrast-gated intensity, mean arrival
         time) are kept in the OME-TIFF only.
         cs_projection (cellSens *_Maximum_Z.vsi): channel names are absent
@@ -640,12 +641,13 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
                                  png=fn, projection=proj_txt, bin=binf, **sb_cols))
 
         if chans and chans[0].get("role") == "RGB":
-            hi, how_ = colour_range(row, stacks[-1][1][0])         # one range for the first time point and the whole series
-            hi = int(hi) if hi == int(hi) else hi
-            a = np.clip(np.nan_to_num(P[0], nan=0.0) * (255.0 / hi) + 0.5, 0, 255).astype(np.uint8)
-            extra[0] = dict(display_group="", range_source=how_, range_reference="", own_lo=0, own_hi=hi, own_percentiles=None)
-            emit("rgb", a, [dict(channel=0, name="RGB", colour="native", lo=0, hi=hi,
-                                 saturated_fraction=float((a >= 255).mean() if hi == 255 else (P[0] >= hi).mean()))])
+            for c in range(P.shape[0]):             # mostly one; a file can hold several colour pictures as channels
+                hi, how_ = colour_range(row, stacks[-1][1][c])         # one range for the first time point and the whole series
+                hi = int(hi) if hi == int(hi) else hi
+                a = np.clip(np.nan_to_num(P[c], nan=0.0) * (255.0 / hi) + 0.5, 0, 255).astype(np.uint8)
+                extra[c] = dict(display_group="", range_source=how_, range_reference="", own_lo=0, own_hi=hi, own_percentiles=None)
+                emit("rgb" if c == 0 else f"rgb_c{c}", a, [dict(channel=c, name="RGB", colour="native", lo=0, hi=hi,
+                     saturated_fraction=float((a >= 255).mean() if hi == 255 else (P[c] >= hi).mean()))])
             continue
 
         # per-channel display ranges (shared by all variants of this projection): the image's own percentiles,

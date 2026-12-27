@@ -181,6 +181,21 @@ class NoGroup(Base):
         self.assertEqual(first, second)
 
 
+class SeveralColourChannels(Base):
+    def test_each_colour_channel_has_its_png(self):
+        # up to 1.4.0 only the first was drawn, and the others were in no table
+        row = write_series(self.out, "two", 4000.0, channels=[dict(index=0, name="RGB", role="RGB", colour=None)])
+        path = os.path.join(self.out, FOLDER, "meta", "two.proj.npz")
+        d = dict(np.load(path))
+        d["t0"] = np.random.default_rng(1).integers(0, 256, (2, 48, 64, 3)).astype(np.float32)
+        np.savez(path, **d)
+        pngs, skipped = self.render(row, render_cfg())
+        self.assertEqual(skipped, [])
+        self.assertEqual([(r["variant"], r["channel"]) for r in pngs], [("rgb", 0), ("rgb_c1", 1)])
+        for c, r in enumerate(pngs):
+            np.testing.assert_array_equal(png(r["png"])[0], d["t0"][c])
+
+
 class GroupWithReference(Base):
     def setUp(self):
         super().setUp()
