@@ -1550,7 +1550,7 @@ class TestCatalogFailures(unittest.TestCase):
             cfg = template_cfg(tmp)
             files = pd.DataFrame([dict(root="R", path=os.path.join("R", n), rel=n, name=n,
                                        ext=os.path.splitext(n)[1], bytes=b, payload_bytes=p, session="",
-                                       session_container="", rel_in_session=n, file_class="raw", reason="")
+                                       session_container="", rel_in_session=n, file_class="raw", reason="", canonical_copy="", duplicate_relation="")
                                   for n, b, p in (("bad.lif", 900, 900), ("stub.lif", 1000, 1000),
                                                   ("header.vsi", 50, 50))])
 
