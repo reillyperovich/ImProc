@@ -455,7 +455,8 @@ the raw path stored in the OME-XML agree:
 
 ## 4. Step 2: comparison sets
 
-**References.** Only the `control_items` assigned in input table 04 are used, and only for the item they were assigned to. Positive-control
+**References.** Only the `control_items` assigned in input table 04 are used, and only for the item they were assigned to. A reference that is named
+twice is used once. A copy of another usable reference, or an image derived from it, is not used (`references_excluded`; not for deconvolved images). Positive-control
 images are never references. A reference is dropped for a comparison when (a) its tissue mask failed, (b) it is saturated in the
 matched channel in at least 0.1 % of the pixels analysed (its p99.9 is then the saturation value), or (c) it is raw and the item is
 deconvolved (or the reverse). `n_control_assigned` is the number in table 04; `n_control` is the number actually used and is printed beside

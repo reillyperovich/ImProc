@@ -50,7 +50,7 @@ uninformative.
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,
   not a statistical limit. No distributional limit is claimed for any n. A reference that is named twice is one reference,
-  and a copy of another reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
+  and a copy of another usable reference of the list, or an image derived from it, is not counted (since 1.4.1; `references_excluded`).
 * **Checks.** Leave-one-out evaluation of every reference against the other references of its group (false-flag rate
   on tissue without label), evaluation of positive controls, and re-evaluation under alternative definitions
   (`stability`). Full definitions: `INTENSITY_METHODS.md`, written by intensity-report into `<qc>/intensity`.

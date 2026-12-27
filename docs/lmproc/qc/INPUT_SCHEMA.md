@@ -19,14 +19,17 @@ Conventions
 * Independence: only rows whose `unit_role` starts with `independent observation` are counted; derived images
   (vendor projections, deconvolved copies) and duplicates carry `parent_item` and inherit the flag of the parent. Since
   1.4.1 such an item is no further reference: intensity-flags uses it only when `control_items` does not name the item that it
-  comes from, and flim-flags only when that item is no reference acquisition. (Deconvolved images are compared with deconvolved references,
+  comes from, or that item cannot be used, and flim-flags only when that item is no reference acquisition. (Deconvolved images are compared with deconvolved references,
   which are always derived ones.)
 * Words. The steps compare the words of `em_class`, `series_class`, `unit_role`, `channel_map_status`, `assessability`,
   `expected_colour`, `control_tier`, `flim`, `reference_class`, `visual_score` and `action` exactly. Since 1.4.1 a word in
   another case, with a space or with a hyphen (`Red`, `S `, `Far-red`, `Duplicate`), and a word that is not known where the list
   is closed, is refused: `validate` lists it as an error, and every step that reads the column stops with exit code 1
   before it computes anything. The message names the table, the column, the item, the row and the word to write. The same
-  holds for an item id in `control_items` or `parent_item` that differs from `item_id` in case or by a space (`IT-01; IT-02`).
+  holds for an item id in `control_items`, `parent_item`, table 03, `duplicate_sets.csv` or a table of scores that differs from
+  `item_id` of table 04 in case or by a space (`IT-01; IT-02`), and for a `ch_family` or `treatment` that differs in this way from
+  a name in the configuration (`intensity.families_without_exposure_normalisation`, `flim.reference_rules`). `em_class` can hold any
+  text for a channel without fluorescence: a word that is not known (`gren`) is not refused there, and `validate` names it in a warning.
 * An empty `acq_date`, `session_folder`, `organism`, `ch_family` or `treatment` is allowed. The image is counted in a group `(not
   recorded)` (since 1.4.1; before, it was missing from the counts). Without a `session_folder` avg-build cannot place the document
   and says so (exit code 1).
@@ -171,6 +174,6 @@ as not recorded: flim-flags marks the pulses of such a channel `not assessable: 
 an empty list `[]` the same way, which `validate` does not warn about); items used in `control_items` without a reference class; `n_control` different from the number of
 `control_items`; `control_items` naming a reference twice, or beside a copy of it (it is used once); an item that is
 not an independent observation and has no `parent_item`; an empty cell in a column by which images are counted; `parent_item` not in the table (the item is evaluated on its own); `tif_path` missing for a converted
-item (only when intensity-metrics is checked); no fluorescence emission class in table 03.
+item (only when intensity-metrics is checked); no fluorescence emission class in table 03; a word in `em_class` other than the fluorescence classes, `transmitted` and `none`.
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
