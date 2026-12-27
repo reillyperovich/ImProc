@@ -56,6 +56,12 @@ A source file that cannot be read (`tiff_unreadable`, `text_unreadable`, `zeiss_
 warning in `errors.csv`: it is not processed, and the warning does not change the exit code (the maintainer's
 decision for 1.2.0). Read the warnings and the `kind` column of `files.csv` before using a run.
 
+An image that a viewer shows with its high stored values dark is a failed item (since 1.4.1): the stored values are
+converted as they are, so the result would be the negative. That is an image stored as WhiteIsZero, or with a colour
+table that runs from light to dark. The grey table of SmartSEM files rises and is converted. An image with any other
+table that is not a plain grey ramp (tinted, with entries kept for coloured annotation, a rainbow) is converted, too,
+with a line in `reader_notes.csv`: the grey values are kept, the colours are not.
+
 **Duplicates.** SHA-256 of every candidate file. Byte-identical files form one set (`kind file` in
 `duplicates.csv`); the first by (source index, path) is the representative and the only row in
 `micrographs.csv`, whose `duplicate_of` lists the other copies (`;`-separated paths). Different

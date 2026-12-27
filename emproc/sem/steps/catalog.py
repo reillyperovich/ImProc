@@ -40,6 +40,8 @@ import logging
 import os
 from pathlib import Path
 
+import numpy as np
+
 from emproc.sem import databar, fields, hitachi, zeiss
 from emproc.sem.steps._common import Errors, read_frame
 from emproc.sem.tables import file_sha256, pixel_sha256, write_csv
@@ -258,6 +260,30 @@ def _make_ids(shas: list[tuple[str, str]]) -> dict[str, str]:
     return out
 
 
+def _check_grey_scale(path, frame, notes: list) -> None:
+    """ValueError for an image that shows its high stored values dark: WhiteIsZero, or a colour table that falls. The
+    stored values are passed on as they are, so the converted picture would be the negative. A table that falls only in
+    places (single entries kept for coloured annotation, a rainbow) gives a note: the values are converted, not its colours."""
+    import tifffile
+
+    with tifffile.TiffFile(path) as tif:
+        photometric, table = tif.pages.first.photometric, tif.pages.first.colormap
+    if photometric == tifffile.PHOTOMETRIC.MINISWHITE:
+        raise ValueError("stored as WhiteIsZero (0 is white): the converted picture would be the negative. Use "
+                         "the file as the microscope software wrote it")
+    if photometric != tifffile.PHOTOMETRIC.PALETTE or table is None:
+        return
+    shown = table[:, np.unique(frame)].astype(np.float64)          # colours of the grey values that occur in the image
+    light = np.array([0.299, 0.587, 0.114]) @ shown                # brightness (weights of ITU-R BT.601)
+    values = np.arange(len(light)) - (len(light) - 1) / 2
+    if values @ light < 0:                                         # over the whole range, higher values are darker
+        raise ValueError("stored with a colour table that runs from light to dark: the converted picture would be the "
+                         "negative. Use the file as the microscope software wrote it")
+    if np.any(shown[0] != shown[1]) or np.any(shown[1] != shown[2]) or np.any(np.diff(light) < -0.02 * table.max()):
+        notes.append("the image has a colour table that is not a plain grey ramp: the stored values are converted, not "
+                     "the colours")
+
+
 def _read_one(cand: dict, cfg, notes: list) -> dict:
     """Pixels, data bar, metadata and normalised fields of one representative file."""
     rec, vendor = cand["rec"], cand["vendor"]
@@ -268,6 +294,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
     frame = read_frame(rec["file"])
     if frame.ndim != 2:
         raise ValueError(f"frame shape {frame.shape}: only single-channel 2-D frames are supported")
+    _check_grey_scale(rec["file"], frame, notes)
     rows, cols = frame.shape
     out = {"rows": rows, "cols": cols, "dtype": str(frame.dtype), "pixel_sha256": pixel_sha256(frame)}
     if cfg.get("databar", "method") == "auto":
