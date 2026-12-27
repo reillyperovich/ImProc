@@ -83,6 +83,7 @@ source. Before 1.2.0 it was random.
 | `install_id` | random UUID version 4, created on first use and kept in the per-user configuration folder (see below); `null` if that folder cannot be written |
 | `created_utc` | start time of the run, ISO 8601 in UTC, e.g. `"2026-12-07T09:30:00+00:00"` |
 | `config_sha256` | SHA-256 of the bytes of the configuration file given with `--config`; `null` if there is none. The same only for the same configuration file |
+| `settings_sha256` | manifest only, since 1.4.1: SHA-256 of all settings of the run, as JSON with sorted keys: the configuration as it is used (with the default values and, for LmProc, the analysis settings of the file named in `analysis_config`) and the options of the command line (without `--jobs`). It changes when `config_sha256` stays and one of these is changed. The folders are part of it. Tables that a person fills in (`sessions.csv`, the study tables of `lmproc.qc`) are not. Not there when a command has no settings, or they could not be read |
 
 These values differ between runs by design. They are written into `improc_manifest.json` (key `run`, which also holds
 `identical_bytes`: whether the run asked for identical bytes), and, unless the run asked for
@@ -101,7 +102,7 @@ run), and finished files of an earlier run that no manifest lists (`from_earlier
 {
  "manifest_schema": "improc-manifest/2",
  "record": { "...": "the record above" },
- "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "identical_bytes": false},
+ "run": {"run_id": "...", "install_id": "...", "created_utc": "...", "config_sha256": "...", "settings_sha256": "...", "identical_bytes": false},
  "hash_algorithm": "sha256",
  "n_files": 3,
  "classes": {"data": "must match this manifest; the same bytes in two runs ... only ... with --identical-bytes",
@@ -332,12 +333,15 @@ Windows and macOS put into a folder (`Thumbs.db`, `desktop.ini`, `.DS_Store`) ar
 NOT CHECKED: 8 file(s) that no manifest below this folder lists: 2030_01_01_Ab_test/meta/a.conversion.json, 2030_01_01_Ab_test/meta/a.original_metadata.json, 2030_01_01_Ab_test/meta/a.proj.npz, ... (made by a run that was stopped or by a tool that writes no manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the folder _superseded/ is not there, which holds the manifests of earlier runs)
 ```
 
-Exit code: **0** every file of class `data` matches and none is missing; **1** a file of class `data` differs or
-a listed file of any class is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
+Exit code: **0** every file matches (but for the three below) and none is missing; **1** a file differs or
+a listed file is missing; **2** wrong command line, a path that does not exist, a folder without a manifest
 or only with manifests that list no file, or a manifest that cannot be read. When the first run in a folder was stopped, there
-is no manifest until the next run, and a line `NOTE` says so (since 1.4.0). A changed file of class `run-record` is
-shown, marked as expected, and does not change the exit code: some of these files are rewritten by a later command in the
-same folder (`run.log`).
+is no manifest until the next run, and a line `NOTE` says so (since 1.4.0). Three
+files of class `run-record` are changed by a later command in the same folder: a log (`run.log`), `source_hashes.csv` and
+`run_config.used.yaml`. A change of one of them is shown, marked as expected, and does not change the exit code, unless the file
+is empty. Every other file of this class, such as `<name>.conversion.json` with the checks of an image, is listed again by the run
+that writes it again. Since 1.4.1 one that is not as listed is therefore given as `CHANGED` and counts (up to 1.4.0 it was
+"expected to differ", also when it was empty: known issue 189).
 
 ## Two classes of output
 
@@ -347,7 +351,8 @@ Every file listed in a manifest has a class:
   same bytes only when both were made with `--identical-bytes`; without it, a file that carries the embedded record
   (PNG, OME-TIFF, PDF) differs in the run keys of that record.
 * `run-record`: describes the run (a log, a clock time, a duration, the folders or the command line); expected to
-  differ between runs, and may be rewritten by a later command in the same folder.
+  differ between runs, and may be rewritten by a later command in the same folder. Whether such a file is as its own
+  run left it is still checked (see the exit codes above).
 
 A file is of class `run-record` when its path relative to the manifest's folder (or its file name) matches one of
 these patterns (`improc.provenance.RUN_RECORD_PATTERNS`); every other file is `data`:

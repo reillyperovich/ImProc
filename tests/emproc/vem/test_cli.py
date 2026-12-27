@@ -189,7 +189,7 @@ class EndToEndTests(CliTestCase):
         self.assertEqual(code, 1, console)
         self.assertIn("session-read FAILED, session-index ok", console)
         self.assertTrue((work / "session_read" / "reader_validation_overlap.csv").is_file())  # tag from the file name
-        self.assertTrue((work / "session_index" / "session_index_classes.csv").is_file())
+        self.assertTrue((work / "session_index" / "session_index_classes_overlap.csv").is_file())       # since 1.4.1 with the tag
 
     def test_exception_in_a_step_is_reported_as_failure(self):
         config, _work = self.config("exception", mutate=lambda c: c["mesh"].update(label_name="absent"))

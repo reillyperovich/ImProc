@@ -56,6 +56,9 @@ A source file that cannot be read (`tiff_unreadable`, `text_unreadable`, `zeiss_
 warning in `errors.csv`: it is not processed, and the warning does not change the exit code (the maintainer's
 decision for 1.2.0). Read the warnings and the `kind` column of `files.csv` before using a run.
 
+A run that finds no micrograph in its source folders is not a success: an error row says so and the exit code is 1 (since
+1.4.1; earlier 0).
+
 An image that a viewer shows with its high stored values dark is a failed item (since 1.4.1): the stored values are
 converted as they are, so the result would be the negative. That is an image stored as WhiteIsZero, or with a colour
 table that runs from light to dark. The grey table of SmartSEM files rises and is converted. An image with any other
@@ -304,7 +307,10 @@ MapAnnotation (namespace `emproc.sem/vendor-metadata`), the ImProc record in a s
 (namespace `improc-provenance/2`, since 1.2.0), the data bar as ROI `Rectangle` (X 0,
 Y first row, full width, rows to the bottom). The XML is UTF-8 with literal non-ASCII characters
 (see below); XML-forbidden control characters are replaced by U+FFFD and counted. No UUID or date
-is written. Read-back check: pixel SHA-256, physical size (same text), OME recognised, entry count of
+is written. Read-back check with two readers, tifffile (which also wrote the file) and Pillow (since 1.4.1; it shares no
+code with tifffile): pixel SHA-256 (columns `pixel_sha256_readback` and `pixel_sha256_readback_2`) and physical size (same
+text). Pillow holds the pixel types uint8, uint16, int16, int32 and float32; for any other type the second column is empty and
+a warning says so. With tifffile also: OME recognised, entry count of
 the vendor MapAnnotation, and an offline structural check of the ImageDescription bytes (`ometiff.check_structure`:
 UTF-8, XML declaration, `</OME>` at the end, no numeric character reference, OME 2016-06
 namespace, one Image / Pixels / Channel, one TiffData IFD 0, µm units, unique IDs, no dangling
@@ -405,7 +411,7 @@ read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolera
 | guarantee | how | tested |
 |---|---|---|
 | sources read-only | files opened `rb`; census (size, mtime, SHA-256) before/after; run with every source file read-only | yes |
-| lossless conversion | read-back pixel SHA-256 equals the source | yes |
+| lossless conversion | read-back pixel SHA-256 equals the source, with two readers (tifffile, Pillow) | yes |
 | calibration traceable | pixel size copied with its unit (`ap_pixel_size` scaled to the stored raster); field-width cross-check; on a mismatch above `catalog.calibration_tolerance` (default 0.5 %) no pixel size is passed on and the run ends with exit code 1, unless the configuration names the value to use | yes |
 | no silent failure | per-item status in every table; exit 1 on any failed item; exit 2 on any refused configuration | yes |
 | deterministic | sorted rows, fixed formatting, no timestamps outside run_info.json, improc_manifest.json and, by default, the record embedded in OME-TIFFs and PNGs | yes (two runs with `--identical-bytes`, identical bytes) |

@@ -50,7 +50,7 @@ def mrc_file(cell=CELL, m=N, axes=(1, 2, 3), n=N, angles=(90.0, 90.0, 90.0), isp
     struct.pack_into("<3i", h, 64, *axes)
     struct.pack_into("<i", h, 88, ispg)
     h[208:216] = b"MAP \x44\x44\x00\x00"
-    return bytes(h) + bytes(n[0] * n[1] * n[2])
+    return bytes(h) + b"\x01" * (n[0] * n[1] * n[2])
 
 
 def run(steps, cfg) -> tuple[int, str]:

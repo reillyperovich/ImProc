@@ -9,7 +9,8 @@ Purpose
     source has not changed), write tif/<id>.ome.tif (emproc.sem.ometiff: same dtype, no crop, no
     rescale; PhysicalSizeX/Y in um from the vendor pixel size; all vendor keys of
     catalog/metadata_long.csv as an OME MapAnnotation when convert.write_original_metadata is true;
-    the data bar as an OME ROI), read it back and compare the pixel SHA-256 and the physical size, and
+    the data bar as an OME ROI), read it back with two readers (tifffile and, since 1.4.1, Pillow: columns
+    pixel_sha256_readback and pixel_sha256_readback_2) and compare the pixel SHA-256 and the physical size, and
     check the OME-XML structure offline (emproc.sem.ometiff.check_structure).
     A micrograph without a vendor pixel size is converted without PhysicalSize (calibration =
     missing); that is reported, not guessed. The same holds for a micrograph whose pixel size the
@@ -40,7 +41,8 @@ from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
            "pixel_sha256_readback", "pixel_match", "physical_size_x_um", "readback_physical_size_x_um",
            "readback_physical_size_y_um", "physical_match", "calibration", "n_vendor_keys", "n_map_entries",
-           "databar_roi", "xml_replaced_chars", "ome_structure", "out_sha256", "status", "message"]
+           "databar_roi", "xml_replaced_chars", "ome_structure", "out_sha256", "status", "message",
+           "pixel_sha256_readback_2"]              # the second reader (emproc.readback), since 1.4.1; empty: see message
 
 
 def map_pairs(meta_rows: list[dict]) -> list[tuple[str, str]]:
@@ -91,6 +93,7 @@ def run(cfg) -> int:
                               record=rec)
             v = ometiff.verify(out, m["pixel_sha256"], px_um)
             row.update(out_file=rel_to(out, cfg.work_dir), pixel_sha256_readback=v["pixel_sha256"],
+                       pixel_sha256_readback_2=v["second_sha256"],
                        pixel_match=v["pixel_match"], physical_size_x_um=px_um,
                        readback_physical_size_x_um=v["physical_size_x_um"],
                        readback_physical_size_y_um=v["physical_size_y_um"], physical_match=v["physical_match"],
@@ -107,6 +110,7 @@ def run(cfg) -> int:
                 problems.append("read-back physical pixel size differs")
             if v["structure_problems"]:
                 problems.append("OME-XML structure: " + "; ".join(v["structure_problems"]))
+            problems += v["second_problems"]
             if not v["is_ome"]:
                 problems.append("tifffile does not recognise the output as OME-TIFF")
             if write_meta and v["n_map_entries"] != len(pairs):
@@ -116,6 +120,9 @@ def run(cfg) -> int:
             row["status"] = "ok"
             if w["xml_replaced_chars"]:
                 row["message"] = f"{w['xml_replaced_chars']} XML-forbidden characters replaced by U+FFFD"
+            if v["second_note"]:
+                row["message"] = "; ".join(x for x in (row["message"], v["second_note"]) if x)
+                errors.add(m["file"], v["second_note"], "warning", id_=rid)
         except Exception as err:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
@@ -125,5 +132,5 @@ def run(cfg) -> int:
                        "OME-TIFFs", "conversion.csv")
     write_csv(out_dir / "conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
     errors.write(out_dir / "errors.csv")
-    print(f"convert: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} converted and verified")
+    print(f"convert: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} converted and verified (read back with tifffile and Pillow)")
     return 1 if errors.failed else 0

@@ -33,7 +33,7 @@ def measure_stl(path: str | os.PathLike) -> dict:
     """Triangle count, bounding box, signed volume, area and edge-sharing statistics of a binary STL.
 
     Returns dict(triangles, vertices, edges, edges_shared_by_1, edges_shared_by_more_than_2,
-    euler, volume, area, lo, hi); lo / hi are the bounding-box corners (float64 arrays, x y z).
+    edges_unbalanced (0: the surface encloses a volume), euler, volume, area, lo, hi); lo / hi are the bounding-box corners (float64 arrays, x y z).
     A surface is closed when edges_shared_by_1 == 0 and edges_shared_by_more_than_2 == 0.
     """
     size = os.path.getsize(path)
@@ -55,8 +55,12 @@ def measure_stl(path: str | os.PathLike) -> dict:
     nv = int(inv.max()) + 1
     f = inv.reshape(-1, 3).astype(np.int64)
     e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    # Triangles that share an edge run along it as often in the one direction as in the other when the surface has no gap and
+    # no triangle is turned round. Where that is not so, the sum of the tetrahedra is no volume (since 1.4.1).
+    along = np.sign(e[:, 1] - e[:, 0])                      # 0: an edge of no length, whose two ends were welded
     e.sort(axis=1)
-    _, cnt = np.unique(e[:, 0] * nv + e[:, 1], return_counts=True)
+    _, which, cnt = np.unique(e[:, 0] * nv + e[:, 1], return_inverse=True, return_counts=True)
+    unbalanced = int(np.count_nonzero(np.bincount(which.ravel(), weights=along)))
     return dict(triangles=n, vertices=nv, edges=len(cnt), edges_shared_by_1=int((cnt == 1).sum()),
-                edges_shared_by_more_than_2=int((cnt > 2).sum()), euler=nv - len(cnt) + n,
+                edges_shared_by_more_than_2=int((cnt > 2).sum()), edges_unbalanced=unbalanced, euler=nv - len(cnt) + n,
                 volume=volume, area=area, lo=lo, hi=hi)

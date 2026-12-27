@@ -464,6 +464,36 @@ def write_stl_octahedron(path, a: float, centre=(0.0, 0.0, 0.0)) -> dict:
 
 
 # ============================================================================ (d) data folder + configuration
+def write_objects(path, channels=(), rois=(), multis=()) -> str:
+    """A session file with the given objects, on the voxel size of the synthetic session; several may share a title.
+
+    channels: (title, uint8 array z, y, x); rois: (title, mask); multis: (title, label image, {number: name})."""
+    rng = np.random.default_rng(1)
+    kids = []
+    for title, a in channels:
+        nz, ny, nx = a.shape
+        kids.append(Node("CxvChannel", {"GUID": guid_of(title) + "CxvChannel", "isRepresentable": "true"},
+                         children=_common("CxvChannel", title) + [
+                             Node("DataType", text="0"), Node("TSize", text="1"), Node("ValueSlope", text="1"),
+                             Node("ValueOffset", text="0"), _geometry((nx, ny, nz))],
+                         records=[[np.ascontiguousarray(a).tobytes()]]))
+    for title, mask in rois:
+        kids.append(_roi(title, mask))
+        if not mask.any():
+            kids[-1].records = [[]]                                   # an empty ROI has a record of no length
+    kids += [_multiroi(title, labels, names, rng)[0] for title, labels, names in multis]
+    seen = set()
+    for i, kid in enumerate(kids):                                    # objects of one title still have their own identifier
+        if kid.attrib["GUID"] in seen:
+            kid.attrib["GUID"] = kid.children[0].text = f"{i:08X}" + kid.attrib["GUID"][8:]
+        seen.add(kid.attrib["GUID"])
+    root = Node("XVision_Objects", {"Version": "synthetic", "SaveDate": "none"}, children=kids)
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n' + root.to_xml()).encode() + b"\0" * 64
+    body = b"".join(encode_record(frames, 4096) for frames in root.records_in_file_order())
+    Path(path).write_bytes(b"CAIFZ\0\0\0" + b"1619" + struct.pack("<Q", len(xml)) + xml + body)
+    return str(path)
+
+
 def write_dataset(folder) -> dict:
     """A small data folder with every kind of input, for the end-to-end run.
 
@@ -473,7 +503,8 @@ def write_dataset(folder) -> dict:
     <folder>/data/volume_trueZ.mrc (+ sidecar)   the true-Z volume
     <folder>/data/copy/volume_trueZ.mrc_interpolation.xml   an identical copy of the sidecar
     <folder>/data/truncated.mrc                  an MRC whose data are cut short
-    <folder>/data/grid_box.stl                   closed box with the extents of the session grid, in millimetres
+    <folder>/data/grid_box.stl                   closed box with the extents of the session grid, in millimetres, with a
+                                                 hollow in it: together the volume of the voxels of label class_a
     """
     folder = Path(folder)
     data = folder / "data"
@@ -487,7 +518,15 @@ def write_dataset(folder) -> dict:
     (data / "truncated.mrc").write_bytes(Path(mrc["mrc"]).read_bytes()[:-1000])
     lo = np.array(ORIGIN_NM) * 1e-6                                   # nanometres -> millimetres
     hi = lo + np.array([NX, NY, NZ]) * np.array(SPACING_NM) * 1e-6
-    stl = write_stl_box(data / "grid_box.stl", lo, hi)
+    # class_a is the grid without the other classes: the surface is the box with a hollow of their volume (triangles inwards)
+    other = float((synthetic_scene()["labels"] != 1).sum()) * np.prod(np.array(SPACING_NM)) * 1e-18
+    side = np.array([1e-4, 1e-4, other / 1e-8])
+    middle = (np.asarray(lo) + np.asarray(hi)) / 2
+    outer, hollow = box_triangles(lo, hi), box_triangles(middle - side / 2, middle + side / 2)[:, ::-1]
+    write_binary_stl(data / "grid_box.stl", np.concatenate([outer, hollow]))
+    size = np.asarray(hi) - np.asarray(lo)
+    stl = dict(volume=float(np.prod(size)) - other, triangles=24,
+               area=float(sum(2 * (s[0] * s[1] + s[1] * s[2] + s[0] * s[2]) for s in (size, side))))
     return dict(folder=folder, data=data, session=session, mrc=mrc, stl=stl, stl_path=str(data / "grid_box.stl"))
 
 

@@ -188,8 +188,9 @@ class Steps(unittest.TestCase):
     def test_morphometrics_hold_the_voxel_size(self):
         cfg, _code, text = self.run_steps("morpho", "morpho")
         t = pd.read_csv(cfg.work_dir / "morpho" / "morphometrics.csv")
-        self.assertEqual(list(t.columns[-3:]), ["voxel_x_nm", "voxel_y_nm", "voxel_z_nm"])
-        self.assertEqual({tuple(r) for r in t.iloc[:, -3:].to_numpy()}, {(5.0, 5.0, 6.0)})
+        sizes = ["voxel_x_nm", "voxel_y_nm", "voxel_z_nm"]
+        self.assertEqual(list(t.columns[-5:]), sizes + ["tag", "source_session"])
+        self.assertEqual({tuple(r) for r in t[sizes].to_numpy()}, {(5.0, 5.0, 6.0)})
         np.testing.assert_allclose(t.volume_um3, t.voxels * 5 * 5 * 6 * 1e-9, rtol=1e-9)
         self.assertIn("could not be confirmed by a second reading of the file", text)      # synth.py writes no matrix
 
@@ -348,10 +349,10 @@ class Steps(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("WARNING: 1 titled object(s) without a usable voxel size or box size are not in the table", text)
 
-        def long_title(path):
+        def no_title(path):
             idx = real(path)
-            return dict(idx, xml=idx["xml"].replace("<title>object 2<", f"<title>{'x' * 201}<", 1))
-        with mock.patch.object(session_index, "read_caifz_index", side_effect=long_title):
+            return dict(idx, xml=idx["xml"].replace("<title>object 2</title>", "", 1))
+        with mock.patch.object(session_index, "read_caifz_index", side_effect=no_title):
             _cfg, code, text = self.run_steps("index", "session_index")
         self.assertIn("WARNING: 1 box(es) of the index belong to an object with no title", text)
         _cfg, code, text = self.run_steps("index", "session_index")

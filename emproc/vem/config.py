@@ -156,6 +156,11 @@ class Config:
                 if resolved == rr or rr in resolved.parents:
                     raise ConfigError(f"{self._where}: 'work_dir' ({work}) is inside the source folder {root} "
                                       f"('{name}.roots'); outputs must not be written into a source folder")
+                for step in STEP_KEYS:                    # a source folder <work_dir>/mrc is the folder of the step mrc too
+                    if step in self.data and ((resolved / step).resolve() == rr or rr in (resolved / step).resolve().parents):
+                        raise ConfigError(f"{self._where}: the step '{step}' would write into the source folder {root} "
+                                          f"('{name}.roots'), because 'work_dir' ({work}) receives one folder per step; "
+                                          "choose another work_dir")
         for name, keys in [("session", SESSION_KEYS), *STEP_KEYS.items()]:
             if name not in self.data:
                 continue
@@ -251,6 +256,18 @@ class Config:
         if self._session_override is None and self.data.get("session", {}).get("tag"):
             return self.data["session"]["tag"]
         return tag_from_path(self.session_path)
+
+    @property
+    def table_suffix(self) -> str:
+        """What the tables of session-index, export-compare, morpho, traced and mesh have at the end of their names: "_<tag>" when the session or the tag
+        comes from the command line, so that one configuration used on several sessions keeps the tables of each (since 1.4.1;
+        before, the second session replaced those of the first); "" for the session of the configuration."""
+        return "" if self._session_override is None and self._tag_override is None else f"_{self.session_tag}"
+
+    @property
+    def session_columns(self) -> dict:
+        """The columns that say which session a table describes (since 1.4.1): tag and source_session (the file name)."""
+        return {"tag": self.session_tag, "source_session": Path(self.session_path).name}
 
 
 def load_config(path: str | os.PathLike, session: str | None = None, tag: str | None = None) -> Config:

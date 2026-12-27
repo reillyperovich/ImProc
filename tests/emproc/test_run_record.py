@@ -214,6 +214,7 @@ class TestSem(Isolated):
         self.assertEqual(code, 0, out + err)
         doc = json.loads((self.work / pv.MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertIs(doc["run"]["identical_bytes"], identical)
+        self.assertRegex(doc["run"]["settings_sha256"], "^[0-9a-f]{64}$")
         steps = doc["record"]["step"].split(",")
         same = {k: v for k, v in doc["record"].items() if k != "step"}
         tifs = sorted((self.work / "convert" / "tif").glob("*.ome.tif"))

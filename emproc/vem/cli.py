@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     # provenance: <work_dir>/<step>/improc_manifest.json per step that ran (work_dir holds step folders only)
     prov_roots = [cfg.work_dir / name for name, present in todo if present]
     _prov.start_run(args.config)
+    _prov.note_settings(cfg.data, steps, args.session, args.tag)
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []
     for name, present in todo:

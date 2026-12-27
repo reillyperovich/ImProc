@@ -30,7 +30,9 @@ Evidence, strongest first
          odd pixels = pixels where slice z differs from both neighbours while they agree
                       (zero on interpolated slices);
          a slice at the end of a labelled z-range is taken as traced (ASSUMED: interpolation
-         does not extrapolate).
+         does not extrapolate), and so is a slice between two empty ones. A slice inside the
+         range that has an empty slice on one side only is uncertain (since 1.4.1; before, it was
+         called traced): it can be interpolated and its neighbour erased afterwards.
        Call: yes if rim >= rim_yes or end slice; uncertain if rim >= rim_uncertain or odd > 0;
        else no. The two thresholds are dataset-dependent: read them off the distribution of
        the rim index in your own data (look for the valley between the two modes) and state
@@ -55,9 +57,11 @@ Outputs (<work_dir>/traced/)
                                            labelled_voxels, traced (yes/no/uncertain), evidence_type,
                                            source_session, detector_call, rim_index, odd_pixels
     traced_slices_summary.csv              per object: evidence, z_first, z_last, labelled_slices,
-                                           traced_yes, uncertain, median_spacing, fraction_traced
+                                           traced_yes, uncertain, median_spacing, fraction_traced, tag,
+                                           source_session (the last two since 1.4.1)
     traced_slices_detector_validation.csv  detector call x direct evidence counts, sensitivity,
                                            precision, round-number rates, the thresholds used
+    With --session or --tag on the command line the names end in _<tag> (since 1.4.1).
 How to run
     python -m emproc.vem --config <yaml> --steps traced
 Runtime: every ROI and multi-ROI is decoded; per-object ROIs are also painted into a dense
@@ -123,13 +127,17 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
     del vol
     area = box.reshape(nz, -1).sum(axis=1).astype(np.int64)
     odd = np.zeros(nz, dtype=np.int64)
-    odd[1:-1] = ((box[:-2] == box[2:]) & (box[1:-1] != box[:-2])).reshape(nz - 2, -1).sum(axis=1)
+    if nz > 2:                                     # a grid of one or two slices has no slice between two others
+        odd[1:-1] = ((box[:-2] == box[2:]) & (box[1:-1] != box[:-2])).reshape(nz - 2, -1).sum(axis=1)
     out = {}
     for z in zs:
         per = int((box[z] & ~ndi.binary_erosion(box[z], cross)).sum())
         interior = bool(z > 0 and z < nz - 1 and area[z - 1] > 0 and area[z + 1] > 0)
         rim = (area[z] - (area[z - 1] + area[z + 1]) / 2) / per if interior and per else np.nan
-        if not interior:
+        gap = bool(zs[0] < z < zs[-1] and (area[z - 1] > 0) != (area[z + 1] > 0))      # beside an erased slice, or an end: not known
+        if gap:
+            call = "uncertain"
+        elif not interior:
             call = "yes"
         elif rim >= rim_yes:
             call = "yes"
@@ -138,7 +146,7 @@ def shape_measures(begin, end, grid, rim_yes: float, rim_uncertain: float):
         else:
             call = "no"
         out[int(z)] = dict(labelled_voxels=int(area[z]), rim_index=rim, odd_pixels=int(odd[z]) if interior else -1,
-                           interior=interior, detector_call=call)
+                           interior=interior, gap=gap, detector_call=call)
     return out
 
 
@@ -192,6 +200,8 @@ def run(cfg) -> int:
         sl = nx * ny
         b, e = caifz.read_caifz_roi_runs(session, records, o)
         if b.size == 0:
+            if prefixes and (o["title"] or "").startswith(prefixes):
+                print(f"WARNING: ROI {o['title']!r} holds no voxel: it is in no table")
             continue
         zs = np.nonzero(occupied_slices(b, e, sl, nz))[0]
         is_object = bool(prefixes) and (o["title"] or "").startswith(prefixes)
@@ -221,7 +231,8 @@ def run(cfg) -> int:
                     conf[key] = conf.get(key, 0) + 1
             else:
                 traced = m["detector_call"]
-                evidence = ("inferred: end of labelled z-range" if not m["interior"]
+                evidence = ("not known: beside an empty slice" if m["gap"] else
+                            "inferred: end of labelled z-range" if not m["interior"]
                             else "inferred: slice-shape analysis")
             n_yes += traced == "yes"
             n_unc += traced == "uncertain"
@@ -321,8 +332,9 @@ def run(cfg) -> int:
 
     tr = pd.DataFrame(rows, columns=ROW_COLUMNS)
     sm = pd.DataFrame(summary, columns=SUMMARY_COLUMNS)
-    tr.to_csv(out_dir / "traced_slices.csv", index=False)
-    sm.to_csv(out_dir / "traced_slices_summary.csv", index=False)
+    end = cfg.table_suffix                                    # up to 1.4.0 a second session replaced the tables of the first
+    tr.to_csv(out_dir / f"traced_slices{end}.csv", index=False)
+    sm.assign(**cfg.session_columns).to_csv(out_dir / f"traced_slices_summary{end}.csv", index=False)
 
     # detector scored against the direct evidence, and the round-number check
     tp, unc_t, fn = conf.get(("yes", "yes"), 0), conf.get(("yes", "uncertain"), 0), conf.get(("yes", "no"), 0)
@@ -349,7 +361,7 @@ def run(cfg) -> int:
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
     ])
-    val.to_csv(out_dir / "traced_slices_detector_validation.csv", index=False)
+    val.to_csv(out_dir / f"traced_slices_detector_validation{end}.csv", index=False)
 
     print(f"objects covered: {len(sm)} | by evidence: {sm.evidence.value_counts().to_dict()}")
     for ev, g in sm.groupby("evidence"):
@@ -357,7 +369,7 @@ def run(cfg) -> int:
               f"uncertain {int(g.uncertain.sum())}, fraction traced {g.traced_yes.sum() / g.labelled_slices.sum():.4f}, "
               f"median of per-object median spacing {g.median_spacing.median()}")
     print(val.to_string(index=False))
-    print(f"wrote traced_slices.csv ({len(tr)} rows), traced_slices_summary.csv, traced_slices_detector_validation.csv in {out_dir}")
+    print(f"wrote traced_slices{end}.csv ({len(tr)} rows), traced_slices_summary{end}.csv, traced_slices_detector_validation{end}.csv in {out_dir}")
     if unmatched:
         print(f"FAILED: {len(unmatched)} entr{'y' if len(unmatched) == 1 else 'ies'} of traced.object_roi_prefixes "
               f"match no named ROI of {session_name}: {', '.join(repr(p) for p in unmatched)} (no per-object rows "

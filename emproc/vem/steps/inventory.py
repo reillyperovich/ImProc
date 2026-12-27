@@ -10,7 +10,7 @@ Purpose
     and byte size). File contents are not read and nothing is modified.
     A configured root that is not a readable directory, an unreadable folder or an unreadable file
     is a failure: it is listed in inventory_errors.csv and the step returns 1, because the
-    inventory is then incomplete.
+    inventory is then incomplete. So is a link to a folder, which is not followed (since 1.4.1).
 
 Inputs (configuration section `inventory`)
     roots      list of folders to walk (read-only)
@@ -30,6 +30,12 @@ import os
 
 import pandas as pd
 
+
+def printable(path) -> str:
+    """The path with the bytes of a name that is not UTF-8 written as \\udcNN, so that it can be printed and put into a table."""
+    return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 INVENTORY_COLUMNS = ["root", "reldir", "name", "ext", "bytes", "modified"]
 
 
@@ -43,8 +49,15 @@ def run(cfg) -> int:
             continue
         # onerror collects unreadable folders; os.walk would otherwise hide them.
         for dirpath, _dirs, files in os.walk(root, onerror=lambda e: errors.append((str(e.filename), str(e)))):
+            for name in _dirs:                          # up to 1.4.0 such a folder was in neither table
+                if os.path.islink(os.path.join(dirpath, name)):
+                    errors.append((os.path.join(dirpath, name), "link to a folder: not followed; name the folder itself in "
+                                                                "inventory.roots"))
             for name in files:
                 full = os.path.join(dirpath, name)
+                if printable(full) != full:             # up to 1.4.0 one such name stopped the step, and nothing was listed
+                    errors.append((full, "the name is not UTF-8 text, so no table can hold it and no step reads the file: rename it"))
+                    continue
                 try:
                     st = os.stat(full)
                 except OSError as e:
@@ -57,7 +70,7 @@ def run(cfg) -> int:
     inv = pd.DataFrame(rows, columns=INVENTORY_COLUMNS).sort_values(["root", "reldir", "name"])
     # A "duplicate" is the same name AND size; content identity must be confirmed by a checksum.
     inv["copies_same_name_size"] = inv.groupby(["name", "bytes"])["name"].transform("size")
-    err = pd.DataFrame(errors, columns=["path", "error"])
+    err = pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"])
     inv.to_csv(out / "inventory.csv", index=False)
     err.to_csv(out / "inventory_errors.csv", index=False)
 

@@ -71,7 +71,9 @@ large buffer).
 
 The step `session-read` tests this layout on every file with controls in which x and y are swapped: the correlation
 between neighbouring image rows, the grey-level contrast of a region against its surroundings, and the image variance
-explained by a label image must all be clearly higher for the assumed layout than for the swapped one.
+explained by a label image must all be clearly higher for the assumed layout than for the swapped one. The three need an
+image with more columns than rows, or fewer: on a square image x and y cannot be told apart by them. Since 1.4.1 a control that
+could not be made is a row `not applicable` with the reason, and a file without any control gets a `WARNING`.
 
 - ASSUMED: objects are axis-aligned and have a single time point. The reader ignores direction vectors and does not
   place objects by their origin; rotated objects and time series are **not handled**.

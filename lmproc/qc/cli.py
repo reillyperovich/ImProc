@@ -45,7 +45,7 @@ import sys
 
 from improc import provenance as _prov   # run manifest (docs/PROVENANCE.md)
 from lmproc.qc import __version__
-from lmproc.qc.config import ConfigError
+from lmproc.qc.config import ConfigError, load_config
 
 # options of the steps that name a folder the step writes into (each step's own parser checks them)
 OUTPUT_OPTIONS = ("--qc", "--qc-dir", "--out", "--out-dir", "--work")
@@ -140,6 +140,7 @@ def main(argv=None) -> int:
     func = getattr(importlib.import_module(mod), fn)
     roots, config = run_folders(step, step_argv)
     _prov.start_run(config)
+    _prov.note_settings(lambda: load_config(config), [step, *step_argv])
     before = _prov.snapshot_roots(roots, "lmproc", f"qc.{step}")
 
     def write_manifests():       # a file that only other steps have listed is not one of this step; dup-apply notes all that it writes

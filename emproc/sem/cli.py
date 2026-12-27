@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     # Provenance: one run manifest per run (see docs/PROVENANCE.md). Records only what this run
     # wrote; never alters pixel data or table values.
     _prov.start_run(args.config)
+    _prov.note_settings(cfg.data, steps)
     prov_roots = [cfg.work_dir]
     prov_before = _prov.snapshot_roots(prov_roots)
     results: list[tuple[str, str]] = []

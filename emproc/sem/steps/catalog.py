@@ -527,6 +527,10 @@ def run(cfg) -> int:
     write_csv(out_dir / "missing_fields.csv", sorted(missing_rows, key=lambda d: (d["id"], d["field"])), MISSING_COLUMNS)
     write_csv(out_dir / "databar.csv", sorted(db_rows, key=lambda d: d["id"]), DATABAR_COLUMNS)
     write_csv(out_dir / "reader_notes.csv", sorted(note_rows, key=lambda d: (d["id"], d["note"])), NOTE_COLUMNS)
+    if not micro:                                     # up to 1.4.0: exit code 0 and "Errors and warnings: none"
+        errors.add("", f"no micrograph was found among the {len(files)} file(s) of the source folders: a Zeiss TIFF has the tag "
+                   "CZ_SEM, a Hitachi image a text file with [SemImageFile] beside it (column kind of files.csv)")
+        print(f"catalog: FAILED: {errors.rows[-1]['message']}")
     errors.write(out_dir / "errors.csv")
     n_ok = sum(1 for m in micro if m["status"] == "ok")
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "

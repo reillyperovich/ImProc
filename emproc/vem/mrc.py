@@ -23,7 +23,8 @@ Format notes (MRC2014; MRC as written by the Fibics Atlas acquisition software)
       names the stamp and the reason. How the order was found is returned as byte_order_source.
     * Voxel modes read (VOXEL_MODES): 0 = 8-bit, 1 = signed 16-bit, 2 = 32-bit float,
       6 = unsigned 16-bit. Mode 0 is "signed 8-bit" in the MRC2014 standard, but the acquisition
-      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8.
+      software writes UNSIGNED 8-bit data under mode 0, so mode 0 is read as uint8. Only a header with the stamp
+      of the program IMOD and its flag "bytes are signed" says that they are signed: read as int8 (since 1.4.1).
       Modes 3, 4, 12 and 101 of the standard are recognised (their size is known, so the
       completeness test still works) but their voxels are not read; any other mode is unknown.
       Both are refused by open_mrc() with a message naming the mode (mode_supported = False).
@@ -60,6 +61,8 @@ OTHER_MRC2014_MODES = {3: (4, "complex signed 16-bit"), 4: (8, "complex 32-bit f
                        12: (2, "16-bit float"), 101: (None, "4-bit, two voxels per byte")}
 MODES_READ_TEXT = ", ".join(f"{m} ({d})" for m, (_c, d) in VOXEL_MODES.items())
 
+SIGNED_BYTES = "8-bit, signed (IMOD flag)"
+
 _ORDER_NAME = {"<": "little", ">": "big"}
 
 
@@ -91,7 +94,9 @@ def _fields(h: bytes, order: str) -> dict:
     axes = struct.unpack(order + "3i", h[64:76])                # axis (1 X, 2 Y, 3 Z) of columns, rows, sections
     angles = struct.unpack(order + "3f", h[52:64])              # cell angles in degrees
     ispg, nsymbt = struct.unpack(order + "2i", h[88:96])        # space group (0: image stack), extended-header bytes
-    return dict(nx=nx, ny=ny, nz=nz, mode=mode, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
+    stamp, flags = struct.unpack(order + "2i", h[152:160])      # IMOD: its stamp, and flag 1 when bytes are signed
+    signed = mode == 0 and stamp == 1146047817 and bool(flags & 1)
+    return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
                 angles=angles, ispg=ispg)
 
 
@@ -209,7 +214,8 @@ def read_mrc_header(path: str | os.PathLike) -> dict:
                 expected_bytes=expected, actual_bytes=actual,
                 complete=(actual == expected) if expected is not None else None,
                 byte_order=_ORDER_NAME[order], byte_order_source=source, machine_stamp=h[212:216].hex(" "),
-                mode_supported=f["mode"] in VOXEL_MODES, voxel_mode=mode_description(f["mode"]),
+                mode_supported=f["mode"] in VOXEL_MODES,
+                voxel_mode=SIGNED_BYTES if f["signed_bytes"] else mode_description(f["mode"]),
                 voxel_size_note=voxel_size_note(f))
 
 
@@ -218,6 +224,8 @@ def voxel_dtype(hd: dict) -> np.dtype:
     if hd["mode"] not in VOXEL_MODES:
         raise ValueError(f"MRC voxel mode {hd['mode']} ({mode_description(hd['mode'])}) is not read; "
                          f"modes read: {MODES_READ_TEXT}")
+    if hd["voxel_mode"] == SIGNED_BYTES:              # up to 1.4.0 read as unsigned: -60 as 196
+        return np.dtype("i1")
     return np.dtype(("<" if hd["byte_order"] == "little" else ">") + VOXEL_MODES[hd["mode"]][0])
 
 
@@ -236,7 +244,18 @@ def open_mrc_uint8(path: str | os.PathLike) -> np.memmap:
     hd = read_mrc_header(path)
     if hd["mode"] != 0:
         raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']} ({mode_description(hd['mode'])})")
+    if hd["voxel_mode"] == SIGNED_BYTES:
+        raise ValueError("the header says that the 8-bit voxels are signed (IMOD flag); unsigned 8-bit voxels are expected")
     return open_mrc(path)
+
+
+def zero_slices_at_end(path: str | os.PathLike) -> int:
+    """How many slices at the end of a complete volume hold only zeros. A program that reserves the full size of a file before
+    it copies the contents leaves such a file when it is stopped, and its size is right (since 1.4.1)."""
+    vol, n = open_mrc(path), 0
+    while n < len(vol) and not np.any(vol[len(vol) - 1 - n]):
+        n += 1
+    return n
 
 
 def array_sha256(data) -> str:
@@ -261,6 +280,8 @@ def voxel_sha256(path: str | os.PathLike) -> str:
 # ------------------------------------------------------------------ cross-check with a second reader
 CROSSCHECK_COLUMNS = ["path", "field", "improc", "second_reader", "result", "note"]
 SECOND_READER = "mrcfile"
+SIGN_NOTE = (f"8-bit voxels compared as bytes: {SECOND_READER} reads mode 0 as signed and ImProc as unsigned, so whether they are "
+             "signed is not checked")
 
 
 def second_reader():
@@ -318,6 +339,9 @@ def crosscheck_mrc(path: str | os.PathLike, reader) -> list[dict]:
             same = both_missing or (math.isfinite(other) and math.isclose(mine, other, rel_tol=1e-6, abs_tol=1e-5))
         else:
             same = mine == other
+        said = note if not rows else ""
+        if field == "voxel_sha256" and hd["mode"] == 0 and hd["voxel_mode"] != SIGNED_BYTES:
+            said = SIGN_NOTE
         rows.append(dict(path=path, field=field, improc=mine, second_reader=other,
-                         result="agree" if same else "DIFFER", note=note if not rows else ""))
+                         result="agree" if same else "DIFFER", note=said))
     return rows

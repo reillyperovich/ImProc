@@ -298,6 +298,73 @@ class CrossCheck(unittest.TestCase):
         self.assertEqual(code, 0, console)
         self.assertFalse((self.dir / "work" / "mrc" / "mrc_crosscheck.csv").exists())
 
+    def test_the_sign_of_8_bit_voxels_is_named_as_not_checked(self):
+        """The two readers return different numbers above 127 and the bytes are compared: the row must say so (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {k: v for k, v in self.files.items() if k != "cut.mrc"}, crosscheck=True)
+        cc = self.table().fillna("")
+        note = cc[cc.field == "voxel_sha256"].set_index("file").note
+        self.assertIn("whether they are signed is not checked", note["le_mode0.mrc"])
+        self.assertNotIn("signed", note["be_mode1.mrc"])
+
+    def test_cross_check_of_an_earlier_run_is_moved_aside(self):
+        """Without crosscheck: true the table describes the volumes as they were then: not beside new headers (since 1.4.1)."""
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            run_mrc_step(self.dir, {"a.mrc": mrc_bytes(0)}, crosscheck=True)
+        out = self.dir / "work" / "mrc"
+        old = (out / "mrc_crosscheck.csv").read_bytes()
+        cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {}})
+        code, console = run_quiet(load_step("mrc").run, cfg)
+        self.assertEqual(code, 0, console)
+        self.assertFalse((out / "mrc_crosscheck.csv").exists())
+        moved = list((out / "_superseded").glob("*__mrc_crosscheck.csv"))
+        self.assertEqual([p.read_bytes() for p in moved], [old])
+        self.assertIn("does not belong to these headers", console)
+        self.assertEqual(run_quiet(load_step("mrc").run, cfg)[0], 0)              # nothing left to move
+
+    def test_bytes_that_the_header_calls_signed_are_read_signed(self):
+        for order in "<>":
+            with self.subTest(order=order):
+                raw = bytearray(mrc_bytes(0, order))
+                raw[1024:1026] = b"\xc4\x05"                        # -60 and 5, or 196 and 5
+                path = self.dir / "plain.mrc"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [196, 5])
+                struct.pack_into(order + "2i", raw, 152, 1146047817, 1)     # the stamp of IMOD and its flag "bytes are signed"
+                path.write_bytes(raw)
+                self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [-60, 5])
+                self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"], "8-bit, signed (IMOD flag)")
+                with self.assertRaisesRegex(ValueError, "voxels are signed"):
+                    mrc.open_mrc_uint8(path)
+
+    def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
+        whole = mrc_bytes(1, ">")
+        one = int(np.prod(SHAPE[1:])) * 2                                           # bytes of one slice
+        code, console, table = run_mrc_step(self.dir, {"half.mrc": whole[:-2 * one] + bytes(2 * one), "whole.mrc": whole})
+        self.assertEqual(code, 0)
+        self.assertEqual({Path(p).name: n for p, n in zip(table.path, table.zero_slices_at_end)}, {"half.mrc": 2, "whole.mrc": 0})
+        self.assertRegex(console, r"WARNING: .*half.mrc: the last 2 of 3 slices hold only zeros")
+        self.assertNotRegex(console, r"whole.mrc: the last")
+
+    def test_the_console_names_the_reason_of_a_refused_file(self):
+        code, console, _table = run_mrc_step(self.dir, {"zeros.mrc": bytes(3000), "cut.mrc": self.files["cut.mrc"]})
+        self.assertEqual(code, 1)
+        self.assertRegex(console, "zeros.mrc: byte order unknown")
+        self.assertRegex(console, r"cut.mrc: \d+ bytes, the header promises \d+")
+
+    def test_folder_names_are_text(self):
+        """A folder called 20260101 or NA was read back as a number or as a missing value (up to 1.4.0): TypeError."""
+        for name in ("20260101", "001", "NA", "1e5"):
+            with self.subTest(folder=name):
+                src, work = self.dir / name / "source", self.dir / name / "work"
+                (src / name).mkdir(parents=True)
+                (src / name / "v.mrc").write_bytes(mrc_bytes(0))
+                cfg = Config({"work_dir": str(work), "inventory": {"roots": [str(src)]}, "mrc": {}})
+                self.assertEqual(run_quiet(load_step("inventory").run, cfg)[0], 0)
+                code, console = run_quiet(load_step("mrc").run, cfg)
+                self.assertEqual(code, 0, console)
+                self.assertEqual(pd.read_csv(work / "mrc" / "mrc_headers.csv").path.tolist(), [str(src / name / "v.mrc")])
+
     def test_setting_must_be_true_or_false(self):
         cfg = Config({"work_dir": str(self.dir / "work"), "mrc": {"crosscheck": "yes"}})
         with self.assertRaisesRegex(ConfigError, "'mrc.crosscheck' must be true or false"):

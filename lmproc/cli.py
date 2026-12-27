@@ -298,6 +298,11 @@ def main(argv=None):
     # provenance: one improc_manifest.json per output root, listing the files this run created or changed
     prov_roots = [wd, cfg.get("output_root"), (cfg.get("analysis") or {}).get("output_root")]
     _prov.start_run(a.config)
+
+    def analysis_settings():                      # with those of the file named in analysis_config; "_...": paths
+        from .analysis import settings
+        return {k: v for k, v in settings(cfg, repo).items() if not k.startswith("_")}
+    _prov.note_settings(cfg, analysis_settings, {k: v for k, v in vars(a).items() if k not in ("config", "jobs", "identical_bytes")})
     prov_before = _prov.snapshot_roots(prov_roots, "lmproc", ",".join(steps))
     try:                                          # both folders exist before any step starts: `catalog` writes
         os.makedirs(wd, exist_ok=True)            # sessions.csv into config_dir only after all files are probed

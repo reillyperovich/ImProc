@@ -23,7 +23,8 @@ Purpose
     improc-provenance/2) as a second MapAnnotation; by default the record carries the run id and start time
     of the run, and with --identical-bytes it holds none, so the bytes are identical between runs. It is kept
     only if check_structure() accepts the XML with it.
-    verify() reads the file back and compares the pixel SHA-256 and the physical pixel size.
+    verify() reads the file back and compares the pixel SHA-256 and the physical pixel size: with tifffile, which also
+    wrote the file, and since 1.4.1 with Pillow, a second reader that shares no code with it (emproc.readback).
 Inputs
     numpy 2-D array, pixel size (um or None), vendor key/value pairs, data-bar rows
 Outputs
@@ -31,7 +32,7 @@ Outputs
     check_structure(xml_bytes) -> list of problems (offline structural check, no Java)
     verify(path, expected_sha, px_um) -> dict(pixel_sha256, pixel_match, physical_size_x_um,
                                               physical_size_y_um, physical_match, is_ome, n_map_entries,
-                                              structure_problems)
+                                              structure_problems, second_sha256, second_problems, second_note)
 Parameters
     compression "zlib" or "none"; NAMESPACE
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -45,6 +46,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import numpy as np
 
+from emproc import readback
 from emproc.sem import __version__
 from emproc.sem.tables import pixel_sha256
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
@@ -233,8 +235,38 @@ def vendor_map_entries(xml: str) -> int:
                for _m in ann.iter(f"{{{OME_NS}}}M"))
 
 
+def _physical_ok(xml: str | bytes, px_um: float | None) -> tuple:
+    """(PhysicalSizeX, PhysicalSizeY, whether both are px_um in micrometres) of an OME-XML text; px_um None: none stored."""
+    x, y, unit = parse_physical_size(xml) if xml else (None, None, None)
+    if px_um is None:
+        return x, y, x is None and y is None
+    return x, y, (x is not None and y is not None and unit == "\u00b5m"
+                  and _num(x) == _num(px_um) and _num(y) == _num(px_um))
+
+
+def second_read(path: str | os.PathLike, expected_sha: str, px_um: float | None, dtype: str) -> dict:
+    """Read the OME-TIFF with the second reader (emproc.readback): every plane (there is one) and the pixel size.
+    second_problems: what differs ([] = nothing); second_note: why it could not be used for this pixel type."""
+    out = {"second_sha256": None, "second_problems": [], "second_note": ""}
+    if not readback.can_read(dtype):
+        out["second_note"] = f"not read with {readback.SECOND_READER}: it has no pixel type {dtype}"
+        return out
+    try:
+        planes = list(readback.second_planes(path, dtype))
+        out["second_sha256"] = pixel_sha256(planes[0])
+        if len(planes) != 1:
+            out["second_problems"].append(f"{readback.SECOND_READER} reads {len(planes)} planes, not one")
+        if out["second_sha256"] != expected_sha:
+            out["second_problems"].append(f"pixel SHA-256 of the read-back with {readback.SECOND_READER} differs from the source")
+        if not _physical_ok(readback.second_description(path), px_um)[2]:
+            out["second_problems"].append(f"physical pixel size read with {readback.SECOND_READER} differs")
+    except Exception as err:                       # a file that a second program cannot read is no verified file
+        out["second_problems"].append(f"{readback.SECOND_READER} cannot read the file: {type(err).__name__}: {err}"[:200])
+    return out
+
+
 def verify(path: str | os.PathLike, expected_sha: str, px_um: float | None) -> dict:
-    """Read the OME-TIFF back; compare pixel SHA-256 and physical pixel size with the source."""
+    """Read the OME-TIFF back with two readers; compare pixel SHA-256 and physical pixel size with the source."""
     import tifffile
 
     with tifffile.TiffFile(path) as tif:
@@ -243,13 +275,9 @@ def verify(path: str | os.PathLike, expected_sha: str, px_um: float | None) -> d
         xml = tif.ome_metadata or ""
         raw = description_bytes(tif)
     sha = pixel_sha256(arr)
-    x, y, unit = parse_physical_size(xml) if xml else (None, None, None)
-    if px_um is None:
-        phys_ok = x is None and y is None
-    else:
-        phys_ok = (x is not None and y is not None and unit == "\u00b5m"
-                   and _num(x) == _num(px_um) and _num(y) == _num(px_um))
+    x, y, phys_ok = _physical_ok(xml, px_um)
     n_map = vendor_map_entries(xml) if xml else 0
     return {"pixel_sha256": sha, "pixel_match": sha == expected_sha, "physical_size_x_um": x,
             "physical_size_y_um": y, "physical_match": phys_ok, "is_ome": is_ome, "n_map_entries": n_map,
-            "shape": tuple(arr.shape), "dtype": str(arr.dtype), "structure_problems": check_structure(raw)}
+            "shape": tuple(arr.shape), "dtype": str(arr.dtype), "structure_problems": check_structure(raw),
+            **second_read(path, expected_sha, px_um, str(arr.dtype))}

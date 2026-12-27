@@ -21,7 +21,7 @@ Purpose
 Inputs (configuration section `truez`)
     mrc                 8-bit true-Z MRC volume for part B
     interpolation_xml   its interpolation sidecar
-    margin_px           optional, default 40: pixels trimmed inside the region that is valid
+    margin_px           optional, default 40 (an error when it leaves nothing): pixels trimmed inside the region that is valid
                         (non-zero) in all slices
     regime_step         optional, default 0.15: relative step in the smoothed noise level that
                         starts a new noise regime
@@ -121,6 +121,9 @@ def common_valid_crop(vol, margin: int) -> tuple[slice, slice]:
     ys = np.array([np.flatnonzero(np.asarray(vol[z, :, xc]) > 0)[[0, -1]] for z in range(nz)])
     x0, x1 = int(xs[:, 0].max()) + margin, int(xs[:, 1].min()) - margin
     y0, y1 = int(ys[:, 0].max()) + margin, int(ys[:, 1].min()) - margin
+    if x1 - x0 < 3 or y1 - y0 < 1:                     # up to 1.4.0: no noise value in any slice, and the step ended ok
+        raise ValueError(f"nothing to measure: the region that is valid in all slices has {x1 - x0 + 2 * margin} x "
+                         f"{y1 - y0 + 2 * margin} pixels, and truez.margin_px takes {margin} off at each side; give a smaller margin_px")
     fov_changes = np.flatnonzero(np.abs(np.diff(xs[:, 1])) > 50) + 1
     print(f"valid crop x {x0}:{x1}, y {y0}:{y1}; field of view changes at virtual slices {fov_changes.tolist()}")
     return slice(y0, y1), slice(x0, x1)

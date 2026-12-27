@@ -47,8 +47,10 @@ Comparison table (morphometrics_comparison.csv)
               not measured; its row names the count), or decoded voxels differ from
               TotalLabelSize (the reader already refuses that case with a ValueError, so the step
               fails before the row is written);
-              and when morpho.compare_session is given but the file does not exist
-              (agree == "NOT COMPARED", note "compare_session not found"). Without
+              and when morpho.compare_session is given but nothing was compared (agree ==
+              "NOT COMPARED"): the file does not exist, compare_roi_to_label is not given, or (both
+              since 1.4.1) a ROI title or a label name of it is not found exactly once. Since 1.4.1
+              also when an entry of object_roi_prefixes begins no title. Without
               compare_session the "NOT COMPARED" row is informational and does not fail.
 
 Inputs (configuration)
@@ -65,8 +67,12 @@ Outputs (<work_dir>/morpho/)
                                     class_name, label, object_id ("class total" or 1..n), voxels,
                                     volume_um3, surface_area_um2, n_objects, z_first, z_last,
                                     connectivity, surface_convention, voxel_x_nm, voxel_y_nm,
-                                    voxel_z_nm (the voxel size used; since 1.4.1)
-    morphometrics_comparison.csv    quantity, this_code, dragonfly, dragonfly_source, agree, note
+                                    voxel_z_nm (the voxel size used), tag, source_session (the session
+                                    that was measured); the last five since 1.4.1. A label without a stored
+                                    name has an empty class_name; ROIs that share a title have the first
+                                    8 characters of their identifier behind it (guid in the table of session-read)
+    morphometrics_comparison.csv    quantity, this_code, dragonfly, dragonfly_source, agree, note, tag, source_session
+    With --session or --tag on the command line the names end in _<tag> (since 1.4.1).
 How to run
     python -m emproc.vem --config <yaml> --steps morpho
 Runtime: dominated by connected-component labelling and marching cubes; scales with the number
@@ -177,12 +183,16 @@ def run(cfg) -> int:
     comp.append(dict(quantity=f"labelled voxels of multi-ROI '{o['title']}'", this_code=int((e - b + 1).sum()), dragonfly=total_xml,
                      dragonfly_source=f"XML attribute TotalLabelSize ({tag} session)", agree=int((e - b + 1).sum()) == total_xml, note=""))
     volume = caifz.runs_to_volume(b, e, lab, (nz, ny, nx))
-    for k in sorted(names):
+    # Every label that is in the image, also one without a stored name (up to 1.4.0 such a label was in no table).
+    found = {int(v) for v in np.unique(lab)}
+    if found - set(names):
+        print(f"WARNING: label(s) {sorted(found - set(names))} have no name in the session: their class_name is empty")
+    for k in sorted(found | set(names)):
         t0 = time.time()
         got = measure(volume == k, spacing_um, max_objects,
-                      dict(source=f"multi-ROI: {o['title']}", class_name=names[k], label=k, **size_cells(o)))
+                      dict(source=f"multi-ROI: {o['title']}", class_name=names.get(k, ""), label=k, **size_cells(o)))
         rows += got
-        print(f"  label {k} {names[k]!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
+        print(f"  label {k} {names.get(k, '')!r}: {got[0]['voxels']} voxels, {got[0]['volume_um3']:.4f} um3, "
               f"{got[0]['surface_area_um2']:.3f} um2, {got[0]['n_objects']} objects ({time.time() - t0:.0f} s)")
     del volume
 
@@ -194,16 +204,24 @@ def run(cfg) -> int:
     prefixes = tuple(cfg.require("morpho", "object_roi_prefixes"))
     wanted = [(t, "class ROI") for t in cfg.require("morpho", "class_roi_titles")] + \
              [(t, "object ROI") for t in sorted(rois, key=lambda t: t or "") if prefixes and (t or "").startswith(prefixes)]
+    for p in prefixes:                                # a mistyped prefix gave no row and no word up to 1.4.0
+        if not any((t or "").startswith(p) for t in rois):
+            print(f"  no ROI title begins with {p!r}")
+            comp.append(dict(quantity=f"object_roi_prefixes: ROIs whose title begins with '{p}'", this_code=0, dragonfly="",
+                             dragonfly_source=f"XML of the {tag} session", agree=False, note="no ROI of the session has this prefix"))
+    todo = []
     for roi_title, kind in wanted:
         hits = rois.get(roi_title, [])
-        if len(hits) != 1:
+        if kind == "class ROI" and len(hits) != 1:    # a configured title: record it as a failed check, not only on the console
             print(f"  ROI {roi_title!r}: {len(hits)} objects with this title, skipped")
-            if kind == "class ROI":           # a configured title: record it as a failed check, not only on the console
-                comp.append(dict(quantity=f"class ROI '{roi_title}' found exactly once", this_code=len(hits),
-                                 dragonfly="", dragonfly_source=f"XML of the {tag} session", agree=False,
-                                 note=f"{len(hits)} ROIs with this title in the session; not measured"))
+            comp.append(dict(quantity=f"class ROI '{roi_title}' found exactly once", this_code=len(hits),
+                             dragonfly="", dragonfly_source=f"XML of the {tag} session", agree=False,
+                             note=f"{len(hits)} ROIs with this title in the session; not measured"))
             continue
-        r = hits[0]
+        # Dragonfly allows several objects of one title. Every one is measured (up to 1.4.0 none of them was); the
+        # beginning of its identifier, as in the table of session-read, tells them apart.
+        todo += [(roi_title if len(hits) == 1 else f"{roi_title} [{r['guid'][:8]}]", kind, r) for r in hits]
+    for roi_title, kind, r in todo:
         rb, re_ = caifz.read_caifz_roi_runs(session, records, r)
         rx, ry, rz = r["geom"]["n"]
         sp = tuple(float(v) / 1000.0 for v in r["geom"]["spacing_nm"][::-1])
@@ -222,12 +240,18 @@ def run(cfg) -> int:
     other = cfg.get("morpho", "compare_session", "")
     if other and Path(other).is_file():
         _oidx, orec, oobjs = caifz.load_session(other)
-        by_name = {v: k for k, v in names.items()}
-        for roi_title, label_name in cfg.get("morpho", "compare_roi_to_label", {}).items():
+        pairs = cfg.get("morpho", "compare_roi_to_label", {})
+        if not pairs:                                 # up to 1.4.0 no row, and the step ended ok
+            comp.append(dict(quantity="multi-ROI labels vs class ROIs of another session", this_code="", dragonfly="",
+                             dragonfly_source=Path(other).name, agree="NOT COMPARED", note="compare_roi_to_label not given"))
+        for roi_title, label_name in pairs.items():
             hit = [q for q in oobjs if q["cls"] == caifz.CLASS_ROI and q["title"] == roi_title]
-            if len(hit) != 1 or label_name not in by_name:
+            of_name = [k for k, v in names.items() if v == label_name]
+            if len(hit) != 1 or len(of_name) != 1:    # nothing was compared: no success (up to 1.4.0 "n/a", and ok)
                 comp.append(dict(quantity=f"class '{label_name}' vs ROI '{roi_title}'", this_code="", dragonfly="",
-                                 dragonfly_source=Path(other).name, agree="n/a", note="object or label not found"))
+                                 dragonfly_source=Path(other).name, agree="NOT COMPARED",
+                                 note=f"{len(hit)} ROI(s) with this title in the other session, {len(of_name)} label(s) with this "
+                                      "name here; one of each is needed"))
                 continue
             here, there = o["geom"], hit[0]["geom"]         # equal run numbers mean equal voxels on equal grids only
             apart = [abs(p - q) / s for p, q, s in zip(there["origin_nm"] or (), here["origin_nm"] or (), here["spacing_nm"])]
@@ -242,7 +266,7 @@ def run(cfg) -> int:
                                       + ("; the axes of the two grids point in different directions" if turned else "")))
                 continue
             qb, qe = caifz.merge_touching_runs(*caifz.read_caifz_roi_runs(other, orec, hit[0]))
-            k = by_name[label_name]
+            k = of_name[0]
             mb, me = caifz.merge_touching_runs(b[lab == k], e[lab == k])
             same = qb.size == mb.size and bool(np.array_equal(qb, mb)) and bool(np.array_equal(qe, me))
             comp.append(dict(quantity=f"voxel set of label '{label_name}' vs ROI '{roi_title}'", this_code=int((me - mb + 1).sum()),
@@ -256,15 +280,16 @@ def run(cfg) -> int:
     table = pd.DataFrame(rows, columns=TABLE_COLUMNS + SIZE_COLUMNS)
     table["connectivity"] = 26
     table["surface_convention"] = "closed (mask padded with background)"
-    table = table[[c for c in table.columns if c not in SIZE_COLUMNS] + SIZE_COLUMNS]
-    table.to_csv(out_dir / "morphometrics.csv", index=False)
-    pd.DataFrame(comp).to_csv(out_dir / "morphometrics_comparison.csv", index=False)
+    table = table[[c for c in table.columns if c not in SIZE_COLUMNS] + SIZE_COLUMNS].assign(**cfg.session_columns)
+    end = cfg.table_suffix
+    table.to_csv(out_dir / f"morphometrics{end}.csv", index=False)
+    pd.DataFrame(comp).assign(**cfg.session_columns).to_csv(out_dir / f"morphometrics_comparison{end}.csv", index=False)
     print(pd.DataFrame(comp)[["quantity", "this_code", "dragonfly", "agree"]].to_string(index=False))
-    print(f"wrote morphometrics.csv ({len(table)} rows) and morphometrics_comparison.csv in {out_dir}")
+    print(f"wrote morphometrics{end}.csv ({len(table)} rows) and morphometrics_comparison{end}.csv in {out_dir}")
     failed = [c["quantity"] for c in comp
               if (isinstance(c["agree"], (bool, np.bool_)) and not c["agree"])
               or (other and isinstance(c["agree"], str) and c["agree"] == "NOT COMPARED")]
     if failed:
-        print(f"FAILED: {len(failed)} comparison(s) in morphometrics_comparison.csv did not pass: {failed}")
+        print(f"FAILED: {len(failed)} comparison(s) in morphometrics_comparison{end}.csv did not pass: {failed}")
         return 1
     return 0

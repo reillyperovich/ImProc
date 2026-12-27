@@ -27,7 +27,9 @@ Outputs (<work_dir>/versions/)
                           copies_outside_backup, only_in_backup, in_corrupt_folder, magic,
                           format, read_from
     versions_errors.csv   one row per root or folder that could not be walked: path, error
-                          (the OS message); written on every run, empty when nothing failed
+                          (the OS message); written on every run, empty when nothing failed. Since 1.4.1
+                          also a link to a folder, which is not followed, and a session file that cannot
+                          be read (a link whose target is gone); a WARNING gives their number
 Notes
     "modified" is the file-system time and can be the time of a copy, not of the last save.
     Header layout: see emproc.vem.caifz.read_caifz_index. A magic other than CAIFZ means the reader
@@ -83,11 +85,19 @@ def run(cfg) -> int:
             errors.append((str(e.filename), str(e)))
             if os.path.normcase(os.path.abspath(str(e.filename))) == os.path.normcase(os.path.abspath(root)):
                 bad_roots.append(root)
-        for dirpath, _dirs, files in os.walk(root, onerror=on_error):
+        for dirpath, dirs, files in os.walk(root, onerror=on_error):
+            for name in dirs:                               # up to 1.4.0 such a folder was passed over without a word
+                if os.path.islink(os.path.join(dirpath, name)):
+                    errors.append((os.path.join(dirpath, name), "link to a folder: not followed; name the folder itself in "
+                                                                "versions.roots"))
             for name in files:
                 if name.lower().endswith(".orssession") and key in name.lower():
                     full = os.path.join(dirpath, name)
-                    st = os.stat(full)
+                    try:
+                        st = os.stat(full)
+                    except OSError as e:                    # a link whose target is gone ended the step up to 1.4.0
+                        errors.append((full, str(e)))
+                        continue
                     rows.append(dict(path=full, name=name, bytes=st.st_size,
                                      modified=dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
                                      in_backup=bool(backup) and backup in dirpath,
@@ -110,6 +120,9 @@ def run(cfg) -> int:
     if len(hist):
         print("modified from", hist.modified.min(), "to", hist.modified.max())
     print(f"wrote {out / 'session_history.csv'} and versions_errors.csv ({len(errors)} row(s))")
+    if len(errors) > len(bad_roots):
+        print(f"WARNING: {len(errors) - len(bad_roots)} folder(s) or file(s) below the roots were not read, so versions can be "
+              "missing: versions_errors.csv")
     if bad_roots:
         print(f"FAILED: {len(bad_roots)} configured root(s) could not be walked: {bad_roots}")
         return 1

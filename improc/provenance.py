@@ -107,8 +107,10 @@ AUTHOR = "Reilly J. Perovich"
 ORCID = "0009-0002-2767-9060"
 REPOSITORY = "https://github.com/reillyperovich/ImProc"
 LICENSE = "Apache-2.0"
+DOI = "10.5281/zenodo.24947971"               # of all versions; the citation of CITATION.cff, README.md and NOTICE
 CITATION = (f"Perovich, R. J. (2026). ImProc: checked, repeatable processing of light- and "
-            f"electron-microscopy image data (Version {__version__}) [Computer software]. {REPOSITORY}")
+            f"electron-microscopy image data (Version {__version__}) [Computer software]. Zenodo. "
+            f"https://doi.org/{DOI}")
 # The embedded record (schema improc-provenance/2, the schema of 1.2.0): RECORD_KEYS, the same in every run of
 # one version; then conversion_id for a conversion; then, unless the run asked for identical bytes, RUN_KEYS, which
 # differ between runs (always in the manifest's run block). Readers read improc-provenance/1 (1.0 and 1.1, run
@@ -143,6 +145,11 @@ RUN_RECORD_PATTERNS = {
     "_cache/*.json": "lmproc.qc intensity-metrics: the resumable per-item cache; holds the run time of the item",
     "*/_cache/*.json": "lmproc.qc intensity-metrics (cache below the QC folder): as _cache/*.json",
 }
+# The run records that a later command changes without a new entry in a manifest: only these are "expected to differ" from their
+# own manifest. Every other run record is listed again by the run that writes it again, so one that is not as listed was damaged
+# or edited (up to 1.4.0 an emptied <base>.conversion.json, the only record of the checks of an image, was "expected": known
+# issue 189).
+RUN_RECORDS_REWRITTEN = ("*.log", "source_hashes.csv", "run_config.used.yaml")
 
 PNG_KEYWORD = "improc-provenance"          # PNG iTXt keyword (1-79 Latin-1 characters)
 PDF_INFO_KEY = "/ImProcProvenance"         # PDF document information key
@@ -400,6 +407,29 @@ def start_run(config=None) -> dict:
         os.environ.pop(ENV_RUN_NOTES, None)
         _long_setting.clear()
         return dict(_run)
+
+
+def note_settings(*settings) -> None:
+    """Keep the SHA-256 of all settings of this run for the run block of its manifests (settings_sha256, since 1.4.1): the
+    configuration as the run uses it, with its default values and the files that it names, and the options of the command line.
+    config_sha256 is that of the one file given with --config, so it did not change when a file named in it did. A function
+    among the settings is called; when one cannot be read, no hash is kept: the step itself says what is wrong."""
+    current_run()
+    try:
+        found = {str(i): s() if callable(s) else s for i, s in enumerate(settings)}
+        digest = config_sha256(found)
+    except Exception as err:
+        log.info("no hash of the settings of this run: %s: %s", type(err).__name__, err)
+        return
+    with _lock:
+        _run["settings_sha256"] = digest
+
+
+def run_block() -> dict:
+    """The run block of the manifests of the current run: run_record(), settings_sha256 when the command line gave its settings
+    (note_settings), and identical_bytes."""
+    more = {k: v for k, v in current_run().items() if k == "settings_sha256"}
+    return {**run_record(), **more, "identical_bytes": identical_bytes()}
 
 
 def current_run() -> dict:
@@ -1066,7 +1096,7 @@ def _add_notes(root, entries: list, setting: dict) -> None:
             os.makedirs(long_path(folder), exist_ok=True)
             with open(long_path(mine["path"]), "a", encoding="utf-8", newline="\n") as fh:
                 lines = [] if mine["head"] and fh.tell() else [
-                    {"record": record(setting["arm"], setting["step"]), "run": {**run_record(), "identical_bytes": identical_bytes()}}]
+                    {"record": record(setting["arm"], setting["step"]), "run": run_block()}]
                 fh.writelines("\n" + json.dumps(line, ensure_ascii=False) for line in [*lines, *mine["waiting"]])
                 fh.flush()
                 if time.monotonic() - _synced[0] > 1:        # after a power cut the notes show which output did not
@@ -1387,7 +1417,7 @@ def write_manifest(output_dir, files, rec: dict, run: dict | None = None, moved=
         if any(os.path.commonpath([os.path.normcase(os.path.abspath(p)), base]) != base for p in pair):
             raise ValueError(f"{pair[0]} or the place it was moved to is not inside {output_dir}")
         aside.append(dict(zip(("path", "to"), (Path(os.path.relpath(p, out)).as_posix() for p in pair))))
-    return _put_manifest(out, entries, rec, run if run is not None else run_record(), aside, not_mine)
+    return _put_manifest(out, entries, rec, run if run is not None else run_block(), aside, not_mine)
 
 
 def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(), **more) -> Path:
@@ -1400,7 +1430,8 @@ def _put_manifest(out, entries: list, rec: dict, run: dict, aside=(), not_mine=(
                   "The record embedded in files carries the run keys of 'run' here; a file is also tied to this "
                   "run by its SHA-256."))
     doc = {"manifest_schema": MANIFEST_SCHEMA, "record": {k: rec.get(k) for k in _keys(rec)},
-           "run": {**{k: run.get(k) for k in RUN_KEYS}, "identical_bytes": bool(same)}, **more,
+           "run": {**{k: run.get(k) for k in RUN_KEYS}, **{k: run[k] for k in ("settings_sha256",) if run.get(k)},
+                   "identical_bytes": bool(same)}, **more,
            "hash_algorithm": "sha256", "n_files": len(entries),
            "classes": dict(CLASS_TEXT), "files": entries, "moved_aside": list(aside),
            "from_earlier_runs": sorted(not_mine),
@@ -1496,8 +1527,8 @@ def manifest_base(path) -> Path:
 
 
 def check_manifest(path, base=None) -> list[dict]:
-    """Every file listed in a manifest, re-hashed: [{"path", "class", "status"}], status "same", "changed" or
-    "missing". class is the one recorded in the manifest; a manifest written before 1.2.0 has none, and
+    """Every file listed in a manifest, re-hashed: [{"path", "class", "status", "expected"}], status "same", "changed" or
+    "missing"; expected is True for a changed file of RUN_RECORDS_REWRITTEN that is not empty. class is the one recorded in the manifest; a manifest written before 1.2.0 has none, and
     output_class() of the path is used.
 
     base: the folder the listed paths are relative to; None = manifest_base(path), which also resolves a
@@ -1538,8 +1569,8 @@ def manifest_entries(path) -> tuple[dict, list]:
 
 
 def check_entry(file, entry: dict) -> dict:
-    """One manifest entry compared with `file`: {"path", "class", "status"} as in check_manifest(). A file is a run-record only when
-    its path says so to this version too: up to 1.4.0 a manifest gave that class to the tables of an image or a session with "_log_"
+    """One manifest entry compared with `file`: {"path", "class", "status", "expected"} as in check_manifest(). A file is a
+    run-record only when its path says so to this version too: up to 1.4.0 a manifest gave that class to the tables of an image or a session with "_log_"
     in its name, and a changed one was not counted (known issue 140)."""
     p = long_path(file)                           # the folder can have been copied to a longer place
     if not os.path.isfile(p):
@@ -1549,18 +1580,22 @@ def check_entry(file, entry: dict) -> dict:
     else:
         st = "same"
     kind = output_class(entry["path"])
-    return {"path": entry["path"], "class": DATA if kind == DATA else entry.get("class") or kind, "status": st}
+    kind = DATA if kind == DATA else entry.get("class") or kind
+    name = Path(str(entry["path"])).name
+    expected = (st == "changed" and kind == RUN_RECORD and os.path.getsize(p) > 0          # no command empties a file
+                and any(fnmatch.fnmatchcase(name, pat) for pat in RUN_RECORDS_REWRITTEN))
+    return {"path": entry["path"], "class": kind, "status": st, "expected": expected}
 
 
 def verify_manifest(path, base=None) -> list[str]:
     """Problems found when re-hashing the files listed in a manifest ([] = every file matches), as
     "<path>: missing" or "<path>: changed" (see check_manifest).
 
-    A changed file of class "run-record" (a log, a file with a clock time; see RUN_RECORD_PATTERNS) is not a
-    problem: such files are expected to differ, and some are rewritten by a later command in the same folder
-    (run.log). check_manifest() lists them. A missing file is a problem whatever its class."""
+    A changed run.log, source_hashes.csv or run_config.used.yaml (RUN_RECORDS_REWRITTEN) is not a problem: a later command in
+    the same folder adds to it or writes it again. check_manifest() lists it. Every other changed file is one (since 1.4.1 also
+    of class "run-record", such as <base>.conversion.json), and so is a missing or emptied file whatever its class."""
     return [f"{e['path']}: {e['status']}" for e in check_manifest(path, base)
-            if e["status"] == "missing" or (e["status"] == "changed" and e["class"] != RUN_RECORD)]
+            if e["status"] == "missing" or (e["status"] == "changed" and not e["expected"])]
 
 
 def _innermost_first(roots) -> dict:
@@ -1868,7 +1903,7 @@ def write_run_manifests(roots, before: dict, arm: str, step: str, not_ours=None)
     manifests (`lmproc.qc avg-build` in every session folder): a file that is listed only there, as one of another step, and has
     the bytes that are listed, is not listed here too."""
     rec = record(arm, step)
-    run = run_record()
+    run = run_block()
     with _lock:
         all_moved, all_absent, all_kept = list(_moved), list(_absent), list(_kept)
     os.environ.pop(ENV_RUN_NOTES, None)           # nothing is finished after this
@@ -1975,7 +2010,9 @@ Recorded in the run block of every manifest and, by default, also at the end of 
   config_sha256  SHA-256 of the configuration file bytes (null if none)
 With --identical-bytes (or {ENV_IDENTICAL_BYTES}=1) these four are left out of the embedded record (kept in the
 manifest), so that two runs on the same source with the same settings write the same bytes. The manifest's run
-block also says whether the run asked for identical bytes (identical_bytes).
+block also says whether the run asked for identical bytes (identical_bytes), and holds settings_sha256: the
+SHA-256 of all settings of the run (the configuration as used, with its default values and the analysis
+settings of the file that it names, and the options of the command line; since 1.4.1).
 
 Where it is written:
   {MANIFEST_NAME} in each output folder of a run: the record, the run block, and path (relative),
@@ -1984,6 +2021,10 @@ Where it is written:
   tied to its run by its SHA-256. A run that was stopped leaves notes of the files that it had finished
   (folder {NOTES_DIR}/); the next run writes its manifest from them ("stopped": true). Finished files of an
   earlier run that no manifest lists are listed too when the run takes them as done (from_earlier_runs).
+  Also in the manifest: manifest_schema ("{MANIFEST_SCHEMA}"), record, run, hash_algorithm (sha256),
+  n_files (how many files are listed), classes (what "data" and "run-record" mean), files, and for each file
+  embedded (whether the record is in the file, or why not); embedding_enabled (whether embedding was on),
+  statement (the above in two sentences) and, of a stopped run, listed_utc (when its manifest was written).
   PNG: iTXt chunk "{PNG_KEYWORD}". OME-TIFF: OME-XML MapAnnotation, Namespace "{SCHEMA}".
   PDF: document information key {PDF_INFO_KEY} and XMP (incremental update).
   Check a delivered folder: python -m improc verify <manifest or folder>

@@ -66,6 +66,22 @@ class TestZeissTagText(unittest.TestCase):
         self.assertTrue(any("replaced by U+FFFD" in str(r.values()) for r in notes), notes)
 
 
+class TestNoMicrograph(unittest.TestCase):
+    def test_a_run_without_a_micrograph_fails(self):
+        """Up to 1.4.0: exit code 0, and "Errors and warnings: none" in the summary."""
+        for files in (0, 1):
+            base = Path(tempfile.mkdtemp(prefix="semproc_none_"))
+            (base / "source").mkdir()
+            if files:
+                (base / "source" / "other.txt").write_text("no image", encoding="utf-8")
+            cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+            self.assertEqual(code, 1, out + err)
+            self.assertIn(f"no micrograph was found among the {files} file(s)", out)
+            self.assertIn("no micrograph was found", (base / "work" / "report" / "summary.md").read_text(encoding="utf-8"))
+            self.assertEqual([r["severity"] for r in read_csv(base / "work" / "catalog" / "errors.csv")], ["error"])
+
+
 class TestUnreadableText(unittest.TestCase):
     def test_sniff_raises_for_an_unreadable_file(self):
         folder = Path(tempfile.mkdtemp(prefix="semproc_fail_")) / "not_a_file.txt"

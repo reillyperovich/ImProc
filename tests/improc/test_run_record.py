@@ -432,6 +432,28 @@ class TestClasses(Isolated):
             self.assertEqual(pv.verify_manifest(manifest), [table + ": changed"])
             self.assertEqual({e["path"]: e["class"] for e in pv.check_manifest(manifest)}, {table: pv.DATA, "run.log": pv.RUN_RECORD})
 
+    def test_a_damaged_conversion_record_counts(self):
+        """Known issue 189: the only record of the checks of an image was "expected to differ", emptied or edited, and verify
+        said OK. Only what a later command changes without listing it again is excused, and not when it is empty."""
+        record, log = "2030_01_01_Ab_x/meta/a.conversion.json", "run.log"
+        files = {record: b'{"status": "ok"}', log: b"[t] start\n", "source_hashes.csv": b"path,sha256\n",
+                 "run_config.used.yaml": b"a: 1\n", "report/run_info.json": b"{}", "t.csv": b"a\n"}
+        out = self.run_folder(files)
+        self.assertEqual(verify_cli(out)[0], 0)
+        for rel, data, code, word in ((record, b"", 1, "CHANGED  run-record"), (record, b'{"status": "ko"}', 1, "CHANGED  run-record"),
+                                      ("report/run_info.json", b"[]", 1, "CHANGED  run-record"), (log, b"", 1, "CHANGED  run-record"),
+                                      (log, files[log] + b"[t] next\n", 0, "changed  run-record"),
+                                      ("source_hashes.csv", b"path,sha256\na,b\n", 0, "changed  run-record"),
+                                      ("run_config.used.yaml", b"a: 2\n", 0, "changed  run-record")):
+            with self.subTest(rel, data=data):
+                (out / rel).write_bytes(data)
+                got, so, _ = verify_cli(out)
+                self.assertEqual(got, code, so)
+                self.assertIn(f"  {word} {rel}", so)
+                self.assertIn("1 run-record file(s) " + ("damaged or edited, 0 missing" if code else "changed (not counted): OK"), so)
+                self.assertEqual(pv.verify_manifest(out / pv.MANIFEST_NAME), [rel + ": changed"] if code else [])
+                (out / rel).write_bytes(files[rel])
+
     def test_manifest_before_1_2_0_without_classes(self):
         out = self.dir / "old"
         out.mkdir()

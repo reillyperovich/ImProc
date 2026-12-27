@@ -382,7 +382,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
 
 
 def verify(args) -> int:
-    """`python -m improc verify`: 0 all data files match and none is missing; 1 a difference; 2 nothing to check
+    """`python -m improc verify`: 0 all files match (but for run.log, source_hashes.csv and run_config.used.yaml, which a
+    later command may change: improc.provenance.RUN_RECORDS_REWRITTEN) and none is missing; 1 a difference; 2 nothing to check
     (no manifest, or a manifest that lists no file) or an unreadable manifest. One line per file that differs,
     then a summary. Paths are printed relative to the folder given (or to the manifest's folder), so the output
     can be shared without the account name.
@@ -422,7 +423,7 @@ def verify(args) -> int:
     else:
         print(f"python -m improc verify: {display_path(target)} does not exist", file=sys.stderr)
         return 2
-    counts = {"files": 0, "data_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
+    counts = {"files": 0, "data_bad": 0, "record_bad": 0, "record_changed": 0, "missing": 0, "earlier": 0}
 
     def shown(m: Path) -> str:
         return m.relative_to(shown_base).as_posix() if m.is_relative_to(shown_base) else m.name
@@ -445,9 +446,12 @@ def verify(args) -> int:
                 aside = moved_aside(base, entries[r["path"]], copies)
                 print(f"  MISSING  {r['class']:<10s} {r['path']}"
                       + (f"  (a later run moved it to {aside.relative_to(base).as_posix()})" if aside else ""))
-            elif r["class"] == pv.RUN_RECORD:
+            elif r["expected"]:
                 counts["record_changed"] += 1
                 print(f"  changed  {r['class']:<10s} {r['path']}  (run record: expected to differ; not counted)")
+            elif r["class"] == pv.RUN_RECORD:
+                counts["record_bad"] += 1
+                print(f"  CHANGED  {r['class']:<10s} {r['path']}  (not as the last run that wrote it left it)")
             else:
                 counts["data_bad"] += 1
                 print(f"  CHANGED  {r['class']:<10s} {r['path']}")
@@ -497,9 +501,10 @@ def verify(args) -> int:
                   + (", ..." if len(alone) > 3 else "") + " (made by a run that was stopped or by a tool that writes no "
                   "manifest, or put there by somebody; the same run again, to its end, lists the files of the stopped one; or the "
                   "folder _superseded/ is not there, which holds the manifests of earlier runs)")
-    bad = counts["data_bad"] + counts["missing"]
+    bad = counts["data_bad"] + counts["record_bad"] + counts["missing"]
     print(f"verify: {len(manifests) + len(earlier)} manifest(s), {counts['files']} files; "
           f"{counts['data_bad']} data file(s) changed, "
+          + (f"{counts['record_bad']} run-record file(s) damaged or edited, " if counts["record_bad"] else "") +
           f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
           + (f"; {counts['earlier']} file(s) checked against an earlier run's manifest" if counts["earlier"] else "")
           + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")

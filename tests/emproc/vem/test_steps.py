@@ -216,8 +216,9 @@ class SurveyStepTests(StepTestCase):
 
     def test_session_index(self):
         cls = self.table("session_index/session_index_classes.csv")
-        # sorted by count, then name; identifiers of CxvVolume_ROI are not matched (documented limitation)
-        self.assertEqual(cls.values.tolist(), [["CxvLabeledMultiROI", 4], ["CxvArrayDouble", 1], ["CxvChannel", 1]])
+        # sorted by count, then name; the ROIs are counted since 1.4.1
+        self.assertEqual(cls.iloc[:, :2].values.tolist(),
+                         [["CxvVolume_ROI", 5], ["CxvLabeledMultiROI", 4], ["CxvArrayDouble", 1], ["CxvChannel", 1]])
         obj = self.table("session_index/session_index_objects.csv").set_index("title")
         self.assertEqual(len(obj), 10)                      # 1 channel + 5 ROIs + 4 multi-ROIs carry a grid
         self.assertNotIn("array 1", obj.index)
@@ -290,9 +291,10 @@ class MorphoTests(StepTestCase):
     def test_comparison_names_what_was_not_found_or_not_given(self):
         d = dict(self.cfg_dict, work_dir=str(self.base / "work_other"),
                  morpho=dict(self.cfg_dict["morpho"], compare_roi_to_label={"class_b ROI": "no such label"}))
-        self.assertEqual(run("morpho", Config(d)), 0)
+        self.assertEqual(run("morpho", Config(d)), 1)                                   # nothing compared is no success (1.4.1)
         comp = pd.read_csv(self.base / "work_other" / "morpho" / "morphometrics_comparison.csv")
-        self.assertIn("object or label not found", comp.note.tolist())
+        row = comp[comp.agree.astype(str) == "NOT COMPARED"].iloc[0]
+        self.assertEqual(row.note, "1 ROI(s) with this title in the other session, 0 label(s) with this name here; one of each is needed")
         m = {k: v for k, v in self.cfg_dict["morpho"].items() if not k.startswith("compare_")}
         d = dict(self.cfg_dict, work_dir=str(self.base / "work_none"), morpho=m)
         self.assertEqual(run("morpho", Config(d)), 0)
@@ -433,19 +435,21 @@ class TracedTests(StepTestCase):
 
 
 class MeshTests(StepTestCase):
-    """A closed STL box with the extents of the grid against the decoded voxels."""
+    """A closed STL box with the extents of the grid and a hollow of the volume of the other classes, against the decoded voxels."""
 
     def test_mesh_against_voxels(self):
         self.assertEqual(run("mesh", self.cfg), 0)
         t = self.table("mesh/mesh_vs_voxels.csv").set_index("measure")["value"]
-        box_um3 = 0.24 * 0.2 * 0.216
         n_a = int((self.scene["labels"] == 1).sum())
-        self.assertEqual(int(t["stl_triangles"]), 12)
+        box_um3 = n_a * 0.005 * 0.005 * 0.006
+        self.assertEqual(int(t["stl_triangles"]), 24)
         self.assertEqual(t["stl_closed_surface"], "True")
-        self.assertEqual(int(t["stl_euler_characteristic"]), 2)
+        self.assertEqual(t["stl_encloses_a_volume"], "True")
+        self.assertEqual(t["result"], "agrees")
+        self.assertEqual(int(t["stl_euler_characteristic"]), 4)                 # two closed boxes
         self.assertEqual(t["stl_unit"], "mm")
-        self.assertAlmostEqual(float(t["stl_volume_um3"]), box_um3, delta=1e-6 * box_um3)
-        self.assertAlmostEqual(float(t["stl_area_um2"]), 2 * (0.24 * 0.2 + 0.2 * 0.216 + 0.24 * 0.216), delta=1e-3)
+        self.assertAlmostEqual(float(t["stl_volume_um3"]), box_um3, delta=1e-6)
+        self.assertAlmostEqual(float(t["stl_area_um2"]), self.dataset["stl"]["area"] * 1e6, delta=1e-3)
         self.assertEqual(int(t["voxel_count"]), n_a)
         voxel_um3 = n_a * 0.005 * 0.005 * 0.006
         self.assertAlmostEqual(float(t["voxel_volume_um3"]), voxel_um3, delta=1e-6)

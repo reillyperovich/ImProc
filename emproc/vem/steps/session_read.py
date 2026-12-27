@@ -13,7 +13,7 @@ Purpose
     3. Report validation evidence (see "Checks"). The format is described in emproc.vem.caifz.
     4. Optionally export chosen objects to TIFF under work_dir, in exactly the file layout that
        the Dragonfly export macro produces, so both can be compared by the step
-       `export_compare`.
+       `export_compare`. Every exported file is read back with two readers (since 1.4.1).
 
 Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not applicable")
     hard     structural facts that must hold or the decoding is wrong: the record walk ends at
@@ -36,8 +36,12 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                report                          the control is written and counted, and the return
                                                value is not changed (the behaviour of 1.1.0: the
                                                verdict depends on image content).
-    not applicable  a control that cannot be computed (e.g. a constant image has no
-             correlation); recorded as such, counted neither as passed nor as failed.
+             With export_titles also (since 1.4.1): every title is found, and every file read back with
+             tifffile and with Pillow holds the voxels that were decoded.
+    not applicable  a control that cannot be computed (a constant image has no correlation; an image with
+             nx == ny cannot tell x and y apart; no image on the grid of the labels; a region that fills its
+             slices has no outside); recorded as such with the reason, counted neither as passed nor as failed.
+             A session on which no control at all could be made gets a WARNING (since 1.4.1).
     NOT covered here: agreement with what Dragonfly itself exports (orientation conventions,
              ValueSlope / ValueOffset). That needs the export made by the macro; see the step
              `export_compare`.
@@ -79,6 +83,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from emproc import readback
 from emproc.vem import caifz
 from improc import provenance as _prov   # embedding outcome of exported TIFFs (docs/PROVENANCE.md)
 
@@ -127,12 +132,37 @@ def load_macro(cfg):
     return mod
 
 
-def export_objects(cfg, session, records, objs, export_dir, titles) -> None:
-    """Write the chosen objects as TIFF + manifest in the layout of the Dragonfly export macro."""
+def readback_error(path, arr: np.ndarray) -> str:
+    """'' when two readers (tifffile, which wrote the file, and Pillow, emproc.readback) read back every voxel of `arr`, else
+    what is wrong. Slice by slice, so that a large volume is not held twice."""
+    import tifffile
+
+    def pages():
+        with tifffile.TiffFile(path) as tif:
+            for page in tif.pages:
+                yield page.asarray()
+
+    readers = {"tifffile": pages, readback.SECOND_READER: lambda: readback.second_planes(path, arr.dtype)}
+    for name, planes in readers.items():
+        try:
+            n = 0
+            for n, plane in enumerate(planes(), start=1):
+                if n > len(arr) or plane.dtype != arr.dtype or not np.array_equal(plane, arr[n - 1]):
+                    return f"slice {n - 1} read back with {name} is not the slice that was written"
+            if n != len(arr):
+                return f"{name} reads {n} slices, {len(arr)} were written"
+        except Exception as err:
+            return f"{name} cannot read the file back: {type(err).__name__}: {err}"[:200]
+    return ""
+
+
+def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[list, list]:
+    """Write the chosen objects as TIFF + manifest in the layout of the Dragonfly export macro, and read every file back with
+    two readers (since 1.4.1). Returns (titles that no object has, what was wrong with a file)."""
     mod = load_macro(cfg)
     exp = Path(export_dir)
     exp.mkdir(parents=True, exist_ok=True)
-    man = []
+    man, damaged = [], []
     for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
         nx, ny, nz = o["geom"]["n"]
         kind = EXPORT_KINDS[o["cls"]]
@@ -160,7 +190,13 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> None:
         # `embedded` field (docs/PROVENANCE.md). The file is covered by the manifest.
         _prov.embed_tiff(exp / name, "vem", "session-read")
         man.append(row)
-        print(f"exported {kind} '{o['title']}' -> {exp / name}")
+        wrong = readback_error(exp / name, arr)
+        if wrong:
+            row.update(status="ERROR", error=wrong)
+            damaged.append(f"{name}: {wrong}")
+            print(f"FAILED: {kind} '{o['title']}' -> {exp / name}: {wrong}")
+        else:
+            print(f"exported {kind} '{o['title']}' -> {exp / name} (read back with tifffile and Pillow: identical)")
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=mod.MANIFEST_COLUMNS)
         w.writeheader()
@@ -168,6 +204,7 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> None:
     missing = sorted(set(titles) - {r["title"] for r in man})
     if missing:
         print("titles not found in the session:", missing)
+    return missing, damaged
 
 
 def run(cfg) -> int:
@@ -193,7 +230,8 @@ def run(cfg) -> int:
         hard = [c for c in checks if c["kind"] == "hard"]
         control = [c for c in checks if c["kind"] == "control"]
         print(f"hard checks {sum(c['passed'] for c in hard)}/{len(hard)} passed; "
-              f"controls {sum(c['passed'] for c in control)}/{len(control)} passed")
+              f"controls {sum(c['passed'] for c in control)}/{len(control)} passed; "
+              f"controls not applicable: {sum(c['kind'] == 'not applicable' for c in checks)}")
         print(f"wrote {out_dir / f'session_objects_{tag}.csv'} and {out_dir / f'reader_validation_{tag}.csv'}")
         failed_controls = [c for c in control if not c["passed"]]
         if failed_controls and controls_mode == "enforce":
@@ -265,7 +303,10 @@ def run(cfg) -> int:
             # neither a pass nor a failure
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable",
                   "undefined", "n/a", True, f"slice {nz // 2}: min {int(s.min())}, max {int(s.max())}")
-        elif nx != ny:
+        elif nx == ny:
+            check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "not applicable", "nx == ny", "n/a", True,
+                  "the layout was not tested on this image: with as many columns as rows this control cannot tell x and y apart")
+        else:
             alt = img.reshape(nz, nx, ny)[nz // 2]     # control: x and y swapped
             c_slow = ncorr(alt[1:], alt[:-1])
             check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "control",
@@ -311,6 +352,7 @@ def run(cfg) -> int:
           not multi_fail, (f"{n_empty} empty; " if n_empty else "") + "; ".join(multi_fail)[:200])
 
     # ------------------------------------------------------------------ label layout controls
+    wanted, tried = n_controls, 0
     for vox, o in sorted(roi_sizes, key=lambda t: -t[0]):
         if n_controls <= 0:
             break
@@ -318,7 +360,6 @@ def run(cfg) -> int:
         img = images.get((nx, ny, nz))
         if img is None or nx == ny or caifz.is_undo_buffer(o):
             continue
-        n_controls -= 1
         b, e = caifz.read_caifz_roi_runs(session, records, o)
         diffs = []
         for shape, back in (((nz, ny, nx), None), ((nz, nx, ny), (0, 2, 1))):
@@ -326,10 +367,22 @@ def run(cfg) -> int:
             m = m if back is None else m.transpose(back)
             zs = np.nonzero(m.reshape(nz, -1).any(axis=1))[0]
             sub, ms = img[zs], m[zs]
+            if not ms.any() or ms.all():               # nothing inside or outside: no difference, and no failure (since 1.4.1)
+                break
             diffs.append(float(sub[ms].mean()) - float(sub[~ms].mean()))
+        if len(diffs) < 2:
+            check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "not applicable", "undefined", "n/a",
+                  True, f"{vox} voxels: the ROI is empty or fills its slices, so there is no inside or no outside")
+            continue
+        n_controls -= 1
+        tried += 1
         check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "control",
               f"{diffs[0]:+.2f} vs {diffs[1]:+.2f}", "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]),
               f"{vox} voxels")
+    square = "an image with as many columns as rows cannot tell x and y apart"
+    if wanted > 0 and not tried:
+        check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
+              f"no ROI on the grid of an image channel with nx != ny ({square})")
     full = [o for o in multis if int(o["obj"].attrib["TotalLabelSize"]) == int(np.prod(o["geom"]["n"]))
             and tuple(o["geom"]["n"]) in images and o["geom"]["n"][0] != o["geom"]["n"][1]
             and not caifz.is_undo_buffer(o)]
@@ -342,11 +395,22 @@ def run(cfg) -> int:
                eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
         check(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", "control",
               f"{eta[0]:.4f} vs {eta[1]:.4f}", "assumed >= 3 x swapped", eta[0] >= 3 * eta[1])
+    else:
+        check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
+              f"no multi-ROI that labels every voxel of an image channel with nx != ny ({square})")
+    if not any(c["kind"] == "control" for c in checks):
+        print("WARNING: no layout control could be made on this session (rows 'not applicable' of the validation table say why): "
+              "that x and y are read in the right order was not tested on it")
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])
     if titles:
-        export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
+        missing, damaged = export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
+        n = len(set(titles))                       # a mistyped title was printed only up to 1.4.0, and the step ended ok
+        check("export_titles found in the session", "hard", n - len(missing), n, not missing,
+              "not found: " + ", ".join(repr(t) for t in missing)[:300] if missing else "")
+        check("exported TIFFs read back with two readers (tifffile, Pillow)", "hard",
+              f"{len(damaged)} damaged" if damaged else "identical", "identical", not damaged, "; ".join(damaged)[:300])
 
     # ------------------------------------------------------------------ tables
     print(f"objects: {len(channels)} channels, {len(rois)} ROIs, {len(multis)} multi-ROIs")

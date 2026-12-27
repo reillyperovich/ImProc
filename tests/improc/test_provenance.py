@@ -375,6 +375,51 @@ class TestInstallId(IsolatedConfig):
         for word in ("NOT recorded", "host name", "MAC address", "network", "install_id", "IMPROC_EMBED"):
             self.assertIn(word, exp.stdout)
 
+    def test_explain_names_every_field_of_a_manifest(self):
+        """Eight fields were not in --explain, although docs/PROVENANCE.md says that it prints every field."""
+        out = self.dir / "out"
+        out.mkdir()
+        pv.start_run(b"x")
+        pv.note_settings({"a": 1})
+        pv.snapshot_roots([out], "lmproc", "render")
+        (out / "a.csv").write_text("a", encoding="utf-8")
+        pv.note_finished([out / "a.csv"])                                  # and the run is stopped
+        pv.start_run(b"x")
+        before = pv.snapshot_roots([out], "lmproc", "render")               # the next run writes its manifest
+        docs = [json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8"))]
+        (out / "b.csv").write_text("b", encoding="utf-8")
+        pv.write_run_manifests([out], before, "lmproc", "render")
+        docs.append(json.loads((out / pv.MANIFEST_NAME).read_text(encoding="utf-8")))
+        self.assertTrue(docs[0]["stopped"])
+        self.assertEqual(docs[0]["run"]["settings_sha256"], pv.config_sha256({"0": {"a": 1}}))
+        self.assertNotIn("settings_sha256", docs[1]["run"])
+        fields = {k for d in docs for block in (d, d["run"], d["record"], *d["files"]) for k in block}
+        text = (ROOT / "docs" / "PROVENANCE.md").read_text(encoding="utf-8")
+        for name in sorted(fields):
+            self.assertRegex(pv.EXPLAIN, rf"\b{name}\b")
+            self.assertRegex(text, rf"\b{name}\b")
+
+    def test_the_hash_of_all_settings(self):
+        """config_sha256 is that of one file; a setting changed in a file that it names left it as it was."""
+        def of(*settings):
+            pv.start_run(b"the same file")
+            pv.note_settings(*settings)
+            return pv.run_block()
+        one, two, again_one = of({"a": 1}, lambda: {"p": 1.0}), of({"a": 1}, lambda: {"p": 50.0}), of({"a": 1}, lambda: {"p": 1.0})
+        self.assertEqual(one["config_sha256"], two["config_sha256"])
+        self.assertNotEqual(one["settings_sha256"], two["settings_sha256"])
+        self.assertEqual(one["settings_sha256"], again_one["settings_sha256"])
+        self.assertNotIn("settings_sha256", pv.record("lmproc", "render"))     # in the manifest only
+        self.assertNotIn("settings_sha256", of(lambda: 1 / 0))                 # not read: no hash, and the run goes on
+
+    def test_the_citation_is_the_one_of_the_documents(self):
+        cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn(f"\ndoi: {pv.DOI}\n", cff)
+        self.assertTrue(pv.CITATION.endswith(f"[Computer software]. Zenodo. https://doi.org/{pv.DOI}"), pv.CITATION)
+        for name in ("README.md", "NOTICE"):
+            words = " ".join((ROOT / name).read_text(encoding="utf-8").replace("*", "").replace("\n> ", " ").split())
+            self.assertIn(f"Zenodo. https://doi.org/{pv.DOI}", words, name)
+
     def test_display_path_hides_the_account_folder(self):
         from improc.cli import display_path
         home = Path.home()

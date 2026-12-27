@@ -53,7 +53,7 @@ python -m emproc.sem --config <...> --steps catalog,convert
 ```
 
 Exit codes: `0` every requested step succeeded; `1` at least one item failed (see the
-`errors.csv` of each step and `report/summary.md`), or the run manifest could not be written (since 1.2.0);
+`errors.csv` of each step and `report/summary.md`), no micrograph was found (since 1.4.1), or the run manifest could not be written (since 1.2.0);
 `2` command line or configuration refused (nothing was run).
 
 Sources are only read. Every output is under `work_dir`:
