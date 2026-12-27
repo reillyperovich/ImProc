@@ -163,9 +163,9 @@ from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
-from .pixel_size_corrections import halvings
+from .pixel_size_corrections import ims_full_size, ims_level_halvings
 from .tables import read_sessions, save_table
-from .verify import PIXEL_SIZE_TOLERANCE_BY_FORMAT, ims_extent, relative_difference, screen_resolution
+from .verify import ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -828,41 +828,35 @@ def vsi_enrichment(info: dict, smd: dict) -> dict:
 
 
 def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
-    """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1):
-    the length of the image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels of the
-    series. Series 1 and higher are smaller resolution levels of the same image: where the file states no length, or
-    h5py is not installed, that of series 0 (`first`: its pixel size x its number of pixels) takes its place. A length
-    that was measured between the centres of the first and the last pixel gives the size with one pixel less.
-    Since 1.4.1: a level has 2^k times the size of the full image (lmproc.pixel_size_corrections.halvings), the distance of the planes of
-    Andor Fusion is the step that its settings state, and an image without a known size has none (ims_unknown_size)."""
-    out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax",
-           "convention": "length of the image / number of pixels of this series", "not_checked": {}, "exact": []}
-    level, tol = info["series"] > 0, PIXEL_SIZE_TOLERANCE_BY_FORMAT[".ims"]
+    """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1): the length of the
+    image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels that it states with it. Series 1 and higher are
+    smaller resolution levels of the same image, whose size is 2^k times that of the full image (since 1.4.1; ImProc 1.4.0 divided the length by
+    the pixels of the level); where the file states no length, or h5py is not installed, that of series 0 (`first`) takes its place. A level that
+    is not the full image halved has no exact size: one that is more than 5 % from the length / its pixels is wrong, and any other is "not
+    checked". An image without a known size has none (ims_unknown_size)."""
+    out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax", "convention": "length of the image / number of pixels", "not_checked": {}}
+    level = info["series"] > 0
     for ax in "xyz":
-        n, n0, bf, size = info[f"size_{ax}"], first[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), extent.get(ax)
-        full, step = first.get(f"physical_size_{ax}_um"), extent.get("z_step") if ax == "z" and extent.get("planes") == n0 else None
-        k = halvings(n0, n) if level and n > 1 else 0 if not level else None
-        if size is None and level and full:
-            size = full * n0
-            out["source"] = "the full image (series 0): its pixel size x its number of pixels"
+        n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), ims_full_size(extent, ax, first[f"size_{ax}"])
+        if size is None and level and first.get(f"physical_size_{ax}_um"):
+            size, out["source"] = first[f"physical_size_{ax}_um"], "the full image (series 0): its pixel size"
+        k = ims_level_halvings(extent, first, info, ax)
         if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
             out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
         elif size is None:
             out["not_checked"][ax] = extent.get("reason") or "the file states no length for this axis"
-        elif step and k is not None:
-            out[f"{ax}_um"], out["source"] = step * 2 ** k, out["source"] + "; Z: ResolutionZ in the settings of Andor Fusion"
-            out["exact"].append(ax)
+        elif k is not None:
+            out[f"{ax}_um"] = size * 2 ** k
         else:
-            n, value = (n0, full) if level and k is not None else (n, bf)                      # the size of a level is that of the full image x 2^k
-            um = size / n
-            if value and n > 1 and relative_difference(um, value) > tol >= relative_difference(size / (n - 1), value):
-                um, out["convention"] = size / (n - 1), "length between the centres of the first and the last pixel"
-            if level and k is not None:
-                if full and relative_difference(um, full) <= tol:                              # confirmed: with all its digits
-                    um = full
-                    out["exact"].append(ax)
-                um, out["convention"] = um * 2 ** k, "2, 4, 8 ... x the pixel size of the full image, for a level of half its pixels and so on"
-            out[f"{ax}_um"] = um
+            about = size * ((extent.get("pixels") or {}).get(ax) or first[f"size_{ax}"]) / n
+            if bf and relative_difference(about, bf) > 0.05:
+                out[f"{ax}_um"] = about
+            else:
+                out["not_checked"][ax] = "this smaller copy does not have the pixels of the full image halved, so its size is known to about one pixel of its length"
+    if extent.get("z_step") and "z_um" in out:
+        out["source"] += "; Z: ResolutionZ in the settings of Andor Fusion"
+    if level:
+        out["convention"] = "2, 4, 8 ... x the pixel size of the full image, for a level of half its pixels and so on"
     unknown = ims_unknown_size(first)
     if unknown:
         out["no_length"] = {ax: ("a smaller copy of the full image, whose " if level else "") + why for ax, why in unknown.items()}

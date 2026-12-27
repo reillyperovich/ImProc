@@ -43,7 +43,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - An image with exactly 1 µm per pixel in X and Y is named in `run.log`, because programs also write this number when they know no size. It can be right, so it stays.
 - `.lif`: the size is the length / (N − 1), in Bio-Formats and in the second reading. Ten merged mosaics in public files confirm it; in four others the length is that of N pixels, so that the
   size is 0.1 to 0.2 % too large.
-- `.ims`: some files store the size rounded, so a difference of up to 5 % is accepted. `pixel_size_x_note` in `conversion_log.csv` says how large it is.
+- `.ims`: a smaller copy whose number of pixels is not that of the full image halved has no exact size. It is `NOT COMPARED`, with this reason, when the size is within 5 %, and is refused otherwise. No public file has one.
 - LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
 
 #### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
@@ -658,7 +658,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   state is put in now (entry 95). X, Y and the scale bars were right.
 - **156.** Imaris `.ims`, in all earlier releases: the smaller resolution levels, which are images of their own in the output, had a pixel size that was 0.1 to 1.5 % too large in X and Y, and up to 3.6 % in Z, where
   the full image has an odd number of pixels: Imaris leaves the last one out, and Bio-Formats divides the full length by the pixels that remain. Seen in 6 images of 5 public files; the pixels
-  themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right.
+  themselves show it. A level has 2, 4, 8 and so on times the size of the full image now (entry 96). The full images were right, but for one: in an `.ims` that Imaris made from a Zeiss `.lsm`, Bio-Formats
+  takes a size that was rounded to three decimals (0.143 instead of 0.14282 µm, 0.13 %). It has all its digits now. 1.4.0 accepted a difference of up to 5 % between Bio-Formats and the length in an `.ims`; 0.0001 % is accepted now.
 - **157.** Zeiss `.czi` of a slide scanner, in all earlier releases: when the photo of the whole slide (`..._macro_image`) or of the label is stored in several tiles, Bio-Formats (8.0.0 to 9.0.0) can give a part
   of it only, without a message. In one public file the photo has 2,900 x 2,030 pixels and the image had its left 422 columns, with the status `ok`. The scans in the file are not concerned. Such a photo is
   refused now, and the scans are converted as before (entry 97). In two other public files Bio-Formats gives no image of the photo at all; `catalog` says so now. ImProc does not write the whole photo in either

@@ -59,7 +59,7 @@ For every series with action == 'convert' in catalog_series.csv:
        catalogue read from the vendor metadata (.lif: the LAS X dimension description,
        length / (N - 1); .vsi: the cellSens Calibration entry; with Z too, .ims:
        the length of the image / the number of pixels, .czi: the Scaling entry),
-       within a relative tolerance per format (1e-9, for .ims 0.05;
+       within a relative tolerance per format (1e-9, for .ims 1e-6;
        lmproc.verify.pixel_size_tolerance). On a mismatch the key
        convert.on_pixel_size_mismatch decides: refuse (default; not
        verified), ome (Bio-Formats value kept) or vendor (vendor value

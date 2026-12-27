@@ -366,8 +366,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    and, since 1.4.0, for every series of an `.ims`, the length of the image that the file states (`DataSetInfo/Image`,
    `ExtMin`, `ExtMax` and `Unit`, read with h5py) / the number of pixels of the series, because Bio-Formats 8.0.0 can give
    a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
-   takes a length in nanometres for micrometres (known issues 64 and 65). A length that was measured between the centres
-   of the first and the last pixel is taken with one pixel less when that agrees. Where the file states no length, or h5py
+   takes a length in nanometres for micrometres (known issues 64 and 65). Where the file states no length, or h5py
    is not installed, a smaller level is compared with the size of the image itself (series 0), and the image itself is not
    checked. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
    second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
@@ -377,9 +376,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    (`lmproc/czi_pixel_size.py`): the calculated image of a localization microscope (PALM) gets the size of the camera pixels (known issue 128;
    `Pixels.PhysicalSizeX(corrected)`: the size that the file states, times size / stored size of the block; taken out where the blocks do not tell it), the photos of the label
    and of the slide get that of the scan (known issue 127; it is taken out), and 9.0.0, which ImProc does not install, gives a wrong size to scenes of different sizes,
-   mostly in a file with an image pyramid (known issue 126; corrected). For an `.ims` or `.nd2` three sizes are put right in the same way
+   mostly in a file with an image pyramid (known issue 126; corrected). For an `.ims` or `.nd2` some sizes are put right in the same way
    (`lmproc/pixel_size_corrections.py`): a smaller level of an `.ims` gets 2, 4, 8 and so on times the size of the full image (known issue 156), a stack of Andor Fusion the step in Z that its settings state (known issue 155), and an
-   `.nd2` that also holds a former calibration the valid size in X (known issue 147); such an `.ims` size is compared with a tolerance of 1e-6. Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
+   `.nd2` that also holds a former calibration the valid size in X (known issue 147); an `.ims` that Imaris made from a Zeiss `.lsm` gets the size with all its digits, where Bio-Formats takes three decimals. A level that does not have the pixels of the full image halved is "not compared", or refused when its size is more than
+   5 % off. Since 1.4.1 an axis has the outcome `no_length`, and its number is taken out (`Pixels.PhysicalSize<X|Y|Z>(removed)`), when it is no length or
    the file states none (the rows of a line scan, a Leica snapshot, an `.nd2` that is not calibrated, the preview in a `.vsi`, an `.ims` of 1 µm in X, Y and Z), when the file states two sizes that differ, and when X or Y is 25.4 mm / 72 or / 96, the resolution of a screen
    (known issue 133). An axis passes (`ok`) when the relative difference
    |a − b| / max(|a|, |b|) is at most the tolerance of the format (`lmproc.verify.pixel_size_tolerance`, recorded
@@ -389,9 +389,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    series, all within 1e-12). Public `.vsi` files exist (OME sample archive, folder `CellSens/evident`): three were
    converted after 1.2.0, and on the 6 of their 11 series with a vendor value X and Y agreed with a relative
    difference of 0; their licence was not established, so they are in no fetch script and the measurement is not
-   repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 0.05, which finds each
-   of these faults and leaves room for lengths that are stored as text with six digits (on 5 public files the values were
-   equal, because both readers take them from the same text); `.czi` 1e-9, measured on 119 images of 80 public files (difference 0 on
+   repeatable from this repository (TODO: repeat on a public file whose licence allows it); `.ims` 1e-6 (0.05 up to 1.4.0),
+   measured on 19 public files (difference 0 for the image itself after the corrections above, but for a file of 22 images, which is refused; both readers take the size from the same text); `.czi` 1e-9, measured on 119 images of 80 public files (difference 0 on
    all 295 axes, because both readers multiply the same text by 10^6); `.nd2`, `.lsm`, `.oif`, `.oib` and `.oir` 1e-9, measured on public files (the record gives the numbers). For X and Y the measurement is repeatable with
    `lmproc.tools.pixel_size_agreement` (section 3.6). Not checked, with the reason, and neither passed nor failed: Z of a single plane, an axis for which an `.ims` states no
    length, an axis without a value from one of the readers (a vendor value that fills an empty field is the only value),

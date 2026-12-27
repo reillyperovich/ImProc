@@ -443,9 +443,11 @@ class PixelSizeOfAnIms(unittest.TestCase):
         write_ims(self.path, np.ones((2, 3, 5, 6, 7), dtype=np.uint16))
         self.state(((-1, 1.8), (0, 2.4), (10, 12.5)))
 
-    def state(self, corners=(), unit=None):
+    def state(self, corners=(), unit=None, planes=None):
         with h5py.File(self.path, "r+") as f:
             a = f["DataSetInfo/Image"].attrs
+            if planes is not None:
+                a["Z"] = text_attr(planes)
             for i, (lo, hi) in enumerate(corners):
                 a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text_attr(lo), text_attr(hi)
             if unit is not None:
@@ -473,9 +475,9 @@ class PixelSizeOfAnIms(unittest.TestCase):
 
     def test_the_image_itself_with_the_size_of_another_image(self):
         self.assertEqual(self.outcomes(full=(0.8, 0.8, 0.5)), ("mismatch", "ok"))
-        self.assertEqual(self.outcomes(full=(0.43, 0.43, 0.5)), ("mismatch", "ok"))                    # 7.5 % too large
-        self.assertEqual(self.outcomes((0.402, 0.399, 0.5), (0.804, 0.798, 1.0)), ("ok", "ok"))
-        self.assertEqual(self.outcomes((0.402, 0.399, 0.5)), ("ok", "mismatch"))                       # not twice that of the full image
+        self.assertEqual(self.outcomes(full=(0.402, 0.4, 0.5)), ("mismatch", "ok"))                    # 0.5 % too large; 1.4.0 accepted 5 %
+        self.assertEqual(self.outcomes(level=(0.804, 0.8, 1.0)), ("ok", "mismatch"))
+        self.assertEqual(self.outcomes(full=(0.4 * (1 + 1e-9), 0.4, 0.5)), ("ok", "ok"))
 
     def test_a_mirrored_axis_is_compared_too(self):
         self.state(((1.8, -1), (0, 2.4), (10, 12.5)))
@@ -499,6 +501,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
 
     def test_the_thickness_of_a_single_plane(self):
         """In um it is what Bio-Formats gives and is not compared; in another unit it is wrong by that unit."""
+        self.state(planes=1)
         self.assertEqual(self.checks(planes=(1, 1))[0]["axes"]["z"]["reason"], "a single plane")
         self.state(unit=b"nm")
         z = self.checks(planes=(1, 1))[0]["axes"]["z"]
@@ -537,12 +540,15 @@ class PixelSizeOfAnIms(unittest.TestCase):
         self.assertIn("reason", V.ims_extent(os.path.join(self.tmp.name, "none.ims")))
 
     def test_a_length_between_the_centres_of_the_first_and_last_pixel(self):
-        """Two planes 1 um apart can have a stated length of 1 um; Bio-Formats is then right with 1 um."""
-        self.state(((0, 2.8), (0, 2.4), (0, 1)))
-        full, _ = self.checks(full=(0.4, 0.4, 1.0), planes=(2, 2))
-        self.assertEqual((full["outcome"], full["axes"]["z"]["vendor_um"]), ("ok", 1.0))
-        self.assertIn("centres", full["convention"])
-        self.assertEqual(self.outcomes(full=(0.4, 0.4, 2.0), planes=(2, 2))[0], "mismatch")
+        """Two planes with a stated length of 1 um: 1 um apart only where the file says so in another place too (Andor Fusion). A size of n / (n - 1)
+        times the length / the pixels was accepted by 1.4.0, also in X and Y, and can be that of another image in the file."""
+        self.state(((0, 2.8), (0, 2.4), (0, 1)), planes=2)
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 0.5), level=(0.8, 0.8, 0.5), planes=(2, 2)), ("ok", "ok"))
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 1.0), planes=(2, 2))[0], "mismatch")
+        self.assertEqual(self.outcomes(full=(2.8 / 6, 2.4 / 5, 0.5), planes=(2, 2))[0], "mismatch")
+        with h5py.File(self.path, "r+") as f:
+            f.create_group("DataSetInfo/CustomData").attrs["PSF Settings Configuration V2"] = text_attr('{"ResolutionZ": 1.0}')
+        self.assertEqual(self.outcomes(full=(0.4, 0.4, 1.0), level=(0.8, 0.8, 1.0), planes=(2, 2)), ("ok", "ok"))
 
     def test_the_axis_that_fails_is_named(self):
         """A level of which only the distance of the planes is wrong: the reason in the record and the columns say so."""

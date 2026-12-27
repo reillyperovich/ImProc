@@ -7,6 +7,7 @@
     the size of the full image for every level. The first is up to 1.5 % too large in X and Y, and more for few pixels.
   - .ims of Andor Fusion (Dragonfly), distance of the planes: the two ends in Z that the file states are the first and the last focus position. For
     51 planes they are 50 steps apart; Bio-Formats divides by 51. The settings in the same file state the step (lmproc.verify.ims_extent, "z_step").
+  - .ims that Imaris made from a Zeiss .lsm: Bio-Formats takes the size of the recording block, which has three decimals (0.143 for 0.14282 um).
   - .nd2: a file that NIS-Elements saved again can hold a former calibration. Bio-Formats takes X from it and Y from the valid one.
 
 Nothing is guessed: a size is put in only where two places of the file agree on it, and every other difference is left to the check of the pixel size
@@ -31,21 +32,51 @@ def halvings(full: int, level: int):
     return k if full >> k == level else None
 
 
+def ims_full_size(extent: dict, ax: str, pixels: int):
+    """The pixel size in um of the full image of an .ims that the file states for this axis, or None: the length / the number of pixels that the
+    file states with it (`pixels`, the number of Bio-Formats, where it states none), or the step of Andor Fusion in Z."""
+    if ax == "z" and extent.get("z_step"):
+        return extent["z_step"]
+    return extent[ax] / ((extent.get("pixels") or {}).get(ax) or pixels) if extent.get(ax) else None
+
+
+def ims_level_halvings(extent: dict, first: dict, info: dict, ax: str):
+    """halvings() of the full image to this series; None also for a level of one pixel, which says nothing about its size."""
+    n = info[f"size_{ax}"]
+    return (halvings((extent.get("pixels") or {}).get(ax) or first[f"size_{ax}"], n) if n > 1 else None) if info["series"] else 0
+
+
+def _is_rounded(um: float, text, exact: float) -> bool:
+    """Is `um` this text (three decimals in the recording block of a Zeiss LSM), and `exact` the same size with more digits?"""
+    try:
+        half = 0.5 * 10.0 ** -len(text.strip().partition(".")[2])
+        return abs(float(text) - um) <= SAME * um and abs(exact - um) <= half * (1 + SAME)
+    except (AttributeError, ValueError):
+        return False
+
+
 def of_ims(infos: list, extent: dict) -> dict:
     """{series: {axis: (um, why)}} for an .ims. infos: lmproc.bf.Source.series_info of every series; extent: lmproc.verify.ims_extent."""
     from .verify import relative_difference
     full, out = infos[0], {}
-    size = {ax: full.get(f"physical_size_{ax}_um") for ax in "xyz"}
-    if extent.get("z_step") and size["z"] and full["size_z"] == extent["planes"]:
-        if relative_difference(size["z"], extent["z_step"]) > SAME:
-            out[0] = {"z": (extent["z_step"], "the step of the planes that the settings of Andor Fusion state; the length in Z that the file states "
-                                              f"is that of {extent['planes'] - 1} steps, and Bio-Formats divides it by {extent['planes']}")}
-        size["z"] = extent["z_step"]
-    for info in infos[1:]:
-        for ax in "xyz":
-            was, k = info.get(f"physical_size_{ax}_um"), halvings(full[f"size_{ax}"], info[f"size_{ax}"])
-            if was and size[ax] and k is not None and info[f"size_{ax}"] > 1 and relative_difference(was, size[ax] * 2 ** k) > SAME:
-                out.setdefault(info["series"], {})[ax] = (size[ax] * 2 ** k, f"a smaller copy of the full image: {2 ** k} x its pixel size")
+    for ax in "xyz":
+        size, stated = full.get(f"physical_size_{ax}_um"), ims_full_size(extent, ax, full[f"size_{ax}"])
+        if not size:
+            continue
+        if stated and relative_difference(size, stated) > SAME:
+            if ax == "z" and extent.get("z_step"):
+                out[0] = {**out.get(0, {}), ax: (stated, "the step of the planes that the settings of Andor Fusion state; the length in Z that the file states is that "
+                                                         "of one step less than its number of planes, and Bio-Formats divides it by that number")}
+            elif _is_rounded(size, (extent.get("rounded") or {}).get(ax), stated):
+                out[0] = {**out.get(0, {}), ax: (stated, "the length of the image / its number of pixels; Bio-Formats takes the rounded size of the Zeiss recording")}
+        if stated and relative_difference(size, stated) <= 0.005:                  # the two agree but for digits: the size with all of them
+            size = stated
+        elif 0 in out and ax in out[0]:
+            size = stated
+        for info in infos[1:]:
+            was, k = info.get(f"physical_size_{ax}_um"), ims_level_halvings(extent, full, info, ax)
+            if was and k is not None and relative_difference(was, size * 2 ** k) > SAME:
+                out.setdefault(info["series"], {})[ax] = (size * 2 ** k, f"a smaller copy of the full image: {2 ** k} x its pixel size")
     return out
 
 

@@ -49,6 +49,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: three pixel sizes of Imaris `.ims`** (new module `lmproc/pixel_size_corrections.py`), also in all earlier releases: the distance between the planes of a stack of Andor Fusion, too small by one part in the number of
   planes (known issue 155; UPGRADING, entry 95); smaller resolution levels, up to 1.5 % too large in X and Y (known issue 156; entry 96); and 1 µm on every axis with a scale bar, where the file only states its number of pixels as its
   length. The last have no size now (known issue 158; entry 98).
+- LmProc: the pixel size of an `.ims` may no longer differ by up to 5 % from the one that the file states (tolerance 10⁻⁶; UPGRADING, entry 96). An `.ims` that Imaris made from a Zeiss `.lsm` gets its size with all digits.
 - **LmProc: values below 0 were drawn as 0 in the PNGs and in the image panels of `analyse`**, and the recorded display range was wrong, in signed and floating-point images; one pixel without a number (NaN) made the PNG black and stopped
   `analyse` (known issue 137; UPGRADING, entry 82). Also in all earlier releases. The OME-TIFFs and the measured numbers were right.
 - **LmProc: the PNG of a colour-camera image of 12, 14 or 16 bits was cut at the grey value 255**, so nearly all of it was white, with the status `ok` (known issue 138; UPGRADING, entry 83). Also in all earlier releases. The OME-TIFFs were

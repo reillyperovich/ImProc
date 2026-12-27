@@ -85,6 +85,32 @@ class Levels(unittest.TestCase):
         self.assertNotIn(0, right)
         self.assertEqual(judge(put_right(infos, right), extent), ["===", "==="])
 
+    def test_the_pixels_that_the_file_states_count(self):
+        """A file of 22 images: Bio-Formats gives the size of the last one, 514 x 514 x 355 pixels, and the length that the file states is that of
+        512 x 512 x 353. Only the levels are right; the image itself is refused, for its size in pixels too."""
+        extent = {"um_per_unit": 1.0, "x": 151.82, "y": 151.82, "z": 105.9, "pixels": {"x": 512, "y": 512, "z": 353}}
+        um = (0.2965224182879378, 0.2965224182879378, 0.3)
+        infos = [info(0, (514, 514, 355), um), info(1, (256, 256, 176), [v * n / m for v, n, m in zip(um, (514, 514, 355), (256, 256, 176))])]
+        self.assertEqual(judge(infos, extent), ["XX=", "XXX"])
+        self.assertEqual(judge(put_right(infos, P.of_ims(infos, extent)), extent), ["XX=", "==="])
+        self.assertAlmostEqual(infos[1]["physical_size_x_um"], 0.593047, 6)
+
+    def test_a_level_that_is_no_halving_is_not_called_confirmed(self):
+        infos = [info(0, (1024, 1024, 10), (0.5, 0.5, 1.0)), info(1, (400, 400, 10), (1.28, 1.28, 1.0)), info(2, (400, 400, 10), (0.5, 0.5, 1.0))]
+        self.assertEqual(judge(infos, {"um_per_unit": 1.0, "x": 512.0, "y": 512.0, "z": 10.0}), ["===", "??=", "XX="])
+
+    def test_the_rounded_size_of_a_zeiss_recording(self):
+        """Imaris keeps the recording block of an .lsm, 0.143 um; the length of the image is 146.248107910 um for 1024 pixels."""
+        extent = {"um_per_unit": 1.0, "x": 146.248107910, "y": 146.248107910, "z": 35.689174652, "pixels": {"x": 1024, "y": 1024, "z": 98},
+                  "rounded": {"x": "0.143", "y": "0.143", "z": "0.364"}}
+        infos = [info(0, (1024, 1024, 98), (0.143, 0.143, 0.364)), info(1, (256, 256, 49), (0.143, 0.143, 0.364))]
+        self.assertEqual(judge(infos, extent), ["XXX", "XXX"])
+        self.assertEqual(judge(put_right(infos, P.of_ims(infos, extent)), extent), ["===", "==="])
+        self.assertEqual([round(infos[s]["physical_size_x_um"], 6) for s in (0, 1)], [0.14282, 0.571282])
+        for text, um in (("0.143", 0.15), ("0.150", 0.15), ("", 0.143), ("x", 0.143)):                   # another number, or one that is no rounding
+            extent["rounded"]["x"] = text
+            self.assertNotIn("x", P.of_ims([info(0, (1024, 1024, 98), (um, 0.143, 0.364))], extent)[0])
+
     def test_what_is_no_halving_or_right_already_stays(self):
         um = (0.5, 0.5, 1.0)
         for level, sizes in (((512, 512, 10), (1.0, 1.0, 1.0)), ((400, 400, 10), (1.28, 1.28, 1.0)), ((512, 512, 1), (1.0, 1.0, 10.0))):
@@ -104,7 +130,7 @@ class AndorFusion(unittest.TestCase):
                                    (47, ("4737.8", "4757.12"), 0.42), (2, ("100", "105"), 5)):
             with self.subTest(planes=planes):
                 extent = self.extent(planes, ends, step)
-                self.assertEqual((extent["z_step"], extent["planes"]), (step, planes))
+                self.assertEqual((extent["z_step"], extent["pixels"]["z"]), (step, planes))
                 infos = [info(0, (2040, 2040, planes), (318.8 / 2040, 318.8 / 2040, extent["z"] / planes))]
                 self.assertEqual(judge(infos, extent), ["==X"])
                 right = P.of_ims(infos, extent)
@@ -152,7 +178,7 @@ class ImagesOfAnEarlierVersion(unittest.TestCase):
     def test_the_z_step_of_fusion(self):
         xy = 318.8 / 2040
         infos = [info(0, (2040, 2040, 51), (xy, xy, 0.2))]
-        extent = {"um_per_unit": 1.0, "x": 318.8, "y": 318.8, "z": 10.0, "z_step": 0.2, "planes": 51}
+        extent = {"um_per_unit": 1.0, "x": 318.8, "y": 318.8, "z": 10.0, "z_step": 0.2, "pixels": {"z": 51}}
         self.assertIn("Z 0.196078 um, stated 0.2 um", self.said((xy, xy, 10 / 51), infos, extent))
         self.assertEqual(self.said((xy, xy, 0.2), infos, extent), "")
 

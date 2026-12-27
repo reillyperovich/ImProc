@@ -81,7 +81,7 @@ FUNCTIONS (inputs, outputs, parameters)
         `convert` adds "policy" (convert.on_pixel_size_mismatch: PIXEL_SIZE_POLICIES) and "refused". What was put right or taken out in a .czi when the
         file was opened (lmproc.czi_pixel_size) is in the record under "enriched".
         Tolerance per format (pixel_size_tolerance; the reasons are in PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT): .lif, .vsi and .czi
-        1e-9, .ims 0.05; any other format PIXEL_SIZE_REL_TOLERANCE = 1e-4, provisional (TODO), used by no check today.
+        1e-9, .ims 1e-6; any other format PIXEL_SIZE_REL_TOLERANCE = 1e-4, provisional (TODO), used by no check today.
     Each record is a dict {"reader", "checks", "passed"}; "passed" is True only if every compared fact agrees.
     plane_hashes: the SHA-256 (hex) of each source plane in C order, IFD i = plane i. band_rows: rows read at a
     time for large planes (memory bound only; the digest is the same for any band height).
@@ -1195,7 +1195,8 @@ IMS_UM_PER_UNIT = {"": 1.0, "um": 1.0, "\u00b5m": 1.0, "\u03bcm": 1.0, "micron":
 def ims_extent(path: str) -> dict:
     """{"x", "y", "z": length of the image in um}, from the corners that an Imaris .ims states (DataSetInfo/Image, ExtMin0
     to ExtMax2; a mirrored axis has them the other way round), read with h5py. An axis without two numbers is left out.
-    "z_step", "planes": the distance and the number of the planes of a stack of Andor Fusion (_ims_step), only where there is one.
+    "pixels": {axis: number of pixels of the image that the file states with this length}. "z_step": the distance of the planes of a stack of Andor
+    Fusion (_ims_step), only where there is one. "rounded": {axis: text} the pixel size in the recording block of a Zeiss LSM, where Imaris kept it.
     "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
     length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
@@ -1204,7 +1205,9 @@ def ims_extent(path: str) -> dict:
             a = f["DataSetInfo/Image"].attrs
             unit = (_ims_text(a, "Unit") or "").replace("\x00", "").strip()
             corners = [(_ims_text(a, f"ExtMin{i}"), _ims_text(a, f"ExtMax{i}")) for i in range(3)]
-            planes, settings = _ims_int(a, "Z"), _ims_fusion_settings(f)
+            pixels, settings = {ax: _ims_int(a, ax.upper()) for ax in "xyz"}, _ims_fusion_settings(f)
+            zeiss = getattr(f["DataSetInfo"].get("SubblockRecording"), "attrs", {})
+            rounded = {ax: _ims_text(zeiss, f"RecordingEntry{word}Spacing") for ax, word in (("x", "Sample"), ("y", "Line"), ("z", "Plane"))}
     except ImportError:
         return {"reason": "h5py is not installed, so the length of the image was not read from the file"}
     except Exception as err:                       # another layout
@@ -1213,7 +1216,7 @@ def ims_extent(path: str) -> dict:
         return {"no_length_unit": True, "reason": f"the file gives the size of its image in the unit {unit[:40]!r}, which is "
                                                   "no unit of length that ImProc knows: no pixel size in micrometres is taken "
                                                   "from it"}
-    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()]}
+    out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()], "pixels": {ax: n for ax, n in pixels.items() if n}, "rounded": {ax: v for ax, v in rounded.items() if v}}
     for ax, (lo, hi) in zip("xyz", corners):
         try:
             size = abs(float(hi) - float(lo)) * out["um_per_unit"]
@@ -1221,9 +1224,9 @@ def ims_extent(path: str) -> dict:
             continue
         if math.isfinite(size) and size > 0:
             out[ax] = size
-    step = _ims_step(settings, corners[2], planes) if out["um_per_unit"] == 1 else None
+    step = _ims_step(settings, corners[2], pixels["z"]) if out["um_per_unit"] == 1 else None
     if step:
-        out.update(z_step=step, planes=planes)
+        out["z_step"] = step
     return out
 
 
@@ -1628,7 +1631,7 @@ PIXEL_SIZE_POLICIES = ("refuse", "ome", "vendor")      # convert.on_pixel_size_m
 PIXEL_SIZE_TOLERANCE_BY_FORMAT = {
     ".lif": 1e-9,
     ".vsi": 1e-9,
-    ".ims": 0.05,
+    ".ims": 1e-6,
     ".czi": 1e-9,
     ".nd2": 1e-9,
     ".lsm": 1e-9,
@@ -1663,9 +1666,9 @@ PIXEL_SIZE_TOLERANCE_REASON_BY_FORMAT = {
              "repository. TODO: repeat on a public .vsi whose licence allows it."),
     ".ims": ("the length of the image that the file states / the number of pixels of the series. Bio-Formats 8.0.0 can give a "
              "smaller resolution level the pixel size of the full image (wrong by a factor of 2 or more), can take the "
-             "length of another image in the file, and does not look at the unit. 0.05 finds each of these and leaves "
-             "room for corners that are stored as text with six digits (stage coordinates: on 5 public files the "
-             "values were equal, because Bio-Formats reads the same text). It does not check the calibration."),
+             "length of another image in the file, and does not look at the unit. Measured on 19 public .ims files (2026-12-27): "
+             "after the corrections of lmproc.pixel_size_corrections the relative difference is 0 for the image itself in all but one, which "
+             "holds 22 images and is refused, because both readers take the same text. It does not check the calibration."),
     ".czi": ("measured on 119 images of 80 public .czi files that state a pixel size (2026-12-26): the relative difference is 0 on all "
              "295 axes, because both readers multiply the same text by 10^6. 1e-9 is the tolerance of the read-back comparison of "
              "pixel sizes."),
@@ -1703,9 +1706,6 @@ def relative_difference(a: float, b: float) -> float:
     return 0.0 if m == 0 else abs(a - b) / m
 
 
-PIXEL_SIZE_EXACT = 1e-6          # for an axis whose second value has all its digits (check_pixel_size: vendor["exact"])
-
-
 def screen_resolution(um) -> str:
     """Why a pixel size is no measurement: 25,400 um / 72 or / 96 is the resolution of a screen, which a program writes when it knows no
     size (KNOWN_ISSUES 133; the reader of the image, and the file itself, then give it as a length). "" for every other value."""
@@ -1726,8 +1726,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
     "outcome", "reason"}}}. An axis is "ok" when both values exist and differ by at most `tolerance` (relative),
     "mismatch" when they differ by more, "not_checked" (with the reason) when one value is missing, "no_length" when Bio-Formats gives a
     value although the axis is no length, or the file states none (vendor["no_length"] = {axis: reason}), and when X or Y is the
-    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The axes in vendor["exact"] are compared
-    with the tolerance PIXEL_SIZE_EXACT: their second value is no text with few digits. The outcome is
+    resolution of a screen (screen_resolution; Z then too, where it has that value). Since 1.4.1. The outcome is
     "mismatch" if any axis is, else "ok" if any axis is, else "not_checked". tolerance None: the tolerance of the
     format (pixel_size_tolerance); a number is used as given (reason "given by the caller")."""
     vendor = vendor if isinstance(vendor, dict) else None
@@ -1763,7 +1762,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
                                                    "fills the empty field, it is the only value)")
         else:
             d = relative_difference(float(bf), float(v))
-            allowed = PIXEL_SIZE_EXACT if ax in ((vendor or {}).get("exact") or ()) else z_tolerance if ax == "z" and z_tolerance else tolerance
+            allowed = z_tolerance if ax == "z" and z_tolerance else tolerance
             a.update(relative_difference=d, outcome="ok" if d <= allowed else "mismatch", reason="")
         rec["axes"][ax] = a
     outs = [a["outcome"] for a in rec["axes"].values()]
@@ -1800,8 +1799,7 @@ def what_the_check_says(check: dict | None, written: dict | None = None) -> tupl
         return SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"
     a, source = check["axes"]["x"], check.get("vendor_source") or "a second reading of the file"
     if a.get("outcome") == "ok":
-        apart = a.get("relative_difference") or 0.0            # an .ims can store its size rounded: up to 5 % are accepted
-        return SIZE_CONFIRMED, f"{'equal to' if apart < 1e-6 else f'{100 * apart:.2g} % from'} {source}"
+        return SIZE_CONFIRMED, f"equal to {source}"
     if a.get("outcome") == "mismatch":
         text = f"Bio-Formats gives {a['bioformats_um']:.6g} um, the file states {a['vendor_um']:.6g} um ({source})"
         return (SIZE_REPLACED, text + "; the stated size is used") if x.get("source") == "vendor_on_mismatch" else (SIZE_MISMATCH, text)

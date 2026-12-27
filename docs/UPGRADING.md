@@ -264,9 +264,11 @@ three-dimensional views that you made from the earlier OME-TIFF are too small in
 
 **What changed.** Imaris makes a smaller level from the means of two pixels and leaves an odd last one out, so a pixel is exactly twice as large as one of the level before. Bio-Formats divides the full length by the number of
 pixels that remain, which is up to 1.5 % too much in X and Y and more in Z (known issue 156). The size is now that of the full image times 2, 4, 8 and so on, by the numbers of pixels of the two images. Where the numbers of
-pixels do not fit that, nothing is changed.
+pixels do not fit that, nothing is changed, and the size counts as `NOT COMPARED`. An `.ims` that Imaris made from a Zeiss `.lsm` gets the pixel size with all its digits, where Bio-Formats takes one with three decimals.
 
-**What you see.** Another pixel size for a level (`__s01_` and higher) of an image with an odd number of pixels, and a row in `reports/metadata_corrections.csv`. The full image, `__s00_`, is as before.
+`convert` and `verify` accept no difference any more between the pixel size of an `.ims` and the length that the file states (tolerance 10⁻⁶); 1.4.0 accepted 5 %.
+
+**What you see.** Another pixel size for a level (`__s01_` and higher) of an image with an odd number of pixels, and a row in `reports/metadata_corrections.csv`. The full image, `__s00_`, is as before, but for one from an `.lsm`.
 
 **What to do.** As in entry 95. Measure on the full image, not on a smaller level.
 
