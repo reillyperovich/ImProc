@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,678 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,437 for the core package and 241 for `lmproc.qc`.
+5. Tests: 1,681 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,440 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -52,12 +52,12 @@ Read this first. Last updated 2026-12-23.
    | `test_convert_jobs` | 19 | `convert` with worker processes (`--jobs`): the same outputs, tables and log order as one job, one writer, a worker that fails, ends or is killed fails only its file and the next run converts the rest, a projection waits for its parent file |
    | `test_convert_heap_retry` | 18 | the Java heap of `convert`: the warning before the series of a file, one more attempt after the file is opened again, the message and the record of a series that fails again |
    | `test_complete` | 38 | the check for incomplete source files, on small files built by the test, cut at every length or with more bytes behind them, and the command `check_sources` |
-   | `test_source_state` | 46 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
+   | `test_source_state` | 47 | `convert` with an incomplete, a replaced or a missing source file; the place of a file that failed a check |
    | `test_planes_of_zeros` | 6 | images of which some planes hold nothing but zeros: named at the end of `convert` and in `source_check_note`, from the records of earlier versions too |
    | `test_czi_names` | 31 | `.czi` files that Bio-Formats exchanges or joins because of their names: refused, unless they are parts of one recording or a file with an exact copy that changes nothing; a part whose number a copy has taken; the images of an earlier version that `convert` names |
    | `test_czi_tiles` | 11 | `.czi` files whose planes are not numbered from 0, and `.czi` mosaics of which Bio-Formats gives one tile only: refused; a single tile that moves, tiles that are images of their own, and files with a pyramid are read; the images of an earlier version that `convert` names |
    | `test_plane_times` | 26 | the time between the time points of an `.lsm`, `.oif` or `.oib`, the date of an `.lsm`, the times of the planes of an `.oir`, the exposure times of a `.czi`, and times of its planes that are no times; whole runs over what an earlier version converted, with `verify` |
-   | `test_czi_planes` | 28 | `.czi` files of which Bio-Formats gives black, empty, cut, moved or exchanged images: each file is read by Bio-Formats alone, whose pixels show the fault, and refused; files beside them that it reads right are accepted, also with an exact copy beside the file or without a whole list of blocks; a file whose blocks and list differ is called damaged; the images that an earlier version made of a refused file are named; a channel that lies some pixels beside the others is named in the log, the tables, the record and the methods text |
+   | `test_czi_planes` | 30 | `.czi` files of which Bio-Formats gives black, empty, cut, moved or exchanged images: each file is read by Bio-Formats alone, whose pixels show the fault, and refused; files beside them that it reads right are accepted, also with an exact copy beside the file or without a whole list of blocks; a file whose blocks and list differ is called damaged; the images that an earlier version made of a refused file are named; a channel that lies some pixels beside the others is named in the log, the tables, the record and the methods text |
    | `test_czi_photos` | 5 | photos of the label and of the whole slide in a `.czi`: one of which Bio-Formats gives a part, or its first channel only, is refused, and the scans are converted; whole runs over what an earlier version wrote, after another file took the name, and with a small photo in colour |
    | `test_rerun_and_empty_runs` | 19 | an output that a re-run does not accept, also one with the record of another series, and whose new conversion fails is not shown as converted; `catalog` without a readable file and `qa_full_run` without its tables end with a message and exit code 1 |
    | `test_path_limit_and_errors` | 36 | every step for a series whose longest output path has the 250 characters that are let through, with the path limit of Windows in force; a conversion that ends with an error is failed in the tables and leaves no OME-TIFF without a record; an earlier combined PDF after an analysis that failed |
@@ -108,7 +108,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,678, `tests/emproc` 460
+6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,681, `tests/emproc` 461
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

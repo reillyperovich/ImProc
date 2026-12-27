@@ -54,7 +54,8 @@ python -m emproc.sem --config <...> --steps catalog,convert
 ```
 
 Exit codes: `0` every requested step succeeded; `1` at least one item failed (see the
-`errors.csv` of each step and `report/summary.md`), no micrograph was found, `work_dir` holds the catalogue of a version
+`errors.csv` of each step and `report/summary.md`), `catalog` could not finish, for example because one of its tables is
+open in Excel (then no later step runs, the reason is on the screen only, and those two are still of the earlier run), no micrograph was found, `work_dir` holds the catalogue of a version
 before 1.4.1 and `catalog` was not run (both since 1.4.1), or the run manifest could not be written (since 1.2.0);
 `2` command line or configuration refused (nothing was run).
 

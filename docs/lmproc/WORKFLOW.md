@@ -501,7 +501,7 @@ itself, without Java and by reading a few small parts of it:
   first one beside it, a file whose list of blocks names a part that is not there, and files between whose part numbers one is missing are
   *incomplete*, and the reason names the missing file, or its number when a file of that name is there; so are the files of a mosaic when a tile of a scene is in none of them and a later tile of
   this scene is (known issue 240). One file alone with such a gap is converted with a `WARNING`. A file that holds fewer channels, Z positions, time points, scenes or tiles than its
-  metadata state is converted with a `WARNING` and `source_check_note`: the others can be in a file that is missing, or the recording
+  metadata state is converted with a `WARNING` and `source_check_note` (an image that is already there keeps the note of the version that made it; the `WARNING` and `source_checks.csv` are new in each run): the others can be in a file that is missing, or the recording
   was stopped, or only a part of it was exported. So is a file without some of the planes that its channels, Z positions and time
   points make, or without some tiles of a plane, as when the recording was stopped within a stack: Bio-Formats gives black planes and
   black tiles for them. In every format, an image of which some planes hold nothing but zeros is named at the end of `convert` and in
@@ -549,7 +549,8 @@ itself, without Java and by reading a few small parts of it:
 * `source_check` in every `conversion.json` holds the outcome (`complete`, `ends in zeros`, `not closed`, `incomplete`
   or `not checked`), the reason, `missing_bytes` (at least so many) and `zero_bytes_at_end`;
   `<work_dir>/source_checks.csv` has one row per source file, also for files that were converted before this check
-  existed.
+  existed. Of a `.czi` that ZEN divided into several files, 1.4.0 looked at one file only: for an image that it made of several files and called
+  `complete`, `source_check` of `conversion_log.csv` is `not checked`, with the reason.
 * For a file of which no complete copy exists, `convert.on_incomplete_source: convert` converts what is there, with a
   `WARNING`. Planes can then be black, scrambled or missing. It has no effect on a file that is `unreadable` in `catalog`: when one file of a divided `.czi`
   recording has lost its list of blocks, all its files are, until this file is moved out of the folder. When it is not the last file, that helps only
