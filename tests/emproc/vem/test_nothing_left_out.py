@@ -737,6 +737,24 @@ class ConfigurationAndNames(Base):
         self.assertIn("NOTE: session.path names another session than in the last run (monday.ORSSession)", text)
         self.assertEqual(run(None, configured=made("other/friday", lab))[0], 2)   # the tables of session-read are those of --session friday
 
+    def test_a_new_session_path_is_said_whenever_tables_are_replaced(self):
+        """The tag is the name of the file when none is given, so two sessions have two tags; the tables of session-index have no tag in their
+        names, those of session-read have."""
+        path = self.dir / "pipeline.yaml"
+        one, two = (self.session(n, multis=[("seg", labels(), {1: "cell", 2: n})]) for n in ("monday", "friday"))
+        tables = self.work / "session_index" / "session_index_classes.csv"
+        for configured, extra, replaced in ((one, [], None), (one, [], None), (two, [], "monday"), (one, [], "friday"), (one, ["--session", two], None),
+                                            (one, [], None), (two, [], "monday")):
+            with self.subTest(configured=configured, extra=extra):
+                before = tables.read_bytes() if tables.is_file() else b""
+                path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": str(configured)}, "session_index": {}, "session_read": {}}))
+                text = io.StringIO()
+                with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+                    self.assertEqual(cli.main(["--config", str(path), "--steps", "session-index,session-read", *map(str, extra)]), 0, text.getvalue())
+                notes = [x for x in text.getvalue().splitlines() if x.startswith("NOTE: session.path names another session")]
+                self.assertEqual([("in session_index/" in x, f"({replaced}.ORSSession)" in x) for x in notes], [(True, True)] if replaced else [])
+                self.assertEqual(before not in (b"", tables.read_bytes()), bool(replaced))
+
     def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
         lab, more = labels(), labels()
         more[6] = more[5]

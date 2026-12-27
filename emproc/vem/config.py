@@ -330,13 +330,15 @@ class Config:
         me = session_identity(self.session_path)
         for step in steps if me else ():
             for r in self._tag_rows(step):
-                if (r["tag"].casefold() != tag.casefold()       # Windows and macOS: "Monday" and "monday" are one file name
-                        or r.get("path_sha256") == me["path_sha256"]
-                        or (r.get("bytes"), r.get("ends_sha256")) == (me["bytes"], me["ends_sha256"])):
+                same_tag = r["tag"].casefold() == tag.casefold()    # Windows and macOS: "Monday" and "monday" are one file name
+                if r.get("path_sha256") == me["path_sha256"] or (r.get("bytes"), r.get("ends_sha256")) == (me["bytes"], me["ends_sha256"]):
                     continue
-                if not self.table_suffix and r.get("given_by") == "configuration":
+                # the tables of session-read alone have the tag in their names also without --session and --tag
+                if not self.table_suffix and r.get("given_by") == "configuration" and (same_tag or step != "session_read"):
                     print(f"NOTE: session.path names another session than in the last run ({r.get('source_session')}): in {step}/ the "
                           "tables of this one replace those of that one")
+                    continue
+                if not same_tag:
                     continue
                 raise ConfigError(f"the tag {tag!r} stands for another session in {self.work_dir / step} ({r.get('source_session')}, see "
                                   f"{TAG_FILE} there), whose tables would be replaced: give the session {Path(self.session_path).name} a tag "
@@ -348,7 +350,9 @@ class Config:
         me = session_identity(self.session_path)
         if me is None:                                      # the step says why the session cannot be read
             return
-        rows = [r for r in self._tag_rows(folder.name) if r["tag"].casefold() != self.session_tag.casefold()]
+        replaced = not self.table_suffix and folder.name != "session_read"          # the tables have no tag in their names
+        rows = [r for r in self._tag_rows(folder.name) if r["tag"].casefold() != self.session_tag.casefold()
+                and not (replaced and r.get("given_by") == "configuration")]
         rows.append(dict(tag=self.session_tag, source_session=Path(self.session_path).name,
                          given_by="command line" if self.table_suffix else "configuration", **me))
         text = io.StringIO()
