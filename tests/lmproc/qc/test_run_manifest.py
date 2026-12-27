@@ -907,6 +907,25 @@ class TestQcRunManifests(unittest.TestCase):
         self.assertEqual({os.path.basename(last[0]) for last, _ in pv._kept}, {f.name for f in cache.iterdir() if not f.name.endswith(".tmp")})
         self.assertEqual(len(fetched), n)
 
+    def test_the_tables_of_the_references_are_the_same_in_two_runs(self):
+        """--identical-bytes. Up to 1.4.0 five kinds of file held the time of the run all the same (known issue 19)."""
+        import datetime
+        import types
+        from lmproc.qc import references as rf
+        for switch in (True, False):
+            runs = []
+            for hour in (1, 2):
+                now = datetime.datetime(2030, 1, 1, hour, tzinfo=datetime.timezone.utc)
+                clock = types.SimpleNamespace(timezone=datetime.timezone, datetime=types.SimpleNamespace(now=lambda tz, now=now: now))
+                out = self.base / f"r{switch}{hour}"
+                with mock.patch.object(rf, "_dt", clock), mock.patch.object(pv, "identical_bytes", return_value=switch), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(rf.main(["--out", str(out), "--allow-unverified"]), 0)
+                runs.append({f.name: f.read_bytes() for f in out.iterdir() if f.is_file()})
+            self.assertGreater(len(runs[0]), 8)
+            self.assertEqual(sorted(k for k in runs[0] if runs[0][k] != runs[1][k]), [] if switch else
+                             ["REFERENCES_NOTES.md", "autofluorescence_lifetimes.csv.meta.json", "lifetime_summary.json", "reference_lifetimes.csv.meta.json",
+                              "reference_spectra.csv.meta.json", "register_additions.json"])
+
     def test_a_table_that_was_cut_short_is_not_there(self):
         import pandas as pd
         from lmproc.qc import lifetime

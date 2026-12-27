@@ -772,7 +772,7 @@ def write_notes(out, summary, ver, arows, stamp, sw, n_rows):
     A("")
     A("Credit: " + CREDIT)
     A("")
-    A("Generated " + stamp + " by `python -m lmproc.qc references` (conda environment `lmproc`, Python " + sw[0]["version"] + ").")
+    A("Generated " + (stamp + " " if stamp else "") + "by `python -m lmproc.qc references` (conda environment `lmproc`, Python " + sw[0]["version"] + ").")
     A("Purpose: published lifetimes and spectra for the lifetime flags of lmproc.qc (flim-flags, sub-step reference).")
     A("The values were read in one literature-retrieval session (routes and cached-text checksums in retrieval_log.csv). Queries held fluorophore and method names, DOIs and PMC ids only.")
     A("")
@@ -894,6 +894,8 @@ def main(argv=None) -> int:
     out = a.out
     from lmproc.qc.guards import refuse_inside_repository
     refuse_inside_repository({"--out": out})       # write outside the repository; copy finished tables in by hand
+    # the time of the run; with --identical-bytes the manifest alone holds it (since 1.4.1)
+    stamp = None if _prov.identical_bytes() else _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
     cache = os.path.join(out, "_source_cache")
     os.makedirs(out, exist_ok=True)
     session = None
@@ -947,7 +949,7 @@ def main(argv=None) -> int:
             fh.write("% Credit: " + CREDIT + "\n")
             fh.write("% Every entry below is the unedited BibTeX returned by the Crossref REST API\n")
             fh.write("% (https://api.crossref.org/works/<doi>/transform/application/x-bibtex); no entry was typed by hand.\n")
-            fh.write("% Generated " + _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds") + " by python -m lmproc.qc references\n\n")
+            fh.write("% Generated " + (stamp + " " if stamp else "") + "by python -m lmproc.qc references\n\n")
             fh.write("\n\n".join(bib) + "\n")
     else:
         vp = os.path.join(out, "doi_verification.csv")
@@ -984,7 +986,6 @@ def main(argv=None) -> int:
     write_csv(os.path.join(out, "reference_lifetimes.csv"), LIFE_COLS, fp_rows)
     write_csv(os.path.join(out, "autofluorescence_lifetimes.csv"), LIFE_COLS, au_rows)
     write_csv(os.path.join(out, "reference_spectra.csv"), SPEC_COLS, sp_rows)
-    stamp = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
     for name, cols, rows in (("reference_lifetimes.csv", LIFE_COLS, fp_rows), ("autofluorescence_lifetimes.csv", LIFE_COLS, au_rows),
                              ("reference_spectra.csv", SPEC_COLS, sp_rows)):
         with open(os.path.join(out, name + ".meta.json"), "w", encoding="utf-8") as fh:
