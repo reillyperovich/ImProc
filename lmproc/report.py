@@ -48,6 +48,7 @@ from collections import Counter
 import pandas as pd
 
 from . import naming as nm
+from .channels import classified_again
 from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .czi_names import MOVED
 from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
@@ -286,7 +287,7 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             **dict(zip(SIZE_X_COLUMNS, recorded_bar_size_check(r) or ("", "")))))
         chans = json.loads(r["channels"])
         if isinstance(d.get("channels"), list) and len(d["channels"]) == len(chans):
-            chans = d["channels"]                 # as written at conversion (CSMIP names: lmproc/csmip.py)
+            chans = classified_again(d["channels"])      # as written at conversion (CSMIP names: lmproc/csmip.py), with the role of this version
         if r.get("file_class") == "cs_projection":
             nr = d.get("channel_name_inheritance") or {}
             csn.append(dict(out_folder=r["out_folder"], image=r["out_base"], status=nr.get("status", "not-recorded"),

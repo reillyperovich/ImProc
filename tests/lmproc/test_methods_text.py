@@ -29,6 +29,7 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
 
+from lmproc import channels as ch  # noqa: E402
 from lmproc import report as rp  # noqa: E402
 from test_core_failure_reporting import VERSIONS, converted_row, template_cfg, write_catalog, stand_in, write_record  # noqa: E402
 
@@ -175,6 +176,18 @@ class MethodsText(unittest.TestCase):
                       "1 not confirmed, because the file has no second value that can be compared; 1 without a pixel size (conversion_log.csv).", text)
         self.assertEqual(self.summary["pixel_size_x_of_series_converted_ok"],
                          {"confirmed": 1, "replaced": 1, "NOT COMPARED": 1, "no pixel size": 1})
+
+    def test_the_role_of_a_channel_that_1_4_0_took_for_transmitted_light(self):
+        """The record of 1.4.0 says TL by a word in the name (known issue 167); the pictures have the role of this version, and so do the tables."""
+        row, = self.archive(("a", "ok", 6, 1))
+        name = dict(index=0, name="GFP trans-Golgi", role="TL", colour="grey")
+        for rule, role in ((f"name~/{ch.NAME_RULES[0][0]}/", "UNKNOWN"), ("detector type of the file", "TL")):
+            with self.subTest(rule):
+                write_record(row, status="ok", output=row["out_tif"], output_bytes=1, uncompressed_bytes=1, channels=[dict(name, rule=rule)])
+                self.text()
+                reports = os.path.join(self.cfg["work_dir"], "reports")
+                self.assertEqual(pd.read_csv(os.path.join(reports, "channel_table.csv")).role.tolist(), [role])
+                self.assertIn(role, pd.read_csv(os.path.join(reports, "worked_up_images.csv")).channels[0])
 
     def test_no_sentence_about_what_was_not_made(self):
         self.archive(("a", "FAILED_VERIFICATION", 6, 1))
