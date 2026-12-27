@@ -539,9 +539,11 @@ def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
         copies = files[(files.canonical_copy == r.path) & (files.duplicate_relation == SAME_PIXELS)] \
             if files.at[i, "file_class"] in ("unreadable", "header_only") else files.iloc[:0]
         if len(copies):
-            other = dd.canonical_order(list(zip(copies.path, copies.root_priority)), cfg.get("duplicates") or {}, dd.is_incomplete)[0][0]
-            for j in copies.index:
-                files.at[j, "canonical_copy"], files.at[j, "reason"] = other, files.at[j, "reason"].replace(r.path, other, 1)
+            order = dd.canonical_order(list(zip(copies.path, copies.root_priority)), cfg.get("duplicates") or {}, dd.is_incomplete)
+            other, rules = order[0][0], dict(order)
+            for j in copies.index:                         # the reason names the new canonical copy, and the rule that chose it
+                why = re.sub(r"canonical rule: .*?(?=; pixel files)", lambda _: f"canonical rule: {rules[files.at[j, 'path']]}", files.at[j, "reason"])
+                files.at[j, "canonical_copy"], files.at[j, "reason"] = other, why.replace(r.path, other, 1)
             j = copies.index[copies.path == other][0]
             files.at[j, "file_class"] = container_class(os.path.splitext(files.at[j, "name"])[0], files.at[j, "ext"], cfg)
             files.at[j, "canonical_copy"], files.at[j, "duplicate_relation"] = "", ""

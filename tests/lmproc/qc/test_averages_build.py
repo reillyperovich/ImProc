@@ -242,6 +242,8 @@ class TestAveragedDocuments(unittest.TestCase):
     def test_the_earlier_document_of_a_group_without_an_image_is_named(self):
         """Its only image is marked now: up to 1.4.0 it had a document, which stays with its median."""
         qc, groups = self.copy(), B.all_groups
+        Path(self.old).write_bytes(b"a document of 1.4.0")
+        self.addCleanup(os.remove, self.old)
         p = os.path.join(qc, "04_control_assignment.csv")
         t = pd.read_csv(p, dtype=dict(expected_channels=str))
         t.loc[t.item_id == "N0", "assessability"] = "not assessable: out of focus"
@@ -253,8 +255,19 @@ class TestAveragedDocuments(unittest.TestCase):
             rc, out, err = run("avg-build", "--qc", qc, "--root", self.root, "--config", self.cfg)
         self.assertEqual(rc, 0, out + err)
         said, = [x for x in out.splitlines() if "groups without an assessable image now" in x]
-        self.assertEqual(said.split("beside each: ")[1], self.log.pdf[self.log.label == "dye (+)"].iloc[0])
-        self.assertTrue(os.path.exists(os.path.join(self.root, said.split("beside each: ")[1])))
+        named = said.split("beside each: ")[1].split("; ")             # also under the name without the code, which 1.4.0 gave it
+        self.assertEqual([os.path.basename(x) for x in named], [os.path.basename(self.log.pdf[self.log.label == "dye (+)"].iloc[0]), os.path.basename(self.old)])
+        self.assertTrue(all(os.path.exists(os.path.join(self.root, x)) for x in named))
+
+    def test_so_is_the_one_of_a_group_without_a_date(self):
+        old = os.path.join(self.out, "nan__SpinSR-SD__no-image__analysis_AVG.pdf")
+        Path(old).write_bytes(b"a document of 1.4.0")
+        self.addCleanup(os.remove, old)
+        group = pd.DataFrame([dict(session_folder="S1", ch_family="SpinSR_SD", label="no image", is_ref=False, acq_date="date-not-recorded", organism="orgA",
+                                   file="date-not-recorded__SpinSR-SD__no-image__analysis_AVG")])
+        with mock.patch.multiple(B, all_groups=lambda: group, build=lambda *q: None, D=None, ROOT=self.root, LEFT_SKIPPED=[]):
+            B.run_all(os.path.join(self.copy(), "log.csv"))
+            self.assertEqual([os.path.basename(x) for x in B.LEFT_SKIPPED], [os.path.basename(old)])
 
     def test_channel_ratios_and_exposure_times(self):
         text, table = self.document("longer exposure")

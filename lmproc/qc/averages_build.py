@@ -850,8 +850,11 @@ def run_all(log_path=None):
         try:
             r = build(*q)
             if r is None:
-                row.update(status="skipped: no assessable independent image"); was = os.path.join(q.session_folder, "analysis_AVG", q.file + ".pdf")
-                if os.path.exists(os.path.join(ROOT, was)): LEFT_SKIPPED.append(was)
+                row.update(status="skipped: no assessable independent image")
+                plain = f"{q.acq_date}__{slug(q.ch_family)}__{slug(q.label)}__analysis_AVG"      # its name now, without the code, and in 1.4.0 without a date
+                for name in dict.fromkeys((q.file, plain, plain.replace("date-not-recorded", "nan", 1))):
+                    was = os.path.join(q.session_folder, "analysis_AVG", name + ".pdf")
+                    if os.path.exists(os.path.join(ROOT, was)): LEFT_SKIPPED.append(was)
             else: row.update(status="ok", n_images=r["n"], n_references=r["refs"], pages=r["pages"], absolute_ok=r["absolute_ok"], flim=r["flim"], layout_issues=len(LAYOUT_ISSUES),
                              layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
         except Exception as e: row.update(status="ERROR: " + repr(e)[:200], trace=traceback.format_exc()[-600:])

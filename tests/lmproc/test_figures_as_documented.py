@@ -303,6 +303,15 @@ class PanelRange(Panels):
         self.assertNotEqual(self.shown("sample", cfg)["hi"], before["hi"])
 
 
+    def test_a_configuration_without_percentiles_is_analysed_once(self):
+        for missing in (("fl_percentiles",), ("fl_percentiles", "tl_percentiles")):
+            cfg = json.loads(json.dumps(self.cfg))
+            for k in missing:
+                del cfg["render"][k]
+            self.assertEqual(self.shown("sample", cfg)["percentiles"], [1.0, 99.99])
+            self.assertEqual(an.analysis_status(self.rows["sample"], an.settings(cfg, REPO))[0], "ok")
+
+
 class AChannelWithAnotherRoleNow(Panels):
     """1.4.0 took a channel for transmitted light by a word in its name (known issue 167): the figures of its archive must follow the new role."""
     TL = [dict(index=0, name="GFP trans-Golgi", role="TL", colour="grey", rule=f"name~/{ch.NAME_RULES[0][0]}/")]

@@ -1047,6 +1047,12 @@ def render_display(render) -> dict:
     return {k: (render or {}).get(k) for k in ("fl_percentiles", "tl_percentiles")}
 
 
+def panel_percentiles(render, role) -> list:
+    """The percentiles from which the image panel of a channel of this role takes its display range, also when `render` states none."""
+    key, else_ = ("tl_percentiles", [0.5, 99.5]) if role == "TL" else ("fl_percentiles", [1.0, 99.99])
+    return list((render or {}).get(key) or else_)
+
+
 def group_range(row: dict, acfg: dict, chans: list, c: int, n_t: int) -> dict:
     """The display range that `render` gives channel c of a member of a display group (render.display_groups): lo, hi, percentiles,
     display_group, range_source, range_reference. Without lo and hi, and with range_own_because, when `render` makes no PNG of this
@@ -1100,7 +1106,7 @@ def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
     for side in sides:
         shown, c = side.get("display") or {}, side.get("channel")
         if isinstance(c, int) and c < len(chans) and shown.get("percentiles") and \
-                list(shown["percentiles"]) != list(rule["tl_percentiles" if chans[c].get("role") == "TL" else "fl_percentiles"]):
+                list(shown["percentiles"]) != panel_percentiles(acfg["_render"], chans[c].get("role")):
             return other                          # 1.4.0 took the channel for transmitted light by its name (known issue 167)
         now = group_range(row, acfg, chans, c, int(_f(row.get("size_t")) or 1)) if isinstance(c, int) and c < len(chans) else {}
         if "lo" in now and not (_same_size(now["lo"], shown.get("lo")) and _same_size(now["hi"], shown.get("hi"))) or \
@@ -1854,7 +1860,7 @@ def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None, room=N
     rc = cfg.get("render", {})
     src = Pc if Pc is not None else mip_full.astype(np.float32)
     binf = pbin if Pc is not None else 1
-    pct = rc.get("tl_percentiles", [0.5, 99.5]) if ch.get("role") == "TL" else rc.get("fl_percentiles", [1.0, 99.99])
+    pct = panel_percentiles(rc, ch.get("role"))
     lo, hi = rnd.display_range(src, pct)
     how = {"lo": lo, "hi": hi, "percentiles": list(pct), **(group or {})}
     lo, hi = how["lo"], how["hi"]

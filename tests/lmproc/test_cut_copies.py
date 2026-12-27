@@ -73,6 +73,9 @@ class CutCopies(Case):
             self.assertEqual((got["bbbb.vsi"].canonical_copy, got["bbbb.vsi"].duplicate_relation, got["much_longer.vsi"].canonical_copy), ("", "", b))
             self.assertIn(f"same PIXEL files as {b} ", got["much_longer.vsi"].reason)
             self.assertEqual(self.said(b, f"taken in place of {a}, which has the same pixel files and gives no image"), self.logs[-1:])
+            self.assertIn("canonical rule: shortest path; pixel files identical", got["much_longer.vsi"].reason)
+            got = self.opened("a.vsi", duplicates={"prefer": [os.path.dirname(a)]})          # its rule was right for `a` only
+            self.assertIn("canonical rule: shortest path; pixel files identical", got["much_longer.vsi"].reason)
             self.opened("a.vsi", "bbbb.vsi")
             self.assertEqual(self.order, ["a.vsi", "bbbb.vsi", "much_longer.vsi"])
 

@@ -107,7 +107,8 @@ def display_channel(r, chs):
 def shown_in_another_channel(qc, IF) -> dict:
     """item id -> (channel shown, channel of the flag) of the images that the stored keys of the review (<qc>/visual_review) say were
     shown in another channel than the one that their flag rests on, or than their expected channels in the key when they have no flag (no
-    usable reference): until 1.4.0 the green channel was shown for a label in another channel. Such a visual score says nothing about the label."""
+    usable reference): until 1.4.0 the green channel was shown for a label in another channel. Such a visual score says nothing about the label.
+    A reference without a flag is left out: it is shown in the channel in which it was compared, whatever its own row of table 04 says."""
     from lmproc.qc.schema import ID_DTYPES
     flag = IF[IF.inherited_from.isna() & IF.expected_channel.notna()].set_index("item_id").expected_channel; out = {}
     for name in ("review_key_UNBLINDED.csv", "review_key_round2_UNBLINDED.csv"):
@@ -116,8 +117,10 @@ def shown_in_another_channel(qc, IF) -> dict:
         key = pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)
         if not {"item_id", "display_channel"} <= set(key): continue
         if "why" in key: key = key[~key.why.astype(str).str.startswith("blind repeat")]      # their scores are not used by consolidate
-        for i, c, e in zip(key.item_id, key.display_channel, key.get("expected_channels", pd.Series(index=key.index, dtype=object))):
-            want = [flag[i]] if i in flag.index else str(e).split(";") if pd.notna(e) else []
+        none = pd.Series(index=key.index, dtype=object)
+        for i, c, e, w in zip(key.item_id, key.display_channel, key.get("expected_channels", none), key.get("why", none)):
+            own = [] if pd.isna(e) or str(w).startswith("reference") else [x for x in str(e).split(";") if x.strip()]
+            want = [flag[i]] if i in flag.index else own
             if want and pd.notna(c) and int(float(c)) not in [int(float(w)) for w in want]: out[i] = (int(float(c)), int(float(want[0])))
     return out
 

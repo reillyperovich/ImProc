@@ -255,6 +255,17 @@ class TestRedLabelWithTransmittedLight(Study):
             t = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
             self.assertEqual("channel 1 was shown and the label is expected in channel 2" in t.visual_basis["IT-04"], named)
 
+    def test_what_the_key_says_of_images_without_a_flag(self):
+        """"1;" is read as `validate` reads it; a reference is shown in the channel in which it was compared, whatever its own row says."""
+        with tempfile.TemporaryDirectory(prefix="lmproc_qc_key_") as qc:
+            os.mkdir(os.path.join(qc, "visual_review"))
+            rows = [("same", 1, "1;", "candidate"), ("other", 2, "1;", "candidate"), ("two", 2, "1;2", "candidate"), ("none", 2, ";", "candidate"),
+                    ("ref", 2, "1", "reference (blinded negative)"), ("flagged", 2, "2", "candidate")]
+            pd.DataFrame(rows, columns=["item_id", "display_channel", "expected_channels", "why"]).to_csv(
+                os.path.join(qc, "visual_review", "review_key_UNBLINDED.csv"), index=False)
+            flags = pd.DataFrame(dict(item_id=["flagged", "other"], inherited_from=[np.nan] * 2, expected_channel=[1.0, np.nan]))
+            self.assertEqual(review_select.shown_in_another_channel(qc, flags), {"other": (2, 1), "flagged": (2, 1)})
+
     def test_blind_repeats_and_derived_images(self):
         """The score of a blind repeat is not used, so its key is not judged; a derived image says what its parent was scored on."""
         self.assertEqual(self.select()[0], 0)
