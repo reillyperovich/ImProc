@@ -96,7 +96,7 @@ class TestMessages(tables.Base):
         txt = self.steps("intensity-flags", rc=1)                      # up to 1.4.0 KeyError: 0
         self.assertIn("expected_channels of IT-04", txt)
         self.assertNotIn("Traceback", txt)
-        for column, value in (("assessability", FOCUS), ("control_items", np.nan)):      # never compared: nothing to correct
+        for column, value in (("assessability", FOCUS), ("control_items", np.nan), ("control_tier", "none: no control was imaged"), ("control_tier", np.nan)):      # never compared: nothing to correct
             kept = self.table(schema.T04)
             self.cell(schema.T04, "IT-04", column, value)
             self.steps("validate", "intensity-flags")
@@ -244,6 +244,17 @@ class TestStudyWithoutFlim(tables.Base):
         txt = self.steps("consolidate", rc=1)
         self.assertIn("1 FLIM image(s): run flim-flags all", txt)
         self.assertNotIn("Traceback", txt)
+        self.assertFalse(os.path.exists(os.path.join(self.qc, "treatment_flags.csv")))
+
+    def test_an_image_that_got_its_lifetime_later_is_not_left_without_a_flag(self):
+        """The tables without rows, which an earlier `consolidate` or `flim-flags` wrote for a study without FLIM, hid it: exit code 0, and no line said so."""
+        out = os.path.join(self.qc, "flim")
+        for step in ("all", "sensitivity"):
+            run("flim-flags", step, "--qc", self.qc, "--out-dir", out, "--config", self.cfg)
+        self.steps("intensity-flags", "intensity-report", "consolidate")
+        os.remove(os.path.join(self.qc, "treatment_flags.csv"))
+        self.cell(schema.T04, "IT-04", "flim", "y")
+        self.assertIn("flim_flags.csv has no row for 1 of the 1 FLIM image(s) of table 04 (IT-04): run flim-flags all", self.steps("consolidate", rc=1))
         self.assertFalse(os.path.exists(os.path.join(self.qc, "treatment_flags.csv")))
 
 

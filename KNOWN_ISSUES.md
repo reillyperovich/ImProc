@@ -743,6 +743,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
     are stored as JPEG XR and others not (red and blue exchanged); tiles with the compression of a camera (104).
   - How well the check works: in 4,741 random files that were not used to write it, it agreed with the pixels each time. It refused 2,163, and each of them had a wrong image; of the other 2,578 every image was right. Each of the faults that this set does not hold has a test of its own.
   - Not found: a file whose list of blocks is not there or not whole, because the recording broke off; planes that the file does not hold, which are black (`convert` warns of them); anything inside the stored pixels.
+    Seen in random files only, and not found either: a channel that is stored as one single picture, not as tiles, a few pixels beside the other channels (it is drawn without this offset); in a file with smaller copies, a scene of one tile that is
+    narrower than the tiles of the other scenes (it gets a black border).
 - **175.** Zeiss `.czi`, in all earlier releases: Bio-Formats reads the calculated image of a localization microscope (PALM), which is stored enlarged, only from a file that has the mark of such a microscope and at most two images. From other files it
   gives a picture with displaced rows, and ImProc wrote it with the status `ok`. Seen in files made for the test only. Such a file is refused by `catalog` now, and `convert` names the images of an earlier version (entry 112).
 - **177.** Leica `.lif`, in all earlier releases: when liffile refused the sizes of one image, as for a colour snapshot whose rows are filled up to a multiple of 4 bytes, the whole file was `unreadable` in `catalog_files.csv`, with exit code 1, and none of

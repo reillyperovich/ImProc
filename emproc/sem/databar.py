@@ -67,7 +67,10 @@ Algorithm (all thresholds fixed here, documented in docs/emproc/sem/WORKFLOW.md,
       * two strokes of one width, TICK_SPAN of the columns apart, with white at all nine places between them and with a
         stroke of the same width at TICK_MIN or more of the eleven places (over a saturated image a stroke has no edge).
         A place may be off by cols / TICK_OFF, because some models round it to four pixels. Less than half of the columns
-        from the first to the last stroke is white;
+        from the first to the last stroke is white, in at most TICK_RUNS runs: the eleven strokes, and room for two specks.
+        Noise and gratings, which have many more, are left out before the slow part;
+      * the strokes end: four bands higher, fewer than TICK_MIN of the eleven places are white. Lines that go on upwards
+        are a pattern of the specimen;
       * the most strokes win, then the longer distance.
 Inputs
     2-D numpy array (one frame, any integer dtype)
@@ -116,6 +119,7 @@ TICK_ROWS, TICK_WIDTH, TICK_OFF = 120, 150, 600
 TICK_MARGIN = 0.01
 TICK_SPAN = (0.12, 0.90)
 TICK_MIN = 8
+TICK_RUNS = 13
 
 
 def row_modes(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -344,6 +348,7 @@ def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
         c = white[y:y + band].all(axis=0)
         edges = np.flatnonzero(np.diff(np.concatenate([[0], c.astype(np.int8), [0]])))
         first, wide = edges[::2], edges[1::2] - edges[::2]
+        above = white[y - 4 * band:y - 3 * band].all(axis=0) if y >= 4 * band else None
         for v in np.unique(wide[wide <= max(3, w // TICK_WIDTH)]):
             x = first[(wide >= v) & (wide <= v + 1)]                   # strokes of one width, or one column more
             if len(x) < TICK_MIN:
@@ -351,12 +356,16 @@ def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
             a, b = np.triu_indices(len(x), 1)
             far = (x[b] - x[a] >= TICK_SPAN[0] * w) & (x[b] - x[a] <= TICK_SPAN[1] * w)
             a, b = x[a][far], x[b][far]
+            few = np.searchsorted(first, b, "right") - np.searchsorted(first, a) <= TICK_RUNS
+            a, b = a[few], b[few]
             at = a[:, None] + (b - a)[:, None] * np.arange(11) / 10.0  # the eleven places of every pair of strokes
             i = np.clip(np.searchsorted(x, at), 1, len(x) - 1)
             n = (np.minimum(np.abs(at - x[i - 1]), np.abs(at - x[i])) <= off).sum(axis=1)
             for j in np.flatnonzero(n >= TICK_MIN):
                 score = (int(n[j]), int(b[j] - a[j]))
                 places = [c[max(0, int(q) - off):int(q) + off + 1].any() for q in np.rint(at[j])]
+                if above is None or sum(above[max(0, int(q) - off):int(q) + off + 1].any() for q in np.rint(at[j])) >= TICK_MIN:
+                    continue                                           # the lines go on upwards: a pattern of the specimen
                 if all(places) and c[a[j]:b[j]].mean() < 0.5 and (best is None or score > best[0]):
                     best = score, max(0, start + y - band), int(a[j])
     return best and best[1:]

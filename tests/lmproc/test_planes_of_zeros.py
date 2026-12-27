@@ -102,7 +102,7 @@ class TestPlanesOfZeros(unittest.TestCase):
             line, = convert.black_plane_lines(rows)
             self.assertIn("in 23 image(s) some planes hold nothing but zeros", line)
             self.assertTrue(all(n in line for n in names[:20]) and not any(n in line for n in names[20:]))
-            self.assertIn(", and 3 more. Leave these planes out of measurements", line)
+            self.assertIn(", and 3 more. Look which of the two it is: leave planes that were never recorded out of measurements", line)
             self.assertEqual(convert.black_plane_lines(rows[23:]), [])
             core.write_record(rows[0], **{**record([2, 3]), "status": "FAILED_VERIFICATION"})      # one that failed has no output to look at
             self.assertIn("in 22 image(s)", convert.black_plane_lines(rows)[0])

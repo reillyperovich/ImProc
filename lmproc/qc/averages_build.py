@@ -100,7 +100,7 @@ class Data:
         from lmproc.qc.schema import with_groups                   # an image without a family or treatment has a group too (since 1.4.1)
         p = os.path.join(QC, "03_acquisition_settings_per_channel.csv")            # settings signature per image and channel
         t = rd(p) if os.path.exists(p) else pd.DataFrame(columns=["item_id", "channel", "sig_strict"])
-        s.sig = {(i, str(c)): str(v) for i, c, v in zip(t.item_id, t.channel, t.sig_strict)} if "sig_strict" in t else {}
+        s.sig = {(i, str(int(c))): str(v) for i, c, v in zip(t.item_id, pd.to_numeric(t.channel, errors="coerce"), t.sig_strict) if pd.notna(c) and pd.notna(v)} if "sig_strict" in t else {}
         s.ind = with_groups(s.tf[s.tf.independent_observation.map(b)], ("ch_family", "treatment"))
         s.ind = s.ind.assign(doc_date=[str(v) if pd.notna(v) else "date-not-recorded" for v in s.ind.acq_date], doc_organism=[str(v) if pd.notna(v) else "(not recorded)" for v in s.ind.organism])
 D = None
@@ -445,7 +445,8 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     rg, rr = ratios(items, sig), ratios(refs, rsig); dens = [d for d in ("blue", "cyan", "green", "yellow", "red", "farred") if d in rg]
     timed = lambda x: any(np.isfinite(f) for _, _, f in x)
     raw_ = [d for d in dens if not timed(rg[d]) or (rr.get(d) and not timed(rr[d]))]
-    no_ratio = [i for i in items + refs if any(i == j and np.isfinite(v) and not np.isfinite(f) for r_ in (rg, rr) for d in dens if d not in raw_ for j, v, f in r_.get(d, []))]
+    no_ratio = {i: [d for d in dens if d not in raw_ and any(i == j and np.isfinite(v) and not np.isfinite(f) for r_ in (rg, rr) for j, v, f in r_.get(d, []))] for i in items + refs}
+    no_ratio = {i: d for i, d in no_ratio.items() if d}
     rg, rr = ({d: [(i, v if d in raw_ else v * f) for i, v, f in x_] for d, x_ in r_.items()} for r_ in (rg, rr))
     comparable = "only channel ratios and lifetimes are comparable" if not raw_ else ("only lifetimes are comparable" if len(raw_) == len(dens) else "only lifetimes and the channel ratios corrected for the exposure times are comparable") + " (raw channel ratios are not: exposure times are not recorded)"
     page = 0
@@ -465,7 +466,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         if other: lines.append(f"Several expected channels: the pages with signal describe {ename or em}, the channel of {len(cls_) - len(other)} of the {len(cls_)} flags of this group. The flag of {len(other)} image(s) rests on another channel, so they have no value there: "
                                + "; ".join(f"{i} ({ifl.expected_channel_name.get(i)}, {ifl.flag.get(i)})" for i in other) + ".")
         if no_exp: lines.append(f"No exposure time is recorded for {len(no_exp)} image(s), so they have no value in counts per second: {', '.join(no_exp)}.")
-        if no_ratio: lines.append(f"No channel ratio is given for {len(no_ratio)} image(s), because an exposure time is not recorded: {', '.join(no_ratio)}.")
+        if no_ratio: lines.append(f"Channel ratios that are not given for {len(no_ratio)} image(s), because an exposure time is not recorded: " + "; ".join(f"{i} ({em} / {', '.join(d)})" for i, d in no_ratio.items()) + ".")
         if pooled_kinds: lines.append("This group holds single planes and stacks. The flags compared each image with references of its own kind; the medians and ratios here pool both kinds, so they are descriptive only.")
         if two_ways: lines.append(f"The flags of this group compared {len(two_ways)} reference(s) in two ways (channel, or all voxels and maximum projection); the value used for most images is shown: {', '.join(two_ways)}.")
         if scored_in_another_channel(g): lines.append(scored_in_another_channel(g))

@@ -1563,8 +1563,9 @@ def black_plane_lines(rows: list) -> list:
     black = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
              if status == "ok" and planes_of_zeros(record)]
     return [f"WARNING convert: in {len(black)} image(s) some planes hold nothing but zeros: they were never recorded, as when a recording was stopped, or "
-            "nothing was seen there: " + ", ".join(black[:20]) + (f", and {len(black) - 20} more" if len(black) > 20 else "") + ". Leave these planes out of "
-            "measurements. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if black else []
+            "nothing was seen there: " + ", ".join(black[:20]) + (f", and {len(black) - 20} more" if len(black) > 20 else "") + ". Look which of the two it is: "
+            "leave planes that were never recorded out of measurements; zeros that were recorded are values. Which planes is in the column "
+            "source_check_note of conversion_log.csv (step report)"] if black else []
 
 
 SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the pixel size with a second reading in every format that allows it
@@ -1587,7 +1588,7 @@ def note_compared_sizes(rows: list, version: str) -> int:
             if of_an_earlier_catalogue(r) or rec.get("status") != "ok" or version_of_record(rec) >= before or COMPARED_LATER in rec:
                 continue
             got = recorded_bar_size_check(r)
-            if got and got[0] != SIZE_CHECK_NOT_RECORDED:
+            if got and got[0] not in (SIZE_CHECK_NOT_RECORDED, SIZE_NOT_COMPARED):          # nothing was compared: the image goes on being named
                 write_json_atomic(record_path(r), {**rec, COMPARED_LATER: dict(lmproc=version, outcome=got[0], note=got[1])}, [], indent=1, default=str)
                 n += 1
         except (OSError, ValueError, AttributeError, TypeError):

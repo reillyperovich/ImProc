@@ -103,11 +103,18 @@ def exclass(r):
 
 def tables_of_flim(qc, t04):
     """None, or what is missing: a study without a FLIM image needs no flim-flags (since 1.4.1; before, a traceback). Its tables are then
-    written without rows, for this step and for the averaged documents."""
+    written without rows, for this step and for the averaged documents. An image that got its `flim = y` later has no row in them, and no flag."""
     missing = [n for n in ("flim_flags.csv", "flim_flags_sensitivity.csv") if not os.path.exists(os.path.join(qc, "flim", n))]
-    if "flim" in t04 and (t04["flim"] == "y").any():
-        return (f"consolidate: {' and '.join(missing)} missing in {os.path.join(qc, 'flim')}, and table 04 has {int((t04['flim'] == 'y').sum())} FLIM image(s): "
-                "run flim-flags all, reference and sensitivity first. Nothing was written") if missing else None
+    images = list(t04.loc[t04["flim"] == "y", "item_id"]) if "flim" in t04 else []
+    if images:
+        if missing:
+            return (f"consolidate: {' and '.join(missing)} missing in {os.path.join(qc, 'flim')}, and table 04 has {len(images)} FLIM image(s): "
+                    "run flim-flags all, reference and sensitivity first. Nothing was written")
+        from lmproc.qc.schema import ID_DTYPES
+        have = set(pd.read_csv(os.path.join(qc, "flim", "flim_flags.csv"), comment="#", low_memory=False, dtype=ID_DTYPES).item_id)
+        without = [i for i in images if i not in have]
+        return (f"consolidate: flim_flags.csv has no row for {len(without)} of the {len(images)} FLIM image(s) of table 04 ({', '.join(without[:12])}"
+                f"{', ...' if len(without) > 12 else ''}): run flim-flags all, reference and sensitivity again. Nothing was written") if without else None
     from lmproc.qc.lifetime import write_empty_tables
     new = write_empty_tables(os.path.join(qc, "flim"), keep=True)
     if new: print(f"no FLIM image in table 04 (column flim): {len(new)} table(s) without rows written to {os.path.join(qc, 'flim')}")

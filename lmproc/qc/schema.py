@@ -543,6 +543,8 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                 idle |= set(t04.loc[t04["assessability"].map(lambda s: "not converted" in str(s) or marked_not_assessable(s) is not None), "item_id"])
             if "control_items" in t04:               # nor one without a reference
                 idle |= set(t04.loc[t04["control_items"].isna(), "item_id"])
+            if "control_tier" in t04:                # nor one of tier "none", or without a tier (pre_reason of intensity-flags)
+                idle |= set(t04.loc[t04["control_tier"].fillna("none").astype(str).str.split(" ").str[0].str.rstrip(":").isin(("", "none")), "item_id"])
             for i, s in zip(t04["item_id"], t04["expected_channels"]):
                 for e in _ids(s):
                     try:

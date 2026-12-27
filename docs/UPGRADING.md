@@ -568,7 +568,7 @@ the earlier ones when table 04 holds a copy of a reference.
 
 **What changed.** LmProc checks more before it starts, and names more in `run.log` (known issues 183 and 184).
 
-- Configuration: each value must have the right type, and a word must be one that LmProc knows. A pair of limits, such as `render.fl_percentiles`, must have the lower number first. The colours of `render.merges` must be known ones. Windows with a `no_match_label` need names of their own. A single number is checked for its type only. The keys inside lists are checked too, and so is the file in `analysis_config`. `phasor.harmonic` takes only 1. A `flim` block belongs under `analysis`, and each part of it is used.
+- Configuration: each value must have the right type, and a word must be one that LmProc knows. A pair of limits, such as `render.fl_percentiles`, must have the lower number first. The colours of `render.merges` must be known ones. Windows with a `no_match_label` need names of their own. A single number is checked for its type only. The keys inside lists are checked too, and so are the file in `analysis_config` and the one in `render.scale_bar.font_path` (in a configuration for several computers, write `font_path: null` for the built-in font). `phasor.harmonic` takes only 1. A `flim` block belongs under `analysis`, and each part of it is used.
 - `sessions.csv`: a table with semicolons or tabs, and dates that a spreadsheet program wrote in another form, are read. Of two rows for one session and date, the confirmed one counts. A session folder named `2030-01-18` that stands in the table as `1/18/2030` is found again. Where the changed name has no `/`, as `18.01.2030`, or is a number, as `7` for `007`, a `WARNING` names the row and the folder. A date that can be two days, two confirmed rows that contradict one another, and a table that is not in UTF-8 are refused.
 - `catalog`: linked folders, which are not searched, links that lead to nothing, for example to a drive that is not connected, a source inside `output_root`, paths in `exclude_paths` and `exclude_files` that do not exist, and files that take longer than one minute are named. An `.nd2` whose end was never filled is not opened, unless `convert.on_incomplete_source` is set to `convert`.
 - `convert`: images without a date, and images that no second decoder compared, are named.
@@ -837,7 +837,7 @@ read the exit code.
 A study without a FLIM image needs no `flim-flags`: `consolidate` writes the lifetime tables without rows. `duplicates/duplicate_sets.csv` is needed only when `dup-hash` has found identical images. `validate` refuses an expected channel that is no fluorescence channel in table 03 when the image is compared, and names FLIM images with an empty `excitation`. The texts of `flim-flags` name the configured repetition rate.
 
 **What you see.** Where table 04 marks images: `not assessable according to table 04: <reason>` in `intensity_flags.csv`, fewer references, and often a lower threshold, so that flags of other images can change. In the summary: smaller numbers of FLIM acquisitions where there are copies, and a sentence that names sets of identical images that nobody has decided.
-`avg-summary` says in a `WARNING` when `dup-hash` was not run. `consolidate` ends with exit code 1 and one sentence when the study has FLIM images and the tables of `flim-flags` are missing. `review-sheets` prints each reason for an image that was not drawn.
+`avg-summary` says in a `WARNING` when `dup-hash` was not run. `consolidate` ends with exit code 1 and one sentence when the study has FLIM images and the tables of `flim-flags` are missing, or have no row for one of them. `review-sheets` prints each reason for an image that was not drawn.
 
 **What to do.** Look in table 04 for `not assessable` in the column `assessability`. If an image has it, run `intensity-flags` and the steps after it again. When a study has copies among its FLIM images, or `comparison_strength` says "at most 'candidate'", run `flim-flags all`, `flim-flags reference`, `flim-flags sensitivity`, `consolidate`, `avg-build` and `avg-summary` again. The fits are not computed again for this.
 In all other studies `consolidate` and `avg-summary` are enough, if you want the new sentences. With another repetition rate than 80 MHz, you can delete the folders `_sensitivity_*12p5ns` after the next `flim-flags sensitivity`.
@@ -849,7 +849,7 @@ In all other studies `consolidate` and `avg-summary` are enough, if you want the
 **What you see.** `WARNING convert: in <n> image(s) some planes hold nothing but zeros: ...` at the end of `convert`, and in the column `source_check_note` of `conversion_log.csv`, for example, `3 of the 63 planes hold nothing but zeros (Z 21 C 1 T 1, ...)`. Images
 that an earlier version converted get both from their records, without a new conversion. Pixels, records, statuses and exit codes are as before.
 
-**What to do.** Leave these planes out of measurements over Z, time or channels. Zeros can also be real, as at the dark end of a computed stack.
+**What to do.** Leave planes that were never recorded out of measurements over Z, time or channels. Zeros can also be real, as in a channel without a signal or at the dark end of a computed stack; they are values then.
 
 ### 146. Scale bars of flat, narrow and uncalibrated images
 

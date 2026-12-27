@@ -254,7 +254,7 @@ class TestAveragedDocuments(unittest.TestCase):
         self.assertTrue((t.note == "corrected for the exposure times").all())
         self.assertAlmostEqual(t.value["group median"], raw["M1"] / 4, places=6)
         self.assertEqual(int(t.n_images["group median"]), 1)
-        self.assertIn("No channel ratio is given for 1 image(s), because an exposure time is not recorded: M2.", text)
+        self.assertIn("Channel ratios that are not given for 1 image(s), because an exposure time is not recorded: M2 (red / green).", text)
         self.assertIn("only channel ratios and lifetimes are comparable", text)
         text, table = self.document("never recorded")
         t = table[table.quantity == "channel ratio expected/other"].set_index("statistic")

@@ -484,6 +484,23 @@ class ThroughTheCommandLine(unittest.TestCase):
                 old, wrong, moved, unread = cv.outside_the_catalogue(self.cfg["output_root"], [dict(gone[0], path="/gone/b.lif")])
                 self.assertEqual((bool(old or unread), wrong, moved), (named, [], []))
 
+    def test_an_image_that_a_later_run_could_not_compare_goes_on_being_named(self):
+        """1.4.1 noted for an image of 1.4.0 that nothing could confirm its size, and then took this note for a comparison: once the source file was away, no step named the image."""
+        self.archive("later_without_a_reading")
+        self.lmproc("convert", {})                                  # the file has no second reading
+        path = cv.record_path(self.row)
+        with open(path, encoding="utf8") as fh:
+            before = dict(json.load(fh), versions={"lmproc": "1.3.1"})
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(before, fh)
+        for _ in range(2):
+            code, log = self.lmproc("convert", {})
+            self.assertEqual(code, 0)
+            self.assertIn("confirmed by a second reading of the file 0, not compared 1", log)
+        other = [dict(self.row, series=9, out_base="another", path="/gone/b.lif", out_tif=self.row["out_tif"].replace(self.row["out_base"], "another"))]
+        old, wrong, moved, unread = cv.outside_the_catalogue(self.cfg["output_root"], other)
+        self.assertEqual((len(old) + len(unread), wrong, moved), (1, [], []))
+
     def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
         """`catalog` reads source files only: an image whose source file is gone is in no row, and no step compares its size."""
         self.archive("outside")

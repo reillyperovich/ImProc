@@ -26,6 +26,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import math
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -218,6 +219,31 @@ class BarsInFinishedPictures(unittest.TestCase):
 
     def test_other_bar_lengths(self):
         self.measure_all("series", max_px=1100, series=[1, 2.5, 3, 4, 7.5, 6, 8, 9], scale_bar_fraction=[0.2, 0.4])
+
+
+class NoScaleInTheSpecimen(unittest.TestCase):
+    """Lines and noise of the specimen are not taken for a scale that the microscope drew, and they are looked through
+    quickly. A line grating took one to two minutes for each picture, and got "top right" with a wrong reason."""
+
+    def none_and_quick(self, frame, what):
+        from emproc.sem import databar
+        start = time.perf_counter()
+        self.assertIsNone(databar.tick_bar(frame), what)
+        self.assertLess(time.perf_counter() - start, 10.0, what)               # it takes less than one second
+
+    def test_line_gratings(self):
+        for cols, rows, period in ((1280, 960, 8), (1280, 960, 25), (1280, 960, 60), (2560, 1920, 40)):
+            for wide in {2, max(2, period // 10), period // 4}:
+                frame = np.full((rows, cols), 60, np.uint8)
+                frame[:, np.arange(cols) % period < wide] = 255
+                self.none_and_quick(frame, (cols, rows, period, wide))
+
+    def test_noise_in_an_over_exposed_picture(self):
+        rng = np.random.default_rng(3)
+        for white in (0.5, 0.65, 0.75, 0.80, 0.85, 0.95):
+            for cols, rows in ((1280, 960), (2560, 1920)):
+                frame = np.where(rng.random((rows, cols)) < white, 255, rng.integers(0, 250, (rows, cols))).astype(np.uint8)
+                self.none_and_quick(frame, (white, cols))
 
 
 class MeasuringItself(unittest.TestCase):
