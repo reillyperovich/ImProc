@@ -260,6 +260,14 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
+   Since 1.4.1 the column `catalog_version` names the version that wrote a row. The names that were confirmed for
+   Zeiss `.lsm` images up to 1.4.0 are put under the day that these images have now, when all images of the row had the same names. Where that is not
+   certain, because they had different names or some had none or are new in the first run, for example, nothing is confirmed in the row any more and a WARNING
+   names it. The column `confirmed_up_to_1.4.0` gives the day and the names of before, and `sessions_up_to_1.4.0.csv` is the table as it was. Images that are
+   not there in the first run are compared when they come back, with the list `lsm_names_up_to_1.4.0.csv` ([UPGRADING.md](../UPGRADING.md), entry 100). Keep
+   these columns and this list. An image that is added later gets the confirmed names of the row of its session and day, as before, unless 1.4.0 would have
+   put it into a row with other names: then nothing is confirmed in the row any more and the WARNING names it. Run `catalog` once before you write names: a table
+   that was written by hand before the first run counts as one of 1.4.0, and its rows with `.lsm` images have to be confirmed once more.
    Since 1.4.1 a table that a spreadsheet program has saved is read too: with semicolons or tabs between the cells, and with
    dates in another form when they can be only one day (`run.log` lists them). A date that can be two days (`1/5/2030`) or none, two
    confirmed rows for one session and date that differ, and a table that is not UTF-8 stop the run with exit code 1 before any file
@@ -1057,7 +1065,7 @@ Nothing is written next to the sources and nothing into the repository.
 |---|---|
 | `<work_dir>/` | `run.log`, `run_config.used.yaml`, `source_hashes.csv`, `source_checks.csv`, `content_hashes.csv`, the catalogue tables (section 3.1), `earlier_images.csv` (section 3.2, "Images under an earlier name"), `display_ranges.csv`, `png_skipped.csv`, `scale_bars.csv`, `scale_bar_missing.csv`, `_superseded/<UTC time>/` |
 | `<work_dir>/reports/` | the tables of `report` (section 3.5), `analysis_index.csv`, `analysis_skipped.csv`, `spectral_missing.csv`, `qa_combined_pdfs.csv`, the `qa_full_run` tables (`crosscheck_lif` writes to the path given with `--out`) |
-| `<config_dir>/` | `sessions.csv` |
+| `<config_dir>/` | `sessions.csv`; for a table of 1.4.0 or earlier with Zeiss `.lsm` images also `lsm_names_up_to_1.4.0.csv` and, when something that a person wrote went out of a row, `sessions_up_to_1.4.0.csv` |
 | `<output_root>/<YYYY_MM_DD_Org_description>/` | `tif/<base>.ome.tif`, `meta/<base>.{conversion.json, original_metadata.json, proj.npz}`, `png/<base>__<variant>.png`, `analysis/<base>__<kind>.{pdf,png,csv,json}`, `analysis_ALL/<base>__analysis_ALL.pdf` |
 | `--out` of `verify` | `<name>.verify.json`, `<name>.verify.csv`, `improc_manifest.json`, `_superseded/` (section 3.8) |
 | `<qc>/` (`lmproc.qc`) | step sub-folders and tables listed in [qc/METHODS.md](qc/METHODS.md); averaged documents in `<root>/<session folder>/analysis_AVG/` |

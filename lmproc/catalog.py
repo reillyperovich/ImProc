@@ -22,7 +22,11 @@ Reads the source folders (read-only) and writes, into <work_dir>:
                          paths would be too long for Windows, and by how much
     sessions.csv         (in config_dir) proposed (session folder, date) ->
                          organism code + description; a human confirms/edits
-                         this file and re-runs `catalog`, which keeps the edits
+                         this file and re-runs `catalog`, which keeps the edits.
+                         What was confirmed up to 1.4.0 goes to the day that
+                         Zeiss .lsm images have since 1.4.1 (lsm_names.py); the
+                         table as it was stays as sessions_up_to_1.4.0.csv, and
+                         lsm_names_up_to_1.4.0.csv lists the images
     date_crosscheck: name_date_agrees column of catalog_series.csv
 
 FILE CLASSES
@@ -92,7 +96,7 @@ DATES OF OLYMPUS FLUOVIEW FILES
 
 DATES OF ZEISS .lsm FILES (since 1.4.1)
     Sample0Time of the scan settings is the clock of the microscope's
-    computer, too: in both public records where the names of the files or
+    computer, too: in all nine public records where the names of the files or
     their archive show the clock, it is the local time (known issue 164).
     It is used as the local date directly (date_source
     'metadata(Zeiss Sample0Time, local)'), and acq_utc stays empty.
@@ -150,18 +154,21 @@ UNDATED SERIES (never crash, never invent a date)
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import functools
 import hashlib
 import json
 import math
 import os
 import re
+import shutil
 import threading
 from collections import defaultdict
 
 import pandas as pd
 
-from improc.provenance import note_kept
+from improc.provenance import note_kept, written_whole
+from . import __version__
 from . import channels as ch
 from . import complete
 from . import constructs as cons
@@ -171,11 +178,13 @@ from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
 from .czi_photos import cut_photo, photos_not_given
 from .czi_tiles import PICTURES
+from .lsm_names import IMAGES_FILE, VERSION_COLUMN, Image, carry_the_names, last_catalogue, read_images, true_times
 from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
 from .pixel_size_corrections import OTHER_PIXELS, ims_full_size, ims_level_halvings
+from .plane_times import LSM_LATE
 from .source_change import stamp
 from .tables import read_sessions, save_table, with_folder_names
 from .verify import NO_UNIT, ims_extent, relative_difference, screen_resolution
@@ -1593,7 +1602,6 @@ def build_catalog(cfg: dict, log=print) -> dict:
     stop_if_jvm_gone()                            # Ctrl+C: what could not be compared would be kept in these tables
     save_table(files, os.path.join(wd, "catalog_files.csv"))
     if len(series):                               # cli.earlier_catalogue: no step draws a scale bar by a catalogue without this column
-        from . import __version__
         series["catalog_version"] = __version__
     save_table(series, os.path.join(wd, "catalog_series.csv"))
     from .report import derived_table, folder_date_issues
@@ -1831,6 +1839,39 @@ class ParentImages:
         return (row, where) if row is not None and self._fits(row, child, axes) else (None, "")
 
 
+def days_up_to_1_4_0(s: pd.DataFrame, tz: str) -> tuple:
+    """(the day that 1.4.0 and earlier gave each series, whether it is an .lsm or was made of one): for these, the day of a time 5 hours later, taken as UTC."""
+    own = {r.path: nm.local_date(nm.parse_utc(r.acquisition_date) + LSM_LATE, tz) for r in s.itertuples()
+           if str(r.path).lower().endswith(".lsm") and not r.raw_parent and nm.parse_utc(r.acquisition_date)}
+    made_of = dict(zip(s.path, s.raw_parent))
+    days, lsm = [], []
+    for r in s.itertuples():
+        path = r.path
+        while path and path not in own:                                          # a projection of a deconvolution of an .lsm
+            path = made_of.get(path, "")
+        days.append(own.get(path, r.acq_local_date))
+        lsm.append(path in own)
+    return days, lsm
+
+
+def keep_a_copy(path: str) -> str:
+    """Copies sessions.csv, as it is before names go to other rows, to a free name beside it, or finds the copy that is there. Returns the name."""
+    stem, ext = os.path.splitext(path)
+    for k in ("", *(f"_{n}" for n in range(2, 1000))):
+        copy = f"{stem}_up_to_1.4.0{k}{ext}"
+        if not os.path.exists(copy):
+            shutil.copyfile(path, copy)
+        if filecmp.cmp(path, copy, shallow=False):
+            return os.path.basename(copy)
+    raise OSError(f"{path}: no free name for a copy")
+
+
+def some_rows(rows: dict, n: int = 10) -> str:
+    """{(session, date): names of before} for a line of run.log."""
+    return ("; ".join(f"{s} on {d} (before: {names})" for (s, d), names in list(rows.items())[:n])
+            + (f"; and {len(rows) - n} more (all are in the table)" if len(rows) > n else ""))
+
+
 def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), files: pd.DataFrame | None = None, log=print) -> pd.DataFrame:
     """Dates, output folders and names of the series. files: the table of all files, in which ParentImages finds the copies."""
     tz, sfx = cfg["timezone"], cfg["deconvolved_suffixes"]
@@ -1945,29 +1986,38 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     #      described by '2030_02_23_assay_b');
     #   c) undated folders (e.g. 'stained_maps', 'mp') describe their own images.
     sess_dates = {x: nm.dates_in_text(x) for x in set(all_sessions) | set(s.session)}
-    def name_session(r):
+    def name_session(r, day):
         if not (isinstance(r.session, str) and r.session):    # directly in a source folder (module doc)
             return str(r.stem), "own-file (directly in the source folder; named after the file)"
         own = sess_dates.get(r.session, [])
-        if not own or r.acq_local_date is None or r.acq_local_date in own:
+        if not own or day is None or day in own:
             return r.session, "own-folder"
-        hits = sorted({x for x, ds in sess_dates.items() if r.acq_local_date in ds})
+        hits = sorted({x for x, ds in sess_dates.items() if day in ds})
         if len(hits) == 1:
             return hits[0], f"folder-named-for-date (own folder '{r.session}' dated {';'.join(map(str, own))})"
         return r.session, f"own-folder (dated {';'.join(map(str, own))} != acquisition; {len(hits)} candidate folders)"
     named = s.action.isin(["convert", "hold:" + NODATE]).tolist()
-    ns = [name_session(r) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
+    ns = [name_session(r, r.acq_local_date) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
-    prop = []
-    if not old.empty:                     # a folder named as a date or a number, after a spreadsheet program saved the table
-        there = s[s.action == "convert"]
-        old, read_as, look = with_folder_names(old, sess_path, set(zip(there.name_session, there.date_key)))
+    prop, carried = [], None
+    cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
+    conf_cols = ["organism_confirmed", "description_confirmed"]
+    seen_path = os.path.join(cfg["config_dir"], IMAGES_FILE)
+    if old.empty and os.path.exists(seen_path):
+        old = pd.DataFrame(columns=["session", "date"], dtype=str)
+    if not old.empty or os.path.exists(seen_path):      # with_folder_names: a folder named as a date or a number, after a spreadsheet program saved the table
+        last = last_catalogue(os.path.join(cfg["work_dir"], "catalog_series.csv"))
+        images = [Image(str(r.rel), str(r.series), time, (r.name_session, r.date_key), (name_session(r, day)[0], _date_key(day)), lsm)
+                  for (_, r), time, day, lsm in zip(s.iterrows(), true_times(s, late=False), *days_up_to_1_4_0(s, tz)) if r.action == "convert"]
+        old, read_as, look = with_folder_names(old, sess_path, {row for i in images for row in (i.now, i.late)} | {x.before for x in (last.images if last else ())})
         if read_as:
             log("sessions.csv: folder names in another form were read and are written back: " + ", ".join(read_as[:10])
                 + (f" and {len(read_as) - 10} more" if len(read_as) > 10 else ""))
         if look:
             log("WARNING: sessions.csv has confirmed rows that belong to no folder of the catalogue, perhaps because a spreadsheet program "
                 "changed the name. If so, write the name of the folder there and run catalog again: " + ", ".join(look))
+        carried = carry_the_names(old, images, last, read_images(seen_path, log), [*cols, "status", "in_current_catalogue"])
+        old = carried.table
     # what an earlier catalogue proposed stays, so that an archive keeps its output folders (KNOWN_ISSUES 28)
     proposed_before = set() if old.empty or "description_proposed" not in old else {
         (r.session, r.date) for r in old.itertuples() if r.description_proposed == nm.NO_WORDS}
@@ -1991,18 +2041,16 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
             desc = nm.number_description(sess, dated=d != NODATE) or desc
         prop.append(dict(session=sess, date=d, organism_proposed=org, organism_evidence=ev,
                          description_proposed=desc, n_series=len(g)))
-    cols = ["session", "date", "organism_proposed", "organism_evidence", "description_proposed", "n_series"]
     prop = pd.DataFrame(prop, columns=cols)
-    conf_cols = ["organism_confirmed", "description_confirmed"]
     if not old.empty:
-        extra = [c for c in old.columns if c not in cols + conf_cols + ["status", "in_current_catalogue"]]
+        extra = [c for c in old.columns if c not in cols + conf_cols + ["status", "in_current_catalogue", VERSION_COLUMN]]
         keep = old[["session", "date"] + [c for c in conf_cols if c in old] + extra]
         prop = prop.merge(keep, on=["session", "date"], how="left")
         # rows confirmed earlier but absent now (e.g. folder unreadable this
         # run) are KEPT, never dropped: confirmations survive re-runs
         gone = old.merge(prop[["session", "date"]], on=["session", "date"], how="left", indicator=True)
         gone = gone[gone._merge == "left_only"].drop(columns="_merge")
-        prop["in_current_catalogue"] = True
+        prop["in_current_catalogue"], prop[VERSION_COLUMN] = True, __version__
         if len(gone):
             unused = gone[[any(str(r.get(c) or "").strip() for c in conf_cols) for r in gone.fillna("").to_dict("records")]]
             if len(unused):
@@ -2010,20 +2058,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                 log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because no image of such a session and date "
                     "is converted (the folder was renamed or not read, its images are held, or the time zone or the table was changed): " + ", ".join(named[:10])
                     + (f" and {len(named) - 10} more" if len(named) > 10 else ""))
-                days = [(str(s), str(d), str((pd.Timestamp(d) + pd.Timedelta(days=k)).date())) for s, d in zip(prop.session, prop.date) if d != NODATE
-                        for k in (1, -1)]
-                moved = [(s, day, d) for s, d, day in days if ((unused.session.astype(str) == s) & (unused.date.astype(str) == day)).any()
-                         and not any(str(x or "").strip() for c in conf_cols if c in prop
-                                     for x in prop[(prop.session == s) & (prop.date == d)][c].fillna(""))]
-                if moved:                              # up to 1.4.0 the date of a Zeiss .lsm was 5 hours late (known issue 164)
-                    log("WARNING: the same session has images of the day before or after, with nothing confirmed: "
-                        + ", ".join(f"{s}: confirmed for {was}, now {d}" for s, was, d in moved[:10])
-                        + (f" and {len(moved) - 10} more" if len(moved) > 10 else "") + ". Up to 1.4.0 the time of a Zeiss .lsm was 5 hours late and taken as UTC "
-                        "(UPGRADING.md, entry 100). If they are the same images, copy organism_confirmed and description_confirmed into the row of the "
-                        "new date in sessions.csv, and run all steps again")
+            mark = gone[VERSION_COLUMN] if VERSION_COLUMN in gone else [""] * len(gone)          # none: a row of 1.4.0, which waits for its images (lmproc.lsm_names)
+            gone[VERSION_COLUMN] = [(v or __version__) if row in carried.ours else "" for row, v in zip(zip(gone.session, gone.date), mark)]
             prop = pd.concat([prop, gone.assign(in_current_catalogue=False, n_series=0)], ignore_index=True)
     else:
-        prop["in_current_catalogue"] = True
+        prop["in_current_catalogue"], prop[VERSION_COLUMN] = True, __version__
     for c in conf_cols:
         if c not in prop:
             prop[c] = ""
@@ -2031,9 +2070,27 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     # explicit status: anything not confirmed by a person is a TODO in every report
     prop["status"] = ["CONFIRMED" if str(o).strip() else "TODO: organism not confirmed by owner"
                       for o in prop.organism_confirmed]
-    order = cols + conf_cols + ["status", "in_current_catalogue"]
+    order = cols + conf_cols + ["status", "in_current_catalogue", VERSION_COLUMN]
     prop = prop[order + [c for c in prop.columns if c not in order]]
-    prop.to_csv(sess_path, index=False)
+    copy = keep_a_copy(sess_path) if carried and carried.changed else ""
+    if carried and carried.seen is not None:      # it gets its name after the table is written: then the images have been compared
+        if os.path.exists(seen_path):
+            open(seen_path, "rb+").close()        # open in another program: the run stops before something is written
+        with written_whole(seen_path) as tmp:
+            carried.seen.to_csv(tmp, index=False)
+            prop.to_csv(sess_path, index=False)
+    else:
+        prop.to_csv(sess_path, index=False)
+    if carried and (copy or carried.moved):
+        log("sessions.csv: up to 1.4.0 many Zeiss .lsm images stood under the day before or after (known issue 164; UPGRADING.md, entry 100). They stand under the day "
+            "of the microscope's clock now, and what was confirmed goes with them where all images of a row had the same names"
+            + (f". {copy} is the table as it was" if copy else "") + (f". {IMAGES_FILE} lists the images with their names of before" if carried.seen is not None else "")
+            + (f". {len(carried.moved)} row(s) got their names from another day: " + some_rows(carried.moved) if carried.moved else ""))
+    if carried and carried.open:
+        log(f"WARNING: {len(carried.open)} row(s) of sessions.csv have no confirmed names now, because it is not certain that all images of the row had the same names "
+            "up to 1.4.0: they had different names, or some had none, are new or come from another folder, or sessions.csv, "
+            f"{IMAGES_FILE} or the catalogue of 1.4.0 was changed or is missing. Look at the images, write organism_confirmed and description_confirmed into these rows and "
+            "run all steps again: " + some_rows(carried.open))
     lut = {(r.session, str(r.date)): r for r in prop.itertuples()}
     out_root = cfg["output_root"]
 

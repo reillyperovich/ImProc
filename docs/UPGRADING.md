@@ -41,7 +41,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 97 | LmProc `catalog`, `convert`, `verify` | [A cut photo of a slide in a `.czi` is refused](#97-a-cut-photo-of-a-slide-in-a-czi-is-refused) | 0 → 1 for a file with such a photo; 0 → 2 with `python -m lmproc verify`; no `TypeError` for a `.czi` with a small colour photo | | `REFUSED_CUT_PHOTO` for the photo; the scans of the file are converted as before |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
-| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are those of the microscope's computer](#100-the-date-and-time-of-a-zeiss-lsm-are-those-of-the-microscopes-computer) | | another day, and so another folder, for images taken late in the day (in Tokyo after 10:00) or, west of New York, in its first hours | other dates and times; `acq_utc` empty |
+| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are those of the microscope's computer](#100-the-date-and-time-of-a-zeiss-lsm-are-those-of-the-microscopes-computer) | | another day, and so another folder, for images taken late in the day (in Tokyo after 10:00) or, west of New York, in its first hours | other dates and times; `acq_utc` empty; some rows of `sessions.csv` have to be confirmed again |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 102 | LmProc `catalog`, `convert` | [Divided `.czi` recordings and `.nd2` files that are TIFF files inside](#102-divided-czi-recordings-and-nd2-files-that-are-tiff-files-inside) | 0 → 1 for such a file | | such a file has no output |
 | 103 | LmProc `verify` | [`python -m lmproc verify` looks at the source file first](#103-python--m-lmproc-verify-looks-at-the-source-file-first) | 0 → 2 for a source file that was cut short | | |
@@ -392,16 +392,52 @@ A tile scan or wavelength scan of an earlier version that is not in doubt stays 
 
 ### 100. The date and time of a Zeiss `.lsm` are those of the microscope's computer
 
-**What changed.** The time of acquisition is the one in the file, and the day is the one of this time. Before, the time was 5 hours later, and LmProc took it as UTC and converted it to your `timezone` for the day (known issue 164).
+**What changed.** The time of acquisition is the one in the file, to the second, and the day is the one of this time; your `timezone` changes nothing for these files. Before, the time was 5 hours later, and LmProc took it as UTC and converted it to your `timezone` for the day (known issue 164).
+A number in the file that is no date gives no date now; Bio-Formats made one of it, such as one in the year 27380970. What was converted with such a date is made again too.
 
 **What you see.** Another `AcquisitionDate` in the OME-TIFF, 5 hours earlier. In the tables, `date_source` is `metadata(Zeiss Sample0Time, local)` and `acq_utc` is empty. Some images get another date and another output folder:
 those taken before 3:00 in Vancouver, for example, now have the next day, and those taken after 18:00 in Berlin, 13:30 in India, 10:00 in Tokyo or 9:00 in Sydney the day before (an hour earlier
 where summer time was in force). Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
-**What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the other day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and
-`description_confirmed` into the row of the new day, and run all steps again. Once you have checked the new images, delete the earlier ones that have the `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). From then on `improc verify` names their files as `MISSING` and ends with
-exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images that you took from ImProc.
+What was confirmed in `sessions.csv` goes with the images to their new day, and no image gets names that were confirmed for others. In its first run, `catalog` compares image by image with the catalogue that the earlier version left in `work_dir`. A row is confirmed when all its images had the same names;
+`run.log` names the rows that got their names from another day. Where that is not certain, nothing is confirmed in the row any more: its images had different names, or one had none, is new in this run or comes from another folder, or a file that shows it was changed or is missing. A `WARNING` names such
+rows, and their images get the folder of the proposed names (with `Xx` for the organism when `naming.organisms` names none for them) and the status `TODO`. This can happen to a row that was right, because a row that you confirm again costs a minute and a wrong name does harm.
+
+- An image that is not there in the first run, on a disk that is not connected for example, is compared when it comes back. The row of its day can then lose its names, also when you have confirmed it in the meantime: when the image had other names, or none, and the row does not say so yet. Write the names again; they stay.
+- An image that is new after the first run gets the confirmed names of the row of its session and day, as in every version, unless the earlier version would have put it into a row with other names: then nothing is confirmed in the row any more, and the `WARNING` names it. If the new image shows another sample, put it into a session
+  folder of its own (step 3).
+- An image whose session folder was renamed, or that was moved to another one, before a run of this version had found it is known again by the name of its file and by its time (an image without a time only at its place). The column gives its names of before, but they are not confirmed for the new folder. An image that you
+  move later counts as new in its new folder: it gets the confirmed names of the row there, if there are any, and no message gives its names of before.
+
+The new column `confirmed_up_to_1.4.0` says what the images of a row had:
+
+| In the column | Meaning |
+|---|---|
+| `2021-11-18: Ab leaf` | images that stood in the row of that day had these names |
+| `leaf_2 on 2021-11-18: Ab leaf` | the same, in the row of another session |
+| `row of 2021-11-18: Ab leaf` | calculated from the time of an image: the earlier version would have put it into that row. The image was not in the last run of the earlier version or stood in a session without `.lsm` images, or you moved it since, or the list below or the catalogue of the earlier version is missing |
+| `2021-11-18: nothing`, `new images: nothing` | nothing was confirmed for them |
+| `2021-11-18: not known` | it is not certain what these images had: rows of `sessions.csv` had been changed by hand, the list below was changed or is missing, the earlier version was used again, or another configuration uses the same table and has a session of the same name |
+| `this row: Ab leaf` | the row itself had these names before they were taken out |
+
+Two files lie beside `sessions.csv`. `lsm_names_up_to_1.4.0.csv` lists each image of a session with `.lsm` images, with the row and the names that it had. `sessions_up_to_1.4.0.csv` is the table as it was; it is written only when something that you wrote into a row is not there any more or went into another row, and later copies have a number.
+A row whose images all stand in other rows now is removed from the table: its names are in the column `confirmed_up_to_1.4.0` of the new row, and a row in which you had written something is in the copy.
+
+**What to do.**
+1. Before you install this version, connect all your disks and run `--steps catalog` once more with the earlier version, because only the images of its last run are known with their names. Until the first run of this version is over, rename no folder, change no day in `sessions.csv`, add no rows for the right days, and keep
+   `<work_dir>/catalog_series.csv`. Otherwise rows have to be confirmed again.
+2. Run `--steps catalog` with this version, with the same configuration (also the same `timezone`) and the same disks. Then make a copy of `lsm_names_up_to_1.4.0.csv`.
+3. Look into `sessions.csv`. The rows to fill in have the `status` `TODO: organism not confirmed by owner`; the `WARNING` names ten of them at most, and only in the run that took their names out. Write `organism_confirmed` and `description_confirmed` before you convert. One row holds the names of one session and day. Images of the
+   same day that need different names need session folders of their own. The name of such a folder holds no date, or the day that these images have now; with another day in it, the images can stay in the row of a folder that is named for their day. Move their files, run `catalog` again, look that each new folder has a row of its own,
+   and write the names into the new rows.
+4. Run all steps over the earlier output folder. Look at the new images. Then delete the earlier ones that have the `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). From then on
+   `improc verify` names their files as `MISSING` and ends with exit code 1; nothing else is wrong.
+5. Correct dates and times of `.lsm` images that you took from ImProc.
+
+Keep the list `lsm_names_up_to_1.4.0.csv` and the columns `catalog_version` and `confirmed_up_to_1.4.0` afterwards. Do not save the list with a spreadsheet program, which changes its days. When one of the two columns is missing, rows that you have confirmed lose their names in the next run, with the same `WARNING`: write the names again.
+When the list is missing or was changed, a row that you have confirmed can lose its names when another image comes into it, and an image for which nothing was confirmed can get the names of its row: put the copy of the list back. Do not put `sessions_up_to_1.4.0.csv` in the place of `sessions.csv`:
+names that the `WARNING` took out can be confirmed again then. Do not run 1.4.0 or earlier with the same `config_dir` again: it files the images under the wrong days, and in the next run of this version rows that you have confirmed can lose their names.
 
 ### 101. An `.oir` file that was cut short is refused
 
@@ -674,7 +710,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What changed.** The raw image of a deconvolved file is looked for in the folder of that file first (known issue 145).
 
-**What you see.** Some deconvolved files move to the folder of another day; `convert` names both places.
+**What you see.** Some deconvolved files move to the folder of another day; `convert` names both places. Such a file gets the names that are confirmed in `sessions.csv` for the day of its raw image (in a session with `.lsm` images see entry 100).
 
 **What to do.** Run all steps and compare. When the names of the session are confirmed in `sessions.csv` for the other day, copy them into the row of the new day and run all steps again. Once you have checked the new images, delete the earlier ones that have the
 `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables, and a whole folder only where the table says `True` (entry 154). `improc verify` names the deleted files as `MISSING` from then on.
