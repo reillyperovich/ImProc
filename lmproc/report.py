@@ -481,7 +481,8 @@ def _zlib_levels(reps: list[dict]) -> dict:
 
 def _analyses(reps: list[dict], cfg: dict, reports: str, log) -> dict:
     """Of the series converted ok: how many have a complete analysis of the present image ("ok"), how many `analyse` refused, or
-    left with a status other than ok ("not_ok"), and how many have none ("none")."""
+    left with a status other than ok ("not_ok"), how many have figures of this image that the next `analyse` makes again, because this
+    version or the present settings of `render` draw them otherwise ("made_again"), and how many have none ("none")."""
     from . import analysis as an
     acfg = an.settings(cfg)
     table = table_or_warning(os.path.join(reports, "analysis_skipped.csv"), log)
@@ -494,8 +495,10 @@ def _analyses(reps: list[dict], cfg: dict, reports: str, log) -> dict:
         if d["status"] == "ok":
             row = d["_row"]
             status = an.analysis_status(row, acfg)[0]
-            n["not_ok" if (str(row["out_folder"]), str(row["out_base"])) in refused or status not in (None, "ok") else status or "none"] += 1
-    return {k: n[k] for k in ("ok", "not_ok", "none")}
+            n["not_ok" if (str(row["out_folder"]), str(row["out_base"])) in refused else
+              "made_again" if status in (an.STATUS_OF_AN_EARLIER_READING, an.STATUS_IN_FALSE_COLOURS, an.STATUS_DRAWN_OTHERWISE) else
+              "not_ok" if status not in (None, "ok") else status or "none"] += 1
+    return {k: n[k] for k in ("ok", "not_ok", "made_again", "none")}
 
 
 def _display_ranges(table):
@@ -539,11 +542,11 @@ def _range_text(s: dict, r: dict) -> str:
 percentile for fluorescence and the {pct['transmitted light']}
 percentile for transmitted light""")
     if d.get("reference"):
-        out.append(f"for {d['reference']} PNGs to\nthat of another image, the reference of their display group")
+        out.append(f"in {d['reference']} PNGs to\nthat of the reference image of their display group")
     if d.get("fixed"):
-        out.append(f"for {d['fixed']} PNGs to\nthe fixed grey values of their display group")
+        out.append(f"in {d['fixed']} PNGs to\nthe fixed grey values of their display group")
     if d.get("colour_camera"):
-        out.append(f"for {d['colour_camera']} PNGs of\ncolour cameras to all grey values that the image can hold")
+        out.append(f"in {d['colour_camera']} PNGs of\ncolour cameras to all grey values that the image can hold")
     return "set " + ", or ".join(out)
 
 
@@ -607,10 +610,14 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
     n_undated = int((s.get("series_actions") or {}).get("hold:NODATE") or 0)
     undated_line = (f"\nNOT CONVERTED: {n_undated} series, held because they have no date (folder_date_issues.csv).\n" if n_undated else "")
     done = s.get("analysis_of_series_converted_ok") or {}
-    n_bad, n_none = int(done.get("not_ok") or 0), int(done.get("none") or 0) if done.get("ok") or done.get("not_ok") else 0
+    n_bad, n_again = int(done.get("not_ok") or 0), int(done.get("made_again") or 0)
+    n_none = int(done.get("none") or 0) if done.get("ok") or n_bad or n_again else 0
     analysis_line = (f"\nNOT ANALYSED: of the {s['series_converted_ok']} verified OME-TIFFs, {n_bad} have an analysis that failed, is not "
                      f"complete or is not of the present image (analysis_skipped.csv, run.log), and {n_none} have none.\n"
                      if n_bad or n_none else "")
+    analysis_line += (f"\nTODO: the figures or tables of analyse of {n_again} of the {s['series_converted_ok']} verified OME-TIFFs are of an "
+                      "earlier version, or have another display range than render uses now: run the step analyse, which makes them again.\n"
+                      if n_again else "")
     held_line = (f"\nNOT CONVERTED: {n_held} series, because their output paths would be too long for Windows "
                  "(path_too_long.csv).\n" if n_held else "")
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "

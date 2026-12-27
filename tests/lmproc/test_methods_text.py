@@ -11,6 +11,7 @@ What is tested (offline, no Java: catalogue, conversion records and the tables o
     * without that table the text says that the ranges are not known, and gives none;
     * the scale bars are those of the tables of `render`, whatever the switch says now;
     * series held without a date, and verified images without a complete analysis, are named;
+    * figures of an earlier version, which the next `analyse` makes again, are not called failed;
     * no sentence about a conversion, about PNGs or about files of a format that there are not.
 How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_methods_text.py -v
@@ -93,13 +94,13 @@ class MethodsText(unittest.TestCase):
         fixed = dict(range_source="fixed", percentiles=None, role="FL")
         self.table("display_ranges.csv", [dict(fixed, png=f"{k}.png") for k in (1, 1, 2)])
         text = self.text()
-        self.assertIn("a linear display range per channel set for 2 PNGs to the fixed grey values of their display group; channel", text)
+        self.assertIn("a linear display range per channel set in 2 PNGs to the fixed grey values of their display group; channel", text)
         self.table("display_ranges.csv", [dict(OWN, png="1.png"), dict(OWN, png="2.png", percentiles="[30.0, 60.0]"), dict(fixed, png="3.png"),
                                           dict(OWN, png="4.png", range_source="reference"),
                                           dict(png="5.png", role=None, percentiles=None, range_source="native values (colour camera)")])
         text = self.text()
-        for words in ("1.0th-99.99th (1 PNGs) or 30.0th-60.0th (1 PNGs) percentile for fluorescence", "for 1 PNGs to that of another image, the "
-                      "reference of their display group", "for 1 PNGs to the fixed grey values", "for 1 PNGs of colour cameras to all grey values"):
+        for words in ("1.0th-99.99th (1 PNGs) or 30.0th-60.0th (1 PNGs) percentile for fluorescence", "in 1 PNGs to that of the reference "
+                      "image of their display group", "in 1 PNGs to the fixed grey values", "in 1 PNGs of colour cameras to all grey values"):
             self.assertIn(words, text)
 
     def test_display_ranges_that_no_table_holds_are_not_taken_from_the_settings(self):
@@ -138,7 +139,21 @@ class MethodsText(unittest.TestCase):
                       "(analysis_skipped.csv, run.log), and 1 have none.", self.text())
         self.table("reports/analysis_skipped.csv", [dict(series="c", kind="all", reason="changed", out_folder=rows[2]["out_folder"])])
         self.text()                               # an image that analyse refused has no record of its own
-        self.assertEqual(self.summary["analysis_of_series_converted_ok"], {"ok": 1, "not_ok": 2, "none": 0})
+        self.assertEqual(self.summary["analysis_of_series_converted_ok"], {"ok": 1, "not_ok": 2, "made_again": 0, "none": 0})
+
+    def test_figures_that_are_made_again_are_not_called_failed(self):
+        r = self.archive(("a", "ok", 6, 1))[0]
+        folder = os.path.join(os.path.dirname(os.path.dirname(r["out_tif"])), "analysis")
+        os.makedirs(folder)
+        for name, j in (("a__analysis.json", {"status": "ok", "outputs": [], "render_display": {"fl_percentiles": [30, 60], "tl_percentiles": [0.5, 99.5]}}),
+                        ("a__ch00_intensity.json", {"channel": 0, "display": {"lo": 1, "hi": 2, "colours": "grey"}})):
+            with open(os.path.join(folder, name), "w", encoding="utf8") as fh:
+                json.dump(j, fh)
+        text = self.text()
+        self.assertEqual(self.summary["analysis_of_series_converted_ok"], {"ok": 0, "not_ok": 0, "made_again": 1, "none": 0})
+        self.assertIn("TODO: the figures or tables of analyse of 1 of the 1 verified OME-TIFFs are of an earlier version, or have another "
+                      "display range than render uses now: run the step analyse", text)
+        self.assertNotIn("NOT ANALYSED", text)
 
     def test_how_many_pixel_sizes_were_confirmed(self):
         """The scale bars rest on the pixel size in X: the text says how many a second reading of the file confirmed, and not that all were."""
