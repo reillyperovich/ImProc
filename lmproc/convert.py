@@ -1702,15 +1702,25 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
             now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
     names_of_now = {(str(r.get("out_folder")), str(r.get("out_base"))) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
-    in_small_letters = {(folder.casefold(), base.casefold()) for folder, base in names_of_now}
+    in_small_letters = {}
+    for its in names_of_now:
+        in_small_letters.setdefault((its[0].casefold(), its[1].casefold()), []).append(its)
+
+    def listed(folder, base):
+        """Whether output_root lists an OME-TIFF in these very letters. A disk that does not tell capitals apart opens it in others, too."""
+        its = os.path.join(output_root, folder, "tif")
+        return folder in os.listdir(lp(output_root)) and base + ".ome.tif" in os.listdir(lp(its))
 
     def is_of_now(folder, base, tif):
         """Whether an OME-TIFF is that of an image of the catalogue, also when output_root is written in another way than there (a link, a mapped drive), or
         when the disk does not tell capitals apart."""
         if path_key(tif) in known or (folder, base) in names_of_now:
             return True
-        key = file_key(tif)
-        return (folder.casefold(), base.casefold()) in in_small_letters if key is None else key in files_of_now()
+        key, same = file_key(tif), in_small_letters.get((folder.casefold(), base.casefold()), ())
+        if key is None or key in files_of_now():
+            return key is not None or bool(same)
+        # some network and external disks give each spelling of a path a number of its own
+        return any(os.path.exists(lp(os.path.join(output_root, f, "tif", b + ".ome.tif"))) and not listed(f, b) for f, b in same)
     with_images = {path_key(str(r.get("path"))) for r in rows}
     old, wrong, moved, unread, interval, without_part, end = [], [], [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:

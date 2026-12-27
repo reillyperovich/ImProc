@@ -704,12 +704,33 @@ class ThroughTheCommandLine(unittest.TestCase):
         except (OSError, NotImplementedError):                                      # Windows without the right to make links
             return
         self.assertEqual(cv.outside_the_catalogue_lines(link, [row]), ([], 0, []))
-        if not os.path.exists(os.path.join(out, row["out_folder"].upper())):        # the catalogue has the name in capitals, the folder has not
+        where = out                                                                 # the catalogue has the name in capitals, the folder has not
+        if not os.path.exists(os.path.join(out, row["out_folder"].upper())):        # a disk that tells capitals apart: a link stands for the other name
+            where = self.tmp
             os.symlink(os.path.join(out, row["out_folder"]), os.path.join(self.tmp, row["out_folder"].upper()), target_is_directory=True)
-            named = dict(row, out_folder=row["out_folder"].upper(), out_tif=os.path.join(self.tmp, row["out_folder"].upper(), "tif", row["out_base"] + ".ome.tif"))
-            self.assertEqual(cv.outside_the_catalogue_lines(out, [named]), ([], 0, []))
-            self.earlier(row["out_folder"], "a")
-            self.assertEqual([x["earlier_folder_can_be_deleted"] for x in cv.outside_the_catalogue_lines(out, [named])[2]], [False])
+        named = dict(row, out_folder=row["out_folder"].upper(), out_tif=os.path.join(where, row["out_folder"].upper(), "tif", row["out_base"] + ".ome.tif"))
+        self.assertEqual(cv.outside_the_catalogue_lines(out, [named]), ([], 0, []))
+        self.earlier(row["out_folder"], "a")
+        self.assertEqual([x["earlier_folder_can_be_deleted"] for x in cv.outside_the_catalogue_lines(out, [named])[2]], [False])
+
+    def test_the_image_of_now_on_a_disk_that_numbers_each_spelling_of_a_path(self):
+        """Some network disks open a folder in any capitals and give each spelling of its path another number: the only conversion was called the earlier image of itself."""
+        self.converted("spellings")
+        out, row, listdir, scandir = self.cfg["output_root"], self.row, os.listdir, os.scandir
+        capitals = row["out_folder"].upper()
+        there = os.path.exists(os.path.join(out, capitals))                         # Windows, macOS
+        if not there:
+            try:
+                os.symlink(os.path.join(out, row["out_folder"]), os.path.join(out, capitals), target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("no right to make links")
+        named = dict(row, out_folder=capitals, out_tif=os.path.join(out, capitals, "tif", row["out_base"] + ".ome.tif"))
+        with mock.patch.object(cv, "file_key", side_effect=lambda path: (1, os.path.abspath(path))):
+            if not there:                                                           # the link is a folder of its own as long as the disk lists it
+                self.assertEqual([x["earlier_folder_can_be_deleted"] for x in cv.outside_the_catalogue_lines(out, [named])[2]], [False])
+            with mock.patch.object(os, "listdir", side_effect=lambda path: [n for n in listdir(path) if n != capitals]), \
+                    mock.patch.object(cv.os, "scandir", side_effect=lambda path: [e for e in scandir(path) if e.name != capitals]):
+                self.assertEqual(cv.outside_the_catalogue_lines(out, [named]), ([], 0, []))
 
     def test_another_recording_with_the_same_file_name_is_no_earlier_image(self):
         """Image0001.oib of two days, one output folder: the only conversion of the first day was called the earlier image of the second, and its folder was to be deleted."""
