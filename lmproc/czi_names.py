@@ -123,6 +123,26 @@ def read_heads(file, blocks=True) -> dict:
     return out
 
 
+def phases(head: dict, points: int) -> int:
+    """The number of phases (axis H, for example of structured illumination or an Airyscan) of a file, from read_heads. Bio-Formats counts them as time points,
+    up to the largest H of all files of the recording. points: the number of time points in Bio-Formats. The other files are not read: the metadata of each
+    state all phases. So can those of a calculated image, which has one: the stated number counts only when it makes that number of time points."""
+    h, t = (int(head["sizes"].get(axis, 1)) for axis in "HT")
+    return max(1 + max((dict(plane).get(b"H", 0) for plane in head["tiles"]), default=0), h if h * t == points else 1)
+
+
+def phases_and_times(path: str, points: int) -> tuple:
+    """(phases of the file, whether its blocks state time points too). The list of the blocks is read once for all images of a file."""
+    st = os.stat(path)
+    return _phases_and_times(path, st.st_size, st.st_mtime_ns, points)
+
+
+@functools.lru_cache(maxsize=256)
+def _phases_and_times(path: str, size: int, changed: int, points: int) -> tuple:
+    head = read_heads(path)
+    return phases(head, points), any(axis == b"T" for plane in head["tiles"] for axis, _ in plane)
+
+
 def one_recording(a: dict, b: dict):
     """Whether two files are parts of one recording by their heads: True, False, or None when they do not say it."""
     if a["part"] != b["part"] and a["recording"] == b["recording"] and any(a["recording"]):

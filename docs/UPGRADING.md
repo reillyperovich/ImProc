@@ -90,6 +90,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 147 | SEmProc `render` | [The scale bar does not cover the scale of the microscope](#147-the-scale-bar-does-not-cover-the-scale-of-the-microscope) | | new column `place` in `scale_bars.csv` | bar at the top right in such pictures |
 | 148 | LmProc `analyse` | [The label of the scale bar can be read in the figure](#148-the-label-of-the-scale-bar-can-be-read-in-the-figure) | | | larger letters on flat images; no bar where it does not fit |
 | 149 | LmProc `catalog`, `convert`, `verify` | [A divided `.czi` recording without one of its files](#149-a-divided-czi-recording-without-one-of-its-files) | 0 → 1 for such files; 0 → 2 with `python -m lmproc verify` | | such files have no output |
+| 150 | LmProc `convert`, `analyse`, `verify` | [Times of the planes of a `.czi` that are no times](#150-times-of-the-planes-of-a-czi-that-are-no-times) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version, and with `--steps convert` alone when its source file is not there | | no `DeltaT`, and another time axis, for such a time series |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -906,6 +907,21 @@ When the missing file is there again, `convert` makes the images that were made 
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
 Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
+### 150. Times of the planes of a `.czi` that are no times
+
+**What changed.** The planes of a `.czi` image have no `DeltaT` when the time that Bio-Formats gives for one of them is more than two days before the start of the recording or not a finite number, or when a time series has the same times at all time points (known issue 241).
+In one public file the blocks hold a placeholder, which gave -63,891,976,353.559 s for all planes of 60 time points. In another (Zenodo 22090339) the list `TimeStamps` holds `NaN`; its blocks state the times of the planes that were projected (`AcquisitionTimes`), which
+Bio-Formats and ImProc do not read. A smaller negative time stays as Bio-Formats gives it, because the two times can come from two clocks or two time zones. The time between two time points (`TimeIncrement`) comes from another place
+in the file and is not changed. Files with several phases are time series for Bio-Formats, and keep
+times that are the same for all phases. Of 22 public time series, two are concerned; the others keep their times.
+
+**What you see.** `convert` makes such images of an earlier version again, once, and `run.log` names them (`NOT ACCEPTED AS DONE`). The source file has to be in its place. A row `Plane.DeltaT(removed)` with the first of the earlier times and the reason is in
+`reports/metadata_corrections.csv`. `analyse` makes the figures again. In `<base>__t_profile.csv`, `time_s` is then the number of the time point times `TimeIncrement`, and the label of the axis says so; when the file states no `TimeIncrement` either, `time_s` is empty and the figure shows the
+numbers of the time points. `python -m lmproc verify` ends with a `FAIL` and exit code 1 for an OME-TIFF that still has such times.
+`--steps convert` alone, over the catalogue of the earlier version, names an image whose source file is not there (`NOT ACCEPTED AS DONE`, `could not be converted again`), keeps its files and ends with exit code 1, each time; with 1.4.0 it was 0. An image with the same time at all time points is not named without its source file, because only the `.czi` shows whether these are phases.
+
+**What to do.** Run all steps over the earlier output folder, with the source files in their place. The images, the means and the bleaching ratios do not change. Correct a time axis that you have used. An image whose source file is not there now is not converted again: a `time_s` far below zero, or one
+value in all rows of a channel, in `<base>__t_profile.csv` shows it. `NaN` stands in the OME-TIFF only (`DeltaT="NaN"`): the tables and figures of such an image need no correction.
 
 # From 1.3.1 to 1.4.0
 

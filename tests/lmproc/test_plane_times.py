@@ -10,6 +10,7 @@ import contextlib
 import datetime as dt
 import io
 import os
+import re
 import shutil
 import struct
 import sys
@@ -25,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lmproc import bf, cli, plane_times, verify_cli                                # noqa: E402
 from lmproc import convert as cv                                                   # noqa: E402
 from lmproc.convert import other_times_in_file                                     # noqa: E402
+from lmproc.czi_names import phases, read_heads                                    # noqa: E402
 from lmproc.plane_times import another_interval, czi_exposures, interval, oir_times, seconds, times_in  # noqa: E402
 from test_cli_strict import filled                                                 # noqa: E402
 from test_czi_names import picture, write_czi                                      # noqa: E402
@@ -380,6 +382,87 @@ class Czi(Conversions):
         self.earlier_version("ExposureTime", "correct_czi", dict(points=[], camera=[320.0, 15.0]), dict(camera=[0.04, 0.05]),
                              "exposure times in 1 .czi image(s) of an earlier version", "tables of analyse: NODATE_Xx_camera/camera. Run --steps catalog,convert",
                              camera="ExposureTime (s) of plane Z 0, C 0, T 0: source 0.04 file 320.0")
+
+    def timed(self, name, times, axis="T", start="2030-01-01T12:00:00Z"):
+        """A .czi of two channels. times: the text for the time in the blocks of each time point, or phase; None: there is none"""
+        n = len(times)
+        tiles = [(picture(1000 * sum(map(ord, name)) + k), {"C": k % 2, axis: k // 2}) for k in range(2 * n)]      # equal pixels are taken for a copy
+        path = os.path.join(self.source, name + ".czi")
+        write_czi(path, tiles, f"<Image><SizeC>2</SizeC><Size{axis}>{n}</Size{axis}><AcquisitionDateAndTime>{start}</AcquisitionDateAndTime></Image>",
+                  notes=[f"<METADATA><Tags><AcquisitionTime>{t}</AcquisitionTime></Tags></METADATA>" if t else "" for t in times for _ in range(2)])
+        return path
+
+    def test_times_of_the_planes_that_are_no_times(self):
+        """A placeholder in the blocks gave every plane -63,891,976,353 s or no number (known issue 241)."""
+        def read(*args, **kw):
+            with bf.Source(self.timed("a", *args, **kw)) as src:
+                return ({src.zct(0, p)[1:]: seconds(src.meta.getPlaneDeltaT(0, p)) for p in range(src.meta.getPlaneCount(0))}, src.times_corrected.get(0, {}))
+        year_1, noon = "0001-01-01T00:00:00Z", "2030-01-01T12:00:"
+        none = {(c, t): None for c in (0, 1) for t in (0, 1, 2)}
+        for times, why in (([year_1] * 3, "more than two days before"), ([noon + "01Z", noon + "02Z", year_1], "more than two days before"),
+                           (["2029-12-30T11:00:00Z", noon + "01Z", noon + "02Z"], "more than two days before"), ([noon + "05Z"] * 3, "one time for all time points")):
+            with self.subTest(times):
+                got = read(times)
+                self.assertEqual(got[0], none)
+                self.assertIn(why, got[1]["Plane.DeltaT(removed)"])
+        for times, kw, right in (([noon + "01Z", noon + "03Z", noon + "06Z"], {}, (1, 3, 6)), ([noon + "05Z"] * 3, dict(axis="H"), (5, 5, 5)),      # phases
+                                 ([noon + "05Z", None, None], {}, (5, None, None)), ([noon + "05Z"], {}, (5,)),                              # one time only
+                                 (["2029-12-31T11:00:00Z", noon + "01Z", noon + "02Z"], {}, (-90000, 1, 2))):                  # another clock or time zone
+            with self.subTest(times, **kw):
+                self.assertEqual(read(times, **kw), ({(c, t): v for c in (0, 1) for t, v in enumerate(right)}, {}))
+        no_number = {(0, 0, t): float("nan") for t in range(3)}
+        self.assertIn("no number", plane_times.no_czi_times(no_number, "not needed", 3))
+        self.assertIn("no number", plane_times.no_czi_times({(0, 0, 0): 1.0, (0, 0, 1): float("inf")}, "not needed", 2))
+        self.assertEqual(plane_times.no_czi_times({(0, 0, 0): 1.0, (0, 0, 1): 1.0}, "a file that is not there", 2), "")
+
+    def test_phases_that_are_in_another_file_or_none(self):
+        """Bio-Formats counts the phases (axis H) up to the largest one in all files of a recording, and not those that the metadata of a calculated image state."""
+        def read(tiles, info, name="a.czi", **kw):
+            write_czi(os.path.join(self.source, name), [(picture(v), at) for v, at in tiles], f"<Image>{info}</Image>",
+                      notes=["<METADATA><Tags><AcquisitionTime>2030-01-01T12:00:05Z</AcquisitionTime></Tags></METADATA>"] * len(tiles), **kw)
+            with bf.Source(os.path.join(self.source, "a.czi")) as src:
+                return src.series_info(0)["size_t"], [seconds(src.meta.getPlaneDeltaT(0, p)) for p in range(src.meta.getPlaneCount(0))]
+        start = "<AcquisitionDateAndTime>2030-01-01T12:00:00Z</AcquisitionDateAndTime>"
+        self.assertEqual(read([(1, dict(T=0)), (2, dict(T=1))], "<SizeT>2</SizeT><SizeH>4</SizeH>" + start), (2, [None, None]))       # a calculated image
+        self.assertEqual(read([(3, dict(H=2, T=0)), (4, dict(H=2, T=1))], "<SizeT>2</SizeT>" + start)[0], 6)
+        self.assertEqual(phases(read_heads(os.path.join(self.source, "a.czi")), 6), 3)
+        read([(5, dict(H=0))], "<SizeH>2</SizeH>" + start)
+        self.assertEqual(read([(6, dict(H=1))], "<SizeH>2</SizeH>" + start, "a (1).czi", part=1), (2, [5.0, 5.0]))
+        os.remove(os.path.join(self.source, "a (1).czi"))
+        for k, time in enumerate(("05Z", "05Z", None)):                          # the last of three phases, each in a file of its own, states no time
+            write_czi(os.path.join(self.source, f"a ({k}).czi" if k else "a.czi"), [(picture(7 + k), dict(H=k))], f"<Image><SizeH>3</SizeH>{start}</Image>", part=k,
+                      notes=[f"<METADATA><Tags><AcquisitionTime>2030-01-01T12:00:{time}</AcquisitionTime></Tags></METADATA>" if time else ""])
+        with mock.patch("lmproc.plane_times.correct_czi", return_value={}):
+            self.run_all("DeltaT")
+        text = self.run_all("DeltaT")[2]
+        self.assertIn("convert: ok 0, failed 0, already done 1", text)
+
+    def test_times_that_an_earlier_version_wrote_are_taken_out_once(self):
+        noon = "2030-01-01T12:00:"
+        self.timed("placeholder", ["0001-01-01T00:00:00Z"] * 2)
+        self.timed("phases", [noon + "05Z"] * 2, axis="H")
+        self.timed("good", [noon + "01Z", noon + "03Z"])
+        self.timed("clock", ["2030-01-01T11:00:00Z", "2030-01-01T11:00:11Z"])
+        with mock.patch("lmproc.plane_times.correct_czi", return_value={}):
+            files, times, _ = self.run_all("DeltaT")
+        self.assertLess(max(times["placeholder"]), -1e9)
+        self.assertEqual((times["good"], times["phases"], times["clock"]), ([1.0, 1.0, 3.0, 3.0], [5.0] * 4, [-3600.0, -3600.0, -3589.0, -3589.0]))
+        earlier = shutil.copy(files["placeholder"], os.path.join(self.tmp, "earlier.ome.tif"))
+        code, text = self.verify("placeholder.czi", earlier)
+        self.assertEqual((code, "FAIL source: DeltaT (s) of plane Z 0, C 0, T 0: source none file -" in text), (1, True), text)
+        for again in (True, False):
+            _, now, text = self.run_all("DeltaT")
+            self.assertEqual(now, {**times, "placeholder": []})
+            self.assertEqual("convert: ok 1, failed 0, already done 3" in text, again, text)
+            self.assertEqual(re.findall(r"NOT ACCEPTED AS DONE \S+/(\w+): .*\(known issue 241\)", text), ["placeholder"] * again, text)
+        self.assertIn("already done 4", text)
+        for name, path in files.items():
+            self.assertEqual(self.verify(name + ".czi", path)[0], 0, name)
+        for false in ("NaN", "7.0"):                                             # a file that lost the times that its source states
+            shutil.copy(files["good"], earlier)
+            tifffile.tiffcomment(earlier, re.sub(r'(?<= DeltaT=")[^"]*', false, tifffile.tiffcomment(earlier)).encode("utf-8"))
+            code, text = self.verify("good.czi", earlier)
+            self.assertEqual((code, f"FAIL source: DeltaT (s) of plane Z 0, C 0, T 0: source 1.0 file {false}" in text), (1, True), text)
 
     def test_a_copy_that_is_gone(self):
         """Bio-Formats read an exact copy beside the file, too: it is not needed for the times."""

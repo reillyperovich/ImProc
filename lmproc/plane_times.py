@@ -2,7 +2,7 @@
 # Copyright 2026 Reilly J. Perovich
 """The times of the planes (OME: Plane.DeltaT) of Olympus .oir images, and the time between two time points (OME: Pixels.TimeIncrement) of Olympus
 .oif and .oib and of Zeiss .lsm images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
-Zeiss .czi images.
+Zeiss .czi images, and times of their planes that are no times.
 
 Bio-Formats (8.0.0) gives another number than the time that passed:
   - a time series of an .oir gets the time that one scan needs as the time between two time points, also when the microscope waited in between
@@ -30,14 +30,25 @@ for each channel of the image (Information/Image/Dimensions/Channels/Channel/Exp
 one that Bio-Formats gives. A channel for which the file records none, or whose planes have different times in Bio-Formats, gets none, and one
 for which Bio-Formats gives none stays without.
 
+The time of a plane of a .czi is the time in its block (AcquisitionTime) minus the time at which the recording began, or, when the block has none, the
+one in the list TimeStamps of the file. Blocks can hold a placeholder (the year 1, so that every plane of a public file has -63,891,976,353.559 s), and
+the list can hold NaN: so in the public file Zenodo 22090339, whose blocks state the times of the planes that were projected (AcquisitionTimes), which
+Bio-Formats and ImProc do not read. The planes get no time when one of them is more than two days before the start (BEFORE) or not a finite number, or
+when no plane of a time series has another time at another time point (no_czi_times). A smaller negative time stays as Bio-Formats gives it: the two
+times can come from two clocks or two time zones, and those between the planes are right all the same. The second rule is not for a file with several
+phases (axis H): Bio-Formats gives them as time points, and they can have one time.
+The time between two time points (TimeIncrement) comes from another place in the file and stays.
+
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
+         no_czi_times(times, path)           why the times {(z, c, t): seconds} of the planes of this .czi are no times; "" when they can be
          another_interval(xml, n)            whether an OME-XML text gives another time between its time points than its planes
          other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file, outcome)] for DeltaT and ExposureTime: the first
                                              plane in an OME-TIFF of series s that has another time than in src (a FAIL for DeltaT of an .oir and
-                                             ExposureTime of a .czi, whose times are proved; else "not compared", with both values), and the
+                                             ExposureTime of a .czi, whose times are proved, and for DeltaT of a .czi that is no time (no_czi_times)
+                                             and that src has not; else "not compared", with both values), and the
                                              number of planes for which the file, unlike src, states none (OME does not ask for them); [] when
                                              there is neither, or when the OME-XML cannot be read
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -55,6 +66,7 @@ UNEQUAL = 0.1                               # two time points further from the m
 LSM_LATE = dt.timedelta(hours=5)            # by this much the date that Bio-Formats gives for an .lsm is too late
 SAME = 1e-6                                 # relative: the two numbers are the same
 CLOCK = 0.1                                 # seconds: the time of a frame and its date, which is written to 0.001 s, agree
+BEFORE = 2 * 24 * 3600.0                    # seconds: two time zones, or two clocks that were set, differ by less
 HEAD, FRAME, LAST_KIND = 96, 1, 5           # of an .oir: bytes of the head, the type of a block with the text of a frame, the largest type
 
 
@@ -217,17 +229,18 @@ def other_times(ome_tiff: str, src, s: int) -> list:
         get = getattr(src.meta, "getPlane" + field)
         right = {place: seconds(get(s, p)) for p, place in enumerate(at)}
         last = max([v for v in right.values() if v is not None], default=0.0) if field == "DeltaT" else 0.0
+        no_times = field == "DeltaT" and str(src.path).lower().endswith(".czi") and no_czi_times(file_has, str(src.path), int(src.reader.getSizeT()))
         other, left_out = None, 0                                    # the first plane with another time; planes without one in the file
         for place, time in right.items():
             there = file_has.get(place)
             if time is None:
-                differs = there is not None and field == judged and s in src.times_corrected
+                differs = there is not None and (field == judged and s in src.times_corrected or no_times)
             else:
                 left_out += there is None
                 differs = there is not None and not same(time, there, last)
             if differs and other is None:
                 other = (field, "plane Z {}, C {}, T {}".format(*place), time, there,
-                         "FAIL" if field == judged else "not compared: differs, but another program can count or round these times otherwise")
+                         "FAIL" if field == judged or no_times else "not compared: differs, but another program can count or round these times otherwise")
         out += [other] if other else []
         if left_out:
             out.append((field, f"{left_out} of {len(right)} planes", None, None, "not compared: the file states none"))
@@ -286,8 +299,25 @@ def oir_frames(path: str):
             at += 8 + length
 
 
+def no_czi_times(times: dict, path: str, size_t: int) -> str:
+    """See the head of this module."""
+    from .czi_names import phases_and_times
+    known = {place: v for place, v in times.items() if v is not None}
+    if not all(-BEFORE <= v < float("inf") for v in known.values()):
+        return "Bio-Formats gives a time more than two days before the start of the recording, or no number"
+    points = {}                                                      # {(z, c): the times of its time points}
+    for (z, c, _), v in known.items():
+        points.setdefault((z, c), []).append(v)
+    if any(len(v) > 1 for v in points.values()) and all(len(set(v)) == 1 for v in points.values()):
+        try:
+            return "" if phases_and_times(path, size_t)[0] > 1 else "Bio-Formats gives one time for all time points"
+        except (OSError, ValueError, struct.error):                  # it is not known whether these are phases: nothing is taken away
+            return ""
+    return ""
+
+
 def correct_czi(src) -> dict:
-    """correct_times for a .czi: the exposure times."""
+    """correct_times for a .czi: the exposure times, and times of the planes that are no times."""
     from java.lang import Double
     from ome.units import UNITS
     from ome.units.quantity import Time
@@ -296,6 +326,12 @@ def correct_czi(src) -> dict:
     for s in range(src.series_count):
         src.reader.setSeries(s)
         planes = int(m.getPlaneCount(s))
+        passed = {tuple(int(v) for v in src.reader.getZCTCoords(p)): seconds(m.getPlaneDeltaT(s, p)) for p in range(planes)}
+        false_times = no_czi_times(passed, str(src.path), int(src.reader.getSizeT()))
+        if false_times:
+            for p in range(planes):
+                m.setPlaneDeltaT(None, s, p)
+            out[s] = {"Plane.DeltaT(removed)": f"{shown([v for (z, c, _), v in sorted(passed.items()) if (z, c) == (0, 0)])}: {false_times}"}
         given = [seconds(m.getPlaneExposureTime(s, p)) for p in range(planes)]
         if not any(v is not None for v in given):
             continue
@@ -328,7 +364,7 @@ def correct_czi(src) -> dict:
             changes[f"Plane.ExposureTime[C{c}]({'removed' if now is None else 'corrected'})"] = (
                 f"{before}: {no}" if now is None else f"{before} -> {shown([now])}: the exposure time that the file records for this channel")
         if changes:
-            out[s] = changes
+            out.setdefault(s, {}).update(changes)
     src.reader.setSeries(0)
     return out
 

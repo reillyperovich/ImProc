@@ -801,6 +801,19 @@ def lsm_date_was_late(record: dict, row: dict) -> bool:
     return abs(was - now - LSM_LATE) <= dt.timedelta(seconds=2)
 
 
+def czi_has_no_times(record: dict, row: dict) -> bool:
+    """True when the OME-TIFF of a .czi holds times of its planes that are no times (lmproc.plane_times.no_czi_times), as 1.4.0 or earlier wrote them."""
+    import tifffile
+    from .plane_times import no_czi_times, times_in
+    if not str(row.get("path")).lower().endswith(".czi") or any(k.startswith("Plane.DeltaT") for k in record.get("enriched") or {}):
+        return False
+    try:
+        with tifffile.TiffFile(lp(row["out_tif"])) as tf:
+            return bool(no_czi_times(times_in(tf.ome_metadata or "<OME/>"), str(row["path"]), int(float(row.get("size_t") or 0))))
+    except (OSError, SyntaxError, TypeError, ValueError):                           # the OME-XML is damaged
+        return False
+
+
 def projection_changed(record: dict, sha256: str) -> str:
     """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
     (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
@@ -921,7 +934,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled.update(src.czi_pixel_sizes.changes.get(s, {}))
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
-    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir or .lsm (lmproc/plane_times.py)
+    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir, .lsm or .czi (lmproc/plane_times.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1334,6 +1347,8 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
             return False, RESUME_OTHER_NAMES
         if lsm_date_was_late(r, row):
             return False, RESUME_LATE_DATE
+        if czi_has_no_times(r, row):
+            return False, RESUME_NO_TIMES
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1431,6 +1446,8 @@ RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of ano
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164); in a time series "
                     "the time between two time points, and in a line scan the size in Y, can be wrong, too (known issues 152 and 148)")
 RESUME_NEW_PART = "it was made without a file of its recording that is there now (known issues 162 and 240)"
+RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that are more than two days before the start, no number, or the same at all time points "
+                   "(known issue 241)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

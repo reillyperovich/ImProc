@@ -50,7 +50,8 @@ REFERENCE
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
     are not compared, and a line says so. DeltaT of an .oir time series and ExposureTime of a .czi are compared with the times
     that the file itself records (lmproc/plane_times.py; KNOWN_ISSUES 93, 104, 105): another time fails, and so does one that
-    Bio-Formats gives and the file does not prove.
+    Bio-Formats gives and the file does not prove. DeltaT of a .czi fails when it is no time (more than two days before the
+    start, no number, or the same at all time points; KNOWN_ISSUES 241) and the source has another, or none.
     A colour, an emission wavelength, a magnification or a date is compared when both the source and the file state it; one
     that the file leaves out is listed as not compared. The excitation wavelengths, and the emission wavelengths of a .vsi, are
     listed but not judged, because Bio-Formats can give them to other channels; a line names those that differ.
@@ -61,7 +62,7 @@ DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     a SignificantBits attribute left out while the source uses every bit of the pixel type, the name of the image,
     sub-resolutions).
     Any other difference in a fact named under PURPOSE fails. DeltaT and ExposureTime of the planes fail only where the source
-    proves them (REFERENCE); of the other formats one that differs is listed and named in a line. Not looked at: the positions of the
+    proves or disproves them (REFERENCE); of the other formats one that differs is listed and named in a line. Not looked at: the positions of the
     stage, the aperture, the gain, the pinhole and every other setting of the microscope.
 
 LAYOUTS THAT `convert` NEVER WRITES
@@ -786,7 +787,7 @@ def main(argv=None) -> int:
               f": {rec['checked_file']} against {rec['source']} series {rec['source_series']}; "
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:
-            print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+            print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value'] or 'none'} file {r['file_value']}")
         if rec["source_check"]["warning"]:
             found = rec["source_check"]["warning"]
             print(f"  WARNING the source: {found}" + ("" if found.startswith(MOVED) else ". Compare it with the file that the microscope saved"))
