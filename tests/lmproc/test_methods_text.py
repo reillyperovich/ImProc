@@ -129,7 +129,7 @@ class MethodsText(unittest.TestCase):
         self.assertNotIn("Display ranges are recorded", text)
 
     def test_the_scale_bars_are_those_of_the_tables(self):
-        self.archive(("a", "ok", 6, 1))
+        self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1))
         self.assertIn("TODO: whether the PNGs have a scale bar is not known here", self.text())     # no table of `render`
         self.cfg["render"]["scale_bar"]["enabled"] = False
         self.table("scale_bars.csv", [dict(base="a", png="1.png")])

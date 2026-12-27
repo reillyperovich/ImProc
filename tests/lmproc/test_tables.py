@@ -301,6 +301,22 @@ class TestDamagedTables(tp.Case):
         with open(os.path.join(reports, "METHODS_batch_conversion.md"), encoding="utf8") as fh:
             self.assertIn("(an unknown number of PNGs)", fh.read())
 
+    def test_the_report_counts_the_png_files_of_now(self):
+        """An image that has another output folder now: the PNGs in the earlier folder, and their rows, stay. They were counted too."""
+        rows, seen = self.rows, []
+        for folder in ("", "another"):
+            with mock.patch.object(self, "rows", lambda root: [{k: v.replace(r["out_folder"], folder or r["out_folder"]) if k.startswith("out_") else v for k, v in r.items()}
+                                                               for r in rows(root)]):
+                for step in ("convert", "render"):
+                    self.run_of(step)
+                self.assertEqual(self.steps(self.root, self.rows(self.root), ["report"])[0]["report"], 0)
+            with open(os.path.join(self.wd, "reports", "summary.json"), encoding="utf8") as fh:
+                summary = json.load(fh)
+            tables = [pd.read_csv(os.path.join(self.wd, d, "scale_bar_missing.csv")) for d in ("reports", "")]
+            seen.append((summary["png_files"], summary["pngs_with_scale_bar"], summary["pngs_without_scale_bar"], len(tables[0])))
+        self.assertEqual((seen[0], len(tables[1])), (seen[1], 2 * len(tables[0])))
+        self.assertEqual(set(tables[0].out_folder), {"another"})
+
 
 class TestTablesOfHashes(unittest.TestCase):
     def setUp(self):

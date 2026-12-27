@@ -363,11 +363,17 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
+    converted = series[series.action == "convert"]
+    now = set(zip(converted.out_folder.astype(str), converted.out_base.astype(str)))
+    series_of = nm.SeriesOfRows(now)
     n_rows, tables = {}, {}                        # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
         table = table_or_warning(src, log)                                          # 001 stays 001
+        if table is not None and "base" in table:                                   # not the PNGs of an image that has another folder or name now
+            cells = zip(table["base"], *(table[c] if c in table else [""] * len(table) for c in ("out_folder", "file")))
+            table = table[[bool(series_of(*c) & now) for c in cells]]
         n_rows[name] = None if table is None else len(table)
         tables[name] = table
         if table is not None and os.path.exists(src):

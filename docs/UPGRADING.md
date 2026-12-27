@@ -93,6 +93,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 150 | LmProc `convert`, `analyse`, `verify` | [Times of the planes of a `.czi` that are no times](#150-times-of-the-planes-of-a-czi-that-are-no-times) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version, and with `--steps convert` alone when its source file is not there | | no `DeltaT`, and another time axis, for such a time series |
 | 151 | LmProc `analyse` | [The phases of a `.czi` are no time course](#151-the-phases-of-a-czi-are-no-time-course) | | no `__t_profile` for a `.czi` with several phases | |
 | 154 | LmProc `catalog`, `convert`, `report` | [A table of the images that have another folder or name now](#154-a-table-of-the-images-that-have-another-folder-or-name-now) | | new table `earlier_images.csv` | another reason in a `WARNING` |
+| 155 | LmProc `report` | [Only the PNGs of the present images are counted](#155-only-the-pngs-of-the-present-images-are-counted) | | | smaller numbers in the methods text and `summary.json` where images had got another folder |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -1012,6 +1013,15 @@ or table of ImProc that you changed and saved under its own name is not noticed,
 **What to do.** Look at the new images. Then delete the files of each `earlier_image` whose `image_now_status` is `ok` in its folder: `tif/<name>.ome.tif`, the files of this name in `meta/`, and those that begin with `<name>__` in `png/`, `analysis/` and
 `analysis_ALL/`, but not those of another image in the folder whose longer name begins in the same way (`a__s00_Series_1__ch00_grey.png` belongs to the image `a__s00_Series_1`, not to `a`), and not your own files. Delete a whole folder only where the last column says `True`. Keep every other earlier image. `improc verify` then names the deleted files as `MISSING`. To keep the folder of a session when files
 are added later, write its organism into `organism_confirmed` (`Xx` when the folder has `Xx`) and its description into `description_confirmed` in `sessions.csv`.
+
+### 155. Only the PNGs of the present images are counted
+
+**What changed.** `report` counts the PNGs of the images that are in the present catalogue. Before, those that an image had under an earlier folder or name were counted too, because their rows stay in the tables of `work_dir` (known issue 246).
+
+**What you see.** Smaller numbers of PNGs with and without a scale bar in `METHODS_batch_conversion.md` and in `summary.json`, and fewer rows in `scale_bars.csv`, `scale_bar_missing.csv`, `display_ranges.csv` and `png_skipped.csv` of `reports/`, when images had got another folder or name. The tables of the same
+name in `work_dir` keep every row.
+
+**What to do.** When you took such a number from ImProc after images had got another folder, run all steps of this version once and take the number from the new `summary.json`. `--steps report` alone stops over an output of 1.4.0 or earlier (entry 122).
 
 # From 1.3.1 to 1.4.0
 
