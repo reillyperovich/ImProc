@@ -518,6 +518,12 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     if isinstance(cfg.get("render"), dict):
         from .render import check_display_groups
         problems += check_display_groups(cfg["render"].get("display_groups"))
+        for key in ("fl_percentiles", "tl_percentiles"):
+            v = cfg["render"].get(key)
+            if key in cfg["render"] and not (
+                    isinstance(v, (list, tuple)) and len(v) == 2
+                    and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v) and 0 <= v[0] < v[1] <= 100):
+                problems.append(f"'render.{key}' is {v!r}; it must be [lo, hi], two percentiles with 0 <= lo < hi <= 100")
     cdir = (cfg.get("analysis") or {}).get("combined_dir") if isinstance(cfg.get("analysis"), dict) else None
     if cdir is not None and not plain_folder_name(cdir):
         problems.append(f"'analysis.combined_dir' ({cdir!r}) must be a plain folder name (no path separator, "

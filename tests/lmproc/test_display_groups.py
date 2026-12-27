@@ -482,6 +482,22 @@ class ConfigurationCheck(unittest.TestCase):
         self.assertEqual(rd.check_display_groups({}), [])
         self.assertEqual(rd.check_display_groups(None), [])
 
+    def test_percentiles_in_the_wrong_order_are_refused(self):
+        # up to 1.4.0 they were taken: a range one grey value wide, so every PNG was black or had two levels
+        from test_cli_strict import filled
+        with tempfile.TemporaryDirectory() as tmp:
+            for key in ("fl_percentiles", "tl_percentiles"):
+                for value, right in (([1.0, 99.99], True), ([0, 100], True), ([99.99, 1.0], False), ([50, 50], False), ([-1, 99], False),
+                                     ([1, 101], False), ([99], False), (99, False), (["1", "99"], False), ([True, 99], False), (None, False)):
+                    cfg = filled(tmp)
+                    cfg["render"][key] = value
+                    with self.subTest(key=key, value=value):
+                        if right:
+                            cli.check_config(cfg, REPO)
+                        else:
+                            with self.assertRaisesRegex(cli.ConfigError, f"render.{key}"):
+                                cli.check_config(cfg, REPO)
+
     def test_group_names_are_not_unknown_keys(self):
         cfg = template_cfg()
         cfg["render"]["display_groups"] = {"any_name": {"members": ["a/1", "a/2"], "reference": "a/1"}}

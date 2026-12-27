@@ -682,7 +682,7 @@ Pixels without a finite number (NaN, infinite) do not count for the range; NaN i
 `display_ranges.csv` has their number (`not_finite_px`, a column that is there only when an image holds any). One linear display range per channel and
 projection, shared by every PNG of that image so that a channel looks the same alone and in merges: lo, hi =
 percentiles of the projection (`render.fl_percentiles` 1 / 99.99 for FL and UNKNOWN, `render.tl_percentiles`
-0.5 / 99.5 for TL); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black while
+0.5 / 99.5 for TL; since 1.4.1 each must be two numbers with 0 <= lo < hi <= 100, else the run is refused with exit code 2); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black while
 sparse bright structures are not clipped. Merge = additive RGB of v × colour, clipped to [0, 1], × 255.
 
 Variants (`render.merges`; a variant whose colours are absent is not made and is listed in `png_skipped.csv`):
