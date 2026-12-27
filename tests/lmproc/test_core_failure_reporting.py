@@ -1743,6 +1743,8 @@ class TestReport(unittest.TestCase):
                     write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
                                  **({} if v is None else {"versions": v}))
                     open(r["out_tif"], "wb").close()
+                    os.makedirs(r["out_png_dir"], exist_ok=True)             # without a PNG there is no sentence about Pillow (186)
+                    open(os.path.join(r["out_png_dir"], f"img_{i}__ch00_GFP_grey.png"), "wb").close()
                     rows.append(r)
                 write_catalog(wd, rows)
                 pd.DataFrame([dict(path=rows[0]["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",

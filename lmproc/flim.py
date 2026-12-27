@@ -230,6 +230,14 @@ def parse_child_name(name: str) -> dict:
 
 
 
+IRF_NAMES = {"gaussian": "Gaussian", "emg": "EMG"}
+
+
+def irf_words(fit: dict) -> str:
+    """The response of the selected fit, by which the phasor is divided, in words. Up to 1.4.0 the text was "Gaussian" for both."""
+    return f"fitted {IRF_NAMES.get(fit['irf_model'], fit['irf_model'])} IRF (t0, sigma{', tau_irf' if fit['irf_model'] == 'emg' else ''})"
+
+
 def recorded_laser_lines(xe) -> list:
     """Excitation lines recorded ACTIVE (IntensityDev > 0) in the LAS X hardware settings of one image.
 
@@ -2560,7 +2568,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         "tau_modulation_ns": float(tmod), "background_subtracted_per_bin": bg,
                         "irf_phase_rad": irfp["phase_rad"], "irf_modulation": irfp["modulation"],
                         "irf_analytic_phase_rad": irfp["analytic_phase_rad"], "irf_analytic_modulation": irfp["analytic_modulation"],
-                        "calibration": "fitted Gaussian IRF (t0, sigma) through the identical binning; no reference dye",
+                        "calibration": f"{irf_words(sel)} through the identical binning; no reference dye",
                         "n_photons": float(np.sum(dec["counts"]))}
                 # per-pixel phasor maps
                 pmap_src, G, S, I = None, None, None, None
@@ -2652,7 +2660,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     fig.tight_layout()
                     hr += [{"series": "phasor2d_G_edges", "bin_left": float(x)} for x in xe[:1]]
                     W.figure(fig, f"phasor_{chl}", c + 1, sbp, nph,
-                             f"source: {pmap_src}; calibration: fitted Gaussian IRF phasor (phase {irfp['phase_rad']:.4f} rad, "
+                             f"source: {pmap_src}; calibration: fitted {IRF_NAMES.get(sel['irf_model'], sel['irf_model'])} IRF phasor (phase {irfp['phase_rad']:.4f} rad, "
                              f"modulation {irfp['modulation']:.4f}) - no reference dye; median filter "
                              f"{fc['phasor']['median_size']}x{fc['phasor']['median_size']} x{fc['phasor']['median_repeat']}; threshold "
                              f">= {fc['phasor']['min_photons_per_pixel']} photons/pixel; maps block-binned x{b}; "

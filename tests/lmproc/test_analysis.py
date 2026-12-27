@@ -266,8 +266,8 @@ class TestIntensity(unittest.TestCase):
         self.assertAlmostEqual(st[st.name == "G"]["mean"].iloc[0], float(d[..., 1].mean()))
 
     def test_rgb_of_more_than_8_bits(self):
-        """Above 1024 grey values the bins grow in width with the grey value: the curve gives pixels per grey value, not the width of the
-        bins. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""
+        """Up to 1.4.0 the bins grew in width with the grey value above 1024 grey values, and the curve with them. It gives pixels per
+        grey value now. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""
         from unittest import mock
         import matplotlib.axes
         rng = np.random.default_rng(0)
@@ -286,13 +286,15 @@ class TestIntensity(unittest.TestCase):
                 self.assertAlmostEqual(y[x > 0.9 * top].mean() / y[(x > 0.03 * top) & (x < 0.1 * top)].mean(), 1, delta=0.15)
                 with open(stem + ".json", encoding="utf8") as fh:
                     side = json.load(fh)
-                self.assertEqual(side.pop("histogram_binning")["R"], "log-spaced bins" if base == "wide" else "one bin per value")
+                self.assertEqual(side.pop("histogram_binning")["R"], "equal" if base == "wide" else "linear")
                 self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok")
                 with open(stem + ".json", "w", encoding="utf8") as fh:             # as 1.4.0 wrote it
                     json.dump(side, fh)
-                self.assertEqual(an.analysis_status(r, self.acfg)[0], an.STATUS_UNEQUAL_BINS if base == "wide" else "ok")
+                if base == "wide":
+                    pd.DataFrame(dict(sample="R", bin_lo=[0, 1, 64], bin_hi=[0, 63, 16383], count=[1, 9, 90])).to_csv(stem + ".csv", index=False)
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], an.STATUS_DRAWN_OTHERWISE if base == "wide" else "ok")
                 self.assertEqual(an.already_analysed(r, self.acfg), base == "narrow")
-        self.assertIn("unequal width", an.why_again(row_for(self.tmp, "wide", "raw/img.czi"), self.acfg))
+        self.assertIn("rise with the width of the bins", an.why_again(row_for(self.tmp, "wide", "raw/img.czi"), self.acfg))
 
 
 def lif_xml():
@@ -575,12 +577,15 @@ class TestCliAnalyse(unittest.TestCase):
         self.assertEqual(warned(), [])
         percentile = {"analysis.intensity.background.unknown": {"method": "mip_percentile", "percentile": 50}}
         for change, names in ((percentile, "analysis.intensity.background.unknown.percentile"),
-                              ({"render.fl_percentiles": (20, 80)}, "render.fl_percentiles"),
                               ({"render.scale_bar": {"enabled": False}}, "render.scale_bar.enabled")):
             with self.subTest(names=names):
                 said = warned(change)
                 self.assertEqual(len(said), 1)
                 self.assertIn(f"({names}): {r['out_folder']}/a1.", said[0])
+        # the figures are made again for another display range, so that their panels are like the PNGs: nothing to say (known issue 185)
+        self.assertEqual(warned({"render.fl_percentiles": (20, 80)}), [])
+        self.assertEqual(an.analysis_record(r, an.settings(cfg))["render_display"]["fl_percentiles"], [20, 80])
+        self.assertEqual(warned(), [])
         self.assertEqual(warned({"analysis.flim": {"max_ram_gb": 2, "fit": {"n_workers": 1, "n_starts": 3}, "phasor": {"median_size": 5}},
                                  "analysis.combined_dir": "all_pdfs", "render.fl_percentiles": (1, 99.99)}), [])       # no FLIM figure
         self.assertEqual(warned(percentile, force=True), [])

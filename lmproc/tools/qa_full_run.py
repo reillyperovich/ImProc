@@ -44,8 +44,6 @@ Writes
                                  (NOT_CONVERTED = no conversion record, the series was not run;
                                  RECORD_OF_ANOTHER_SOURCE = the record under the name is that of another source
                                  file or series; UNREADABLE), analysis status (NOT_ANALYSED; UNREADABLE;
-                                 ANALYSIS_HISTOGRAM_OF_UNEQUAL_BINS = 1.4.0 or earlier drew the histograms of a colour-camera
-                                 image as counts of bins of unequal width: run the step analyse;
                                  ANALYSIS_OF_ANOTHER_CONVERSION = the figures show an earlier image;
                                  ANALYSIS_OF_A_CHANGED_FILE = 1.3.1 or earlier can have made them of an OME-TIFF that
                                  was changed: convert has made it again since, or
@@ -58,6 +56,9 @@ Writes
                                  .vsi, this cannot be done: 'ok', and the reason says it;
                                  ANALYSIS_PANEL_IN_FALSE_COLOURS = 1.4.0 or earlier drew the image panel of a figure
                                  without a scale bar in colours (KNOWN_ISSUES 139): run the step analyse;
+                                 ANALYSIS_DRAWN_OTHERWISE = a time profile along the wavelengths of a .lif, a colour
+                                 histogram that rises with the width of its bins, or an image panel on another display
+                                 range than render uses now (KNOWN_ISSUES 185): run the step analyse;
                                  ANALYSIS_FILES_MISSING = a file that __analysis.json lists is gone;
                                  ANALYSIS_NOT_IN_INDEX = analysis_index.csv has no row of one: run the step analyse),
                                  reason for anything not 'ok', with the names of those files.
@@ -337,11 +338,13 @@ def main(argv=None):
             gone = ", ".join(sorted(set(an.listed_outputs(rec) or []) - in_table.get((str(r.out_folder), r.out_base), set())))
             ast = NOT_IN_TABLE if gone else ast
         early = ast == "ok" and an.of_an_earlier_reading(r._asdict(), acfg, rec)     # known, and kept: KEPT_WHY
+        drawn = an.drawn_otherwise(r._asdict(), acfg, rec) if ast == "ok" else ""       # as above: cli.run_analyse names it
         sk = ASk[(ASk.series == r.out_base) & ((ASk.out_folder == str(r.out_folder)) | ASk.out_folder.isna())]
         st.append(dict(out_folder=r.out_folder, series=r.out_base, file_class=r.file_class, conversion=cs, analysis=ast,
                        n_analysis_outputs=int(((AI.series == r.out_base) & (AI.out_folder == str(r.out_folder))).sum()),
                        skipped_items="; ".join(f"{x.kind}:{x.reason}" for x in sk.itertuples())[:600] if len(sk) else "",
-                       reason=f"{an.KEPT_WHY[an.file_type(r._asdict())][0]}; so it keeps {an.KEPT}" if early else
+                       reason=f"{an.KEPT_WHY[an.file_type(r._asdict())][0]}; so it keeps {an.KEPT}" + (f"; and {drawn} (KNOWN_ISSUES 185)" if drawn else "") if early else
+                       f"{drawn} (KNOWN_ISSUES 185); it cannot be analysed again now" if drawn else
                        "" if cs == "ok" and ast == "ok" else
                        f"conversion={cs}; analysis={ast}" + (f" ({gone})"[:600] if gone else "")))
     ST = pd.DataFrame(st, columns=["out_folder", "series", "file_class", "conversion", "analysis",

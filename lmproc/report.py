@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from collections import Counter
 
 import pandas as pd
@@ -349,18 +350,21 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     n_todo = int((sess.status != "CONFIRMED").sum()) if not sess.empty else 0
 
     # PNG manifest pieces written by render step; catalogue lists
-    n_rows = {}                                    # None: the table cannot be read, so the number is not known
+    n_rows, tables = {}, {}                        # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
         table = table_or_warning(src, log)                                          # 001 stays 001
         n_rows[name] = None if table is None else len(table)
+        tables[name] = table
         if table is not None and os.path.exists(src):
             if len(table.columns):
                 table.to_csv(os.path.join(rd, name), index=False)
             else:
                 open(os.path.join(rd, name), "w").close()
 
+    ok = log_df[log_df.status == "ok"]             # the sizes of the verified files alone: a refused one is in tif/_failed/
+    off = tables["scale_bar_missing.csv"]
     fc = files.file_class.value_counts().to_dict()
     scl = series.series_class.value_counts().to_dict() if "series_class" in series else {}
     summary = {
@@ -388,8 +392,13 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "series_failed": int((~log_df.status.isin(["ok", STATUS_NOT_RUN])).sum()),
         "series_not_run": int((log_df.status == STATUS_NOT_RUN).sum()),
         "output_folders": sorted(wu_df.out_folder.unique().tolist()),
-        "ome_tiff_GB": round(log_df.output_MB.sum() / 1e3, 2),
-        "uncompressed_GB": round(log_df.uncompressed_MB.sum() / 1e3, 2),
+        "ome_tiff_GB": round(ok.output_MB.sum() / 1e3, 2),
+        "uncompressed_GB": round(ok.uncompressed_MB.sum() / 1e3, 2),
+        "zlib_levels_of_conversions": _zlib_levels(reps),
+        "analysis_of_series_converted_ok": _analyses(reps, cfg, rd, log),
+        "display_ranges_of_pngs": _display_ranges(tables["display_ranges.csv"]),
+        "pngs_without_scale_bar_switched_off": 0 if off is None or "reason" not in off else
+        int(off["reason"].astype(str).str.contains("disabled in config").sum()),
         "png_files": int(wu_df.n_png.sum()),
         "csmip_channel_names": {k: int(v) for k, v in pd.Series([x["status"] for x in csn], dtype=object).value_counts().items()},
         "versions": versions, "versions_of_conversions": _conversion_versions(reps),
@@ -456,6 +465,84 @@ def _conversion_versions(reps: list[dict]) -> dict:
     return out
 
 
+def _zlib_levels(reps: list[dict]) -> dict:
+    """{level: number of series} of the series converted ok, from their conversion records: the setting can have been changed since."""
+    n = Counter()
+    for d in reps:
+        if d["status"] == "ok":
+            level = re.search(r"level (\d+)", str((d.get("writer") or {}).get("compression")))
+            n[level.group(1) if level else "not recorded"] += 1
+    return dict(sorted(n.items()))
+
+
+def _analyses(reps: list[dict], cfg: dict, reports: str, log) -> dict:
+    """Of the series converted ok: how many have a complete analysis of the present image ("ok"), how many `analyse` refused, or
+    left with a status other than ok ("not_ok"), and how many have none ("none")."""
+    from . import analysis as an
+    acfg = an.settings(cfg)
+    table = table_or_warning(os.path.join(reports, "analysis_skipped.csv"), log)
+    refused = set()
+    if table is not None and {"kind", "series", "out_folder"} <= set(table):
+        whole = table[table["kind"] == "all"]
+        refused = set(zip(whole["out_folder"].astype(str), whole["series"].astype(str)))
+    n = Counter()
+    for d in reps:
+        if d["status"] == "ok":
+            row = d["_row"]
+            status = an.analysis_status(row, acfg)[0]
+            n["not_ok" if (str(row["out_folder"]), str(row["out_base"])) in refused or status not in (None, "ok") else status or "none"] += 1
+    return {k: n[k] for k in ("ok", "not_ok", "none")}
+
+
+def _display_ranges(table):
+    """How the display ranges of the PNGs were set, from display_ranges.csv (one row per PNG and channel): the number of PNGs with the
+    percentiles of the image itself, with the range of a display group (of its reference, or fixed grey values) and of colour cameras;
+    and the percentiles that were used, {"fluorescence" or "transmitted light": {"1.0th-99.99th": number of PNGs}}. None when the table
+    cannot be read."""
+    if table is None:
+        return None
+    pngs, used = {}, {}
+    for r in table.to_dict("records") if "png" in table else []:
+        try:
+            pct = [float(x) for x in json.loads(str(r.get("percentiles")))]
+        except (TypeError, ValueError):           # fixed grey values, or a colour camera
+            pct = None
+        how = r.get("range_source")               # since 1.2.0
+        how = how if isinstance(how, str) and how else "own percentiles" if pct else "colour camera"
+        kind = {"own percentiles": "own", "reference": "reference", "fixed": "fixed"}.get(how, "colour_camera")
+        pngs.setdefault(kind, set()).add(r["png"])
+        if kind == "own" and pct:
+            role = "transmitted light" if r.get("role") == "TL" else "fluorescence"
+            used.setdefault(role, {}).setdefault(f"{pct[0]}th-{pct[1]}th", set()).add(r["png"])
+    return {**{k: len(pngs.get(k, ())) for k in ("own", "reference", "fixed", "colour_camera")},
+            "percentiles": {k: {p: len(x) for p, x in v.items()} for k, v in used.items()}}
+
+
+def _range_text(s: dict, r: dict) -> str:
+    """How the display ranges were set, for the methods paragraph: from display_ranges.csv and not from the configuration, which can
+    have been changed since. "" when that table cannot be read or holds no PNG."""
+    d = s.get("display_ranges_of_pngs") or {}
+    if "display_ranges_of_pngs" in s and not any(d.get(k) for k in ("own", "reference", "fixed", "colour_camera")):
+        return ""
+    used = d.get("percentiles") or {}
+    pct = {}
+    for role, key in (("fluorescence", "fl_percentiles"), ("transmitted light", "tl_percentiles")):
+        found = used.get(role) or {f"{r[key][0]}th-{r[key][1]}th": 0}
+        pct[role] = " or ".join(p if len(found) == 1 else f"{p} ({n} PNGs)" for p, n in found.items())
+    out = []
+    if d.get("own") or not any(d.get(k) for k in ("reference", "fixed", "colour_camera")):
+        out.append(f"""to the {pct['fluorescence']}
+percentile for fluorescence and the {pct['transmitted light']}
+percentile for transmitted light""")
+    if d.get("reference"):
+        out.append(f"for {d['reference']} PNGs to\nthat of another image, the reference of their display group")
+    if d.get("fixed"):
+        out.append(f"for {d['fixed']} PNGs to\nthe fixed grey values of their display group")
+    if d.get("colour_camera"):
+        out.append(f"for {d['colour_camera']} PNGs of\ncolour cameras to all grey values that the image can hold")
+    return "set " + ", or ".join(out)
+
+
 def _version_text(found: dict, of_this_run) -> str:
     """The version for the methods paragraph; several versions each with its number of series; without any series
     converted ok, that of this run."""
@@ -481,12 +568,15 @@ def methods_text(s: dict, cfg: dict) -> str:
     from .scalebar import settings as _sbs
     sb = _sbs(r)
     sb_mant, sb_frac = "/".join(str(m) for m in sb["allowed_mantissas"]), float(sb["target_fraction"])
-    bar_text = "No scale bar was drawn on the PNGs (switched off in the settings)." if not sb["enabled"] else (
+    n_bars, n_off = s.get("pngs_with_scale_bar", 0), s.get("pngs_without_scale_bar_switched_off") or 0
+    off_text = f",\nor drawn while the bars were switched off ({n_off} PNGs)," if n_off else ","
+    bar_text = "No scale bar was drawn on the PNGs (switched off in the settings)." if n_bars == 0 and not sb["enabled"] else (
+        f"No PNG has a scale bar; the reasons are listed ({_n(s, 'pngs_without_scale_bar')} PNGs).") if n_bars == 0 else (
         f"""PNGs carry a burned-in scale bar ({_n(s, 'pngs_with_scale_bar')} PNGs), whose length ({sb_mant} x 10^n um,
 the value closest to {sb_frac:.0%} of the image width) was computed from the OME
 physical pixel size (X) corrected for any display block-averaging; bar length
 in um and pixels is recorded per PNG. Images without a calibrated pixel size,
-or too small for a bar and its label, received no bar and are listed with the
+or too small for a bar and its label{off_text} received no bar and are listed with the
 reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
     todo_line = (f"\nTODO: {s['sessions_todo']} session row(s) have organism/description NOT confirmed by "
                  "the owner (sessions_status.csv); folder names using them are provisional.\n"
@@ -495,6 +585,13 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
                         (s.get("source_formats_of_series_converted_ok") or {}).items()) or "none converted"
     n_fail, n_not_run = int(s.get("series_failed") or 0), int(s.get("series_not_run") or 0)
     n_held = int(s.get("series_held_path_too_long") or 0)
+    n_undated = int((s.get("series_actions") or {}).get("hold:NODATE") or 0)
+    undated_line = (f"\nNOT CONVERTED: {n_undated} series, held because they have no date (folder_date_issues.csv).\n" if n_undated else "")
+    done = s.get("analysis_of_series_converted_ok") or {}
+    n_bad, n_none = int(done.get("not_ok") or 0), int(done.get("none") or 0) if done.get("ok") or done.get("not_ok") else 0
+    analysis_line = (f"\nNOT ANALYSED: of the {s['series_converted_ok']} verified OME-TIFFs, {n_bad} have an analysis that failed, is not "
+                     f"complete or is not of the present image (analysis_skipped.csv, run.log), and {n_none} have none.\n"
+                     if n_bad or n_none else "")
     held_line = (f"\nNOT CONVERTED: {n_held} series, because their output paths would be too long for Windows "
                  "(path_too_long.csv).\n" if n_held else "")
     fail_line = (f"\nNOT VERIFIED: {n_fail} series failed verification and {n_not_run} series were not run "
@@ -511,52 +608,57 @@ reason ({_n(s, 'pngs_without_scale_bar')} PNGs).""")
 and excitation wavelengths of confocal Leica images, which Bio-Formats can give
 to other channels, were taken from the stored setting of each channel, or left
 out where the file does not show which channel they belong to""")
+    # sentences about files of one format or about one step stand only when there were such files, or the step made something
+    kinds = s.get("source_formats_of_series_converted_ok")
+    of_lif, of_vsi = (kinds is None or ext in kinds for ext in (".lif", ".vsi"))
+    liffile_text = f"""; Leica channel descriptions were additionally
+read from the LIF XML with liffile {v.get('liffile')}""" if of_lif else ""
+    emission_text = """, and cellSens emission wavelengths, which
+Bio-Formats assigned with a one-channel offset when a transmitted-light
+channel was present, were re-assigned to the fluorescence channels""" if of_vsi else ""
+    flim_text = """ FLIM-derived Leica channels (TauContrast, mean arrival
+time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if of_lif else ""
+    zlib = {k: n for k, n in (s.get("zlib_levels_of_conversions") or {}).items() if k != "not recorded"}
+    level = _version_text(zlib, t.get("zlib_level", 6))
     n_lif = int(lif.get("of_an_earlier_version") or 0)
     lif_line = (f"\nTODO: {n_lif} of the {s['series_converted_ok']} verified OME-TIFFs were made of `.lif` files by version 1.3.1 "
                 "or earlier. The dye names and excitation wavelengths inside them can be those of another channel (known "
                 "issue 101): convert these files again before you use these values.\n" if n_lif else "")
     over_t = "for time series, of the first time point" if r.get("time_mode") == "first" else "and, for time series, also over T"
-    return f"""# Batch conversion of light-microscopy data (generated by lmproc)
-
-Raw light-microscopy files ({formats}) were converted to
+    made = "" if not s["series_converted_ok"] else f"""Raw light-microscopy files ({formats}) were converted to
 OME-TIFF with a scripted, version-controlled pipeline (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}).
 Files were read with Bio-Formats {v.get('bioformats')} (Linkert et al., 2010)
-through JPype {v.get('jpype')}; Leica channel descriptions were additionally
-read from the LIF XML with liffile {v.get('liffile')}. Each image series was
+through JPype {v.get('jpype')}{liffile_text}. Each image series was
 written to one OME-TIFF (OME data model 2016-06) by tifffile {v.get('tifffile')}
-with lossless Deflate compression (zlib level {t.get('zlib_level', 6)}; imagecodecs
+with lossless Deflate compression (zlib level {level}; imagecodecs
 {v.get('imagecodecs')}); pixel values, bit depth and dimensions were not
 altered. The vendor metadata returned by Bio-Formats were embedded as OME
 OriginalMetadata annotations and also saved as JSON. OME fields left empty by
 the reader (channel names, display colours, pixel size, acquisition date) were
-filled from the vendor metadata, and cellSens emission wavelengths, which
-Bio-Formats assigned with a one-channel offset when a transmitted-light
-channel was present, were re-assigned to the fluorescence channels{lif_text}; every such
+filled from the vendor metadata{emission_text}{lif_text}; every such
 change is listed per image. Losslessness was verified for every plane: the
 SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
 (tifffile and Bio-Formats), and the OME-XML was validated against the OME
-schema; files failing any check were quarantined. Of {s['files_found']} files
-found, {fc.get('raw', 0)} raw and {fc.get('deconvolved', 0)} deconvolved
-containers yielded {s['series_converted_ok']} verified OME-TIFFs
-({s['uncompressed_GB']} GB uncompressed, {s['ome_tiff_GB']} GB on disk);
-{fc.get('header_only', 0)} `.vsi` or `.oif` headers lacked pixel data,
-{fc.get('duplicate', 0)} were duplicate copies and {fc.get('derived_tif', 0)}
-previously exported TIFFs were not reprocessed. Images were filed by
+schema; files failing any check were quarantined. """
+    filed = f"""No image was converted and verified (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}),
+so there is no conversion to describe.
+""" if not made else f"""Images were filed by
 acquisition date in local time ({cfg['timezone']}), organism and the
 experiment description taken from the original folder names.
-For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
+"""
+    ranges = _range_text(s, r)
+    recorded = "Display ranges are recorded for every\nPNG." if ranges else (
+        "TODO: the display ranges\nare not known here, because display_ranges.csv cannot be read or holds no row: run the step render.")
+    shown = "No PNG image was rendered.\n" if not s["png_files"] else f"""For display, PNG images (8-bit RGB; Pillow {v.get('pillow')}) were rendered from
 maximum-intensity projections over Z ({over_t}) with
-a linear display range per channel set to the {r['fl_percentiles'][0]}th-{r['fl_percentiles'][1]}th
-percentile for fluorescence and the {r['tl_percentiles'][0]}th-{r['tl_percentiles'][1]}th
-percentile for transmitted light; channel colours were assigned by fluorophore
+a linear display range per channel{' ' + ranges if ranges else ''}; channel colours were assigned by fluorophore
 (GFP/mStayGold, green; mCherry/mScarlet/RFP, red; Cy5/far-red chlorophyll
-autofluorescence, magenta; DAPI, blue). Display ranges are recorded for every
-PNG. PNGs were used only for viewing and figure layout; all measurements are
-made on the OME-TIFFs. FLIM-derived Leica channels (TauContrast, mean arrival
-time) were preserved in the OME-TIFFs but excluded from intensity merges.
+autofluorescence, magenta; DAPI, blue). {recorded} PNGs were used only for viewing and figure layout; all measurements are
+made on the OME-TIFFs.{flim_text}
 {bar_text}
-cellSens maximum-intensity
+"""
+    csmip = "" if s.get("csmip_channel_names") == {} else f"""cellSens maximum-intensity
 projections exported by the acquisition software (`*_Maximum_Z.vsi`) were
 converted losslessly as separate, flagged images (`__CSMIP`) and rendered in
 greyscale only because their channel names are not stored. Channel names were
@@ -567,12 +669,23 @@ maximum-intensity projection over Z of the parent channel with the same index,
 that index being the unique best match; the inheritance is recorded in the
 OME provenance annotation and in `csmip_channel_names.csv`
 ({s.get('csmip_channel_names', {}).get('inherited', 0)} inherited,
-{s.get('csmip_channel_names', {}).get('not-inherited', 0)} not inherited with reason). LAS X analysis
+{s.get('csmip_channel_names', {}).get('not-inherited', 0)} not inherited with reason). """
+    n_derived = s.get("series_classes", {}).get("lasx_derived", 0)
+    derived = "" if not n_derived else f"""LAS X analysis
 products stored inside `.lif` projects (FLIM-analysis child images and
-'separated' images; {s.get('series_classes', {}).get('lasx_derived', 0)} series)
-were listed with their parent acquisition and not converted. Copies with
+'separated' images; {n_derived} series)
+were listed with their parent acquisition and not converted. """
+    return f"""# Batch conversion of light-microscopy data (generated by lmproc)
+
+{made}Of {s['files_found']} files
+found, {fc.get('raw', 0)} raw and {fc.get('deconvolved', 0)} deconvolved
+containers yielded {s['series_converted_ok']} verified OME-TIFFs
+({s['uncompressed_GB']} GB uncompressed, {s['ome_tiff_GB']} GB on disk);
+{fc.get('header_only', 0)} `.vsi` or `.oif` headers lacked pixel data,
+{fc.get('duplicate', 0)} were duplicate copies and {fc.get('derived_tif', 0)}
+previously exported TIFFs were not reprocessed. {filed}{shown}{csmip}{derived}Copies with
 identical content (SHA-256 of every pixel-bearing file) were converted once.
 
 TODO: name the microscope(s). ImProc does not determine which instrument acquired the files; what each file
 records is in `meta/<base>.original_metadata.json`.
-{fail_line}{held_line}{source_line}{lif_line}{todo_line}"""
+{fail_line}{held_line}{undated_line}{analysis_line}{source_line}{lif_line}{todo_line}"""

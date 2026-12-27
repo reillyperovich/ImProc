@@ -145,6 +145,9 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
         a["_block_file"] = p
     if cfg.get("work_dir"):                       # the table of `convert`, for inputs_can_be_read
         a["_source_hashes"] = os.path.join(cfg["work_dir"], "source_hashes.csv")
+        a["_catalogue"] = os.path.join(cfg["work_dir"], "catalog_series.csv")
+    if cfg.get("render"):                         # the image panels have the display range of the PNGs (group_range)
+        a["_render"] = cfg["render"]
     return _deep_merge(a, cfg.get("analysis") or {})
 
 
@@ -460,29 +463,28 @@ class Hist:
     def plot_bins(self, max_bins: int, float_bins: int):
         """(lo, hi, counts, mode) of the PLOTTED bins (inclusive integer edges).
         Integer data spanning <= max_bins values: one bin per value ('linear').
-        Wider integer ranges (e.g. 16-bit camera data): bin 0 alone, then
-        geometrically spaced integer bins 1..max ('log'); the figure then shows
-        counts / bin width (voxels per grey value) on a symmetric-log x axis.
+        Wider integer ranges (e.g. 16-bit camera data): at most max_bins bins of one
+        whole-number width, the smallest that is enough, from the lowest value on ('equal').
+        Up to 1.4.0 these bins grew geometrically ('log'), against ANALYSIS_METHODS.md, and
+        integers of 32 bits had float_bins bins of a width that is no whole number.
         Float data: float_bins equal bins."""
-        if self.is_int:
-            v, c = self.values_counts()
+        if np.issubdtype(self.dtype, np.integer):
+            v, c = self.values_counts() if self.is_int else np.unique(self._arr(), return_counts=True)
             lo, hi = int(v[0]), int(v[-1])
-            if hi - lo + 1 <= max_bins:
-                edges = np.arange(lo, hi + 2)
-                mode = "linear"
-            else:
-                neg = np.arange(lo, min(0, hi) + 1) if lo < 0 else np.zeros(0, np.int64)
-                start = max(lo, 0)
-                pos = np.unique(np.round(np.geomspace(max(start, 1), hi + 1, max_bins)).astype(np.int64))
-                edges = np.unique(np.concatenate([neg, [start] if start == 0 else [], pos, [hi + 1]])).astype(np.int64)
-                mode = "log"
-            idx = np.searchsorted(edges, v, side="right") - 1
-            cnt = np.bincount(idx, weights=c, minlength=len(edges) - 1)[: len(edges) - 1]
-            return edges[:-1].astype(float), (edges[1:] - 1).astype(float), cnt.astype(np.int64), mode
+            width = -(-(hi - lo + 1) // int(max_bins))
+            n = -(-(hi - lo + 1) // width)
+            first = lo + width * np.arange(n, dtype=np.float64)
+            cnt = np.bincount(((v - lo) // width).astype(np.int64), weights=c, minlength=n)
+            return first, first + width - 1, cnt.astype(np.int64), "linear" if width == 1 else "equal"
         a = self._arr()
         a = a[np.isfinite(a)]
         cnt, e = np.histogram(a, bins=float_bins)
         return e[:-1], e[1:], cnt, "float"
+
+
+def bin_words(lo_e, hi_e, mode: str) -> str:
+    """The bins of a drawn histogram (Hist.plot_bins), for the label of its axis."""
+    return {"linear": "one bin per value", "float": "equal bins"}.get(mode) or f"equal bins of {hi_e[0] - lo_e[0] + 1:g} values"
 
 
 def percentile_counts(v, c, p) -> float:
@@ -509,7 +511,12 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     a = finite(img)
     if a.size == 0 or a.min() == a.max():
         return float(a.min()) if a.size else float("nan")
-    if a.dtype.kind in "ui":
+    if a.dtype.kind in "ui" and a.dtype.itemsize > 2:
+        # only the values that are there: one bin for every value between them can be 4e9 bins. The threshold is the same, because
+        # the variance does not change between two values that are there, and argmax takes the first
+        centres, counts = np.unique(a, return_counts=True)
+        centres = centres.astype(np.float64)
+    elif a.dtype.kind in "ui":
         lo = int(a.min())
         counts = np.bincount((a.astype(np.int64) - lo))
         centres = np.arange(len(counts), dtype=np.float64) + lo
@@ -523,6 +530,18 @@ def otsu_threshold(img: np.ndarray, float_bins: int = 256) -> float:
     m2 = (np.cumsum((counts * centres)[::-1]) / np.maximum(w2[::-1], 1e-300))[::-1]
     var = w1[:-1] * w2[1:] * (m1[:-1] - m2[1:]) ** 2
     return float(centres[:-1][int(np.argmax(var))])
+
+
+NO_MASK = "no Otsu mask: all pixels have one value (or none has a finite number)"
+
+
+def otsu_flag(n_mask: int, n_pixels: int, min_fraction: float) -> str:
+    """The column otsu_flag: "" for a mask that is large enough, NO_MASK for an image of one value (since 1.4.1: it has no
+    outlier), else that a few bright pixels can have set the threshold."""
+    if n_mask == 0:
+        return NO_MASK
+    return (f"mask < {min_fraction * 100:g} % of pixels: threshold dominated by a few bright outliers; mask statistics not "
+            "representative") if n_mask < min_fraction * n_pixels else ""
 
 
 def saturation_value(dtype, sig_bits, stated=None, highest=None, where="the file"):
@@ -651,6 +670,45 @@ def bits_of_the_file(row: dict, n_channels: int):
     if len(bits) > 1:
         return f"{STATES_BITS[ext]} differs between the channels ({', '.join(map(str, bits))})"
     return bits[0] if bits else None
+
+
+@functools.lru_cache(maxsize=256)
+def _lif_dims(path: str, size: int, changed: int) -> list:
+    """[(path in LAS X, tiles, names of the dimensions)] of the images of a .lif; [] when it cannot be read."""
+    from .verify import _open_lif, lif_tiles
+    try:
+        with _open_lif(path) as lif:
+            return [(im.path, lif_tiles(im), "".join(im.dims)) for im in lif.images]
+    except Exception:                             # whatever its reader raises, or the reader is not installed
+        return []
+
+
+def time_axis_is_no_time(row: dict, occurrence: int = 0) -> str:
+    """What the time points (T) of the OME-TIFF are, when they are no time points; else "". Since 1.4.1.
+
+    Bio-Formats has five dimensions, and counts another one of a .lif as time points: the wavelengths of a wavelength scan (XY-lambda),
+    or the lines of an XTY scan (verify.lif_axes_as_bioformats). `convert` records the dimensions of the image (since 1.2.0, when liffile
+    found it); else they are read from the .lif, when it is there."""
+    from . import naming as nm
+    from .convert import recorded_conversion
+    from .verify import lif_axes_as_bioformats
+    if file_type(row) != ".lif":
+        return ""
+    dims = ((recorded_conversion(row)[1].get("verification") or {}).get("second_decoder") or {}).get("liffile_dims")
+    if not dims:
+        try:
+            st = os.stat(str(row["path"]))
+        except OSError:
+            return ""
+        images = _lif_dims(str(row["path"]), st.st_size, st.st_mtime_ns)
+        hit = nm.resolve_image([p for p, _, _ in images], str(row.get("name")), occurrence, [n for _, n, _ in images])
+        dims = images[hit[0]][2] if hit else ""
+    # H, the arrival times of the photons of a raw FLIM image, is no dimension of what Bio-Formats gives
+    other = [d for d, to in lif_axes_as_bioformats(tuple(dims)).items() if to == "T" and d in dims and d != "H"]
+    if not other:
+        return ""
+    return " and ".join(["the wavelengths" if any(d in "\u03bb\u039b" for d in other) else f"the steps of the dimension {', '.join(other)}",
+                         *(["the time points"] if "T" in dims and "T" not in lif_axes_as_bioformats(tuple(dims)) else [])])
 
 
 def _table_of(row: dict, acfg: dict, kind: str):
@@ -870,9 +928,9 @@ STATUS_OF_ANOTHER_CONVERSION = "ANALYSIS_OF_ANOTHER_CONVERSION"
 STATUS_OF_A_CHANGED_FILE = "ANALYSIS_OF_A_CHANGED_FILE"
 STATUS_OF_AN_EARLIER_READING = "ANALYSIS_OF_AN_EARLIER_READING"
 STATUS_IN_FALSE_COLOURS = "ANALYSIS_PANEL_IN_FALSE_COLOURS"
+STATUS_DRAWN_OTHERWISE = "ANALYSIS_DRAWN_OTHERWISE"
 STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
 STATUS_UNREADABLE = "UNREADABLE"
-STATUS_UNEQUAL_BINS = "ANALYSIS_HISTOGRAM_OF_UNEQUAL_BINS"       # of_unequal_bins
 
 
 def _same_size(a, b) -> bool:
@@ -954,6 +1012,98 @@ def in_false_colours(row: dict, acfg: dict) -> bool:
     return False
 
 
+def render_display(render) -> dict:
+    """The settings of `render` from which the image panels take their display range; <base>__analysis.json holds them."""
+    return {k: (render or {}).get(k) for k in ("fl_percentiles", "tl_percentiles")}
+
+
+def group_range(row: dict, acfg: dict, chans: list, c: int, n_t: int) -> dict:
+    """The display range that `render` gives channel c of a member of a display group (render.display_groups): lo, hi, percentiles,
+    display_group, range_source, range_reference. Without lo and hi, and with range_own_because, when `render` makes no PNG of this
+    member on the range of its group. {} for a series in no group. Up to 1.4.0 the panel always had its own percentiles, against
+    ANALYSIS_METHODS.md, and did not say so (known issue 185)."""
+    from . import render as rnd
+    render = acfg.get("_render") or {}
+    groups = render.get("display_groups") or {}
+    if not any(rnd.member_id(row) in (g.get("members") or []) for g in groups.values()):
+        return {}
+    if "_display_plans" not in acfg:              # once per run: it reads the projection of each reference
+        from .report import read_catalog_csv
+        try:
+            series = read_catalog_csv(acfg["_catalogue"])
+            rows = {rnd.member_id(x): x for x in series[series.action == "convert"].to_dict("records")}
+        except (KeyError, OSError, ValueError):
+            rows = {}
+        acfg["_display_plans"] = rnd.plan_display_groups(groups, rows, render)
+    plan = acfg["_display_plans"][rnd.member_id(row)]
+    out = dict(display_group=plan["group"], range_source=rnd.RANGE_OWN, range_reference="")
+    why = plan["skip"] or rnd._member_problem(plan, chans, ("t0", "tmax") if n_t > 1 else ("t0",), rnd.pixel_type(row))
+    slot = rnd._slots(chans).get(c)
+    if why or slot is None:                       # None: `render` draws no picture of such a channel
+        return dict(out, range_own_because=why or "render gives this channel no display range")
+    if slot[0] in plan["fixed"]:
+        lo, hi = plan["fixed"][slot[0]]
+        return dict(out, lo=lo, hi=hi, percentiles=None, range_source=rnd.RANGE_FIXED)
+    lo, hi, pct = plan["ranges"]["tmax" if n_t > 1 and acfg["intensity"]["projection"] == "z_and_t" else "t0"][slot]
+    return dict(out, lo=lo, hi=hi, percentiles=pct, range_source=rnd.RANGE_REFERENCE, range_reference=plan["reference"])
+
+
+def panel_sides(row: dict, acfg: dict) -> list:
+    """The contents of the side files of the intensity figures of a series, one per channel."""
+    folder = analysis_dir(row, acfg)
+    paths = sorted(glob.glob(os.path.join(glob.escape(os.path.join(folder, str(row["out_base"]))) + "__ch*_intensity.json")))
+    return [side_file(folder, os.path.basename(p)) for p in paths]
+
+
+def panels_of_another_range(row: dict, acfg: dict, record: dict) -> bool:
+    """Whether the image panels were drawn on another display range than the one that `render` uses now: its percentiles were changed,
+    or the range of the display group (or 1.4.0 or earlier did not look at the group)."""
+    from .convert import recorded_conversion
+    if not acfg.get("_render"):
+        return False
+    was, sides, now = record.get("render_display"), panel_sides(row, acfg), render_display(acfg["_render"])
+    if sides and isinstance(was, dict) and {k: was.get(k) for k in now} != now:
+        return True
+    chans = recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), [])
+    for side in sides:
+        shown, c = side.get("display") or {}, side.get("channel")
+        now = group_range(row, acfg, chans, c, int(_f(row.get("size_t")) or 1)) if isinstance(c, int) and c < len(chans) else {}
+        if "lo" in now and not (_same_size(now["lo"], shown.get("lo")) and _same_size(now["hi"], shown.get("hi"))) or \
+                "lo" not in now and shown.get("range_source") in ("reference", "fixed"):
+            return True
+    return False
+
+
+def bins_that_grow(row: dict, acfg: dict) -> bool:
+    """Whether an intensity figure of 1.4.0 or earlier has bins whose width grows with the grey value. The figure is right and says so,
+    but ANALYSIS_METHODS.md describes bins of one width (known issue 185): the run names it, and --force draws it again."""
+    return any(side.get("histogram_binning") == "log" for side in panel_sides(row, acfg))
+
+
+def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
+    """Why a figure of this record is wrong or shows another display range than the PNGs (known issue 185), in words; else ""."""
+    out = []
+    if any("__t_profile." in f for f in listed_outputs(record) or []):
+        entry = _f(row.get("lif_entry"))
+        no_time = time_axis_is_no_time(row, int(entry) if entry else 0)
+        if no_time:
+            out.append(f"its time profile and bleaching ratio are along {no_time} of the .lif, which are no time course")
+    for path in glob.glob(os.path.join(glob.escape(os.path.join(analysis_dir(row, acfg), str(row["out_base"]))) + "__rgb_histogram*.csv")):
+        kind = os.path.basename(path)[len(str(row["out_base"])) + 2:-4]
+        table = _table_of(row, acfg, kind)
+        if table is not None and {"bin_lo", "bin_hi"} <= set(table) and "histogram_binning" not in side_file(
+                analysis_dir(row, acfg), f"{row['out_base']}__{kind}.png"):
+            width = table["bin_hi"] - table["bin_lo"] + 1
+            if width.max() > 1.5 * width.min():
+                out.append("the curves of its colour histogram rise with the width of the bins")
+                break
+    if any(side.get("histogram_binning") == "float" and side.get("saturation_value") is not None for side in panel_sides(row, acfg)):
+        out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
+    if panels_of_another_range(row, acfg, record):
+        out.append("the display range of its image panels is not the one that render uses now")
+    return "; ".join(out)
+
+
 def scale_bar_of(folder: str, figure: str):
     """What the side file of an image panel says of its scale bar: a dict with physical_size_x_um, physical_size_y_um and
     scale_bar_um, {} for a panel without a bar. None for a figure without a panel or side file."""
@@ -961,19 +1111,6 @@ def scale_bar_of(folder: str, figure: str):
         return side_file(folder, figure)["display"]["scale_bar"] or {}
     except (KeyError, TypeError):
         return None
-
-
-def of_unequal_bins(row: dict, acfg: dict) -> bool:
-    """Whether 1.4.0 or earlier drew the R, G and B histograms of this colour-camera image as the plain counts of bins that grow
-    in width with the grey value: the curves then rise with the bins. Their side file does not name the bins; those of an
-    image with one bin per grey value are right."""
-    stem = os.path.join(analysis_dir(row, acfg), f"{row['out_base']}__")
-    for path in glob.glob(glob.escape(stem) + "rgb_histogram*.json"):
-        if "histogram_binning" not in side_file(*os.path.split(path)):
-            table = _table_of(row, acfg, path[len(stem):-len(".json")])
-            if table is not None and "bin_hi" in table and (table["bin_hi"] > table["bin_lo"]).any():
-                return True
-    return False
 
 
 def analysis_record(row: dict, acfg: dict) -> dict:
@@ -1004,7 +1141,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     """(status, record, detail) of the analysis of this series as it is now: (None, {}, "") without
     <base>__analysis.json; STATUS_UNREADABLE when it is no JSON (cut short); else the status that it holds, and instead of
     "ok" STATUS_OF_ANOTHER_CONVERSION (of_another_conversion), STATUS_OF_A_CHANGED_FILE (can_show_a_changed_file),
-    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading), STATUS_IN_FALSE_COLOURS (in_false_colours) or STATUS_FILES_MISSING (missing_files; `detail` names them). A
+    STATUS_OF_AN_EARLIER_READING (of_an_earlier_reading), STATUS_IN_FALSE_COLOURS (in_false_colours), STATUS_DRAWN_OTHERWISE (drawn_otherwise; `detail` says why) or
+    STATUS_FILES_MISSING (missing_files; `detail` names them). A
     record that cannot be opened or used is STATUS_UNREADABLE too: one series never ends the step."""
     if not os.path.exists(os.path.join(analysis_dir(row, acfg), row["out_base"] + "__analysis.json")):
         return None, {}, ""
@@ -1015,12 +1153,13 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
         if status == "ok" and can_show_a_changed_file(row, rec):
             return STATUS_OF_A_CHANGED_FILE, rec, ""
-        if status == "ok" and of_unequal_bins(row, acfg) and inputs_can_be_read(row, acfg):
-            return STATUS_UNEQUAL_BINS, rec, ""
         if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
             return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
         if status == "ok" and in_false_colours(row, acfg) and inputs_can_be_read(row, acfg):
             return STATUS_IN_FALSE_COLOURS, rec, ""
+        why = drawn_otherwise(row, acfg, rec) if status == "ok" else ""
+        if why and inputs_can_be_read(row, acfg):
+            return STATUS_DRAWN_OTHERWISE, rec, why       # else they stay, and the run names them (cli.run_analyse)
         gone = missing_files(row, acfg, rec) if status == "ok" else []
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
@@ -1044,8 +1183,6 @@ def why_again(row: dict, acfg: dict) -> str:
         return "its .lif was changed since (laser lines, lifetimes and maps of LAS X are read from it)"
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
-            STATUS_UNEQUAL_BINS: "version 1.4.0 or earlier drew the histograms of this colour-camera image as counts of bins of "
-                                 "unequal width",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
             STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
@@ -1055,6 +1192,7 @@ def why_again(row: dict, acfg: dict) -> str:
                                           "long (known issues 129 and 149), or kept only the last of several FLIM images (153)",
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
+            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, or a setting of render was changed)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -1067,8 +1205,7 @@ NOT_IN_A_FIGURE = {"analysis.output_root", "analysis.combined_dir", "analysis.fl
 def shown_settings(cfg: dict) -> dict:
     """The settings under `render:` that the image panels use, for the records."""
     from . import scalebar
-    rc = cfg.get("render") or {}
-    return {**{k: rc.get(k) for k in ("fl_percentiles", "tl_percentiles")}, "scale_bar": scalebar.settings(rc)}
+    return {**render_display(cfg.get("render")), "scale_bar": scalebar.settings(cfg.get("render") or {})}
 
 
 def other_settings(record: dict, cfg: dict, acfg: dict, row: dict | None = None) -> list:
@@ -1418,7 +1555,8 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 dtv = [st.planes.get((z, c, t), {}).get("delta_t_s") for z in range(st.sz)]
                 dtv = [v for v in dtv if v is not None]
                 tprof.append(dict(t_index=t, mean=tsum / tn if tn else float("nan"), n_pixels=tn,
-                                  time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None)))
+                                  time_s=min(dtv) if dtv else (t * st.time_increment_s if st.time_increment_s else None),
+                                  from_increment=not dtv))
             mip = mipall if (icfg["projection"] == "z_and_t" and timeseries) else mip0
             per_ch[c] = dict(hist=h, mip=mip, zprof=zprof, tprof=tprof)
 
@@ -1471,9 +1609,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                              background=bg, background_method=bg_txt, mip_p1=p1_mip,
                              otsu_threshold=thr, otsu_mask_n_pixels=nmask,
                              otsu_mask_fraction=nmask / mip.size,
-                             otsu_flag=(f"mask < {icfg['otsu_min_mask_fraction'] * 100:g} % of pixels: threshold "
-                                        "dominated by a few bright outliers; mask statistics not representative")
-                             if nmask < icfg["otsu_min_mask_fraction"] * mip.size else "",
+                             otsu_flag=otsu_flag(nmask, mip.size, icfg["otsu_min_mask_fraction"]),
                              mean_in_mask=float(mv.mean()) if nmask else None,
                              sd_in_mask=float(mv.std()) if nmask else None,
                              mean_above_background_in_mask=(float(mv.mean()) - bg) if nmask else None,
@@ -1484,7 +1620,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                     for p, v in s_.get("percentiles", {}).items():
                         r[f"p{p:g}"] = v
                     stats_rows.append(r)
-                fig_res = _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions,
+                fig_res = _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versions,
                                             common_side, sat, sat_rule, bg, bg_txt, thr, nmask, s_all, out_dir, base)
                 idx += fig_res["index"]
                 if fig_res.get("bar_missing"):
@@ -1492,7 +1628,14 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             # z / t profiles (all analysed channels in one figure)
             if zstack:
                 idx += _profile_figure("z", row, st, chans, per_ch, out_dir, base, acfg, versions, common_side, stats_rows)
-            if timeseries:
+            no_time = time_axis_is_no_time(row, lif_occurrence) if timeseries else ""
+            if no_time:                           # known issue 185: it was drawn as a time course, with a bleaching ratio
+                skipped.append(dict(series=base, kind="t_profile", channel="",
+                                    reason=f"no time course: the time points (T) of the OME-TIFF are {no_time} of the .lif, which "
+                                           "Bio-Formats counts as time points; no bleaching ratio"))
+                log(f"analyse {row['out_folder']}/{base}: no time profile, because the time points (T) of its OME-TIFF are {no_time} "
+                    "of the .lif")
+            elif timeseries:
                 idx += _profile_figure("t", row, st, chans, per_ch, out_dir, base, acfg, versions, common_side, stats_rows)
 
         if stats_rows:
@@ -1642,9 +1785,10 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
-def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py):
+def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None):
     """8-bit grey display of the channel projection with the SAME linear range
-    as lmproc render, block-averaged for the figure, calibrated scale bar."""
+    as lmproc render (group: group_range, for a member of a display group),
+    block-averaged for the figure, calibrated scale bar."""
     from . import render as rnd
     from . import scalebar as sbar
     rc = cfg.get("render", {})
@@ -1652,16 +1796,18 @@ def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py):
     binf = pbin if Pc is not None else 1
     pct = rc.get("tl_percentiles", [0.5, 99.5]) if ch.get("role") == "TL" else rc.get("fl_percentiles", [1.0, 99.99])
     lo, hi = rnd.display_range(src, pct)
+    how = {"lo": lo, "hi": hi, "percentiles": list(pct), **(group or {})}
+    lo, hi = how["lo"], how["hi"]
     v = rnd.scale(src, lo, hi)
     f2 = max(1, math.ceil(max(v.shape[:2]) / int(acfg.get("figure_panel_max_px", 1024))))
     v2 = block_mean(v, f2)
     arr = (np.clip(v2, 0, 1) * 255 + 0.5).astype(np.uint8)
     arr, rec, why = sbar.bar_for(arr, px, py, binf * f2, rc)
-    return arr, dict(lo=lo, hi=hi, percentiles=list(pct), display_bin_total=binf * f2, proj_bin=binf,
+    return arr, dict(how, display_bin_total=binf * f2, proj_bin=binf,
                      figure_bin=f2, scale_bar=rec, scale_bar_missing_reason=why, colours=PANEL_COLOURS)
 
 
-def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions, common_side, sat, sat_rule,
+def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versions, common_side, sat, sat_rule,
                       bg, bg_txt, thr, nmask, s_all, out_dir, base):
     import matplotlib
     matplotlib.use("Agg")
@@ -1669,9 +1815,11 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import Normalize
     import pandas as pd
-    icfg = acfg["intensity"]
+    icfg, ch = acfg["intensity"], chans[c]
     Pc = P[c] if (P is not None and c < P.shape[0]) else None
-    arr, disp = _display_panel(Pc, mip, pbin, ch, cfg, acfg, st.px_x, st.px_y)
+    group = group_range(row, acfg, chans, c, st.st)
+    arr, disp = _display_panel(Pc, mip, pbin, ch, cfg, acfg, st.px_x, st.px_y, group)
+    range_txt = "" if not group else f"display range of group {group['display_group']}" if "lo" in group else "own display range, not that of its group"
     h = d["hist"]
     lo_e, hi_e, cnt, w = h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"])
     stem = os.path.join(out_dir, f"{base}__ch{c:02d}_intensity")
@@ -1691,7 +1839,7 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
             ("MIP over Z" if st.sz > 1 else "single plane")
         if row.get("series_class") == "cs_projection" and st.sz == 1:
             proj_txt = "single plane (cellSens max-Z export)"
-        a0.set_title(f"{label}\n{proj_txt}, linear greyscale", loc="left")
+        a0.set_title(f"{label}\n{proj_txt}, linear greyscale" + (f"\n{range_txt[:44]}" if group else ""), loc="left")
         sm = ScalarMappable(norm=Normalize(disp["lo"], disp["hi"]), cmap="gray")
         cb = fig.colorbar(sm, cax=acb)
         cb.set_label("Display range (raw counts)")
@@ -1709,10 +1857,9 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
                   color="#000000", lw=0.7)       # neutral line: the alarm hue is reserved for saturation
         a1.set_yscale("log")
         a1.set_ylim(bottom=ybot)
-        if w == "log":
+        if w == "equal":
             a1.set_xscale("symlog", linthresh=10, linscale=0.4)
-        xunit = {"linear": "one bin per value", "log": "log-spaced bins", "float": "equal bins"}[w]
-        a1.set_xlabel(f"Pixel value (raw counts, {st.dtype}; {xunit})")
+        a1.set_xlabel(f"Pixel value (raw counts, {st.dtype}; {bin_words(lo_e, hi_e, w)})")
         a1.set_ylabel("Voxels per grey value (all Z, T)")
         styles = {1: (0, (1, 1)), 50: "-", 99: (0, (4, 2)), 99.99: (0, (6, 1, 1, 1))}
         for p in icfg["percentiles"]:
@@ -1728,7 +1875,8 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
         a1.set_title(f"Raw-count histogram\nn = {h.n:,} voxels".replace(",", " "), loc="left")
         a1.margins(x=0.02)
         desc = (f"{base} channel {c} ({ch.get('name')}; role {ch.get('role')}; dye '{dye}'). Left: {proj_txt}, "
-                f"linear display {disp['lo']:g}-{disp['hi']:g} counts (render percentiles {disp['percentiles']}), "
+                f"linear display {disp['lo']:g}-{disp['hi']:g} counts ({range_txt + ', ' if group else ''}"
+                + (f"render percentiles {disp['percentiles']}" if disp["percentiles"] else "fixed grey values") + "), "
                 f"block-averaged x{disp['figure_bin']} for display. Right: histogram of all {h.n} voxels. "
                 f"Background {bg:g} ({bg_txt}); Otsu threshold {thr:g} on the MIP, {nmask} mask pixels.")
         files = save_figure(fig, stem, f"{base} {label} intensity", desc, versions)
@@ -1753,8 +1901,8 @@ def _intensity_figure(row, st, c, ch, d, P, pbin, psrc, mip, cfg, acfg, versions
                 nonlinear_adjustment="none")
     write_json(side, stem + ".json")
     note = "" if not disp["scale_bar_missing_reason"] else f"no scale bar: {disp['scale_bar_missing_reason']}"
-    if nmask < acfg["intensity"]["otsu_min_mask_fraction"] * mip.size:
-        note = "; ".join(x for x in (note, f"QA: Otsu mask only {nmask} px (outlier-dominated)") if x)
+    if otsu_flag(nmask, mip.size, acfg["intensity"]["otsu_min_mask_fraction"]):
+        note = "; ".join(x for x in (note, f"QA: Otsu mask only {nmask} px (outlier-dominated)" if nmask else f"QA: {NO_MASK}") if x)
     return {"index": [dict(series=base, file=files[1], kind="intensity", channel=c,
                            scale_bar_um=sb.get("scale_bar_um", ""), notes=note or "image panel + histogram")],
             "bar_missing": bool(disp["scale_bar_missing_reason"])}
@@ -1776,8 +1924,15 @@ def _profile_figure(axis, row, st, chans, per_ch, out_dir, base, acfg, versions,
     else:
         calib = all(r["time_s"] is not None for d in per_ch.values() for r in d.get("tprof", []))
         xlab = "Time (s, OME Plane DeltaT of the first plane of each time point)" if calib else "Time point index (uncalibrated)"
+        steps = {r["from_increment"] for d in per_ch.values() for r in d.get("tprof", [])}
         if not calib:
             notes.append("no DeltaT/TimeIncrement in OME: plotted against time point index")
+        elif steps == {True}:
+            xlab = "Time (s, time point index x OME TimeIncrement)"
+            notes.append("no DeltaT in OME: time = time point index x TimeIncrement")
+        elif True in steps:
+            xlab = "Time (s, OME Plane DeltaT, or time point index x TimeIncrement)"
+            notes.append("DeltaT is missing at some time points: there time = time point index x TimeIncrement")
     with style():
         ncol = 2 if axis == "z" else 1
         fig, axs = plt.subplots(1, ncol, figsize=(3.4 * ncol + 0.4, 2.8), squeeze=False)
@@ -1864,17 +2019,18 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
         if not hs:
             continue
         stem = os.path.join(out_dir, f"{base}__rgb_histogram" + (f"_c{c}" if len(per_ch) > 1 else ""))
+        bins = [h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"]) for h in hs]
+        binning = {names[s] if s < 3 else f"S{s}": b[3] for s, b in enumerate(bins)}
+        # the three samples can have bins of different widths, so what is drawn is divided by the width (up to 1.4.0 it was not, and
+        # the bins of one sample had different widths too: the curve rose with the width of its bins)
+        wide = "equal" in binning.values()
         with style():
             fig, ax = plt.subplots(figsize=(3.6, 2.6))
-            lowest = 1.0
             for s, h in enumerate(hs):
-                lo_e, hi_e, cnt, w = h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"])
+                lo_e, hi_e, cnt, w = bins[s]
                 nm_ = names[s] if s < 3 else f"S{s}"
-                # integer bins can grow in width with the grey value: the count of a bin alone would show its width
-                drawn = cnt / ((hi_e - lo_e + 1) if w != "float" else 1)
-                bins[nm_] = {"linear": "one bin per value", "log": "log-spaced bins", "float": "equal bins"}[w]
+                drawn = cnt / (hi_e - lo_e + 1) if wide else cnt
                 ax.step((lo_e + hi_e) / 2, drawn, where="mid", color=cols.get(nm_, NEUTRAL), lw=0.9, label=nm_)
-                lowest = min([lowest, *drawn[drawn > 0]])
                 for a_, b_, n_, y_ in zip(lo_e, hi_e, cnt, drawn):
                     rows.append(dict(sample=nm_, bin_lo=a_, bin_hi=b_, count=int(n_), drawn=y_))
                 s_ = h.stats(icfg["table_percentiles"])
@@ -1888,17 +2044,16 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
             if sat is not None:
                 ax.axvline(sat, color=NEUTRAL, ls="--", lw=0.8, label=f"saturation {sat:g}")
             ax.set_yscale("log")
-            ax.set_ylim(bottom=0.8 * lowest)
-            log_bins = "log-spaced bins" in bins.values()
-            ax.set_xlabel(f"Pixel value (raw, {st.dtype} per colour sample{'; log-spaced bins' if log_bins else ''})")
-            ax.set_ylabel("Pixels per grey value" if log_bins else "Pixels per bin")
+            ax.set_ylim(bottom=0.8 if not wide else 0.8 / max(b[1][0] - b[0][0] + 1 for b in bins))
+            ax.set_xlabel(f"Pixel value (raw, {st.dtype} per colour sample{'; equal bins' if wide else ''})")
+            ax.set_ylabel("Pixels per grey value" if wide else "Pixels per bin")
             ax.set_title(f"Colour-camera histograms, n = {hs[0].n} pixels per sample", loc="left")
             ax.legend(fontsize=6)
             files = save_figure(fig, stem, f"{base} RGB histograms",
                                 f"{base}: histograms of the R, G and B samples (native values).", versions)
             plt.close(fig)
         csvp = write_csv(pd.DataFrame(rows), stem + ".csv")
-        write_json(dict(common_side, figure=files, csv=csvp, kind="rgb_histogram", histogram_binning=bins), stem + ".json")
+        write_json(dict(common_side, figure=files, csv=csvp, kind="rgb_histogram", histogram_binning=binning), stem + ".json")
         idx.append(dict(series=base, file=files[1], kind="rgb_histogram", channel=c, scale_bar_um="",
                         notes="histograms only (owner rule for RGB brightfield); no image panel"))
     return {"index": idx, "stats": srows}
