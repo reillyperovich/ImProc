@@ -75,7 +75,7 @@ python -m improc check-update
 
 ## LmProc: light microscopy (`python -m lmproc`)
 
-Reads Evident cellSens `.vsi`/`.ets`, Leica LAS X `.lif` and any other format Bio-Formats reads.
+Reads Evident cellSens `.vsi`/`.ets`, Leica LAS X `.lif`, `.oif`/`.oib`, `.oir`, `.czi`, `.nd2`, `.lsm` and `.ims`; files of other formats are not converted.
 
 ```bat
 :: 1. once per machine: environment and tests (the Bio-Formats tests use the Java of the environment)

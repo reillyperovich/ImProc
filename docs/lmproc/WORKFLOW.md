@@ -1,7 +1,7 @@
 # lmproc workflow
 
 `lmproc` turns the vendor files of a light-microscopy archive (Evident cellSens `.vsi` with `.ets`, Leica LAS X `.lif`,
-Olympus FluoView `.oif`/`.oib`, and other formats that Bio-Formats reads) into verified lossless OME-TIFFs, documented
+Olympus FluoView `.oif`/`.oib` and `.oir`, Zeiss `.czi` and `.lsm`, Nikon `.nd2` and Imaris `.ims`) into verified lossless OME-TIFFs, documented
 PNG renders with calibrated scale bars, per-micrograph analysis figures and tables, and run reports. It is run as named
 steps (without `--steps`, the five pipeline steps `catalog,convert,render,analyse,report` run in that order):
 

@@ -65,5 +65,6 @@ excitation lines active in each acquisition are read from its own LAS X settings
 
 ### Other light-microscopy formats
 
-LmProc reads any other format that Bio-Formats reads, including Olympus FluoView `.oif` with its `.oif.files`
-companion folder.
+LmProc also reads, through Bio-Formats: Olympus FluoView `.oif` with its `.oif.files` companion folder, `.oib` and `.oir`; Zeiss
+`.czi` and `.lsm`; Nikon `.nd2`; and Imaris `.ims`. Files of other formats are not converted, also when Bio-Formats can read them
+(`.lof`, `.dv`, `.zvi`, `.svs` and others); `catalog` names them.

@@ -3,8 +3,8 @@
 Version 1.4.0. Lossless, verified conversion of light-microscopy vendor files to OME-TIFF, documented PNG renders
 with calibrated scale bars, per-micrograph intensity, spectral-metadata and FLIM analysis, run reports, and a
 second-level quality-control subpackage (`lmproc.qc`). Written for Evident cellSens `.vsi`/`.ets` files from the
-IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE, and usable for any format Bio-Formats
-reads. Tests run offline on synthetic data that they generate themselves.
+IXplore SpinSR and Leica LAS X `.lif` files from the Stellaris 8 DIVE. It also reads `.oif`/`.oib`, `.oir`, `.czi`, `.nd2`, `.lsm` and `.ims` through Bio-Formats;
+files of other formats are not converted, and `catalog` names them. Tests run offline on synthetic data that they generate themselves.
 
 Instrument and format notes: [../docs/INSTRUMENTS.md](../docs/INSTRUMENTS.md).
 
