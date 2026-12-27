@@ -127,6 +127,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -135,6 +136,7 @@ import os
 import numpy as np
 
 from .bf import Source
+from .czi_names import NEVER_RECORDED
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
                 "dm": 1e5, "m": 1e6, "fm": 1e-9, "in": 25400.0}       # micro sign and Greek mu both occur; other units are not compared
@@ -1679,6 +1681,41 @@ def ims_without_second_reader(rec: dict, version, enabled: bool) -> dict:
         else:
             rec["warning"] = ". Also, ".join(filter(None, (rec.get("warning"), f"not compared, and {why}")))
     return rec
+
+
+BYTES_OF_A_SAMPLE = {"int8": 1, "uint8": 1, "int16": 2, "uint16": 2, "int32": 4, "uint32": 4, "float": 4, "double": 8}
+
+
+@functools.lru_cache(maxsize=256)
+def _sha256_of_zeros(n: int) -> str:
+    digest, piece = hashlib.sha256(), memoryview(bytes(2 ** 20))
+    for k in range(0, n, len(piece)):
+        digest.update(piece[:n - k])
+    return digest.hexdigest()
+
+
+def planes_of_zeros(record: dict) -> str:
+    """How many planes of a converted image hold nothing but zeros while others hold a picture, in words, or "" (since 1.4.1; known issue 231).
+    record: that of its conversion.
+
+    A recording that was stopped keeps its full size in a Leica .lif, and every reader gives zeros for the planes that were never recorded, so no
+    comparison of two readers finds them. The SHA-256 of each plane shows it, also in the records of earlier versions. Zeros can be real, too: a dark
+    end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so, and when the
+    record says already that planes were never recorded (an .ims, a .czi: known issue 162)."""
+    info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    if len(hashes) < 2 or second.get("planes_not_recorded") or NEVER_RECORDED in str((record.get("source_check") or {}).get("warning")):
+        return ""
+    try:
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    black = [k for k, digest in enumerate(hashes) if digest == _sha256_of_zeros(size)]
+    if not 0 < len(black) < len(hashes):
+        return ""
+    named = [" ".join(f"{axis} {int(v) + 1}" for axis, v in zip("ZCT", zct[k])) for k in black[:4] if k < len(zct)]
+    return (f"{len(black):,} of the {len(hashes):,} planes hold{'s' * (len(black) == 1)} nothing but zeros ({', '.join(named)}{', ...' if len(black) > 4 else ''}, "
+            "counted from 1): they were never recorded, as when a recording was stopped, or nothing was seen there")
 
 
 def second_decoder_check(path: str, ext: str | None, info: dict, zct: list, bf_hashes: list,

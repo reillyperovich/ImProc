@@ -846,7 +846,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
     if "convert" in steps:
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
-        from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
+        from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
                               lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
@@ -936,7 +936,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
         lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
-        for line in lines:
+        for line in lines + black_plane_lines([r for _, records in files for r in records]):
             log(line)
         note_compared_sizes([r for _, records in files for r in records], versions["lmproc"])
         ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]

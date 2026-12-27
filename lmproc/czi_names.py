@@ -253,6 +253,7 @@ def other_recording(path: str, used: list) -> str:
     return ""
 
 
+NEVER_RECORDED = "Bio-Formats gives black planes for the other"          # lmproc.verify.planes_of_zeros does not say it twice
 MOVED = "the tiles of a mosaic do not begin at the same place in all channels, Z positions and time points"       # looked for by lmproc.report
 
 
@@ -326,8 +327,8 @@ def _what_is_missing(heads: list, first: str) -> tuple:
         planes.setdefault(tuple(v for v in plane if v[0] not in (b"C", b"Z", b"T")), set()).add(tuple(at.get(a, 0) for a in (b"C", b"Z", b"T")))
     held, all_of_them = sum(map(len, planes.values())), sum(math.prod(len({at[k] for at in v}) for k in range(3)) for v in planes.values())
     if held < all_of_them:
-        look.append(f"the file holds {held:,} of the {all_of_them:,} planes that its channels, Z positions and time points make: Bio-Formats gives "
-                    f"black planes for the other {all_of_them - held:,}. The recording was stopped, or a channel was recorded less often than another")
+        look.append(f"the file holds {held:,} of the {all_of_them:,} planes that its channels, Z positions and time points make: {NEVER_RECORDED} "
+                    f"{all_of_them - held:,}. The recording was stopped, or a channel was recorded less often than another")
     look.append(moved_planes(heads))
     return "", ". ".join(filter(None, look))
 

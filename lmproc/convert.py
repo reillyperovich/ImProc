@@ -426,7 +426,7 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, second_decoder_check,
+                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, planes_of_zeros, second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
 from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
@@ -1555,6 +1555,16 @@ def pixel_size_lines(rows: list) -> tuple:
         lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "
                      f"scale bar can be wrong by as much: {names(rough)}. How much is in the column pixel_size_x_note of conversion_log.csv (step report)")
     return lines, len(wrong)
+
+
+def black_plane_lines(rows: list) -> list:
+    """The line of run.log that names the images of which some planes hold nothing but zeros (verify.planes_of_zeros), or none. Those with the
+    status "ok" only; the records of earlier versions say it, too."""
+    black = [f"{r['out_folder']}/{r['out_base']}" for r in rows for status, record in [recorded_conversion(r)]
+             if status == "ok" and planes_of_zeros(record)]
+    return [f"WARNING convert: in {len(black)} image(s) some planes hold nothing but zeros: they were never recorded, as when a recording was stopped, or "
+            "nothing was seen there: " + ", ".join(black[:20]) + (f", and {len(black) - 20} more" if len(black) > 20 else "") + ". Leave these planes out of "
+            "measurements. Which ones is in the column source_check_note of conversion_log.csv (step report)"] if black else []
 
 
 SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the pixel size with a second reading in every format that allows it

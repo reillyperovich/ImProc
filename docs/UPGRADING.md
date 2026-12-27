@@ -83,6 +83,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 140 | LmProc `analyse` | [Three tables of figures hold every plotted value](#140-three-tables-of-figures-hold-every-plotted-value) | | new columns and rows in three tables | |
 | 141 | LmProc `catalog` | [`olympus_oif.enabled: false` leaves `.oif` files out](#141-olympus_oifenabled-false-leaves-oif-files-out) | | | only with this setting |
 | 142 | LmProc, `improc verify` | [What a check could not see is no success](#142-what-a-check-could-not-see-is-no-success) | 0 → 1 for `report` and `qa_full_run` in a copy of an archive, for changed, empty and missing files, and for a failed `render` | status `OUTPUT_CHANGED` | another last line of `improc verify` when files are in no manifest |
+| 145 | LmProc `convert`, `report` | [Planes that hold nothing but zeros are named](#145-planes-that-hold-nothing-but-zeros-are-named) | | | text in `source_check_note` of `conversion_log.csv` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -809,6 +810,15 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 
 **What to do.** For a copy of an archive use `python -m improc verify <folder>`, which compares each file with the manifests that lie in the copy. For `OUTPUT_CHANGED`, put the file back or run `convert` again. A script that looks for `: OK` at the end of the last line of `improc verify` has to
 read the exit code.
+
+### 145. Planes that hold nothing but zeros are named
+
+**What changed.** A recording that was stopped can hold planes that were never recorded; they are black in every program (known issue 231). `convert` finds them by the SHA-256 of each plane, which it has always kept.
+
+**What you see.** `WARNING convert: in <n> image(s) some planes hold nothing but zeros: ...` at the end of `convert`, and in the column `source_check_note` of `conversion_log.csv`, for example, `3 of the 63 planes hold nothing but zeros (Z 21 C 1 T 1, ...)`. Images
+that an earlier version converted get both from their records, without a new conversion. Pixels, records, statuses and exit codes are as before.
+
+**What to do.** Leave these planes out of measurements over Z, time or channels. Zeros can also be real, as at the dark end of a computed stack.
 
 # From 1.3.1 to 1.4.0
 

@@ -152,6 +152,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   both files (known issue 145; UPGRADING, entry 125). Also in all earlier releases.
 - **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was missing**, with black or missing channels and the status `ok`; and an `.nd2` that is a TIFF inside and was cut short. Both are
   refused now. So is a mosaic divided by its tiles, when a tile between those that are there is in none of the files. A `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its metadata state gets a `WARNING`, and so does one that was stopped within a stack or a mosaic: it says how many planes are black, or lack tiles, because they were never recorded (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
+- **LmProc did not say that planes of an image were never recorded**, as in a Leica `.lif` whose recording was stopped: they are black, and the status is `ok`. One `WARNING` at the end of `convert` and the column `source_check_note` name such images of every
+  format (known issue 231; UPGRADING, entry 145). Also in all earlier releases.
 - **`python -m lmproc verify` said VERIFIED for an OME-TIFF that was compared with a source file that had been cut short.** It refuses such a source file (exit code 2), as `convert` does (known issue 163; UPGRADING, entry 103).
 - **LmProc took a fluorescence channel for transmitted light when its name also holds `trans`, `tl`, `phase` or `PH`**, for example `GFP trans-Golgi`. Such a channel is `UNKNOWN` now: grey, in no merge (known issue 167; UPGRADING,
   entry 105). Also in all earlier releases.

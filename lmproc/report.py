@@ -55,7 +55,7 @@ from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_AN
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
 from .source_change import mark
 from .tables import read_sessions, table_or_warning, with_names
-from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED
+from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, planes_of_zeros
 
 
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
@@ -278,7 +278,8 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
             second_decoder="" if d["status"] in _WHY else second_decode_status(d),
             second_decoder_reason=_second_decoder_note(d),
             source_check=chk.get("outcome", ""),
-            source_check_note=chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
+            source_check_note=". ".join(filter(None, (chk.get("warning") or (chk.get("reason", "") if chk.get("outcome") == INCOMPLETE else ""),
+                                                      planes_of_zeros({**d, "source_check": chk}) if d["status"] == "ok" else ""))),
             original_metadata_annotations=v.get("checks", {}).get("original_metadata_annotations"),
             seconds=d.get("seconds", {}).get("total"),
             **_pixel_size_check_columns(v.get("pixel_size_check")), status_reason=d.get("reason", ""),

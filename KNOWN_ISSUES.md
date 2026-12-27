@@ -900,6 +900,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **232.** Olympus `.vsi`, in all earlier releases: when the `.vsi` itself was cut short and its folders were whole, Bio-Formats 8.0.0 gave the images that it had read until the end of the file and did not say that others are
   missing. A public slide scan with four images, cut to 90 %, gave its overview only, with the status `ok` and exit code 0. In 8 of 52 shortened copies of four public files images were missing without a word. Now a `.vsi` that names a
   place behind its own end is refused as incomplete (entry 87): 45 of the 52 copies. The other 7 still give all images.
+- **231.** LmProc `convert`, in all earlier releases: a recording that was stopped keeps its full size in a Leica `.lif`, and the planes that were never recorded are zeros. They were converted with the status `ok`, and nothing said that they hold no
+  picture; a mean over the stack or a time course comes out too low. Since 1.4.1 one `WARNING` at the end of `convert` counts and names such images of every format, and `source_check_note` in `conversion_log.csv` says which planes hold nothing but zeros
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 145). Zeros can be real, too: the dark end of a computed stack, a channel without any signal. Of 1,066 public images of several planes 22 hold planes of zeros beside planes with a
+  picture, two of them stopped Leica recordings (2 of 4 planes, Zenodo 14274136, and 3 of 63, Zenodo 8298760). What stays: an image of which every plane is zero, and a plane of which only a part was recorded, get no note.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
