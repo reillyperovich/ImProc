@@ -66,8 +66,8 @@ _WHY = {
     STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
                            "names it), or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
-    STATUS_WRONG_PIXEL_SIZE: "an earlier version wrote another pixel size than the source file states, so the scale bar is wrong: run "
-                             "convert (it needs the source file)",
+    STATUS_WRONG_PIXEL_SIZE: "an earlier version wrote a wrong pixel size (status_reason names the axis; in X the scale bar is wrong, "
+                             "too): run convert (it needs the source file)",
 }
 
 

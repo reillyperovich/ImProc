@@ -345,6 +345,8 @@ def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
     czi, wrong, rows = src.czi_pixel_sizes, {}, []
     if czi and czi.none.get(info["series"]) == PICTURE:
         wrong = {ax: (um, PICTURE) for ax, um in czi.removed[info["series"]].items()}
+    if src.pixel_size_removed:                             # an .ims whose unit is no length
+        wrong.update({ax: (um, src.pixel_size_removed) for ax, um in src.pixel_sizes_removed.get(info["series"], {}).items()})
     wrong.update({ax: (c["bioformats_um"], c["reason"]) for ax, c in check["axes"].items() if c["outcome"] == "no_length"})
     for ax, x in ((ver.get("checks") or {}).get("physical_size_um") or {}).items():
         found, stated = x.get("read_back_um"), (check["axes"].get(ax) or {}).get("vendor_um")
@@ -606,6 +608,12 @@ def main(argv=None) -> int:
             if r["reader"] == "tifffile" and axis.startswith("pixel size ") and axis not in stated and r["file_value"] \
                     and r["outcome"].startswith("not compared"):
                 print(f"  {axis}: NOT CHECKED: the source states none that ImProc can read; the file says {r['file_value']} um")
+        expected = rec.get("expected") or {}
+        for ax in "xy":                                    # a size that no second reading of the source confirmed: the file has it, nothing more
+            c = ((expected.get("pixel_size_check") or {}).get("axes") or {}).get(ax) or {}
+            um = ((expected.get("physical_size") or {}).get(ax) or {}).get("um")
+            if um is not None and c.get("outcome") == "not_checked":
+                print(f"  pixel size {ax.upper()}: NOT CONFIRMED: {um:.6g} um rests on one reading of the source: {c.get('reason')}")
     if manifests.failed and int(rec["exit_code"]) == EXIT_VERIFIED:
         # as in every arm since 1.2.0: a run whose manifest could not be written is not reported as a success
         print(f"lmproc verify: exit code 1: {len(manifests.failed)} run manifest(s) not written (reason above)",

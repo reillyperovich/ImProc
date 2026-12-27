@@ -728,13 +728,16 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from .csmip import attach_parents
         todo = attach_parents(todo, series)
         if "convert" not in steps:                # `convert` makes such images again, and names those that it cannot
-            from .convert import STATUS_WRONG_PIXEL_SIZE, recorded_conversion
+            from .convert import STATUS_WRONG_PIXEL_SIZE, pixel_size_lines, recorded_conversion
             wrong = [f"{r['out_folder']}/{r['out_base']}" for r in todo.to_dict("records")
                      if recorded_conversion(r)[0] == STATUS_WRONG_PIXEL_SIZE]
             if wrong:
-                log(f"WARNING: {len(wrong)} image(s) that an earlier version converted have another pixel size than their source file states "
+                log(f"WARNING: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size "
                     f"(status {STATUS_WRONG_PIXEL_SIZE}). No picture and no figure is made of them. Run --steps convert, then the other "
                     "steps: " + ", ".join(wrong[:20]) + (f", and {len(wrong) - 20} more" if len(wrong) > 20 else ""))
+            if {"render", "analyse"} & set(steps):  # pictures and figures with a bar are made: say which size nothing confirmed
+                for line in pixel_size_lines([r for r in todo.to_dict("records") if recorded_conversion(r)[0] == "ok"])[0]:
+                    log(line)
 
     if "convert" in steps:
         from . import jobs as _jobs

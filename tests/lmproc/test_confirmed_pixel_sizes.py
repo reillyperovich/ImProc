@@ -22,6 +22,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -174,6 +175,39 @@ class ThroughTheCommandLine(unittest.TestCase):
                 self.assertIn("already done 1", again)
                 self.assertEqual("could not be confirmed" in again, name == "no", again)
 
+    def test_a_size_that_is_the_only_reading_of_the_file_is_not_called_confirmed(self):
+        """Bio-Formats gives none, and ImProc writes its own reading: comparing that with itself said "confirmed by a second reading"."""
+        import tifffile
+        bare = os.path.join(self.tmp, "bare.ome.tif")
+        tifffile.imwrite(bare, self.data, metadata={"axes": "CYX", "Channel": {"Name": ["DIC", "GFP"]}})
+        from lmproc.bf import Source
+        with Source(bare) as src, mock.patch.object(self, "info", src.series_info(0)), mock.patch.object(self, "first", bare):
+            self.archive("only")
+            code, log = self.lmproc("convert,render", {"physical_size_x_um": 0.5, "physical_size_y_um": 0.5, **second_reading(0.5)})
+        self.assertEqual(code, 0, log)
+        self.assertTrue(V._same_size(self.written(), 0.5))
+        self.assertIn("confirmed by a second reading of the file 0, not compared 1", log)
+        self.assertIn("scale bars rest on one reading of it alone", log)
+        self.assertEqual(cv.recorded_bar_size_check(self.row)[0], V.SIZE_NOT_COMPARED)
+
+    def test_render_alone_names_the_sizes_that_nothing_confirmed(self):
+        self.archive("render_alone")
+        self.assertEqual(self.lmproc("convert", {})[0], 0)
+        code, log = self.lmproc("render", {})
+        self.assertEqual(code, 0, log)
+        self.assertIn("the pixel size of 1 image(s) could not be confirmed by a second reading", log)
+
+    def test_the_pictures_of_a_wrong_image_do_not_stay_when_the_new_conversion_fails(self):
+        self.archive("fails")
+        self.lmproc("convert,render", {})
+        self.assertTrue(self.pngs())
+        with open(self.src, "wb") as fh:                                  # nothing can be read from it any more
+            fh.write(b"no image")
+        with mock.patch.object(cv, "recorded_sources", return_value={}), mock.patch("lmproc.jobs.source_state", return_value=("same", ""), create=True):
+            code, log = self.lmproc("convert", second_reading(5.0))
+        self.assertEqual((code, self.pngs()), (1, []), log)
+        self.assertIn("moved to _superseded/", log)
+
     def test_an_image_of_exactly_one_micrometre_per_pixel_is_named(self):
         self.archive("one", policy="vendor")
         code, log = self.lmproc("convert", second_reading(1.0))
@@ -189,7 +223,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         # the catalogue of this version states 5 um: no step takes the image as right
         code, log = self.lmproc("render", second_reading(5.0))
         self.assertEqual((code, self.pngs()), (0, []), log)
-        self.assertIn("WARNING: 1 image(s) that an earlier version converted have another pixel size than their source file states", log)
+        self.assertIn("WARNING: 1 image(s) that an earlier version converted have a wrong pixel size (status WRONG_PIXEL_SIZE)", log)
         self.assertEqual(cv.recorded_conversion(self.row), (cv.STATUS_WRONG_PIXEL_SIZE, {}))
         code, log = self.lmproc("convert,render", second_reading(5.0))
         self.assertEqual(code, 0, log)
@@ -214,7 +248,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         for run in (1, 2):                                                             # the second run finds the status in the record
             code, log = self.lmproc("convert", second_reading(5.0) if run == 1 else {})
             self.assertEqual(code, 1, log)
-            self.assertIn(f"(status {cv.STATUS_WRONG_PIXEL_SIZE}): {self.row['out_folder']}/{self.row['out_base']}. Put the source files back", log)
+            self.assertIn(f"(status {cv.STATUS_WRONG_PIXEL_SIZE}; in brackets the axes): {self.row['out_folder']}/{self.row['out_base']} (X, Y). Where X is", log)
             after = record()
             self.assertEqual((after["status"], after["status_before"]), (cv.STATUS_WRONG_PIXEL_SIZE, "ok"))
             self.assertIn("X 0.5 um, stated 5 um", after["status_reason"])
@@ -249,11 +283,11 @@ class ThroughTheCommandLine(unittest.TestCase):
         code, log = self.lmproc("convert", {})                                         # already done: they stay
         self.assertEqual((self.pngs(), there(analysis)), (pngs, made), log)
         code, log = self.lmproc("convert", second_reading(5.0))                        # refused: the earlier image is out of the way
-        self.assertEqual(code, 1, log)
+        self.assertEqual((code, self.pngs(), there(analysis)), (1, [], []), log)       # and so are its pictures
+        self.assertIn("of the earlier conversion of 1 image(s) are moved to _superseded/", log)
         self.cfg.setdefault("convert", {})["on_pixel_size_mismatch"] = "vendor"
         code, log = self.lmproc("convert", second_reading(5.0))
         self.assertEqual((code, self.pngs(), there(analysis)), (0, [], []), log)
-        self.assertIn("of the earlier conversion of 1 image(s) are moved to _superseded/", log)
         self.assertEqual(self.lmproc("render,analyse", second_reading(5.0))[0], 0)
         self.assertEqual((self.pngs(), sorted(there(analysis))), (pngs, sorted(made)))
 
@@ -287,7 +321,8 @@ class ThroughTheCommandLine(unittest.TestCase):
         code, log = self.lmproc("convert,render", second_reading(5.0))
         self.assertEqual((code, self.pngs()), (1, []), log)
         self.assertNotEqual(cv.recorded_conversion(self.row)[0], "ok")
-        self.assertRegex(log, "have a wrong pixel size and scale bar, and could not be converted again")
+        self.assertIn("have a wrong pixel size, and could not be converted again", log)
+        self.assertIn(f"{self.row['out_folder']}/{self.row['out_base']} (X, Y). Where X is wrong, the scale bar is, too.", log)
 
     def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
         """`catalog` reads source files only: an image whose source file is gone is in no row, and no step compares its size."""

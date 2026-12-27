@@ -140,6 +140,7 @@ class TwoFolders(unittest.TestCase):
     def qa(self, cfg, rep, *extra, code=0):
         r = subprocess.run([sys.executable, "-m", "lmproc.tools.qa_full_run", "--config", cfg, *extra], cwd=REPO,
                            capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO))
+        self.said = r.stderr
         self.assertEqual(r.returncode, code, r.stderr[-1500:])
         self.assertNotIn("Traceback", r.stderr)
         with open(os.path.join(rep, "qa_summary.json"), encoding="utf8") as fh:
@@ -245,6 +246,27 @@ class TestWhatIsNotThere(TwoFolders):
                 s, st = self.qa(cfg, rep, code=1)
                 self.assertEqual((s["analysis_ok"], st.analysis["s1"], st.analysis["s2"]), (1, "ANALYSIS_FILES_MISSING", "ok"))
                 self.assertIn(self.base + name, st.reason["s1"])
+
+    def test_a_picture_that_is_gone_and_a_size_that_nothing_confirmed(self):
+        """The tool counted the PNGs on the disk and never asked which should be there, and it said nothing of a scale bar whose size was
+        compared with nothing (since 1.4.1)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, rep = self.make(tmp)
+            wd = os.path.dirname(rep)
+            bars = pd.read_csv(os.path.join(wd, "scale_bars.csv"))
+            bars.assign(out_folder=["s1", "s2"], base=self.base).to_csv(os.path.join(wd, "scale_bars.csv"), index=False)
+            for folder in ("s1", "s2"):
+                with open(os.path.join(tmp, "out", folder, "meta", self.base + ".conversion.json"), "w", encoding="utf8") as fh:
+                    json.dump({"status": "ok", "physical_size_written": {"x": {"um": 0.5, "source": "bioformats"}}}, fh)
+            s = self.qa(cfg, rep)[0]
+            self.assertEqual((s["png_listed_and_not_there"], s["converted_series_without_png"]), ([], []))
+            self.assertEqual(s["pixel_size_x_check"], {"NOT COMPARED": 2})
+            self.assertEqual([x["image"] for x in s["pixel_size_x_not_confirmed"]], ["s1/img_01", "s2/img_01"])
+            self.assertIn("2 image(s) not confirmed by a second reading", self.said)
+            os.remove(bars.png[1])
+            s = self.qa(cfg, rep, code=1)[0]
+            self.assertEqual((s["png_listed_and_not_there"], s["converted_series_without_png"]), ([bars.png[1]], ["s2/img_01"]))
+            self.assertIn("1 PNG(s) that `render` listed are not there", self.said)
 
     def test_a_figure_without_a_row_in_the_table(self):
         """`analyse` was stopped before it wrote the table."""

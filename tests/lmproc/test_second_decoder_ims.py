@@ -517,9 +517,13 @@ class PixelSizeOfAnIms(unittest.TestCase):
             self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "not_checked"), unit)
             self.assertIn("no unit of length that ImProc knows", full["axes"]["x"]["reason"])
             src = Source.__new__(Source)
-            src.path, src.meta = self.path, mock.Mock(**{"getImageCount.return_value": 2})
-            self.assertIn(unit.decode(), src._remove_pixel_size())
-            self.assertEqual([c for c in src.meta.mock_calls if c != mock.call.getImageCount()],
+            src.path, src.meta, src.pixel_sizes_removed = self.path, mock.Mock(**{"getImageCount.return_value": 2}), {}
+            src.meta.getPixelsPhysicalSizeX.return_value = src.meta.getPixelsPhysicalSizeY.return_value = "1.002 um"
+            src.meta.getPixelsPhysicalSizeZ.return_value = None
+            with mock.patch("lmproc.bf.length_um", side_effect=lambda size: float(size.split()[0])):
+                self.assertIn(unit.decode(), src._remove_pixel_size())
+            self.assertEqual(src.pixel_sizes_removed, {0: {"x": 1.002, "y": 1.002}, 1: {"x": 1.002, "y": 1.002}})       # for `verify`
+            self.assertEqual([c for c in src.meta.mock_calls if not c[0].startswith("get")],
                              [getattr(mock.call, f"setPixelsPhysicalSize{ax}")(None, s) for s in range(2) for ax in "XYZ"])
         self.state(unit=b"nm")
         src.meta = mock.Mock(**{"getImageCount.return_value": 2})
@@ -597,6 +601,13 @@ class PixelSizeOfAnIms(unittest.TestCase):
         self.assertEqual({ax: round(v["um"], 4) for ax, v in sizes.items()}, {"x": 0.8, "y": 0.8, "z": 1.0})
         self.assertEqual((check["outcome"], len(rows)), ("mismatch", 3))
         self.assertTrue(all(r["outcome"].startswith("not compared: Bio-Formats gives 0.") for r in rows), rows)
+        # the number that Bio-Formats makes of an image without a calibration is no size, also when another converter wrote it
+        axis = dict(vendor_um=None, bioformats_um=None, outcome="not_checked", reason="unit Pixel")
+        src.czi_pixel_sizes, src.pixel_size_removed, src.pixel_sizes_removed = None, "the unit is Pixel", {0: {"x": 1.002}}
+        for um, said in ((1.002, 1), (0.5, 0)):
+            rows = VC.rows_of_sizes_not_given(src, first, {"axes": {"x": axis}, "tolerance_relative": 1e-6},
+                                              {"checks": {"physical_size_um": {"x": {"read_back_um": um, "expected_um": None}}}})
+            self.assertEqual([r["outcome"] for r in rows], ["FAIL: the unit is Pixel"] * said)
         sizes, check, rows = VC.expected_pixel_sizes("x.tif", src, level)              # no second reading: Bio-Formats
         self.assertEqual(([v["um"] for v in sizes.values()], check["outcome"], rows), (list(self.FULL), "not_checked", []))
 

@@ -187,7 +187,10 @@ def main(argv=None):
         print(f"MISMATCH: {n_bad} series to convert differ by more than their format's tolerance "
               f"(details stay in {csv_path})")
         return 1
-    print("AGREE: every series to convert with an axis compared is within its format's tolerance")
+    n = int((conv.outcome != "not_checked").sum())
+    print(f"AGREE: the {n} series to convert with an axis compared are within their format's tolerance"
+          + (f"; the other {len(conv) - n} of {len(conv)} are NOT COMPARED: their file has no second reading of the size, or an earlier "
+             "version wrote the catalogue (then run --steps catalog)" if n < len(conv) else ""))
     return 0
 
 

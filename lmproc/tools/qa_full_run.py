@@ -295,6 +295,10 @@ def main(argv=None):
             k = key(p)
             qa.append(dict(kind="png", series=r.out_base, file=p, has_bar=k in bars,
                            reason="" if k in bars else miss.get(k, "NOT IN scale_bars.csv / scale_bar_missing.csv")))
+    there, mine_, lost = {key(x["file"]) for x in qa}, set(zip(T.out_folder.astype(str), T.out_base.astype(str))), []
+    for t in (SB, SBM):                                  # a PNG that `render` listed and that is not there now
+        if {"out_folder", "base"} <= set(t.columns):
+            lost += [str(p) for f, b, p in zip(t.out_folder, t.base, t.png) if (str(f), str(b)) in mine_ and key(p) not in there]
     for r in AI[AI.file.str.lower().str.endswith((".png", ".pdf"))].itertuples():
         has = isinstance(r.scale_bar_um, (int, float)) and r.scale_bar_um == r.scale_bar_um or \
             (isinstance(r.scale_bar_um, str) and r.scale_bar_um.strip() != "")
@@ -355,6 +359,17 @@ def main(argv=None):
                     [float(FS.chi2_red.min()), float(FS.chi2_red.max())] if FS.chi2_red.notna().any() else None),
                 flim_chi2_red_median_selected_reconvolution=median_or_none(FS[FS.fit_type == "reconvolution"].chi2_red),
                 flim_chi2_red_median_selected_tail=median_or_none(FS[FS.fit_type == "tail"].chi2_red))
+    from lmproc.convert import SIZE_CONFIRMED, SIZE_NONE, recorded_bar_size_check
+    sizes = {}                                           # what a second reading of the source says of the size behind each scale bar
+    for r in T.to_dict("records"):
+        said = recorded_bar_size_check(r)
+        if said:
+            sizes.setdefault(said[0], []).append(f"{r['out_folder']}/{r['out_base']}")
+    with_png = {str(x["file"]).replace("\\", "/").split("/")[-3] + "/" + str(x["series"]) for x in qa if x["kind"] == "png"}
+    summ["pixel_size_x_check"] = {k: len(v) for k, v in sizes.items()}
+    summ["pixel_size_x_not_confirmed"] = [dict(image=n, check=k) for k, v in sizes.items() if k not in (SIZE_CONFIRMED, SIZE_NONE) for n in v]
+    summ["png_listed_and_not_there"] = lost
+    summ["converted_series_without_png"] = [n for n in (f"{r.out_folder}/{r.series}" for r in ST[ST.conversion == "ok"].itertuples()) if n not in with_png]
     with open(os.path.join(rd, "qa_summary.json"), "w", encoding="utf8") as fh:
         json.dump(summ, fh, indent=1, default=str)
     mine = ("reports/flim_fit_summary.csv", "reports/qa_scale_bars.csv", "reports/qa_series_status.csv", "reports/qa_summary.json")
@@ -378,7 +393,16 @@ def main(argv=None):
                 "to check only the series the run selected")
         print(f"qa_full_run: {n_bad} of {len(ST)} series NOT ok (conversion or analysis) {where}, "
               f"{n_not_run} of them not run (no conversion record){hint}; see {status_csv}", file=sys.stderr)
-    return 1 if n_bad or no_manifest else 0
+    for k, v in sizes.items():
+        if k not in (SIZE_CONFIRMED, SIZE_NONE):
+            print(f"qa_full_run: WARNING: pixel size of {len(v)} image(s) not confirmed by a second reading of the source ({k}): "
+                  + ", ".join(v[:20]) + (f", and {len(v) - 20} more" if len(v) > 20 else "")
+                  + ". After an earlier version, run --steps catalog,convert with this one", file=sys.stderr)
+    for what, names in (("PNG(s) that `render` listed are not there", lost),
+                        ("converted image(s) have no PNG (run.log and png_skipped.csv say why)", summ["converted_series_without_png"])):
+        if names:
+            print(f"qa_full_run: WARNING: {len(names)} {what}: " + ", ".join(names[:20]), file=sys.stderr)
+    return 1 if n_bad or no_manifest or lost else 0
 
 
 if __name__ == "__main__":

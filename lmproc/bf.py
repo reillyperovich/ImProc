@@ -472,6 +472,7 @@ class Source:
                 self.close()
                 raise OtherRecording(other)
         self.series_count = int(self.reader.getSeriesCount())
+        self.pixel_sizes_removed = {}                        # {series: {"x": micrometres, ...}} of an .ims whose unit is no length
         self.pixel_size_removed = self._remove_pixel_size() if str(path).lower().endswith(".ims") else ""
         self.lif_channels = self._correct_lif_channels() if str(path).lower().endswith(".lif") else {}
         self.czi_pixel_sizes = None
@@ -496,6 +497,9 @@ class Source:
             return ""
         for s in range(int(self.meta.getImageCount())):
             for ax in "XYZ":
+                size = getattr(self.meta, f"getPixelsPhysicalSize{ax}")(s)
+                if size is not None:
+                    self.pixel_sizes_removed.setdefault(s, {})[ax.lower()] = length_um(size)
                 getattr(self.meta, f"setPixelsPhysicalSize{ax}")(None, s)
         return found["reason"]
 

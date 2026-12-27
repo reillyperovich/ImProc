@@ -904,8 +904,9 @@ SHA-256 before and after the run is recorded and must be equal.
    plane is found in the file by its Z, C and T index (through the `TiffData` elements of the file's OME-XML for
    tifffile, through the plane index that Bio-Formats gives for that Z, C and T), not by its position. A value
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
-   increment) is listed as not compared, with the value in the file: it neither passes nor fails (since 1.4.1 with one exception:
-   a pixel size on an axis that is no length, or for which the source states none, fails, for example that of the scan on a photo of the slide in a `.czi`, known issue 127); the number of
+   increment) is listed as not compared, with the value in the file: it neither passes nor fails. Since 1.4.1 a pixel size fails
+   where the source gives no size for that axis: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
+   (known issue 127), a file that was never calibrated, the resolution of a screen. The number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
    is validated against the OME schema (Bio-Formats `OMEXMLService`).

@@ -185,6 +185,22 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any(r["fact"] == "pixel size X (um)" for r in self.failed(rows)))
 
+    def test_a_size_that_nothing_confirms_is_named_and_every_unit_is_read(self):
+        """Sources without a second reading of the size: the command said VERIFIED and nothing else (since 1.4.1 one line for each axis).
+        Inches and femtometres, which Bio-Formats can write, were not compared by tifffile."""
+        import contextlib
+        import io
+        from lmproc import verify as V
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.run_verify(write_copy(self.copy_path("alone"), self.data))[0], 0)
+        self.assertEqual(out.getvalue().count("NOT CONFIRMED: "), 2, out.getvalue())
+        self.assertIn(f"pixel size X: NOT CONFIRMED: {META['PhysicalSizeX']:.6g} um rests on one reading of the source", out.getvalue())
+        for unit, um in (("in", 25400.0), ("fm", 1e-9)):
+            xml = (f'<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0" PhysicalSizeX="2" '
+                   f'PhysicalSizeXUnit="{unit}"/></Image></OME>')
+            self.assertEqual(V.ome_xml_facts(xml)["physical_um"]["x"], 2 * um)
+
     def test_missing_channel_name_exits_1(self):
         f = rewrite_description(write_copy(self.copy_path("noname"), self.data),
                                 lambda x: x.replace(' Name="GFP"', "", 1))

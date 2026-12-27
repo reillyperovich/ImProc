@@ -137,7 +137,7 @@ import numpy as np
 from .bf import Source
 
 _UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "pm": 1e-6, "Å": 1e-4, "mm": 1e3, "cm": 1e4,
-                "dm": 1e5, "m": 1e6}       # micro sign and Greek mu both occur; other units are not compared
+                "dm": 1e5, "m": 1e6, "fm": 1e-9, "in": 25400.0}       # micro sign and Greek mu both occur; other units are not compared
 
 
 def _same_size(a, b) -> bool:

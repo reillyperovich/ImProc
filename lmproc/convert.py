@@ -1478,14 +1478,15 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
         return None
     written, now = written_size_now(row, rec)
     recorded = bar_size_check((rec.get("verification") or {}).get("pixel_size_check"), written)
-    if now is not None and recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED):
+    filled = (written.get("x") or {}).get("source") == "vendor"          # Bio-Formats gave none: `now` is the reading that wrote it
+    if now is not None and not filled and recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED):
         return bar_size_check(now, written)
     return recorded
 
 
 def pixel_size_lines(rows: list) -> tuple:
     """(lines, number of images with a wrong size): the lines of run.log on the pixel size of the converted series `rows`: how many were confirmed
-    by a second reading of the file, and the names of those whose scale bar is wrong, or rests on Bio-Formats alone. Nobody can see either in the
+    by a second reading of the file, and the names of those whose size is wrong, or rests on one reading alone. Nobody can see either in the
     picture."""
     found, wrong, own_line = {}, [], set()
     for r in rows:
@@ -1495,7 +1496,8 @@ def pixel_size_lines(rows: list) -> tuple:
             if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):
                 own_line.add(name)                 # the line on .ims files says what helps
         elif pixel_size_wrong(r):
-            wrong.append(name)
+            axes = re.findall(r"(?:: |, )([XYZ]) [-+.0-9e]+ um", pixel_size_wrong(r))
+            wrong.append(name + (f" ({', '.join(axes)})" if axes else ""))
 
     def names(of):
         return ", ".join(of[:20]) + (f", and {len(of) - 20} more" if len(of) > 20 else "")
@@ -1506,16 +1508,16 @@ def pixel_size_lines(rows: list) -> tuple:
              f"{n.get(SIZE_NONE, 0)}" + (f", replaced by the stated size {n[SIZE_REPLACED]}" if SIZE_REPLACED in n else "")
              + (f", another size stated {n[SIZE_MISMATCH]}" if SIZE_MISMATCH in n else "")]
     if wrong:
-        lines.append(f"WARNING convert: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size and scale bar, and could "
-                     f"not be converted again because their source file is not there (status {STATUS_WRONG_PIXEL_SIZE}): {names(wrong)}. Put the "
-                     "source files back and run all steps again")
+        lines.append(f"WARNING convert: {len(wrong)} image(s) that an earlier version converted have a wrong pixel size, and could not be converted "
+                     f"again because their source file is not there (status {STATUS_WRONG_PIXEL_SIZE}; in brackets the axes): {names(wrong)}. Where X "
+                     "is wrong, the scale bar is, too. Put the source files back and run all steps again")
     if SIZE_MISMATCH in found:
         lines.append(f"WARNING convert: {n[SIZE_MISMATCH]} image(s) keep the pixel size of Bio-Formats although the file states another one "
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
     alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
         lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
-                     f"scale bars rest on Bio-Formats alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
+                     f"scale bars rest on one reading of it alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
                      "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
@@ -1582,8 +1584,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
            "folder now")
     lines = []
     if wrong:
-        lines.append(f"WARNING convert: {len(wrong)} image(s) in the output folders have a wrong pixel size and scale bar (status "
-                     f"{STATUS_WRONG_PIXEL_SIZE}) and are not converted again: {why}. Put the source files back and run all steps, or "
+        lines.append(f"WARNING convert: {len(wrong)} image(s) in the output folders have a wrong pixel size (status "
+                     f"{STATUS_WRONG_PIXEL_SIZE}; where X is wrong, the scale bar is, too) and are not converted again: {why}. Put the source files back and run all steps, or "
                      f"delete these images with their pictures: {names(wrong)}")
     if old:
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
