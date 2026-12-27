@@ -138,7 +138,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    the planes of the `.czi` are not numbered from 0; message recorded, behind
    `the source file is incomplete: ...` when the file itself shows that it was cut short, since 1.4.0), `sidecar`
    (`.ets`, `.lifext`, files of a
-   `.oif.files` folder) and `other`.
+   `.oif.files` folder) and `other` (since 1.4.1 a file of a microscope format that LmProc does not read, for example `.lof`,
+   `.xlef`, `.dv`, `.zvi`, `.stk` or `.svs`, says so in `reason`, and a `WARNING` in `run.log` counts them).
    * Exclusions (`exclude_paths`, `exclude_dir_names`, `exclude_files`) match whole path components: `<x>/_temp` prunes
      `<x>/_temp/a` but not `<x>/_temp2`. The scan never enters `output_root`; that is a second safeguard, not a
      way to place the output inside a source folder, which the command line refuses (exit code 2, "outputs must not

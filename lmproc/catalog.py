@@ -66,7 +66,8 @@ FILE CLASSES
     sidecar        .ets (part of a .vsi), .lifext (part of a .lif), every file
                    of a '<name>.oif.files' folder (part of the .oif)
     other          everything else (.txt, .db, loose .png/.jpg/.bmp exports
-                   - by extension, not probed)
+                   - by extension, not probed). A file of a microscope format
+                   that LmProc does not read (NOT_READ_EXT) is named in run.log.
 
 SESSIONS (column `session`)
     The first path component below the source root, except that components
@@ -172,6 +173,8 @@ from .verify import ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
+# formats of microscopes and slide scanners that no step reads: named in catalog_files.csv and run.log since 1.4.1 (known issue 184)
+NOT_READ_EXT = {".lof", ".xlef", ".xlif", ".dv", ".r3d", ".zvi", ".stk", ".svs", ".ndpi", ".scn", ".mrxs", ".sld", ".sldy", ".obf", ".msr"}
 # loose exported images: classified by extension only, never probed
 PICTURE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
 OIF_COMPANION = ".oif.files"
@@ -332,6 +335,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
+NOT_READ = "a microscope format that LmProc does not read"
 
 
 # ---------------------------------------------------------------------------
@@ -376,12 +380,19 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
             df.at[i, "file_class"] = container_class(stem, r.ext, cfg)
         elif r.ext in TIF_EXT:
             df.at[i, "file_class"], df.at[i, "reason"] = "derived_tif", "pre-exported/edited TIFF (by extension; not probed)"
+        elif r.ext in NOT_READ_EXT:
+            df.at[i, "reason"] = NOT_READ
         elif r.ext in PICTURE_EXT:
             df.at[i, "reason"] = "exported/derived picture (by extension; not probed)"
         elif r.ext == ".ets":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", "cellSens pixel file (read via its .vsi)"
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
+    not_read = df[df.reason == NOT_READ].ext.value_counts()
+    if len(not_read):
+        log(f"WARNING: {not_read.sum()} file(s) of microscope formats that LmProc does not read were left out: "
+            + ", ".join(f"{n} {ext}" for ext, n in sorted(not_read.items()))
+            + f" (catalog_files.csv names them). It reads {', '.join(sorted(VENDOR_EXT))}")
     # --- (a) duplicates by CONTENT (backup copies anywhere under any root) ---
     unhashed = []                    # (path, reason): duplicate check not done -> stated in `reason`
     dup = dd.find_content_duplicates(df, set(PIXEL_CLASSES), dc, cache_csv, log=log, unhashed=unhashed)
@@ -1931,6 +1942,12 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
         gone = gone[gone._merge == "left_only"].drop(columns="_merge")
         prop["in_current_catalogue"] = True
         if len(gone):
+            unused = gone[[any(str(r.get(c) or "").strip() for c in conf_cols) for r in gone.fillna("").to_dict("records")]]
+            if len(unused):
+                named = [f"{s} on {d}" for s, d in zip(unused.session, unused.date)]
+                log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because this catalogue has no such session and "
+                    "date (the folder was renamed or not read, or the time zone or the table was changed): " + ", ".join(named[:10])
+                    + (f" and {len(named) - 10} more" if len(named) > 10 else ""))
             prop = pd.concat([prop, gone.assign(in_current_catalogue=False, n_series=0)], ignore_index=True)
     else:
         prop["in_current_catalogue"] = True

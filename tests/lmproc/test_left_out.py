@@ -118,6 +118,22 @@ class TestFolders(Case):
 
 
 class TestFiles(Case):
+    def test_a_microscope_format_that_is_not_read_is_named(self):
+        """Up to 1.4.0 such a file was "other" without a reason, and run.log said nothing of it."""
+        for name in ("a.lif", "b.lof", "c.dv", "d.dv", "notes.txt"):
+            self.file(self.src, "s1", name)
+        given, res = self.catalog()
+        self.assertEqual(given, ["a.lif"])
+        f = res["files"].set_index("name")
+        self.assertEqual({n: (f.file_class[n], f.reason[n]) for n in ("b.lof", "c.dv", "d.dv", "notes.txt")},
+                         {n: ("other", cat.NOT_READ if n != "notes.txt" else "") for n in ("b.lof", "c.dv", "d.dv", "notes.txt")})
+        self.assertEqual(len(self.said("WARNING: 3 file(s) of microscope formats", "2 .dv, 1 .lof")), 1)
+        self.assertFalse(cat.NOT_READ_EXT & (cat.VENDOR_EXT | cat.TIF_EXT | cat.PICTURE_EXT))
+        for name in ("b.lof", "c.dv", "d.dv"):
+            os.remove(os.path.join(self.src, "s1", name))
+        self.catalog()
+        self.assertEqual(self.said("microscope formats"), [])
+
     def test_an_nd2_without_its_end_is_not_given_to_bioformats(self):
         whole, data = nd2(3), nd2(3, closed=False)
         self.file(self.src, "whole.nd2", data=whole)

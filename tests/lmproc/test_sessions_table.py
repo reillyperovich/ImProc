@@ -72,6 +72,17 @@ class TestSessionsTable(unittest.TestCase):
                     self.assertEqual((t.date.tolist(), t.status.tolist()), (["2021-11-18"], ["CONFIRMED"]))
                 os.remove(self.path)
 
+    def test_a_confirmed_row_that_fits_no_session_is_named(self):
+        """Up to 1.4.0 it stayed in the table, and nothing said that the images do not get its names."""
+        t = self.confirmed("2021-11-18")
+        pd.concat([t.assign(session="815"), t.assign(session="old", organism_confirmed="", description_confirmed="")]).to_csv(self.path, index=False)
+        for _ in range(2):                              # in every run, not only in the first one
+            said = []
+            folder = cat.assign_dates_and_names(self.rows, self.cfg, all_sessions=["day1"], log=lambda *x: said.append(" ".join(map(str, x)))).out_folder[0]
+            self.assertNotIn("root_tips", folder)
+            named = [x for x in said if "confirmed row(s) of sessions.csv are not used" in x]
+            self.assertEqual((len(named), named[0][:19], "815 on 2021-11-18" in named[0], "old on" in named[0]), (1, "WARNING: 1 confirme", True, False))
+
     def test_the_second_row_that_an_earlier_version_added_gives_way(self):
         t = self.confirmed("11/18/2021")
         t["in_current_catalogue"] = "False"
