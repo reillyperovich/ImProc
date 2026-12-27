@@ -472,6 +472,30 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             files = read_csv(Path(d) / "w" / "catalog" / "files.csv")
             self.assertEqual([f["relpath"] for f in files], ["keep.tif"])
 
+    def test_methods_text_states_only_the_steps_that_ran(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif", frame=synth.add_smartsem_zone(synth.content(), 200, 40))
+            synth.write_zeiss(src / "b.tif", frame=synth.content(seed=2))
+            cfg = str(H.write_config(Path(d) / "c.yaml", [src], w))
+
+            def text(steps, code=0):
+                self.assertEqual(H.run_cli(["--config", cfg, "--steps", steps])[0], code)
+                t = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+                return t[t.index("A burned-in"):t.index(" with SEmProc (")]
+
+            self.assertEqual(text("catalog,report"), "A burned-in information bar was detected in 1 micrograph. "
+                                                     "Files were catalogued")
+            verified = "converted losslessly to OME-TIFF (pixel SHA-256 verified on read-back)"
+            self.assertEqual(text("convert,render,report"), "A burned-in information bar was detected in 1 micrograph; its rows "
+                             "were excluded from the rendered valid region but kept in the converted files. Files were "
+                             f"catalogued and {verified} (2 of 2 converted)")
+            self.assertIn("the rendered valid region and the image-quality measures but kept", text("analyse,report"))
+            (src / "b.tif").unlink()                                             # catalogued, then gone: convert fails
+            self.assertIn(f"catalogued and 1 of them {verified} (1 of 2 converted)", text("convert,report", 1))
+            (src / "a.tif").unlink()
+            self.assertTrue(text("convert,report", 1).endswith("Files were catalogued"))
+
     def test_step_needs_its_input(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"
