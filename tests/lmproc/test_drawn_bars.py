@@ -199,8 +199,8 @@ def row_of(folder, base, path="raw/a.vsi", h=0, w=0):
 
 def write_ome(path, data, axes, px, py=None):
     import tifffile
-    tifffile.imwrite(path, data, ome=True, photometric="minisblack", metadata={"axes": axes, "PhysicalSizeX": px, "PhysicalSizeXUnit": "\u00b5m",
-                                                                               "PhysicalSizeY": py or px, "PhysicalSizeYUnit": "\u00b5m"})
+    size = {"PhysicalSizeX": px, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": py or px, "PhysicalSizeYUnit": "\u00b5m"} if px else {}
+    tifffile.imwrite(path, data, ome=True, photometric="minisblack", metadata={"axes": axes, **size})
 
 
 class InAFolder(unittest.TestCase):
@@ -560,7 +560,8 @@ class TestFiguresOfEarlierVersions(InAFolder):
 class TestQcPictures(InAFolder):
     CASES = dict(square=(512, 512, 0.1, None), wide=(300, 900, 0.1, None), tall=(900, 300, 0.33, None), small_field=(400, 400, 0.002, None),
                  long_label=(600, 600, 11.3, None), large_field=(500, 500, 230.0, None), from_the_file=(512, 512, 0.1, ""),
-                 other_table=(512, 512, 0.1, "100.0"), not_square=(512, 512, 0.1, None))
+                 other_table=(512, 512, 0.1, "100.0"), not_square=(512, 512, 0.1, None), not_in_the_file=(512, 512, 352.777, None),
+                 line_scan=(4000, 40, 0.05, None), one_row=(1, 512, 0.1, None))
 
     def sheet(self, number, panel):
         """{case: (status, um that the log states, the first panel of its row)} of a round of contact sheets."""
@@ -569,7 +570,7 @@ class TestQcPictures(InAFolder):
         for case, (h, w, um, table) in self.CASES.items():
             tif = os.path.join(self.d, f"{case}.ome.tif")
             a, _ = ruler_image(h, w, 6)
-            write_ome(tif, np.stack([a, a]), "CYX", um, um * 2 if case == "not_square" else None)
+            write_ome(tif, np.stack([a, a]), "CYX", None if case == "not_in_the_file" else um, um * 2 if case == "not_square" else None)
             rows.append(dict(code=f"W{len(rows):03d}", item_id=case, tif_path=tif, display_channel=0, fl_channels='[[0, "green"], [1, "red"]]',
                              um_per_px=str(um) if table is None else table, ctrl_pooled_p99_9=np.nan, signal_units="", population_item=""))
         os.makedirs(os.path.join(self.d, "review"), exist_ok=True)
@@ -596,19 +597,80 @@ class TestQcPictures(InAFolder):
             for case, (status, said, rgb) in self.sheet(number, panel).items():
                 with self.subTest(f"round {number}: {case}"):
                     h, w, um, _ = self.CASES[case]
-                    if case in ("other_table", "not_square"):
+                    if case in ("other_table", "not_square", "not_in_the_file"):
                         self.assertTrue(status.startswith("scale bar missing"), status)
                         self.assertIsNone(find_bar(rgb))
                         continue
                     self.assertEqual(status, "ok")
                     bar_px, ruler_px, bar = measure_png(rgb)
                     n = ruler_image(h, w, 6)[1]
-                    label = find_label(rgb, bar, 12, (8, 40))
+                    thin = case in ("line_scan", "one_row")               # a third of the panel is given to the short side: the bar is right along X only
+                    label = find_label(rgb, bar, 12, (8, 40), " (X)" if thin else "")
                     self.right(label, bar_px, ruler_px, n * um, 1.0 * bar_px / ruler_px, case)
                     self.assertAlmostEqual(said, label, places=9)
+                    if thin:
+                        self.assertGreaterEqual(min(is_ruler(rgb[:panel // 2]).any(0).sum(), is_ruler(rgb[:panel // 2]).any(1).sum()), 20, "too thin to be seen")
+                        continue
                     rows = sum(longest_run(row[None]) > ruler_px / 2 for row in is_ruler(rgb[:panel // 2]))
                     # one factor for both directions: the ruler is h // 5 rows high
                     self.assertLessEqual(abs(rows / ruler_px - h // 5 / n), 3 / ruler_px)
+
+    def test_narrow_images_on_the_sheets(self):
+        """The width of a reduced image is a whole number of pixels: the bar lies along X and has to be right for that width. The bright field
+        is as wide as the image here, so its width in the finished sheet is known to the pixel."""
+        from lmproc.qc.review_sheets import _fonts, _panel, _scale_bar
+        for panel in (300, 280):
+            for h, w, um in ((4000, 40, 0.05), (1364, 49, 0.3), (981, 67, 0.1), (512, 4, 0.1), (1222, 55, 0.1), (2048, 300, 0.1), (900, 110, 0.65), (32766, 46, 0.05)):
+                with self.subTest(f"{w} x {h}, panel {panel}"):
+                    a = np.zeros((h, w), np.uint8)
+                    a[:h // 2] = 120
+                    im = _panel(Image.fromarray(a), panel).convert("RGB")
+                    said = _scale_bar(im, um, w, h, _fonts()[1])
+                    bar_px, columns, bar = measure_png(np.asarray(im))
+                    self.assertGreaterEqual(columns, panel // 10)
+                    thin = round(w * panel / h) < panel // 10
+                    self.assertEqual(find_label(np.asarray(im), bar, 12, (8, 40), " (X)" if thin else ""), said)
+                    self.assertLessEqual(abs(bar_px - said / (um * w / columns)), 0.5 + 1e-9)
+
+    def test_flat_and_narrow_pictures_of_the_averages(self):
+        """Bar and label of avg-build and avg-summary where they do not fit into the picture, in the pixels of a page of the size that is
+        written: the picture is red, so the bar (white in it, black below it) is measured against its width."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from lmproc.qc.averages_build import scale_bar
+        for h, w, um in ((1, 512, 0.1), (8, 512, 0.1), (10, 512, 0.1), (32, 512, 0.65), (100, 1000, 0.1), (359, 1348, 0.32), (512, 9000, 0.1), (300, 2400, 0.1),
+                         (3000, 130, 0.1), (2048, 256, 0.65), (256, 256, 0.004), (256, 341, 0.0011), (32766, 46, 0.05), (256, 256, float("nan")), (1, 512, float("nan"))):
+            with self.subTest(f"{w} x {h}, {um} um"):
+                fig = plt.figure(figsize=(8.27, 11.69), dpi=400)
+                try:
+                    ax = fig.add_axes([0.3, 0.4, 0.23, 0.1786])
+                    ax.imshow(np.full((h, w, 3), (200, 0, 0), np.uint8), interpolation="nearest")
+                    why = scale_bar(ax, um, w, h)
+                    ax.set_axis_off()
+                    fig.canvas.draw()
+                    rgb = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int)
+                    text, = ax.texts
+                    place, page = text.get_window_extent(), ax.get_window_extent()
+                    if not np.isfinite(um) or h == 32766:
+                        self.assertEqual((text.get_text(), len(ax.lines)), ("no scale bar", 0))
+                        self.assertTrue(why)
+                    else:
+                        self.assertEqual(why, "")
+                        black, white = rgb.max(-1) < 40, rgb.min(-1) > 215
+                        first, last = int(np.floor(page.x0)), int(np.ceil(page.x1))
+                        y0, y1 = fig.bbox.height - page.y1, fig.bbox.height - page.y0       # rows of the picture on the page
+                        inside = white[int(np.ceil(y0)):int(y1), first + 1:last - 1]
+                        bar = longest_run(inside) if inside.size and longest_run(inside) > 8 else longest_run(black[int(y1):int(y1) + 60])
+                        self.assertLessEqual(abs(bar / page.width * w * um - float(text.get_text().split()[0])), 2.5 / page.width * w * um)
+                    in_the_picture = place.y0 >= page.y0 and place.y1 <= page.y1 and place.x0 >= page.x0 and place.x1 <= page.x1
+                    self.assertTrue(in_the_picture or place.y1 < page.y0, "the text lies on the edge of the picture")
+                    self.assertEqual(matplotlib.colors.to_hex(text.get_color()), "#ffffff" if in_the_picture else "#000000")
+                    if ax.lines:                                                # the letters do not lie on the bar
+                        y = float(ax.lines[0].get_transform().transform(ax.lines[0].get_xydata())[0, 1])
+                        self.assertFalse(place.y0 - 1 < y < place.y1 + 1)
+                finally:
+                    plt.close(fig)
 
     def test_bar_of_the_averages(self):
         """The bar of avg-build and avg-summary, in the pixels of a page drawn by matplotlib."""

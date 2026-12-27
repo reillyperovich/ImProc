@@ -66,7 +66,7 @@ class ArchiveCase(unittest.TestCase):
         t = pd.read_csv(os.path.join(self.qc, T04)).set_index("item_id").loc[like]
         name, img = "img_" + item, qc_synth._image(green, np.random.default_rng(int(item[-2:])))
         tif = os.path.join(os.path.dirname(t.tif_path), name + ".ome.tif")
-        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         pd.DataFrame([dict(channel=c, population=pop, role="FL", detector_class="camera", name=nm, background_method=background,
                            **qc_synth.lmproc_stats(img[c])) for c, nm in ((0, "GFP"), (1, "RFP")) for pop in ("all_voxels", "mip")]
                      ).to_csv(os.path.join(t.analysis_dir, name + "__intensity_stats.csv"), index=False)

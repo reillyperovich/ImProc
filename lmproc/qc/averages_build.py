@@ -276,23 +276,58 @@ def thumb(item):
     if not fl.any(): return None
     return {**z, "chs": z["chs"][fl], "classes": z["classes"][fl], "ch_keys": z["ch_keys"][fl]}
 
-def scale_bar(ax, um_per_px, w, h=None):
+def scale_bar(ax, um_per_px, w, h=None) -> str:
     """Calibrated scale bar, bottom right.  um_per_px is the pixel size of the DISPLAYED array (after down-sampling);
-    w, h are its width and height in pixels.  Bar length = largest round value up to 30 % of the image width."""
+    w, h are its width and height in pixels.  Bar length = largest round value up to 30 % of the image width, or up to the width on a page where that is too short to be seen.  Where bar and label do not
+    fit into the picture (a flat or a narrow one), they stand below it, in black.  Returns "", or why there is no bar: the panel says
+    "no scale bar" then."""
     h = w if h is None else h
     from matplotlib.patheffects import withStroke
+    from matplotlib.transforms import ScaledTranslation
     from lmproc.qc.guards import bar_length
     line = [withStroke(linewidth=1.5, foreground="k")]      # dark, round white letters and bar: to be seen on a bright image
+    ax.set_aspect("equal"); ax.set_xlim(-0.5, w - 0.5); ax.set_ylim(h - 0.5, -0.5); ax.apply_aspect()
+    page = ax.get_window_extent(); pt = ax.figure.dpi / 72; one = page.width / w        # one: a pixel of the picture, in those of the page
+    def below(x, points): return dict(transform=ax.transData + ScaledTranslation(0, -points / 72, ax.figure.dpi_scale_trans), clip_on=False), x, h - 0.5
+    def outside(t): e = t.get_window_extent(); return e.x0 < page.x0 or e.x1 > page.x1 or e.y0 < page.y0 or e.y1 > page.y1
+    def no_bar(why):
+        t = ax.text(0.98, 0.03, "no scale bar", color="w", ha="right", va="bottom", fontsize=6, transform=ax.transAxes, path_effects=line)
+        if outside(t):
+            t.remove(); k, x, y = below((w - 1) / 2, 2); ax.text(x, y, "no scale bar", color="k", ha="center", va="top", fontsize=6, **k)
+        return why
+    if not (np.isfinite(um_per_px) and um_per_px > 0): return no_bar("no usable pixel size")
     try:
-        if not (np.isfinite(um_per_px) and um_per_px > 0): raise ValueError
-        L = bar_length(w * um_per_px); px = L / um_per_px
-    except ValueError:                              # no usable pixel size: avg-thumbnails has said which image, and why
-        ax.text(0.98, 0.03, "no scale bar", color="w", ha="right", va="bottom", fontsize=6, transform=ax.transAxes, path_effects=line); return
-    ax.plot([w - 8 - px, w - 8], [h - 10, h - 10], color="w", lw=2, solid_capstyle="butt", path_effects=[withStroke(linewidth=3, foreground="k")])
-    t = ax.text(w - 8 - px / 2, h - 16, f"{L:g} \u00b5m", color="w", ha="center", va="bottom", fontsize=6, path_effects=line)
-    ax.set_xlim(-0.5, w - 0.5); ax.set_ylim(h - 0.5, -0.5); ax.apply_aspect()
+        L = bar_length(w * um_per_px)
+        if L / um_per_px * one < 6 * pt: L = bar_length(w * um_per_px / 0.3)               # a narrow picture: up to its whole width
+    except ValueError as e: return no_bar(str(e))
+    px = L / um_per_px; name = f"{L:g} \u00b5m"
+    if px * one < 3 * pt: return no_bar(f"the picture of {w} x {h} pixels is too narrow on the page for a bar")
+    right, low = w - max(8, 3 * pt / one), h - max(10, 4 * pt / one); text_low = low - max(6, 2.5 * pt / one)      # at least so many points on the page
+    t = ax.text(right - px / 2, text_low, name, color="w", ha="center", va="bottom", fontsize=6, path_effects=line)
     over = t.get_window_extent().transformed(ax.transData.inverted()).x1 - (w - 1.5)      # a label that is wider than its bar can
     if over > 0: t.set_x(t.get_position()[0] - over)                                       # reach over the edge: moved to the left
+    if not outside(t) and right - px >= 0:
+        ax.plot([right - px, right], [low, low], color="w", lw=2, solid_capstyle="butt", path_effects=[withStroke(linewidth=3, foreground="k")])
+    else:
+        t.remove(); k, x, y = below((w - 1) / 2, 3)
+        ax.plot([x - px / 2, x + px / 2], [y, y], color="k", lw=2, solid_capstyle="butt", **k)
+        k, x, y = below(x, 5); ax.text(x, y, name, color="k", ha="center", va="top", fontsize=6, **k)
+    ax.set_xlim(-0.5, w - 0.5); ax.set_ylim(h - 0.5, -0.5)
+    return ""
+
+NO_BAR = {}              # {item: why its pictures in these documents have no scale bar}
+
+def bars(axes, item, z, w, h):
+    """scale_bar() on both pictures of an image; an image without one goes to NO_BAR."""
+    from lmproc.qc.earlier_sizes import thumbnail_without_size
+    um = thumbnail_size(z)
+    for ax in axes:
+        why = scale_bar(ax, um, w, h)
+        if why: NO_BAR[item] = why if np.isfinite(um) else thumbnail_without_size(z)
+
+def say_no_bar():
+    """One line that names the images without a scale bar, and why."""
+    if NO_BAR: print(f"{len(NO_BAR)} image(s) have no scale bar in these documents: " + "; ".join(f"{i}: {why}" for i, why in NO_BAR.items()))
 
 def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None):
     """One document (PDF and CSV). acq_date, organism and file (the name without its ending) as all_groups() gives them; acq_date
@@ -321,6 +356,8 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     outdir = os.path.join(ROOT, session, "analysis_AVG"); os.makedirs(outdir, exist_ok=True)
     plain = f"{date}__{slug(family)}__{slug(label)}__analysis_AVG"; base = os.path.join(outdir, file or plain)
     if file and file != plain and os.path.exists(os.path.join(outdir, plain + ".pdf")): LEFT.append(os.path.join(session, "analysis_AVG", plain + ".pdf"))
+    was = plain.replace("date-not-recorded", "nan", 1)          # the name that 1.4.0 gave to a document without a date
+    if was != plain and os.path.exists(os.path.join(outdir, was + ".pdf")): LEFT_UNDATED.append(os.path.join(session, "analysis_AVG", was + ".pdf"))
     rows = []                                                   # long-format CSV rows
     def rec(q, ch, stat, val, n, note=""): rows.append(dict(group=title, quantity=q, channel=ch, statistic=stat, value=val, n_images=n, note=note))
     items = g.item_id.tolist()
@@ -483,7 +520,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
                 for j, kcl in enumerate([str(x) for x in z["classes"]]):
                     x = z["chs"][j]; l2 = np.percentile(x, 1); h2 = max(np.percentile(x, 99.9), l2 + 1); x = np.clip((x - l2) / (h2 - l2), 0, 1)
                     for q in range(3): rgb[..., q] += x * MERGE.get(kcl, (1, 1, 1))[q] / max(1.0, len(z["classes"]) / 2.0)   # more than two channels: scale down so the sum does not saturate to white
-                a2.imshow(np.clip(rgb, 0, 1)); scale_bar(a1, thumbnail_size(z), Ww, Hh); scale_bar(a2, thumbnail_size(z), Ww, Hh); a1.set_xlim(-0.5, Ww - 0.5); a1.set_ylim(Hh - 0.5, -0.5); a2.set_xlim(-0.5, Ww - 0.5); a2.set_ylim(Hh - 0.5, -0.5)
+                a2.imshow(np.clip(rgb, 0, 1)); bars((a1, a2) if c is not None else (a2,), i, z, Ww, Hh)
                 tag = "reference image" if kind == "reference" else (ev[i].split(" (")[0] if ev[i] in EV else "no evidence")
                 if i in other: tag += f" ({ifl.expected_channel_name.get(i)})"
                 a1.set_title(f"{i}  {tag}", fontsize=6.5, loc="left", pad=2); a2.set_title("merge, each channel auto-scaled", fontsize=6, loc="left", pad=2)
@@ -757,6 +794,7 @@ def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
     return out
 
 LEFT = []                # documents of an earlier run whose name now belongs to several groups
+LEFT_UNDATED = []        # documents of 1.4.0 or earlier of images without a date (nan__...); they are called date-not-recorded__... now
 UNEQUAL = []             # items of which verify_against_flags() found another value than the flag was computed from
 
 def verify_against_flags():
@@ -806,7 +844,7 @@ def run_all(log_path=None):
                         status="ERROR: session_folder of table 04 is empty: " + ", ".join(lost.item_id.astype(str))[:300]))
         pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
     for q in groups.itertuples(index=False):
-        t0 = time.time(); LAYOUT_ISSUES.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""))
+        t0 = time.time(); LAYOUT_ISSUES.clear(); before = dict(NO_BAR); NO_BAR.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""))
         try:
             r = build(*q)
             if r is None: row.update(status="skipped: no assessable independent image")
@@ -814,6 +852,8 @@ def run_all(log_path=None):
                              layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
         except Exception as e: row.update(status="ERROR: " + repr(e)[:200], trace=traceback.format_exc()[-600:])
         row["seconds"] = round(time.time() - t0, 1); log.append(row)
+        if NO_BAR: row["no_scale_bar"] = "; ".join(f"{i}: {why}" for i, why in NO_BAR.items())
+        NO_BAR.update(before)
         pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
     return pd.DataFrame(log)
 
@@ -853,12 +893,14 @@ def main(argv=None) -> int:
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
-    LEFT.clear()
+    LEFT.clear(); LEFT_UNDATED.clear(); NO_BAR.clear()
     if a.group:
         for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
             LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
     L = None if a.group else run_all()
     if LEFT: print("NOTE: documents of an earlier run whose name belongs to several groups (the new ones have a code in the name). Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT)))
+    if LEFT_UNDATED: print("NOTE: documents of 1.4.0 or earlier whose name begins with nan__ (now date-not-recorded__). Their numbers and scale bars can be wrong ones. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_UNDATED)))
+    say_no_bar()
     if L is not None:
         print(len(L), "groups |", L.status.str.slice(0, 12).value_counts().to_dict(), "| groups with layout issues:", int((L.get("layout_issues", pd.Series(dtype=float)).fillna(0) > 0).sum()))
         bad = L[L.status.astype(str).str.startswith("ERROR")] if len(L) else L

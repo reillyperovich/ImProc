@@ -111,7 +111,8 @@ uninformative.
 
 Each selected image receives a random code. Round-1 sheets show the expected channel auto-scaled, the same channel on
 the control scale (white = twice the pooled reference 99.9th percentile) and a merge; round 2 shows the channel and the
-merge of the fluorescence channels. No item number, treatment, flag or date is printed; references are mixed in. The expected
+merge of the fluorescence channels. An image so narrow or flat that nothing could be seen (a line scan) is stretched in
+that direction, and its scale bar says "(X)": it holds along X only. No item number, treatment, flag or date is printed; references are mixed in. The expected
 channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
 shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
 looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
@@ -156,9 +157,10 @@ item.
 One PDF and one CSV per sampling date x organism x instrument family x treatment, and per reference class (since 1.4.1 also
 where one session folder holds several dates or organisms). Where two groups of a session would get the same file name, each
 name has a short code, and the cover has the full name. The parts of a document are: cover, representative
-images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %, and since 1.4.1 an image that an
-earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image says "no scale bar"; the
-same holds for the review sheets), signal in the expected channel against the references (absolute only where the flags
+images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %; since 1.4.1 the OME-TIFF has to state a
+size, and an image that an earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image
+says "no scale bar" and the console and `avg_build_log.csv` name it with the reason; the same holds for the review sheets, whose
+log is `render_log.csv`; where bar and label do not fit into a flat or narrow picture they stand below it, in black), signal in the expected channel against the references (absolute only where the flags
 compared every image of the group so: tier A, B or C, a reference of the same kind, plane or stack, and the same settings of the channel), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
 acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel and in the voxel
 population (all voxels, or the maximum projection) in which the flags compared them. A document describes one channel, the one that most flags of the group rest on. The document of a

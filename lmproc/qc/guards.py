@@ -47,8 +47,10 @@ def refuse_inside_repository(folders: dict) -> None:
 def pixel_size_for_bar(tif: str, stated) -> float:
     """The pixel size in um that a scale bar of this image may be drawn with. `stated`: pixel_size_um_xyz of table 01
     ('x;y;z') or its first value. ValueError, with the reason, when there is none, when the pixels are not square within
-    1 % (a bar would be right in one direction only), when the table and the OME-TIFF differ by more than 1 %, or when an earlier version of
-    ImProc wrote the OME-TIFF and nothing has compared its size with the source file since (lmproc.qc.earlier_sizes)."""
+    1 % (a bar would be right in one direction only), when the table and the OME-TIFF differ by more than 1 %, when the OME-TIFF states
+    no size (convert leaves out one that is no length, and `render` draws no bar either: the number in the table is then one that nothing
+    confirms), or when an earlier version of ImProc wrote the OME-TIFF and nothing has compared its size with the source file since
+    (lmproc.qc.earlier_sizes)."""
     import math
     import tifffile
     from lmproc.qc.earlier_sizes import why_no_bar
@@ -65,6 +67,8 @@ def pixel_size_for_bar(tif: str, stated) -> float:
     for ax, a, b in (("X", x, fx), ("Y", y, fy)):
         if a is not None and b is not None and not math.isclose(a, b, rel_tol=0.01):
             raise ValueError(f"table 01 gives the pixel size {ax} {a:g} um, the OME-TIFF {b:g} um")
+    if fx is None and x is not None:
+        raise ValueError(f"the OME-TIFF states no pixel size, so nothing confirms the {x:g} um of table 01")
     x, y = fx if x is None else x, fy if y is None else y
     if x is None or not math.isfinite(x) or x <= 0:
         raise ValueError(f"no usable pixel size ({stated})")

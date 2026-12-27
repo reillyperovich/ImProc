@@ -85,7 +85,7 @@ def make_archive(base):
         name = f"img_{iid}"
         tif = os.path.join(sess, "tif", name + ".ome.tif")
         img = _image(level, rng)
-        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         rows = [dict(channel=c, population=pop, role="FL", detector_class="camera", name=nm, background_method="1.0th percentile of the MIP",
                      **lmproc_stats(img[c]))
                 for c, nm in ((0, "GFP"), (1, "RFP")) for pop in ("all_voxels", "mip")]

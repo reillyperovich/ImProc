@@ -38,8 +38,7 @@ from matplotlib.patches import FancyBboxPatch
 import argparse
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from lmproc.qc import averages_build as B          # page helpers, colours, fixed style
-from lmproc.qc.earlier_sizes import thumbnail_size
-save, newpage, scale_bar, thumb, EV, EVC, MERGE, CREDIT = B.save, B.newpage, B.scale_bar, B.thumb, B.EV, B.EVC, B.MERGE, B.CREDIT
+save, newpage, thumb, EV, EVC, MERGE, CREDIT = B.save, B.newpage, B.thumb, B.EV, B.EVC, B.MERGE, B.CREDIT
 ISSUES = B.LAYOUT_ISSUES
 b = lambda x: str(x).lower() in ("true", "1", "yes")
 SHORT = {EV[0]: "intensity + visual", EV[1]: "visual only", EV[2]: "intensity only", "no evidence of signal above autofluorescence": "no evidence", "not assessable": "not assessable"}
@@ -297,7 +296,7 @@ def build_report():
             for j, kc in enumerate(cl):
                 v = z["chs"][j]; l2 = np.percentile(v, 1); h2 = max(np.percentile(v, 99.9), l2 + 1); v = np.clip((v - l2) / (h2 - l2), 0, 1)
                 for q in range(3): rgb[..., q] += v * MERGE.get(kc, (1, 1, 1))[q] / max(1.0, len(cl) / 2.0)
-            a2.imshow(np.clip(rgb, 0, 1)); scale_bar(a1, thumbnail_size(z), Ww, Hh); scale_bar(a2, thumbnail_size(z), Ww, Hh)
+            a2.imshow(np.clip(rgb, 0, 1)); B.bars((a1, a2), r.item_id, z, Ww, Hh)
             a1.set_title(f"{r.item_id}  {cls}\n{r.organism} {r.treatment.replace('stain: ', '')[:34]}\n{r.acq_date}; {want.replace('farred', 'far-red')} channel", fontsize=6, loc="left", pad=2, linespacing=1.2)
             a2.set_title("merge of all fluorescence channels", fontsize=6, loc="left", pad=2)
         for a in axs: a.set_xticks([]); a.set_yticks([]); [s_.set_visible(False) for s_ in a.spines.values()]
@@ -386,6 +385,7 @@ def build_report():
             fig.text(0.07, y, f"{int(r.n_images):3d} {int(r.n_references):4d} {int(r.pages):5d}  {os.path.basename(r.pdf)}", fontsize=5.6, family="monospace", va="top"); y -= 0.0108
         save(pdf, fig); plt.close(fig)
     _prov.embed_pdf(os.path.join(QC, "treatment_flag_summary.pdf"), "lmproc", "qc.avg-summary")
+    B.say_no_bar()
     print("pages:", page, "| layout issues:", len(ISSUES)); [print("  ", i) for i in ISSUES[:20]]
     if len(not_built):
         print(f"averaged analyses not built: {n_err} with an avg-build error, {n_skip} skipped (named on page 1 and the index page)")

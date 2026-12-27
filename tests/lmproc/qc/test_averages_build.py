@@ -14,7 +14,8 @@ Covered, on one small study with a red label
     * an absolute comparison is called permitted only where the flags made it for every image;
     * a reference class is described in the channel in which the flags compared it;
     * FLIM: a laser line that is not recorded, the repetition rate of the configuration, images without a baseline of their own;
-    * a reference without a session_folder does not stop the documents of other images.
+    * a reference without a session_folder does not stop the documents of other images;
+    * an image without a scale bar is named with the reason, in the log and on the screen, and so is a document of 1.4.0 of images without a date.
 Synthetic data only. How to run (repository root)
     python -m unittest discover -s tests/lmproc/qc -t . -p test_averages_build.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -44,6 +45,7 @@ from test_review_and_averages import pdf_text, run  # noqa: E402
 
 A, AM = "A same date, negative control, settings matched", "A- same date, negative control, settings differ"
 PLANES, STACKS = ["R1", "R2", "R3"], ["S1", "S2", "S3"]
+NO_SIZE = "G1"                       # the OME-TIFF of this image states no pixel size; table 01 has a number
 LONG = "promoter and signal peptide with a fluorescent protein, line "
 
 
@@ -82,7 +84,8 @@ def make(base):
     for i, levels, nz, exposures, treatment, tier, controls, date, organism in items():
         a = np.stack([np.stack([rng.poisson(100 + disc * v * (np.where((xx // 4) % nz == z, 1.0, 0.1) if nz > 1 else 1.0)) for z in range(nz)]) for v in levels]).astype(np.uint16)
         tif = os.path.join(root, "S1", "tif", f"img_{i}.ome.tif")
-        tifffile.imwrite(tif, a, photometric="minisblack", metadata={"axes": "CZYX"}, ome=True)
+        size = {} if i == NO_SIZE else {"PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}
+        tifffile.imwrite(tif, a, photometric="minisblack", metadata={"axes": "CZYX", **size}, ome=True)
         rows = []
         for c, (name, k) in enumerate((("GFP", "green"), ("RFP", "red"))):
             low = qc_synth.lmproc_stats(a[c].max(0))["p1"]
@@ -372,6 +375,41 @@ class TestAveragedDocuments(unittest.TestCase):
         self.assertEqual(rc, 0, said)
         self.assertIn("1 reference(s) are not on this page, because table 04 gives no session_folder for them: R1.", text)
         self.assertIn("references: dots = single images, bar = mean (n per band = 1)", text)
+
+    def test_an_image_without_a_scale_bar_is_named(self):
+        self.assertEqual(self.code, 0, self.err)
+        said = f"{NO_SIZE}: avg-thumbnails had no pixel size that it could use"
+        self.assertIn(said, self.said)
+        logged = self.log.set_index("label").no_scale_bar
+        self.assertIn(said, logged["plane beside stacks"])
+        self.assertTrue(logged.drop("plane beside stacks").isna().all())
+        thumbnails = pd.read_csv(os.path.join(self.qc, "averages", "_thumbs", "_log.csv")).set_index("item_id").no_scale_bar
+        self.assertIn("the OME-TIFF states no pixel size, so nothing confirms the 0.5 um of table 01", thumbnails[NO_SIZE])
+        qc = self.copy()                                                      # avg-build over a thumbnail of 1.4.0: no run of avg-thumbnails has said why
+        p = os.path.join(qc, "averages", "_thumbs", "T1.npz")
+        with np.load(p, allow_pickle=True) as f:
+            z = {k: f[k] for k in f if k != "made_from"}
+        np.savez_compressed(p, **z)
+        rc, said, _ = self.one(qc, "mixed")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("1 image(s) have no scale bar in these documents: T1: its thumbnail was made by 1.4.0 or earlier, which did not compare the pixel size: run avg-thumbnails", said)
+
+    def test_a_document_of_an_earlier_version_without_a_date_is_named(self):
+        qc = self.copy()
+        for name in ("treatment_flags.csv", "04_control_assignment.csv"):
+            t = pd.read_csv(os.path.join(qc, name))
+            t.loc[t.item_id == "E1", "acq_date"] = np.nan
+            t.to_csv(os.path.join(qc, name), index=False)
+        old = os.path.join(self.out, "nan__SpinSR-SD__longer-exposure__analysis_AVG.pdf")
+        for there in (True, False):
+            if there:
+                Path(old).write_bytes(b"a document of 1.4.0")
+            rc, out, err = run("avg-build", "--qc", qc, "--root", self.root, "--config", self.cfg, "--group", "S1", "SpinSR_SD", "longer exposure")
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn("date-not-recorded__SpinSR-SD__longer-exposure__analysis_AVG.pdf", out)
+            self.assertEqual("documents of 1.4.0 or earlier whose name begins with nan__" in out and os.path.basename(old) in out, there, out)
+            if there:
+                os.remove(old)
 
     def test_numbers_from_1000_on(self):
         self.assertEqual([B.fnum(x) for x in (1234.5, 25000, 316.12, 9.876)], ["1234", "25000", "316.1", "9.88"])

@@ -89,7 +89,7 @@ class Study(unittest.TestCase):
         t3, t4 = pd.read_csv(p3, dtype=TEXT), pd.read_csv(p4, dtype=TEXT)
         for n, (i, (levels, classes)) in enumerate(cls.images.items()):
             a = disc(levels, 100 + n)
-            tifffile.imwrite(os.path.join(cls.root, "S1", "tif", f"img_{i}.ome.tif"), a, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+            tifffile.imwrite(os.path.join(cls.root, "S1", "tif", f"img_{i}.ome.tif"), a, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
             pd.DataFrame([dict(channel=c, population=p, role="FL", detector_class="camera", name=NAMES[k], background_method="1.0th percentile of the MIP",
                                **qc_synth.lmproc_stats(a[c])) for c, k in enumerate(classes) for p in ("all_voxels", "mip")]
                          ).to_csv(os.path.join(cls.root, "S1", "analysis", f"img_{i}__intensity_stats.csv"), index=False)

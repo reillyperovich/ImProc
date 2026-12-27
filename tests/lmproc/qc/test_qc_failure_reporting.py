@@ -295,7 +295,7 @@ class TestB14Cache(Base):
         tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")
         img = qc_synth._image(1000, np.random.default_rng(99))
         st = os.stat(tif)
-        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
         edit_stats(self.root, "IT-04", lambda d: d.assign(**{k: [qc_synth.lmproc_stats(img[int(c)])[k] for c in d.channel]
                                                              for k in qc_synth.lmproc_stats(img[0])}))
@@ -406,7 +406,7 @@ class TestThumbnailsOfAnotherImage(Base):
 
         tif = os.path.join(self.root, "S1", "tif", "img_IT-04.ome.tif")      # the image: other pixels, the same size and time
         img, st, before = qc_synth._image(1000, np.random.default_rng(99)), os.stat(tif), self.thumb("IT-04")
-        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+        tifffile.imwrite(tif, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 0.5, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 0.5, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         os.utime(tif, ns=(st.st_atime_ns, st.st_mtime_ns))
         self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-04": "ok"}))
         self.assertFalse(np.array_equal(self.thumb("IT-04")["chs"], before["chs"]))
@@ -419,6 +419,12 @@ class TestThumbnailsOfAnotherImage(Base):
         t.loc[at, "pixel_size_um_xyz"] = f"{float(x) * 2:g};{float(y) * 2:g};{z}"
         t.to_csv(t01, index=False)
         um = float(self.thumb("IT-02")["um_per_px"])
+        self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-02": "ok"}))
+        self.assertTrue(np.isnan(float(self.thumb("IT-02")["um_per_px"])))          # the table alone says so: no scale bar
+        two = os.path.join(self.root, "S1", "tif", "img_IT-02.ome.tif")
+        with tifffile.TiffFile(two) as f:
+            img = f.asarray()
+        tifffile.imwrite(two, img, photometric="minisblack", metadata={"axes": "CYX", "PhysicalSizeX": 1.0, "PhysicalSizeXUnit": "\u00b5m", "PhysicalSizeY": 1.0, "PhysicalSizeYUnit": "\u00b5m"}, ome=True)
         self.assertEqual(self.thumbnails()[2], dict(kept, **{"IT-02": "ok"}))
         self.assertAlmostEqual(float(self.thumb("IT-02")["um_per_px"]), 2 * um)
 
@@ -613,15 +619,18 @@ class TestC10ScaleBar(unittest.TestCase):
         import tifffile
         d = tempfile.mkdtemp(prefix="lmproc_qc_fail_")
         try:
-            tif = os.path.join(d, "x.ome.tif")
-            tifffile.imwrite(tif, np.random.default_rng(3).integers(0, 4000, (2, 32, 32)).astype(np.uint16),
-                             photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
+            tif, without = os.path.join(d, "x.ome.tif"), os.path.join(d, "without_size.ome.tif")
+            for path, size in ((tif, {"PhysicalSizeX": 0.5, "PhysicalSizeY": 0.5}), (without, {})):
+                tifffile.imwrite(path, np.random.default_rng(3).integers(0, 4000, (2, 32, 32)).astype(np.uint16),
+                                 photometric="minisblack", metadata={"axes": "CYX", **size}, ome=True)
             os.makedirs(os.path.join(d, "review"))
             fl = json.dumps([[0, "green"], [1, "red"]])
             pd.DataFrame([dict(code="W001", display_channel=0, fl_channels=fl, um_per_px=0.5),
-                          dict(code="W002", display_channel=0, fl_channels=fl, um_per_px=np.nan)]
+                          dict(code="W002", display_channel=0, fl_channels=fl, um_per_px=np.nan),
+                          dict(code="W003", display_channel=0, fl_channels=fl, um_per_px=352.777)]       # a number that the file does not confirm
                          ).to_csv(os.path.join(d, "review", "render_list_round2.csv"), index=False)
-            pd.DataFrame([dict(code="W001", item_id="X-1", tif_path=tif), dict(code="W002", item_id="X-2", tif_path=tif)]
+            pd.DataFrame([dict(code="W001", item_id="X-1", tif_path=tif), dict(code="W002", item_id="X-2", tif_path=without),
+                          dict(code="W003", item_id="X-3", tif_path=without)]
                          ).to_csv(os.path.join(d, "review", "review_key_round2_UNBLINDED.csv"), index=False)
             rc, out = run("review-sheets", "--round", "2", "--work", d)
             log = pd.read_csv(os.path.join(d, "review", "render_log_round2.csv")).set_index("code")
@@ -630,6 +639,7 @@ class TestC10ScaleBar(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertEqual(log.status["W001"], "ok")
         self.assertTrue(log.status["W002"].startswith("scale bar missing"), log.status["W002"])
+        self.assertIn("the OME-TIFF states no pixel size, so nothing confirms the 352.777 um of table 01", log.status["W003"])
 
 
 # ------------------------------------------------------------------------------------------------------------------

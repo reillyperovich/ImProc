@@ -67,6 +67,16 @@ def thumbnail_size(z) -> float:
     return float(z["um_per_px"]) if asked else float("nan")
 
 
+def thumbnail_without_size(z) -> str:
+    """Why thumbnail_size() gives NaN for an open thumbnail, in words."""
+    try:
+        asked = SIZE_ASKED in json.loads(str(z["made_from"]))
+    except (KeyError, ValueError, TypeError):
+        asked = False
+    return ("avg-thumbnails had no pixel size that it could use (the reason is in averages/_thumbs/_log.csv, column no_scale_bar)" if asked else
+            "its thumbnail was made by 1.4.0 or earlier, which did not compare the pixel size: run avg-thumbnails")
+
+
 def why_no_bar(tif: str) -> str:
     """Why the pixel size of this OME-TIFF must not be used for a scale bar, or "" when nothing speaks against it."""
     from lmproc.convert import SIZES_COMPARED_SINCE, pixel_size_wrong, recorded_conversion
