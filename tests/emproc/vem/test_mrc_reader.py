@@ -381,10 +381,12 @@ class CrossCheck(unittest.TestCase):
             with self.subTest(order=order):
                 raw = bytearray(mrc_bytes(0, order))
                 raw[1024:1026] = b"\xc4\x05"                        # -60 and 5, or 196 and 5
-                path = self.dir / "plain.mrc"
+                endian = {"<": "little", ">": "big"}[order]            # a file of its own each time: Windows writes to none that is still open
+                path = self.dir / f"plain_{endian}.mrc"
                 path.write_bytes(raw)
                 self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [196, 5])
                 struct.pack_into(order + "2i", raw, 152, 1146047817, 1)     # the stamp of IMOD and its flag "bytes are signed"
+                path = self.dir / f"signed_{endian}.mrc"
                 path.write_bytes(raw)
                 self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [-60, 5])
                 self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"], "8-bit, signed (IMOD flag)")
