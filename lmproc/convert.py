@@ -1733,11 +1733,12 @@ def czi_of_other_files(row: dict) -> bool:
 
 def czi_of_one_tile(rows: list, of_the_file: list) -> list:
     """Those of `rows`, converted series of one .czi, that hold one tile only of a mosaic (KNOWN_ISSUES 110), or whose rows are displaced because
-    a tile is stored in another size than Bio-Formats takes (175). of_the_file: all rows of this
+    a tile is stored in another size than Bio-Formats takes (175), or that hold black planes because the numbers of its planes do not run
+    from 0 (195). of_the_file: all rows of this
     .czi in the catalogue, also those that a run with --match-base or --limit leaves out. `convert` takes such images of 1.3.1 or before as
     done, because the source file is still the same. [] when the source file is not there now."""
     from .czi_names import is_czi
-    from .czi_tiles import PICTURES, stored_in_another_size, tiles_left_out
+    from .czi_tiles import PICTURES, numbered_otherwise, stored_in_another_size, tiles_left_out
     path = os.path.normpath(str(rows[0]["path"]))
     records = {int(r["series"]): rec for r in of_the_file if isinstance(r.get("out_tif"), str)      # not those that `catalog` skips
                for status, rec in [recorded_conversion(r)] if status == "ok"}
@@ -1749,7 +1750,8 @@ def czi_of_one_tile(rows: list, of_the_file: list) -> list:
     used = [p for p, _ in recorded_sources(done[0]).values() if os.path.exists(p) and is_czi(p)]
     first = records.get(0, {}).get("series_info") or next((r for r in of_the_file if int(r["series"]) == 0), {})
     planes = int(first.get("size_z") or 1) * int(first.get("size_t") or 1) * max(1, int(first.get("size_c") or 1) // int(first.get("rgb_channel_count") or 1))
-    return done if tiles_left_out(path, used, sizes) or stored_in_another_size(path, used, planes) else []
+    return done if (tiles_left_out(path, used, sizes) or stored_in_another_size(path, used, planes)
+                    or numbered_otherwise(path, used)) else []
 
 
 def lif_channel_note(rep: dict) -> str:

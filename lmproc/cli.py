@@ -915,9 +915,9 @@ def run_steps(a, cfg, wd, steps, versions, log):
         czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi")
                for r in czi_of_one_tile(records, series[series.path == path].to_dict("records"))]
         if czi:
-            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, are black, or have displaced rows, "
-                "because Bio-Formats read their tiles wrongly (known issues 110 and 175): " + ", ".join(czi)
-                + ". Do not use them. What to do: UPGRADING.md, entries 74 and 112")
+            log(f"WARNING convert: {len(czi)} .czi image(s) hold one tile only of a mosaic, hold black planes, or have displaced rows, "
+                "because Bio-Formats read their tiles wrongly (known issues 110, 175 and 195): " + ", ".join(czi)
+                + ". Do not use them. What to do: UPGRADING.md, entries 74, 112 and 128")
         write_source_checks(os.path.join(wd, "source_checks.csv"), checked)
         for outcome in TO_LOOK_AT:                # said last, because the status of these series is "ok"
             look = [x for x in checked if x["outcome"] == outcome]

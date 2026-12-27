@@ -8,7 +8,7 @@ without a message. This happens when it finds no smaller copies of the image (py
 Every later check compares with this reading. So Source refuses such a file.
 
 A second rule, stored_in_another_size, refuses a file with a tile that is stored larger or smaller than the place that it covers, where Bio-Formats
-does not go by the stored size.
+does not go by the stored size. A third, numbered_otherwise, refuses a file whose Z planes, channels or time points are not numbered from 0.
 
 Usage:   reason = tiles_left_out(path, used, sizes)      used: Source.used_files(); sizes: [(width, height)] of each image that Bio-Formats
                                                          gives, without the pictures of the label and of the whole slide
@@ -45,6 +45,29 @@ def stored_in_another_size(path: str, used: list, images: int) -> str:
     return (f"a tile that covers {w} x {h} pixels is stored with {sw} x {sh} pixels, and Bio-Formats reads such a tile only from a file of a "
             "localization microscope (PALM) with at most two images; from this file it gives displaced rows. Export the image from ZEN "
             "instead, or save each image of the file as a file of its own")
+
+
+def numbered_otherwise(path: str, used: list) -> str:
+    """Why planes would be black, lost or under another channel name (known issue 195; since 1.4.1): the Z planes, channels or time points of the
+    file are not numbered from 0 without a gap, as in a part that was cut out of a longer recording. "" when they are, or when nothing is known.
+
+    Bio-Formats 8.0.0, tried with files that were written for it (tests/lmproc/test_czi_tiles.py):
+    Z, C   it counts up to the largest number, and gives a black plane for each number that the file does not have; the names of the channels
+           then go to the wrong ones;
+    T      it counts the time points that there are, and puts every number beyond this count on the last place: of 4, 5, 6 it gives two black
+           planes and the picture of 4. This is right only when all but the last number run from 0 (a single time point; 0 and 2)."""
+    try:
+        heads = [read_heads(p) for p in [p for p in used if is_czi(p)] or [path]]
+    except (OSError, ValueError, struct.error):
+        return ""
+    for axis, name in ((b"C", "channels"), (b"Z", "Z planes"), (b"T", "time points")):
+        n = sorted({dict(plane).get(axis, 0) for h in heads for plane in h["tiles"]})
+        if n and n[:-1 if axis == b"T" else None] != list(range(len(n) - (axis == b"T"))):
+            shown = ", ".join(map(str, n[:6])) + (f", ... {n[-1]}" if len(n) > 6 else "")
+            return (f"the numbers of the {name} in the file are {shown}, and do not run from 0 without a gap: Bio-Formats gives black planes for "
+                    "the missing numbers" + (", and leaves out planes that are there" if axis == b"T" else "") + ". Export the image from ZEN, or "
+                    f"save it there as a new file, and see that the new one has {len(n)} {name}")
+    return ""
 
 
 def tiles_left_out(path: str, used: list, sizes: list) -> str:

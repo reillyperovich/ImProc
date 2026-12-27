@@ -129,7 +129,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
    thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
    by a person; classified by extension only), `unreadable` (Bio-Formats could not open it, or reads
-   another `.czi` with it or instead of it because of the names, or one tile only of a `.czi` mosaic; message recorded, behind
+   another `.czi` with it or instead of it because of the names, or one tile only of a `.czi` mosaic, or would give black planes because
+   the planes of the `.czi` are not numbered from 0; message recorded, behind
    `the source file is incomplete: ...` when the file itself shows that it was cut short, since 1.4.0), `sidecar`
    (`.ets`, `.lifext`, files of a
    `.oif.files` folder) and `other`.

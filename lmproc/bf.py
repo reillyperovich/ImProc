@@ -459,7 +459,7 @@ class Source:
         self.reader.setId(path)
         if str(path).lower().endswith(".czi"):
             from .czi_names import other_recording
-            from .czi_tiles import stored_in_another_size, tiles_left_out
+            from .czi_tiles import numbered_otherwise, stored_in_another_size, tiles_left_out
             used, sizes = self.used_files(), []
             for i in range(int(self.reader.getSeriesCount())):
                 self.reader.setSeries(i)
@@ -467,7 +467,8 @@ class Source:
                     sizes.append((int(self.reader.getSizeX()), int(self.reader.getSizeY())))
             self.reader.setSeries(0)
             other = (other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
-                     or stored_in_another_size(str(path), used, int(self.reader.getImageCount())))
+                     or stored_in_another_size(str(path), used, int(self.reader.getImageCount()))
+                     or numbered_otherwise(str(path), used))
             if other:
                 self.close()
                 raise OtherRecording(other)
