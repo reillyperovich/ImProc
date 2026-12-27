@@ -177,7 +177,7 @@ def main(argv=None):
     from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
     T.loc[m_, "visual_score"] = from_[m_].map(par.visual_score); T.loc[m_, "visual_note"] = from_[m_].map(par.visual_note)
     T.loc[m_ & T.visual_score.notna(), "visual_basis"] = "inherited from parent acquisition"
-    T.loc[m_ & T.visual_score.notna() & from_.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag"
+    T.loc[m_ & T.visual_score.notna() & from_.isin(other), "visual_basis"] = "inherited from parent acquisition, which was scored in another channel than that of its flag, or than the expected one when it has no flag"
     T["visual_score"] = T.visual_score.fillna("not reviewed")
 
     T["intensity_evidence"] = T.apply(intensity_evidence, axis=1)

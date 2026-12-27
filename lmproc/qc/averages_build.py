@@ -138,7 +138,8 @@ def scored_in_another_channel(g):
     """A sentence on the images whose visual score was made on another channel than that of the flag (column visual_basis of
     consolidate); "" when there are none."""
     i = g.item_id[g.visual_basis.astype(str).str.contains("to be scored again")] if "visual_basis" in g else []
-    return f"The visual score of {len(i)} image(s) was made on another channel than that of the flag and has to be made again: {', '.join(i)}." if len(i) else ""
+    no_flag = " (without a flag: than the expected one)" if len(i) and g.visual_basis.astype(str).str.contains("the label is expected in").any() else ""
+    return f"The visual score of {len(i)} image(s) was made on another channel than that of the flag{no_flag} and has to be made again: {', '.join(i)}." if len(i) else ""
 
 def fnum(x):
     """Number for running text: one decimal from 10 to 1000, whole numbers from 1000 on, below 10 three significant figures."""

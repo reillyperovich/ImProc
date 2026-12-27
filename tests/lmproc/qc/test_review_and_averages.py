@@ -254,6 +254,8 @@ class TestRedLabelWithTransmittedLight(Study):
             self.assertEqual("1 image(s) were scored by eye in another channel" in err, named, err)
             t = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
             self.assertEqual("channel 1 was shown and the label is expected in channel 2" in t.visual_basis["IT-04"], named)
+            said = averages_build.scored_in_another_channel(t.reset_index())                     # the sentence of the cover and of the summary
+            self.assertEqual("than that of the flag (without a flag: than the expected one) and has to be made again: IT-04." in said, named, said)
 
     def test_what_the_key_says_of_images_without_a_flag(self):
         """"1;" is read as `validate` reads it; a reference is shown in the channel in which it was compared, whatever its own row says."""
