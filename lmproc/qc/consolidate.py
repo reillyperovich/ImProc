@@ -170,7 +170,8 @@ def main(argv=None):
     from lmproc.qc.review_select import references_could_be_told, shown_in_another_channel
     other = {i: c for i, c in shown_in_another_channel(QC, IF).items() if i in set(VV.item_id)}
     for i, (shown, right) in other.items():
-        T.loc[T.item_id == i, "visual_basis"] = f"own image, blinded, but channel {shown} was shown and the flag is of channel {right}: to be scored again"
+        of = "the flag is of" if IF.expected_channel[IF.item_id == i].notna().any() else "the label is expected in"
+        T.loc[T.item_id == i, "visual_basis"] = f"own image, blinded, but channel {shown} was shown and {of} channel {right}: to be scored again"
     par = T.set_index("item_id")[["visual_score", "visual_note"]]
     parent, scored = dict(zip(T.item_id, T.parent_item)), set(T.item_id[T.visual_score.notna()])
     from_ = T.item_id.map(lambda i: None if i in scored else scored_ancestor(i, parent, scored)); m_ = from_.notna()
@@ -227,7 +228,7 @@ def main(argv=None):
     print("treatment_flags.csv rows", len(chk), "| roles:", chk.item_role.str.slice(0, 22).value_counts().to_dict())
     print("independent treated:", len(tr), tr.evidence_summary_posthoc.value_counts().to_dict())
     if other:
-        print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the one that their flag rests on (column visual_basis; review-select of 1.4.0 or earlier "
+        print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the one that their flag rests on, or than the expected one when they have no flag (column visual_basis; review-select of 1.4.0 or earlier "
               "showed the green channel, or the first of several expected channels). Run review-select and review-sheets again and score them again: "
               + ", ".join(sorted(other)), file=sys.stderr)
     told = references_could_be_told(QC)

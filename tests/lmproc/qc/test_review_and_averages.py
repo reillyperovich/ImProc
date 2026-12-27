@@ -232,6 +232,29 @@ class TestRedLabelWithTransmittedLight(Study):
         self.assertEqual([said in v[0] for k, v in sorted(docs.items())], ["construct-A" in k for k in sorted(docs)])
         self.assertIn(said, pdf_text(os.path.join(self.qc, "treatment_flag_summary.pdf")))
 
+    def test_an_image_without_a_flag_that_was_scored_in_another_channel_is_named(self):
+        """An image without a usable reference has no flag; its evidence class rests on the score alone."""
+        self.assertEqual(self.select()[0], 0)
+        stored = os.path.join(self.qc, "visual_review", "review_key_UNBLINDED.csv")
+        p4, pf = os.path.join(self.qc, "04_control_assignment.csv"), os.path.join(self.qc, "intensity", "intensity_flags.csv")
+        kept = tempfile.mkdtemp(prefix="lmproc_qc_kept_")
+        self.addCleanup(shutil.rmtree, kept, ignore_errors=True)
+        shutil.copytree(self.qc, kept, dirs_exist_ok=True)                                # the checks compare the times of the files
+        self.addCleanup(shutil.copytree, kept, self.qc, dirs_exist_ok=True)
+        self.addCleanup(lambda: os.path.exists(stored) and os.remove(stored))
+        t4 = pd.read_csv(p4, dtype=TEXT)
+        t4.loc[t4.item_id == "IT-04", ["control_items", "control_tier"]] = [None, "none: no reference was imaged"]
+        t4.to_csv(p4, index=False)
+        for step in ("intensity-flags", "intensity-report"):
+            self.step(step, "--qc", self.qc, "--config", self.cfg)
+        self.assertTrue(pd.isna(pd.read_csv(pf, dtype=TEXT).set_index("item_id").expected_channel["IT-04"]))
+        for shown, named in ((2, False), (1, True)):
+            self.key().reset_index().assign(display_channel=lambda k: np.where(k.item_id == "IT-04", shown, k.display_channel)).to_csv(stored, index=False)
+            _, err = self.step("consolidate", "--qc", self.qc)
+            self.assertEqual("1 image(s) were scored by eye in another channel" in err, named, err)
+            t = pd.read_csv(os.path.join(self.qc, "treatment_flags.csv"), dtype=TEXT).set_index("item_id")
+            self.assertEqual("channel 1 was shown and the label is expected in channel 2" in t.visual_basis["IT-04"], named)
+
     def test_blind_repeats_and_derived_images(self):
         """The score of a blind repeat is not used, so its key is not judged; a derived image says what its parent was scored on."""
         self.assertEqual(self.select()[0], 0)
