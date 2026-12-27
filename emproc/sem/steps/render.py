@@ -31,7 +31,7 @@ import numpy as np
 
 from emproc.sem import png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_converted, rel_to, same_size, warn_earlier_files
+from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, rel_to, same_size, warn_earlier_files
 from emproc.sem.tables import num, write_csv
 
 PERCENTILES = (0.1, 99.9)
@@ -60,10 +60,7 @@ def run(cfg) -> int:
         row = {"id": rid, "status": "failed", "message": ""}
         written = []
         try:
-            if rid not in micro:
-                raise ValueError("the OME-TIFF is of an earlier run: catalog/micrographs.csv has no row for it. Run convert and "
-                                 "render again")
-            m = micro[rid]
+            m = catalogue_row(micro, rid)
             frame = read_converted(cfg, c)
             valid = int(m["valid_rows"]) if m["valid_rows"] else frame.shape[0]
             region = frame[:valid]

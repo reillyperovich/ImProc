@@ -26,6 +26,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -148,11 +149,21 @@ class TestOmeStructure(unittest.TestCase):
                 lim = np.iinfo(kind) if kind[0] in "ui" else np.finfo(kind)
                 a = np.array([[[lim.min, 0, lim.max], [1, 2, 3]], [[4, 5, 6], [7, 8, lim.max]]], kind)
                 tifffile.imwrite(p, a, photometric="minisblack", metadata=None, compression="zlib")
-                self.assertEqual(readback.can_read(kind), kind not in ("float64", "uint32"), kind)
-                if readback.can_read(kind):
+                self.assertEqual(readback.not_read(kind) == "", kind not in ("float64", "uint32"), kind)
+                if not readback.not_read(kind):
                     self.assertTrue(np.array_equal(np.stack(list(readback.second_planes(p, kind))), a), kind)
                 else:
                     self.assertIn("not read with Pillow", ometiff.second_read(p, "", None, kind)["second_note"])
+
+    def test_without_pillow_the_file_is_kept_and_named(self):
+        """An installation without the dependencies: the file is checked with tifffile and said to have one reader only."""
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {"PIL": None}):
+            good = synth.content()
+            p = Path(d) / "a.ome.tif"
+            ometiff.write(p, good, name="a", px_um=0.0125, channel_name="SE", pairs=PAIRS, databar=None)
+            v = ometiff.verify(p, pixel_sha256(good), 0.0125)
+        self.assertEqual((v["pixel_match"], v["second_sha256"], v["second_problems"], v["second_note"]),
+                         (True, None, [], "not read with a second reader: Pillow is not installed"))
 
     def test_bytes_deterministic(self):
         with tempfile.TemporaryDirectory() as d:

@@ -124,7 +124,24 @@ class HitachiWithoutFieldWidth(unittest.TestCase):
         self.assertEqual((v["calibration_check"], v["calibration_basis"]),
                          ("ok", "PixelSize x DataSize = 164 mm / Magnification"))
         v, _m = hitachi_fields(1280, 1100, InstructName="S-4800", **real)
-        self.assertEqual(v["calibration_check"], "not_checked")
+        self.assertEqual((v["calibration_check"], v["calibration_basis"]),
+                         ("mismatch", "127 mm / Magnification, the field width of a S-4800"))
+        # The three TM3000 of the public files have 162, 164 and 170 mm: a small difference confirms nothing and refutes nothing.
+        v, _m = hitachi_fields(1280, 1100, InstructName="TM3000", DataSize="1280x1100", PixelSize="16.60", Magnification="8000")
+        self.assertEqual((v["calibration_check"], v["pixel_size_x_nm"]), ("not_checked", 16.6))
+        self.assertIn("PixelSize x DataSize is 1.036 times 164 mm / Magnification. It is used all the same", fields.unchecked_text(v))
+
+    def test_a_pixel_size_and_a_magnification_that_contradict_each_other(self):
+        for changed in ({"PixelSize": "19.84375"}, {"PixelSize": "9.921875", "Magnification": "20000"}, {"PixelSize": "0.009921875"}):
+            with self.subTest(changed=changed):
+                v, _m = hitachi_fields(1280, 960, InstructName="S-4800", **changed)
+                self.assertEqual(v["calibration_check"], "mismatch")
+                self.assertIn("127 mm / Magnification, the field width of a S-4800", fields.apply_calibration_policy(v, "refuse"))
+                self.assertIsNone(v["pixel_size_x_nm"])
+                # For a model that was not measured it is not known whether the rule holds: named, not refused.
+                v, _m = hitachi_fields(1280, 960, InstructName="SU9999", **changed)
+                self.assertEqual(v["calibration_check"], "not_checked")
+                self.assertIn("a rule not tested for the model SU9999", fields.unchecked_text(v))
 
     def test_other_rows_than_the_header_names(self):
         # The data bar cut off (size right) or the image squeezed (size right for X only): the file does not say which.
@@ -137,7 +154,7 @@ class HitachiWithoutFieldWidth(unittest.TestCase):
     def test_without_data_size_unchecked(self):
         v, _m = hitachi_fields(1280, 960, drop=("FOV", "DataSize"))
         self.assertEqual((v["calibration_check"], v["calibration_basis"]),
-                         ("not_checked", "no FOV and no DataSize in the sidecar"))
+                         ("not_checked", "no readable FOV and no DataSize in the sidecar"))
 
     def test_stored_field_width_comes_first(self):
         v, _m = hitachi_fields(1280, 960, drop=(), FOV="25.4 \u03bcm")
@@ -231,7 +248,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("WARNING: the pixel size of 1 image(s) could not be confirmed", text)
         methods = (base / "work" / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
-        self.assertIn("For 1 micrograph nothing in the files confirmed the pixel size, which was used as stored. 1 micrograph was "
+        self.assertIn("For 1 micrograph nothing in the files confirmed the pixel size, which was used all the same. 1 micrograph was "
                       "recorded with the ion beam according to the header, and it is not known whether", methods)
 
     def test_image_beside_a_sidecar_that_cannot_be_read(self):
@@ -258,7 +275,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 0, text)                                             # a warning, not an error
         self.assertIn("catalog: pixel size confirmed by a second reading of the file: 1 of 3 image(s)", text)
         self.assertIn("WARNING: the pixel size of 1 image(s) could not be confirmed by a second reading of the file; it is "
-                      "used as stored (reasons in catalog/errors.csv): unchecked.tif", text)
+                      "used all the same (reasons in catalog/errors.csv): unchecked.tif", text)
         self.assertIn("WARNING: 1 image(s) have no usable pixel size: no scale bar (reasons in catalog/errors.csv): "
                       "none.tif", text)
         micro = self.micro(base)
@@ -272,7 +289,7 @@ class Pipeline(unittest.TestCase):
                          {"checked.tif": ("true", "ok"), "none.tif": ("false", "not_checked"),
                           "unchecked.tif": ("true", "not_checked")})
         report = (base / "work" / "report" / "summary.md").read_text(encoding="utf-8")
-        self.assertIn("| pixel size used as stored, NOT confirmed by a second reading of the file | 1 |", report)
+        self.assertIn("| pixel size used, but NOT confirmed by a second reading of the file | 1 |", report)
         methods = (base / "work" / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
         self.assertIn("For 1 micrograph nothing in the files confirmed the pixel size", methods)
 
@@ -321,7 +338,7 @@ class Pipeline(unittest.TestCase):
                 self.assertIn("- report [error]", report)
         self.assertEqual(list(outcome.values()), [0, 1, 0])
 
-    def test_tables_of_an_earlier_version_are_named(self):
+    def test_tables_of_an_earlier_version_are_refused(self):
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
         src = base / "source"
         synth.write_zeiss(src / "a.tif")
@@ -331,9 +348,21 @@ class Pipeline(unittest.TestCase):
         rows = read_csv(table)
         columns = [c for c in rows[0] if c != "calibration_basis"]      # as 1.4.0 wrote it
         write_csv(table, [{k: r[k] for k in columns} for r in rows], columns)
-        code, text = self.run_steps(base, src, "render,report")
-        self.assertEqual(code, 0, text)
-        self.assertIn("catalog/micrographs.csv was written by a version before 1.4.1", text)
+        for step in ("convert", "render", "analyse", "report"):
+            with self.subTest(step=step):
+                code, text = self.run_steps(base, src, step)
+                self.assertEqual(code, 1, text)
+                self.assertIn("catalog/micrographs.csv was written by a version before 1.4.1", text)
+                self.assertIn("run all steps again (--steps all)", text)
+                self.assertFalse(any((base / "work" / step).glob("**/*.png")) and "1 of 1 rendered" in text)
+        self.assertEqual(self.run_steps(base, src)[0], 0)                # all steps: the table is made again
+
+    def test_width_and_height_that_disagree_name_only_the_setting_that_works(self):
+        # 1024 x 700 rows of a picture of 1024 x 768 with the header of the whole one: only pixel_size can hold
+        values = zeiss_fields(1024, 700, OLD_ZEISS, drop=("AP_IMAGE_PIXEL_SIZE",))[0]
+        text = fields.apply_calibration_policy(dict(values, rows=700), "refuse")
+        self.assertIn("field_width cannot be used; pixel_size holds if the image was only cropped", text)
+        self.assertNotIn("State which value holds", text)
 
     def test_sidecars_of_identical_copies_that_disagree_give_no_size(self):
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))

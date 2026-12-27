@@ -10,7 +10,8 @@ Purpose
       report/METHODS_sem.md        one generated methods paragraph per source folder (instrument,
                                    accelerating voltage, working distance, detector, vacuum/pressure,
                                    probe current, dwell, averaging, magnification, pixel size as
-                                   ranges; "not recorded" where the metadata hold no value)
+                                   ranges; "not recorded" where the metadata hold no value, or none that
+                                   SEmProc reads; the reasons are in catalog/missing_fields.csv)
       report/run_info.json         the only file with a timestamp: versions, configuration digest,
                                    requested steps, code commit when readable from .git
     Since 1.4.1 the step ends with exit code 1 when the catalogue, the OME-TIFF and the scale bar of a micrograph
@@ -41,10 +42,10 @@ from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
 ACQ_COLUMNS = ["id", "vendor", "source_index", "folder", "file", "instrument", "serial", "serial_raw", "date", "time",
-               "accelerating_voltage_kv", "landing_energy_kv", "working_distance_mm", "detector", "detector_b",
+               "accelerating_voltage_kv", "landing_energy_kv", "working_distance_mm", "detector", "detector_b", "mixing",
                "vacuum_mode", "chamber_pressure_pa", "probe_current_a", "dwell_time_ns", "line_averaging",
                "frame_averaging", "noise_reduction_mode", "magnification", "pixel_size_x_nm", "field_width_um",
-               "calibration_check", "databar_present", "twin_of", "duplicate_of", "catalog_status",
+               "calibration_check", "calibration_decision", "databar_present", "twin_of", "duplicate_of", "catalog_status",
                "conversion_status"]
 
 
@@ -65,6 +66,63 @@ def num_range(rows: list[dict], field: str, unit: str, scale: float = 1.0) -> st
     text = f"{_g(lo)} {unit}" if _g(lo) == _g(hi) else f"{_g(lo)}\u2013{_g(hi)} {unit}"
     miss = len(vals) - len(have)
     return text + (f" (not recorded for {miss})" if miss else "")
+
+
+def in_gas(row: dict) -> bool:
+    """True for a micrograph that was recorded in gas, so that the methods text gives its chamber pressure. Hitachi:
+    "variable pressure" (SEmProc's word). Zeiss: the vendor's words in the language of the program ("High Vacuum",
+    "Hochvakuum", "Vide Elevé"), so another word than "variable" or "extended" counts only with a pressure of 1 Pa or more."""
+    mode = (row["vacuum_mode"] or "").lower()
+    if not mode or "high" in mode:
+        return False
+    return "variable" in mode or "extended" in mode or (num(row["chamber_pressure_pa"]) or 0.0) >= 1.0
+
+
+def dates_missing(rows: list[dict]) -> str:
+    """'' or the note on the micrographs without a date, for the methods text."""
+    none = [r for r in rows if not r["date"]]
+    unread = [r for r in none if any(m.startswith(("format_unknown:Date", "format_unknown:ap_date"))
+                                     for m in (r.get("missing_fields") or "").split(";"))]
+    # Hitachi dates are read as month/day/year; one that cannot be so (25/03/2023) puts the others in doubt, too
+    odd = len(none) < len(rows) and any("format_unknown:Date" in (r.get("missing_fields") or "").split(";") for r in unread)
+    parts = [f"date not read for {len(unread)}"] if unread else []
+    parts += [f"date not recorded for {len(none) - len(unread)}"] if len(none) > len(unread) else []
+    parts += ["one that is not month/day/year was found: check the order of day and month here"] if odd else []
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+def refused(row: dict) -> bool:
+    """True when the file holds pixel sizes that contradict each other and none of them was used."""
+    return str(row.get("calibration_decision")).startswith("refused")
+
+
+def pixel_size_text(rows: list[dict]) -> str:
+    """The pixel sizes of the methods text: a size that was refused is not called 'not recorded'."""
+    used = [num(r["pixel_size_x_nm"]) for r in rows]
+    have = [v for v in used if v]
+    n_ref = sum(refused(r) for r in rows)
+    n_none = len(rows) - len(have) - n_ref
+    if not have:
+        return ("no pixel size used, because the values in the files disagree" if n_ref == len(rows) else
+                "the pixel size not recorded" if not n_ref else
+                f"no pixel size used (the values in the files disagree for {n_ref}, not recorded for {n_none})")
+    lo, hi = _g(min(have)), _g(max(have))
+    sizes = lo if lo == hi else f"{lo}\u2013{hi}"
+    notes = [f"not used for {n_ref}, where the values in the file disagree"] if n_ref else []
+    notes += [f"not recorded for {n_none}"] if n_none else []
+    return (f"a pixel size of {sizes} nm" + (f" ({'; '.join(notes)})" if notes else "")
+            + ", taken from the vendor metadata (SEmProc reports the instrument calibration and does not verify it against a "
+              "calibration specimen)")
+
+
+def second_signal(rows: list[dict]) -> str:
+    """'' or the second detector for the methods text. It took part in the picture only where the header says that signals were
+    mixed; a sidecar (Hitachi) names a second signal and does not say whether it was mixed in."""
+    mixed = [r for r in rows if r["detector_b"] and r["mixing"] == "true"]
+    unknown = [r for r in rows if r["detector_b"] and not r["mixing"]]
+    part = "" if len(mixed) == len(rows) else f" in {len(mixed)} of {len(rows)}"
+    return ((f"; mixed with the signal of {cat_values(mixed, 'detector_b')}{part}" if mixed else "")
+            + (f"; second signal named in the metadata {cat_values(unknown, 'detector_b')} (mixing not recorded)" if unknown else ""))
 
 
 def cat_values(rows: list[dict], field: str) -> str:
@@ -92,20 +150,15 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     dates = sorted(r["date"] for r in rows if r["date"])
     when = (f" on {dates[0]}" if dates and dates[0] == dates[-1] else
             f" between {dates[0]} and {dates[-1]}" if dates else "")
-    if dates and len(dates) < len(rows):
-        # Hitachi dates are read as month/day/year; one that cannot be so (25/03/2023) puts the others in doubt, too
-        odd = any("format_unknown:Date" in (r.get("missing_fields") or "").split(";") for r in rows)
-        when += (f" (date not read for {len(rows) - len(dates)}"
-                 + ("; one that is not month/day/year was found: check the order of day and month here" if odd else "") + ")")
+    when += dates_missing(rows)
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
     n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
                                   ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
-    n_ion = sum(1 for r in rows if r.get("pixel_size_x_nm") and split_basis(r)[1])
+    n_ion = sum(1 for r in rows if split_basis(r)[1])           # also one whose size was refused
     decel = [r for r in rows if r["landing_energy_kv"]]
-    # Hitachi: "variable pressure" (SEmProc's word); Zeiss: the vendor's own words ("Variable Pressure", "High Vacuum")
-    gas = [r for r in rows if r["vacuum_mode"] and "high" not in r["vacuum_mode"].lower()]
+    gas = [r for r in rows if in_gas(r)]
     n_converted = sum(r["id"] in done["convert"] for r in rows)
     without_bar = " and ".join(what for step, what in (("render", "the rendered valid region"),
                                                        ("analyse", "the image-quality measures"))
@@ -113,10 +166,11 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
     p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
          f"Accelerating voltage {num_range(rows, 'accelerating_voltage_kv', 'kV')}"
-         + (f"; landing energy with beam deceleration {num_range(decel, 'landing_energy_kv', 'kV')}" if decel else "")
+         + (f"; landing energy with beam deceleration {num_range(decel, 'landing_energy_kv', 'kV')}"
+            + (f" ({len(decel)} of {len(rows)} micrographs)" if len(decel) < len(rows) else "") if decel else "")
          + f"; working distance {num_range(rows, 'working_distance_mm', 'mm')}"
          + f"; detector {cat_values(rows, 'detector')}"
-         + (f"; second signal {cat_values(rows, 'detector_b')}" if any(r["detector_b"] for r in rows) else "")
+         + second_signal(rows)
          + f"; vacuum {cat_values(rows, 'vacuum_mode')}"
          + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}" if gas else "")
          + f"; probe current {num_range(rows, 'probe_current_a', 'nA', 1e9)}"
@@ -125,9 +179,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + f"; frame averaging {num_range(rows, 'frame_averaging', '')}".rstrip()
          + f"; noise-reduction mode {cat_values(rows, 'noise_reduction_mode')}"
          + f"; magnification {num_range(rows, 'magnification', 'x')}.",
-         f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with a pixel size of "
-         f"{num_range(rows, 'pixel_size_x_nm', 'nm')}, taken from the vendor metadata (SEmProc reports the "
-         "instrument calibration and does not verify it against a calibration specimen)."
+         f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with {pixel_size_text(rows)}."
          + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with a second value of "
             f"the file by more than {tolerance_text(rows)}, and the pixel size was taken from the field width of the file as stated "
             "in the configuration." if n_fw else "")
@@ -139,7 +191,7 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
             "pixel size was used and no scale bar drawn." if n_side else "")
          + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} nothing in the files confirmed the pixel size, "
-            "which was used as stored." if n_unc else "")
+            "which was used all the same." if n_unc else "")
          + (f" {n_ion} micrograph{'s were' if n_ion != 1 else ' was'} recorded with the ion beam according to the header, and it is not "
             "known whether the pixel size of the header holds for such an image." if n_ion else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}"
@@ -233,11 +285,13 @@ def run(cfg) -> int:
          f"| Hitachi annotated/_raw pairs (paired / keys differ) | {count(twins, lambda r: r['status'] == 'paired')} / "
          f"{count(twins, lambda r: r['status'] == 'keys_differ')} |",
          f"| data bars detected | {count(micro, lambda r: r['databar_present'] == 'true')} |",
-         f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'])} |",
-         "| pixel size used as stored, NOT confirmed by a second reading of the file | "
+         f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'] and not refused(r))} |",
+         "| pixel size used, but NOT confirmed by a second reading of the file | "
          f"{count(micro, lambda r: r['status'] == 'ok' and r['pixel_size_x_nm'] and r['calibration_check'] == 'not_checked')} |",
          f"| pixel size and field width disagree (> {tolerance_text(micro)}) | {count(micro, lambda r: r['calibration_check'] == 'mismatch')} |",
          f"| of these, treated as uncalibrated (no scale bar) | {count(micro, lambda r: r.get('calibration_decision') == 'refused_mismatch')} |",
+         "| sidecars of identical copies state different pixel sizes (no pixel size used, no scale bar) | "
+         f"{count(micro, lambda r: r.get('calibration_decision') == 'refused_sidecars')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
          f"| of these, header pixel size accepted by configuration | {count(micro, lambda r: r.get('calibration_decision') == 'pixel_size_accepted')} |",
          f"| micrographs that failed in catalog | {count(micro, lambda r: r['status'] != 'ok')} |", ""]
@@ -270,7 +324,8 @@ def run(cfg) -> int:
             groups.setdefault((int(m["source_index"]), m["folder"]), []).append(m)
     M = ["# Methods paragraphs (generated by SEmProc; edit a copy, not this file)", "",
          "One paragraph per source folder, generated from the vendor metadata of the micrographs in it. "
-         "Ranges are minimum to maximum; 'not recorded' means the metadata hold no value.", ""]
+         "Ranges are minimum to maximum; 'not recorded' means that the metadata hold no value, or none that SEmProc "
+         "reads (catalog/missing_fields.csv gives the reason for each file).", ""]
     done = {step: {r["id"] for r in rows or [] if r["status"] == "ok"}
             for step, rows in (("convert", conv), ("render", disp), ("analyse", qual))}
     for (si, folder), rows in sorted(groups.items()):
@@ -295,5 +350,5 @@ def run(cfg) -> int:
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
     for r in stale:
-        print(f"report: error: {r['file']}: {r['message']}")
+        print(f"report: error: {r['file'] or r['id']}: {r['message']}")
     return 1 if stale else 0

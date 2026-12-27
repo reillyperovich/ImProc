@@ -24,7 +24,7 @@ Purpose
     of the run, and with --identical-bytes it holds none, so the bytes are identical between runs. It is kept
     only if check_structure() accepts the XML with it.
     verify() reads the file back and compares the pixel SHA-256 and the physical pixel size: with tifffile, which also
-    wrote the file, and since 1.4.1 with Pillow, a second reader that shares no code with it (emproc.readback).
+    wrote the file, and since 1.4.1 with Pillow, a second reader whose TIFF code is another one (emproc.readback).
 Inputs
     numpy 2-D array, pixel size (um or None), vendor key/value pairs, data-bar rows
 Outputs
@@ -246,10 +246,9 @@ def _physical_ok(xml: str | bytes, px_um: float | None) -> tuple:
 
 def second_read(path: str | os.PathLike, expected_sha: str, px_um: float | None, dtype: str) -> dict:
     """Read the OME-TIFF with the second reader (emproc.readback): every plane (there is one) and the pixel size.
-    second_problems: what differs ([] = nothing); second_note: why it could not be used for this pixel type."""
-    out = {"second_sha256": None, "second_problems": [], "second_note": ""}
-    if not readback.can_read(dtype):
-        out["second_note"] = f"not read with {readback.SECOND_READER}: it has no pixel type {dtype}"
+    second_problems: what differs ([] = nothing); second_note: why it could not be used (no Pillow, or not for this type)."""
+    out = {"second_sha256": None, "second_problems": [], "second_note": readback.not_read(dtype)}
+    if out["second_note"]:
         return out
     try:
         planes = list(readback.second_planes(path, dtype))

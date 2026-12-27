@@ -23,6 +23,10 @@ import importlib
 STEP_ORDER = ["catalog", "convert", "render", "analyse", "report"]
 
 
+class StepInputError(RuntimeError):
+    """A table that a step reads is missing, or of an earlier version. The command line prints it as one sentence."""
+
+
 def load_step(name: str):
     """Import and return the module of one step."""
     if name not in STEP_ORDER:

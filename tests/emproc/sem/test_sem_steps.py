@@ -44,6 +44,7 @@ except ImportError:
     import _helpers as H  # type: ignore
 
 from emproc.sem import ometiff  # noqa: E402
+from emproc.sem.steps import report  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
 synth = H.synth
@@ -413,12 +414,96 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             b = read_csv(Path(d) / "w" / "render" / "scale_bars.csv")[0]
             self.assertEqual(b["drawn"], "false")
 
+    def test_methods_text_gives_the_pressure_only_in_gas(self):
+        row = {"vacuum_mode": "", "chamber_pressure_pa": ""}
+        for mode, pressure, gas in (("High Vacuum", "4.5e-4", False), ("Hochvakuum", "0.0", False), ("Vide Elevé", "4.53e-4", False),
+                                    ("Variable Pressure", "30", True), ("Variable Pressure", "", True), ("Extended Pressure", "300", True),
+                                    ("Variabler Druck", "30", True), ("variable pressure", "50", True), ("high vacuum", "", False),
+                                    ("", "30", False)):
+            with self.subTest(mode=mode, pressure=pressure):
+                self.assertEqual(report.in_gas(dict(row, vacuum_mode=mode, chamber_pressure_pa=pressure)), gas)
+
+    def test_methods_text_and_summary_name_refused_sizes_as_refused(self):
+        # one good Hitachi picture, one whose FOV contradicts its PixelSize, one Zeiss picture without a pixel size
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_hitachi(src, "a_1")
+            synth.write_hitachi(src, "a_2", seed=2, overrides={"FOV": "99.0 \u03bcm"})
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "all"])[0], 1)
+            methods = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+            self.assertIn("nm (not used for 1, where the values in the file disagree), taken from the vendor metadata", methods)
+            summary = (w / "report" / "summary.md").read_text(encoding="utf-8")
+            self.assertIn("| no vendor pixel size | 0 |", summary)
+            self.assertIn("| of these, treated as uncalibrated (no scale bar) | 1 |", summary)
+            self.assertEqual(sorted(r["calibration_decision"] for r in read_csv(w / "report" / "acquisition_table.csv")),
+                             ["refused_mismatch", "vendor"])
+        good, bad, none = ({"pixel_size_x_nm": a, "calibration_decision": b} for a, b in
+                           (("12.5", "vendor"), ("", "refused_sidecars"), ("", "missing")))
+        for rows, text in (([good], "a pixel size of 12.5 nm, taken from"), ([bad], "no pixel size used, because the values in the files "
+                           "disagree"), ([none], "the pixel size not recorded"), ([good, none], "12.5 nm (not recorded for 1), taken"),
+                           ([bad, none], "no pixel size used (the values in the files disagree for 1, not recorded for 1)")):
+            with self.subTest(text=text):
+                self.assertIn(text, report.pixel_size_text(rows))
+                self.assertEqual("taken from the vendor metadata" in report.pixel_size_text(rows), good in rows)
+
+    def test_methods_text_says_how_many_had_a_landing_energy_and_a_mixed_signal(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i, tag in enumerate(({"DP_STAGE_BIAS_HIGH": "On", "AP_LANDING_ENERGY": "1.500 kV", "DP_MIXING": "Off"},
+                                     {"DP_MIXING": "Off"}, {"DP_MIXING": "On"})):
+                synth.write_zeiss(src / f"{i}.tif", frame=synth.content(seed=i), tag=synth.czsem_bytes(overrides=tag))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])
+            text = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8")
+            self.assertIn("landing energy with beam deceleration 1.5 kV (1 of 3 micrographs);", text)
+            self.assertRegex(text, r"; mixed with the signal of \S+ in 1 of 3;")
+            self.assertNotIn("second signal", text)
+
+    def test_a_float_image_with_not_a_number_is_named_in_one_sentence(self):
+        with tempfile.TemporaryDirectory() as d:
+            frame = synth.content().astype(np.float32)
+            frame[3, 4] = np.nan
+            synth.write_zeiss(Path(d) / "src" / "a.tif", frame=frame)
+            cfg = H.write_config(Path(d) / "c.yaml", [Path(d) / "src"], Path(d) / "w")
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog"])[0], 1)
+            self.assertIn("the image holds pixels that are infinite or not a number",
+                          (Path(d) / "w" / "catalog" / "errors.csv").read_text(encoding="utf-8"))
+
+    def test_an_ome_tiff_without_a_row_is_named_in_analyse_and_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i in (1, 2):
+                synth.write_zeiss(src / f"{i}.tif", frame=synth.content(seed=i))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 0)
+            (src / "2.tif").rename(Path(d) / "2.tif")
+            code, out, _err = H.run_cli(["--config", str(cfg), "--steps", "catalog,analyse,report"])
+            self.assertEqual(code, 1)
+            text = (w / "analyse" / "errors.csv").read_text(encoding="utf-8")
+            self.assertIn("the OME-TIFF is of an earlier run: catalog/micrographs.csv has no row for it", text)
+            self.assertNotIn("KeyError", text)
+            self.assertRegex(out, r"report: error: zeiss_\w+: an OME-TIFF or a picture of an earlier run")
+
+    def test_an_ome_tiff_that_fails_its_check_does_not_stay(self):
+        with tempfile.TemporaryDirectory() as d:
+            synth.write_zeiss(Path(d) / "src" / "a.tif")
+            cfg = H.write_config(Path(d) / "c.yaml", [Path(d) / "src"], Path(d) / "w")
+            real = ometiff.verify
+            with mock.patch.object(ometiff, "verify", lambda *a: dict(real(*a), pixel_match=False)):
+                code, out, _err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])
+            self.assertEqual(code, 1)
+            self.assertNotIn("of an earlier run", out)
+            self.assertEqual(list((Path(d) / "w" / "convert" / "tif").iterdir()), [])
+            self.assertEqual([r["status"] for r in read_csv(Path(d) / "w" / "convert" / "conversion.csv")], ["failed"])
+
     def test_methods_text_names_dates_that_were_not_read(self):
         with tempfile.TemporaryDirectory() as d:
             for case, dates, text in (
                     ("day_first", ("12/03/2023", "25/03/2023", "26/03/2023"), " on 2023-12-03 (date not read for 2; one that "
                      "is not month/day/year was found: check the order of day and month here)."),
-                    ("one_empty", ("07/25/2023", ""), " on 2023-07-25 (date not read for 1)."),
+                    ("one_empty", ("07/25/2023", ""), " on 2023-07-25 (date not recorded for 1)."),
+                    ("none_read", ("25-07-2023", "26-07-2023"), " (date not read for 2)."),
                     ("all_read", ("07/25/2023", "07/26/2023"), " between 2023-07-25 and 2023-07-26.")):
                 src, w = Path(d) / case, Path(d) / f"w_{case}"
                 for i, date in enumerate(dates):

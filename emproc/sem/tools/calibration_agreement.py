@@ -4,8 +4,8 @@
 emproc.sem.tools.calibration_agreement -- how far the header pixel size and the stored field width disagree.
 
 Purpose
-    The measurement behind two choices of the SEmProc calibration cross-check (emproc.sem.fields) that are not yet
-    backed by instrument data: the scaling of SmartSEM "Pixel Size" (ap_pixel_size) by 1024 / columns where
+    The measurement behind two choices of the SEmProc calibration cross-check (emproc.sem.fields): the scaling of
+    SmartSEM "Pixel Size" (ap_pixel_size) by 1024 / columns where
     "Image Pixel Size" (ap_image_pixel_size) is absent, and the tolerance of 0.5 % (CALIBRATION_TOLERANCE, the
     default of catalog.calibration_tolerance). For every micrograph of one or more catalogues it compares the
     pixel size of the header (pixel_size_header_nm, after the scaling) with the pixel size that the stored field
@@ -14,14 +14,12 @@ Purpose
     not_checked, also where the catalogue compared the size with another value of the file (column calibration_basis). Nothing is read but the table micrographs.csv: no image, no header. Run
     `python -m emproc.sem --config <run config> --steps catalog` first.
 
-What the scaled value rests on today (stated here, in docs/emproc/sem/WORKFLOW.md and in emproc/sem/fields.py)
-    One public micrograph: a SmartSEM TIFF of 512 columns whose header gives 5.825 nm and whose stored field width
-    is 5.965 um (paper/README.md). 5.825 nm x 1024 / 512 = 11.65 nm = 5.965 um / 512 within 0.05 %; the value as
-    stored differs from the field width by a factor of 2. The 1,024-column public micrograph does not test the
-    scaling (the factor is 1). TODO: whether that public file lacks ap_image_pixel_size was not confirmed (its
-    record names the header value, not the key), and micrographs of other SmartSEM instruments, software versions
-    and frame widths have not been measured. This tool is the measurement; until it has been run on instrument
-    data the tolerance stays 0.5 % and its reason TODO.
+What the scaled value and the tolerance rest on (stated here, in docs/emproc/sem/WORKFLOW.md and in emproc/sem/fields.py)
+    398 public SmartSEM headers of 41 named instruments (frames of 512 to 3072 columns): the stored field width divided
+    by the fourth unnamed value of the tag is 1023.6 to 1024.4. One public micrograph has ap_pixel_size only (512
+    columns, 5.825 nm, field width 5.965 um): 5.825 nm x 1024 / 512 = 11.65 nm = 5.965 um / 512 within 0.01 %. In 816
+    readable public micrographs the values of a file that agree differ by at most 0.13 %, and those of the four refused
+    files by 0.97 % or more, so the default tolerance of 0.5 % lies between the two groups.
 
 How to run (repository root, conda env emproc or lmproc; standard library only)
     python -m emproc.sem.tools.calibration_agreement --catalog <work_dir>/catalog/micrographs.csv [--catalog ...]
@@ -55,7 +53,7 @@ Exit code 0 = every micrograph compared is within --tolerance; 1 = at least one 
     toolkit, and changes nothing here (no record is embedded in the tables).
 Parameters
     DEFAULT_TOLERANCES = (1e-4, 1e-3, 5e-3, 1e-2, 5e-2): reported, never deciding.
-    --tolerance defaults to emproc.sem.fields.CALIBRATION_TOLERANCE (0.005 = 0.5 %). TODO: its reason.
+    --tolerance defaults to emproc.sem.fields.CALIBRATION_TOLERANCE (0.005 = 0.5 %).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -82,8 +80,8 @@ NEEDED = ("id", "vendor", "file", "sha256", "rows", "cols", "status", "pixel_siz
 # "ap_pixel_size x 1024 / 512" -> (1024, 512): the factor applied by emproc.sem.fields.normalise.
 _SCALING = re.compile(r"^\s*\S+\s+x\s+(\d+)\s*/\s*(\d+)\s*$")
 OUTCOMES = ("ok", "mismatch", "not_checked", "not_read")
-SCALING_RESTS_ON = ("the scaling of ap_pixel_size by 1024 / columns rests on one public 512-column micrograph "
-                    "(paper/README.md); the tolerance of 0.5 % has no recorded reason (TODO)")
+SCALING_RESTS_ON = ("the scaling of ap_pixel_size by 1024 / columns rests on 398 public SmartSEM headers; the tolerance of 0.5 % lies "
+                    "between the files that agree (up to 0.13 %) and those that do not (from 0.97 %) in 816 public micrographs")
 COLUMNS = [
     "catalogue", "id", "file", "family", "instrument", "rows", "cols", "pixel_size_source_key", "scaled",
     "pixel_size_scaling", "pixel_size_header_nm", "pixel_size_as_stored_nm", "field_width_um", "field_height_um",

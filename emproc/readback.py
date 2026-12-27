@@ -5,16 +5,18 @@ emproc.readback -- read a TIFF that emproc has written with a second reader (sin
 
 Purpose
     emproc writes its TIFFs with the library tifffile and reads them back with it. A fault that this library makes in
-    writing and undoes in reading would pass. This module reads the same file with Pillow, whose TIFF reader and Deflate
-    decoder (libtiff, zlib) share no code with tifffile, so that every TIFF is read back with two readers.
+    writing and undoes in reading would pass. This module reads the same file with Pillow, whose TIFF reader (libtiff)
+    shares no code with tifffile, so that every TIFF is read back with two readers. The routine that decompresses the
+    pixels (Deflate) can be the same library in both (libdeflate, in the conda environment).
 Functions
     second_planes(path, dtype)   the planes one after the other as 2-D arrays of the type `dtype`
     second_description(path)     the bytes of ImageDescription (tag 270) of the first plane
-    can_read(dtype)              whether Pillow has a pixel mode that holds every value of this type
+    not_read(dtype)              "" or why this type is not read: Pillow is not installed, or has no pixel mode for it
 Not read
     Pillow has no mode for some pixel types (float64, uint32, int8 ...). No microscope of the formats that emproc reads
     writes them; where one occurs, the caller says that the second reader could not be used.
-Requires: numpy, Pillow (a requirement of the package; the emproc environment has it through matplotlib).
+Requires: numpy, Pillow (a requirement of the package). Without Pillow (an installation without the dependencies) the
+    caller says that the file was not read with a second reader.
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -25,11 +27,19 @@ import os
 import numpy as np
 
 SECOND_READER = "Pillow"
+OWN_READER = "open-source reader (emproc session_read)"    # array_route in the manifest of session_read.export_titles
 READ_TYPES = ("uint8", "uint16", "int16", "int32", "float32")
 
 
-def can_read(dtype) -> bool:
-    return np.dtype(dtype).name in READ_TYPES
+def not_read(dtype) -> str:
+    """'' when the second reader can be used for this pixel type, else a sentence that says why not."""
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        return f"not read with a second reader: {SECOND_READER} is not installed"
+    if np.dtype(dtype).name not in READ_TYPES:
+        return f"not read with {SECOND_READER}: it has no pixel type {np.dtype(dtype)}"
+    return ""
 
 
 @contextlib.contextmanager
@@ -47,11 +57,11 @@ def _opened(path):
 
 
 def second_planes(path, dtype):
-    """The planes of a TIFF as Pillow reads them. ValueError for a pixel type that it cannot hold (can_read), or when a plane
+    """The planes of a TIFF as Pillow reads them. ValueError for a pixel type that it cannot hold (not_read), or when a plane
     has a type that cannot be the one asked for."""
     dtype = np.dtype(dtype)
-    if not can_read(dtype):
-        raise ValueError(f"{SECOND_READER} does not read the pixel type {dtype}")
+    if not_read(dtype):
+        raise ValueError(not_read(dtype))
     with _opened(path) as im:
         for k in range(getattr(im, "n_frames", 1)):
             im.seek(k)

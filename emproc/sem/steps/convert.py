@@ -73,6 +73,7 @@ def run(cfg) -> int:
         rid = m["id"]
         row = {"id": rid, "source_file": m["file"], "rows": m["rows"], "cols": m["cols"], "dtype": m["dtype"],
                "pixel_sha256_source": m["pixel_sha256"], "status": "failed", "message": ""}
+        begun = None                                    # the OME-TIFF, once this run has begun to write it
         try:
             frame = read_frame(m["file"])
             if pixel_sha256(frame) != m["pixel_sha256"]:
@@ -87,6 +88,7 @@ def run(cfg) -> int:
             # of this source file (improc.provenance.conversion_id: its SHA-256, series 0, the version)
             rec = _prov.record("sem", "convert",
                                conversion_id=_prov.conversion_id({os.path.basename(m["file"]): m["sha256"]}, 0))
+            begun = out
             w = ometiff.write(out, frame, name=rid, px_um=px_um, channel_name=m["detector"] or "SEM",
                               pairs=pairs, databar=bar, compression=cfg.get("convert", "compression"),
                               description=f"SEM micrograph {rid}; vendor {m['vendor']}; source file SHA-256 {m['sha256']}",
@@ -127,10 +129,19 @@ def run(cfg) -> int:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(m["file"], msg, id_=rid)
+            if begun:                                   # cut short (full disk) or not verified: it does not stay under its name
+                try:
+                    begun.unlink(missing_ok=True)
+                    row["out_file"] = ""
+                except OSError as why:                  # open in another program (Windows), or the folder allows no change
+                    errors.add(m["file"], f"{begun.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
         rows.append(row)
     warn_earlier_files(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
                        "OME-TIFFs", "conversion.csv")
     write_csv(out_dir / "conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
     errors.write(out_dir / "errors.csv")
-    print(f"convert: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} converted and verified (read back with tifffile and Pillow)")
+    good = [r for r in rows if r["status"] == "ok"]
+    twice = sum(bool(r["pixel_sha256_readback_2"]) for r in good)
+    print(f"convert: {len(good)} of {len(rows)} converted and verified (read back with tifffile"
+          + (" and Pillow)" if twice == len(good) else f"; {len(good) - twice} of them not with a second reader, reasons in convert/errors.csv)"))
     return 1 if errors.failed else 0

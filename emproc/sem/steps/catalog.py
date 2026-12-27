@@ -319,6 +319,8 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
     frame = read_frame(rec["file"])
     if frame.ndim != 2:
         raise ValueError(f"frame shape {frame.shape}: only single-channel 2-D frames are supported")
+    if frame.dtype.kind == "f" and not np.isfinite(frame).all():
+        raise ValueError("the image holds pixels that are infinite or not a number: it is not converted, rendered or measured")
     _check_grey_scale(rec["file"], frame, notes)
     rows, cols = frame.shape
     out = {"rows": rows, "cols": cols, "dtype": str(frame.dtype), "pixel_sha256": pixel_sha256(frame)}

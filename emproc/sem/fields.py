@@ -44,8 +44,10 @@ Purpose
         x 1024 is the field width, or, without it, ap_pixel_size x 1024;
       * Hitachi: PixelSize x the columns of DataSize is the field width, and it must be 127 mm / Magnification
         (TM3000: 164 mm), the photograph width for which Hitachi defines the magnification. The pixel size is
-        compared with it and never derived from it. Measured: 144 public files of S-4800, SU8000 and TM4000 give
-        127.000 mm; 307 of a TM3000 give 163.97 to 164.10 mm, and the bars in all of these pictures agree.
+        compared with it and never derived from it. The width was measured on public files of the models in
+        HITACHI_PHOTO_WIDTH_OF_MODEL (since 1.4.1). For one of these, values that are more than HITACHI_CONTRADICTION
+        (5 %) apart read mismatch. A smaller difference reads not_checked: the three TM3000 of the public files have
+        162, 164 and 170 mm. For another model it is not known whether 127 mm is right: not_checked, too.
     A frame whose columns differ from the raster that the header names (dp_image_store, DataSize) was cropped or
     resized after it was saved, so its pixel size reads mismatch. An ap_pixel_size in a header that names no raster
     is never ok (not_checked for 512, 1024, 2048, ... columns, no size for any other number). When none of these values exists the row reads
@@ -59,15 +61,13 @@ Inputs
 Outputs
     normalise(...) -> (values: dict field -> value, missing: list of (field, reason))
 Parameters
-    CALIBRATION_TOLERANCE = 0.005 (default of catalog.calibration_tolerance). TODO: the reason for 0.5 % is
-        not recorded. Rounding of the stored values is far smaller (in the public case of paper/README.md,
-        5.825 nm and 5.965 um, the last digit is at most 0.009 % of the value); whether 0.5 % separates sound
-        from faulty micrographs is to be measured with the tool emproc.sem.tools.calibration_agreement (not yet
-        run on instrument data).
-    RASTER_OF_AP_PIXEL_SIZE = 1024 (columns of the raster for which SmartSEM defines ap_pixel_size). The scaling
-        rests today on one public micrograph (512 columns, 5.825 nm in the header, a stored field width of
-        5.965 um: 11.65 nm after scaling agrees with the field width; paper/README.md). TODO: micrographs of other
-        SmartSEM instruments, software versions and frame widths (emproc.sem.tools.calibration_agreement).
+    CALIBRATION_TOLERANCE = 0.005 (default of catalog.calibration_tolerance). In 816 readable public micrographs
+        the values of a file that agree differ by at most 0.13 %, and those of the four refused files by 0.97 % or
+        more (measured with emproc.sem.tools.calibration_agreement, 1.4.1): 0.5 % lies between the two groups.
+    RASTER_OF_AP_PIXEL_SIZE = 1024 (columns of the raster for which SmartSEM defines ap_pixel_size). In 398
+        public headers (frames of 512 to 3072 columns) the stored field width divided by the fourth unnamed value
+        of the tag, which is the same size with more digits, is 1023.6 to 1024.4. One public micrograph has
+        ap_pixel_size only (512 columns, 5.825 nm, field width 5.965 um: 11.65 nm after scaling agrees).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -83,7 +83,11 @@ RASTER_OF_AP_PIXEL_SIZE = 1024
 UNNAMED_PIXEL_SIZE_KEY = "_unnamed_03"      # fourth unnamed line of the CZ_SEM tag: metres, 1024-pixel raster
 PIXEL_SIZE_RANGE_NM = (1e-3, 1e6)           # 1 pm to 1 mm; anything else is no pixel size of an SEM image
 HITACHI_PHOTO_WIDTH_MM = 127.0              # width of the photograph for which Hitachi defines the magnification
-HITACHI_PHOTO_WIDTH_OF_MODEL = {"TM3000": 164.0}    # InstructName -> another width (307 public files, 163.97 to 164.10)
+# InstructName -> the width measured in public files (127.0 mm within 0.06 %; TM3000: one instrument has 163.97 to 164.10 mm)
+HITACHI_PHOTO_WIDTH_OF_MODEL = {"TM3000": 164.0, **dict.fromkeys(
+    ("S-3400", "S-3600N", "S-4800", "SU-70", "SU3500", "SU3800", "SU6600", "SU8000", "SU8200", "SU8600", "TM4000"),
+    HITACHI_PHOTO_WIDTH_MM)}
+HITACHI_CONTRADICTION = 0.05                # PixelSize and Magnification of such a model further apart: mismatch
 SMARTSEM_RASTER_STEP = 512                  # SmartSEM stores rasters of 512, 1024, 2048, 3072, 4096, ... columns
 NO_SIZE_TEXT = {"absent": "the header holds none", "empty": "the header entry is empty",
                 "out_of_range": "the header entry is zero, negative or not between 1 pm and 1 mm",
@@ -317,21 +321,25 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
             return px * raster_cols / 1000.0, "pixel size x columns of the Store resolution"
         return None, "no field width in the header"
     if not raster_cols or px is None:
-        return None, "no FOV and no DataSize in the sidecar"
+        return None, "no readable FOV and no DataSize in the sidecar"
     width = px * raster_cols / 1000.0
     number, unit = split_value(values_by_key.get("Magnification") or "")
     try:
         mag = units.convert(number, unit or "X", "magnification", "X") if number is not None else 0.0
     except units.UnknownUnit:
         mag = 0.0
-    photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get((values_by_key.get("InstructName") or "").strip(), HITACHI_PHOTO_WIDTH_MM)
+    model = (values_by_key.get("InstructName") or "").strip()
+    photo_mm = HITACHI_PHOTO_WIDTH_OF_MODEL.get(model, HITACHI_PHOTO_WIDTH_MM)
     photo = photo_mm * 1000.0 / mag if mag > 0 else None
     if photo and abs(width - photo) / photo <= tolerance:
         return width, f"PixelSize x DataSize = {photo_mm:g} mm / Magnification"
     if raster_cols != cols:                        # cropped or resized: a mismatch, whatever the magnification says
         return width, "PixelSize x DataSize"
-    return None, ("no FOV in the sidecar, and no Magnification" if photo is None else
-                  f"no FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification")
+    if photo and model in HITACHI_PHOTO_WIDTH_OF_MODEL and abs(width - photo) / photo > max(HITACHI_CONTRADICTION, tolerance):
+        return photo, f"{photo_mm:g} mm / Magnification, the field width of a {model}"
+    return None, ("no readable FOV in the sidecar, and no Magnification" if photo is None else
+                  f"no readable FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification"
+                  + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
 
 
 def normalise(vendor: str, values_by_key: dict[str, str], rows: int, cols: int,
@@ -531,7 +539,7 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
         return None
     height = values.get("field_height_um")
     height = height * 1000.0 / values["rows"] if height and values.get("rows") else None
-    both = policy == "field_width" and width and height and abs(width - height) / height > values["calibration_tolerance"]
+    both = width and height and abs(width - height) / height > values["calibration_tolerance"]
     if policy == "field_width" and width and not both:
         values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = width
         values["calibration_decision"] = "field_width"
@@ -563,7 +571,7 @@ def unchecked_text(values: dict) -> str:
     if values.get("calibration_check") != "not_checked":
         return ""
     return (f"pixel size {px:g} nm NOT CHECKED: {values.get('calibration_basis') or 'no second value in the file'}. It is "
-            "used as stored; compare the scale bar with the data bar of the picture before measuring")
+            "used all the same; compare the scale bar with the data bar of the picture before measuring")
 
 
 def names_text(rows: list[dict], most: int = 10) -> str:
@@ -586,7 +594,7 @@ def calibration_lines(rows: list[dict]) -> list[str]:
             (chosen, "{n} image(s) state pixel sizes that contradict each other; the one chosen with "
                      "catalog.on_calibration_mismatch is used"),
             (unchecked, "the pixel size of {n} image(s) could not be confirmed by a second reading of the file; it is used "
-                        "as stored"),
+                        "all the same"),
             (refused, "{n} image(s) state pixel sizes that contradict each other: no pixel size, no scale bar"),
             (missing, "{n} image(s) have no usable pixel size: no scale bar")):
         if group:
@@ -595,12 +603,12 @@ def calibration_lines(rows: list[dict]) -> list[str]:
 
 
 def old_catalogue_text(rows: list[dict]) -> str:
-    """The warning for a catalog/micrographs.csv written before 1.4.1, or ''. Its sizes were not checked as now."""
+    """The refusal of a catalog/micrographs.csv written before 1.4.1, or ''. Its sizes were not checked as now."""
     if not rows or "calibration_basis" in rows[0]:
         return ""
-    return ("WARNING: catalog/micrographs.csv was written by a version before 1.4.1, which used pixel sizes that nothing "
-            "confirmed without a word: run all steps again (--steps all), so that they are checked and wrong scale bars "
-            "are replaced")
+    return ("catalog/micrographs.csv was written by a version before 1.4.1, which did not say when nothing confirmed "
+            "a pixel size. Nothing is made from it: run all steps again (--steps all), with the source files in their "
+            "place, so that the sizes are checked and wrong scale bars are replaced")
 
 
 def missing_column(missing: list[tuple[str, str]]) -> str:

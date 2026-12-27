@@ -41,7 +41,7 @@ import traceback
 
 from emproc.sem import __version__
 from emproc.sem.config import ConfigError, load_config
-from emproc.sem.steps import STEP_ORDER, load_step
+from emproc.sem.steps import STEP_ORDER, StepInputError, load_step
 from improc import provenance as _prov
 
 
@@ -117,6 +117,9 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.time()
         try:
             code = load_step(name).run(cfg)
+        except StepInputError as err:              # a table is missing or of an earlier version: one sentence
+            print(f"error: {err}", file=sys.stderr)
+            code = 1
         except Exception:                          # report, then go on with the remaining steps
             traceback.print_exc()
             code = 1

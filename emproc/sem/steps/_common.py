@@ -22,26 +22,32 @@ from pathlib import Path
 import numpy as np
 
 from emproc.sem.fields import names_text, old_catalogue_text
+from emproc.sem.steps import StepInputError
 from emproc.sem.tables import file_sha256, read_csv, write_csv
 
 ERROR_COLUMNS = ["step", "file", "id", "severity", "message"]
 
 
-class StepInputError(RuntimeError):
-    """A table another step should have written is missing."""
-
-
 def need_table(cfg, step: str, name: str) -> list[dict]:
-    """Rows of <work_dir>/<step>/<name>; StepInputError naming the step to run first."""
+    """Rows of <work_dir>/<step>/<name>; StepInputError naming the step to run first, also for a catalogue of a version before
+    1.4.1 (since 1.4.1): that version used pixel sizes that nothing confirmed, without a word."""
     p = cfg.step_dir(step) / name
     if not p.is_file():
         raise StepInputError(f"{p} not found: run the '{step}' step first")
     rows = read_csv(p)
     if (step, name) == ("catalog", "micrographs.csv"):
         old = old_catalogue_text(rows)
-        if old:
-            print(old)
+        if old:                                   # its pixel sizes may be wrong ones: no picture, no OME-TIFF, no report
+            raise StepInputError(old)
     return rows
+
+
+def catalogue_row(micro: dict[str, dict], rid: str) -> dict:
+    """The row of catalog/micrographs.csv for one OME-TIFF; ValueError when it is of an earlier run."""
+    if rid not in micro:
+        raise ValueError("the OME-TIFF is of an earlier run: catalog/micrographs.csv has no row for it (the source was changed or "
+                         "removed). Run all steps again")
+    return micro[rid]
 
 
 def optional_table(cfg, step: str, name: str) -> list[dict] | None:
