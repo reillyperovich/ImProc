@@ -56,6 +56,12 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails. Also seen in a file made for the test only.
 
+#### 164. The time of a Zeiss `.lsm` is taken as UTC
+
+- Up to 1.4.0 it was also 5 hours too late (a fault of Bio-Formats 8.0.0, corrected in 1.4.1; [docs/UPGRADING.md](docs/UPGRADING.md), entry 100). The file does not say whether its time is UTC or that of the microscope's computer. If it is the
+  latter, an image taken close to midnight can be filed under the day before or after.
+- What to do: compare the time in `catalog_series.csv` with your notes. When it is the local time, set `timezone: UTC` for a run with `.lsm` files only.
+
 #### 166. Several images of a `.lif` with the same name have no channel names
 
 - liffile, from which ImProc takes the names, gives one of them only, and which one is not known. Up to 1.4.0 the first one could get the dyes of the last, or be left out as a duplicate of it ([docs/UPGRADING.md](docs/UPGRADING.md), entry 99). No
@@ -532,8 +538,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;
-  - damage in the middle of a file is not looked for, and `.oib`, `.oir`, `.oif` and the other formats have no such
-    check. An `.ims` has one since 1.4.0 (UPGRADING, entry 41).
+  - damage in the middle of a file is not looked for, and `.oib`, `.oif` and the other formats have no such
+    check. An `.ims` has one since 1.4.0 (UPGRADING, entry 41), and an `.oir` since 1.4.1 (entry 101).
   - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
     closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
@@ -578,7 +584,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   | `.oir` | 17 | 0 | 13 | 4 |
   | `.ims` | 17 | 0 | 4 | 13 |
 
-  One file of a format does not show that the format is safe. `.vsi`, `.oif` and the other formats were not tried. Of a
+  One file of a format does not show that the format is safe: another public `.oir` gave wrong planes when it was cut (known issue 161 below). `.vsi`, `.oif` and the other formats were not tried. Of a
   FLIM `.lif` only the intensity planes were compared, not the photon data that `analyse` reads.
 - The second decoder does not stop it. For a `.lif` or `.nd2` that was cut short it cannot read the damaged image, which
   is recorded as `not compared`, with the reason only in `meta/<base>.conversion.json` (`verification.second_decoder`). For a
@@ -668,6 +674,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
   In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
   1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+- **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
+  `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).

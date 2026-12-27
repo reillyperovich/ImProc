@@ -82,6 +82,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
 - **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
   `analyse` and `report` did not run.
+- **LmProc: the date and time of every Zeiss `.lsm` were 5 hours too late** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours. An image taken in the last 5 hours of a day was filed under
+  the next day. Also in all earlier releases.
+- LmProc names every image that an earlier version converted and that has another folder or name now.
+- **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

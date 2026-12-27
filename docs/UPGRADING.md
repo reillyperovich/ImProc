@@ -40,6 +40,8 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 97 | LmProc `catalog`, `convert`, `verify` | [A cut photo of a slide in a `.czi` is refused](#97-a-cut-photo-of-a-slide-in-a-czi-is-refused) | 0 → 1 for a file with such a photo; 0 → 2 with `python -m lmproc verify`; no `TypeError` for a `.czi` with a small colour photo | | `REFUSED_CUT_PHOTO` for the photo; the scans of the file are converted as before |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
+| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
+| 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
@@ -1408,6 +1410,23 @@ and accepted them (`not compared`), and refused line scans.
 `FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
+
+### 100. The date and time of a Zeiss `.lsm` are 5 hours earlier than before
+
+**What changed.** The time of acquisition is the one in the file. Before, it was 5 hours later (known issue 164).
+
+**What you see.** `AcquisitionDate` of the OME-TIFF, `acq_utc` in the tables, and, for images of the last 5 hours of a day, another date and another output folder. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
+image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
+
+**What to do.** Run all steps over the earlier output folder. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. Correct dates and times of `.lsm` images that you took from ImProc.
+
+### 101. An `.oir` file that was cut short is refused
+
+**What changed.** `convert` compares the length that the head of an `.oir` gives with the size of the file (known issue 161).
+
+**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line with the number of missing bytes for a file that was cut short. The output of an earlier version goes to `_superseded/`.
+
+**What to do.** Copy the file again from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
 
 ### 104. SEmProc: micrographs whose grey values run from light to dark are refused
 
