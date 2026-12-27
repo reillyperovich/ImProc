@@ -99,18 +99,29 @@ uninformative.
 
 Each selected image receives a random code. Round-1 sheets show the expected channel auto-scaled, the same channel on
 the control scale (white = twice the pooled reference 99.9th percentile) and a merge; round 2 shows the channel and the
-merge. No item number, treatment, flag or date is printed; references are mixed in and show their green channel (else
-red, else the first fluorescence channel). Rubric: S clear structured signal; S? possible signal; A
+merge of the fluorescence channels. No item number, treatment, flag or date is printed; references are mixed in. The expected
+channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
+shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
+looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the
+first fluorescence channel) and has no control scale. An image of tier D has no control scale either. review-select says how
+many references and other images have none, and warns when the middle panel lets the scorer tell the two apart.
+(Until 1.4.0 no reference had a control scale, and a label that is not green could be shown in the green channel;
+consolidate names the images whose stored key says so.) Rubric: S clear structured signal; S? possible signal; A
 autofluorescence-like; N none; U unassessable; a one-line note with every score. Only S counts as visual evidence.
-Selection rules and seeds: module header of `lmproc/qc/review_select.py`. The scorer must not open the UNBLINDED key
-before the scores are saved. The number of scorers and who they are must be reported with the results.
+Selection rules and seeds: module header of `lmproc/qc/review_select.py`. Give the scorer the folder of the sheets only. The
+UNBLINDED key alone joins the codes and the items, and the scorer must not open it before the scores are saved. Round 2
+repeats as many images of a score as there are when round 1 has fewer than `review.round2_n_repeats_per_score`, and says so.
+The number of scorers and who they are must be reported with the results.
 
 ## 6. Consolidation and evidence classes (consolidate)
 
 `treatment_flags.csv` has one row per catalogue item. Evidence classes are descriptive and defined after unblinding:
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
 c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable; no evidence of
-signal above autofluorescence (everything else). The pre-specified intensity flag stays the primary column.
+signal above autofluorescence (everything else). The pre-specified intensity flag stays the primary column. Where the keys of the
+visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the expected one
+(column `visual_basis`), and says so when the middle
+panels of round 1 let the scorer tell references and other images apart.
 
 ## 7. Duplicate acquisitions (dup-hash, dup-apply)
 
@@ -134,7 +145,12 @@ images with calibrated scale bars (table 01 and the OME-TIFF have to agree withi
 earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image says "no scale bar"; the
 same holds for the review sheets), signal in the expected channel against the references (absolute only for tiers A, B,
 C), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
-acquisitions are averaged; references are exactly the images the intensity flags used; the centre of a group is the
+acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel in which the
+flags compared them. A document describes one channel, the one that most flags of the group rest on; an image whose flag
+rests on another of several expected channels is named on the cover and has no value on the signal pages. Channels without
+fluorescence are in no picture. Names of instruments come from table 04 (`instrument`) and from `averages.family_names`; the
+share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
+another channel than the expected one (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
 and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs

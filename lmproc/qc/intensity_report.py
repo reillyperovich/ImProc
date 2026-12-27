@@ -608,8 +608,8 @@ Verification against lmproc, maximum absolute deviation per statistic:
 
 ## 10. Limits
 
-1. **cellSens metadata.** Laser power and camera gain are not recorded in the cellSens `.vsi` metadata. For SpinSR and widefield images
-   "settings matched" therefore means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
+1. **Settings that a file does not record.** Some formats, for example the `.vsi` files of cellSens, do not record laser power and camera
+   gain. For such images "settings matched" means same channel name, objective, bit depth and exposure time only. Exposure normalisation (counts per
    second) assumes a linear camera response and equal illumination power and gain; it is used only in tiers A-, B-, C- and yields at most "candidate".
 2. **Small reference sets.** Most groups have very few reference images. A control maximum of one or two images is not a statistical limit;
    the leave-one-out table quantifies how often a reference image itself exceeds the others.

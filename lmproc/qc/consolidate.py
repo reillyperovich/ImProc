@@ -11,6 +11,10 @@ Inputs
     <qc>/flim/flim_flags.csv, flim_flags_sensitivity.csv    lifetime flags (flim-flags); files carry "#" comment lines
     <qc>/visual_review/visual_review_unblinded.csv          blinded visual scores, round 1
     <qc>/visual_review/visual_review_round2_unblinded.csv   blinded visual scores, round 2 (blind repeats dropped)
+    <qc>/visual_review/review_key*_UNBLINDED.csv            the channel that was shown (where the keys are there, since 1.4.1): an
+                                                            image scored in another channel than that of its flag is named
+                                                            on the error stream and in the column visual_basis; it is also
+                                                            said when the scorer could tell the references
 Outputs
     <qc>/treatment_flags.csv                 one row per row of table 04
     <qc>/treatment_flags_summary_by_date.csv one row per date x session x channel family x treatment (independent treated images)
@@ -113,6 +117,10 @@ def main(argv=None):
     T["flim_flag_provisional"] = np.where(T.item_id.isin(prov), "provisional: class depends on analysis settings tuned on these data", np.where(T.flim_flag.notna(), "no", ""))
     T = T.merge(VV.rename(columns={"code": "visual_code"}), on="item_id", how="left", validate="one_to_one")
     T["visual_basis"] = np.where(T.visual_score.notna(), "own image, blinded", "")
+    from lmproc.qc.review_select import references_could_be_told, shown_in_another_channel
+    other = {i: c for i, c in shown_in_another_channel(QC, IF).items() if i in set(VV.item_id)}
+    for i, (shown, right) in other.items():
+        T.loc[T.item_id == i, "visual_basis"] = f"own image, blinded, but channel {shown} was shown and the flag is of channel {right}: to be scored again"
     par = T.set_index("item_id")[["visual_score", "visual_note"]]
     m_ = T.visual_score.isna() & T.parent_item.astype(str).isin(set(T.item_id))     # parent is a catalogue item
     T.loc[m_, "visual_score"] = T.loc[m_, "parent_item"].map(par.visual_score); T.loc[m_, "visual_note"] = T.loc[m_, "parent_item"].map(par.visual_note)
@@ -163,6 +171,14 @@ def main(argv=None):
     bd.to_csv(os.path.join(QC, "treatment_flags_summary_by_date.csv"), index=False)
     print("treatment_flags.csv rows", len(chk), "| roles:", chk.item_role.str.slice(0, 22).value_counts().to_dict())
     print("independent treated:", len(tr), tr.evidence_summary_posthoc.value_counts().to_dict())
+    if other:
+        print(f"WARNING: {len(other)} image(s) were scored by eye in another channel than the expected one (column visual_basis; review-select of 1.4.0 or earlier "
+              "showed the green channel for a label in another channel). Run review-select and review-sheets again and score them again: "
+              + ", ".join(sorted(other)), file=sys.stderr)
+    told = references_could_be_told(QC)
+    if told:
+        print(f"WARNING: round 1 of the visual review was not fully blind: {told} had a grey middle panel (no control scale), so the scorer could tell references and other images apart. "
+              "Say so with the scores, or run review-select and review-sheets again and have them scored again", file=sys.stderr)
     print("summary groups:", len(bd), "| with any evidence:", int((bd.n_any_evidence > 0).sum()))
     return 0
 

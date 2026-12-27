@@ -5,7 +5,8 @@ lmproc.qc.review_sheets -- blinded visual-review contact sheets, rounds 1 and 2 
 
 Purpose
     Render the coded images drawn by review-select. No item id, treatment, flag or date is printed, so scoring
-    is blind; reference images are mixed in and are not distinguishable by layout.
+    is blind; reference images are mixed in and are not distinguishable by layout: review-select gives them the channel and
+    the control scale of the images that they were compared with. Where that is not possible it says so.
     Round 1: 6 coded items per sheet, 3 panels each:
       1. displayed channel, auto-scaled (p1 .. max(p99.9, p1 + 10 robust SD)), grey, with calibrated scale bar;
       2. the same channel on the CONTROL scale: background-subtracted, black = 0, white >= 2 x pooled reference p99.9
@@ -16,17 +17,22 @@ Purpose
       (2) additive merge of all fluorescence channels. Panels are area-averaged to 280 px.
     Z stacks and time series are shown as maximum-intensity projections.
 Inputs
-    round 1: <work>/review/render_list.csv (code, item_id, tif_path, display_channel, fl_channels, um_per_px,
-             population_item, signal_units, ctrl_pooled_p99_9) and <qc>/intensity/per_image_channel_metrics.csv
-             (background, exposure)
-    round 2: <work>/review/render_list_round2.csv (code, item_id, tif_path, display_channel, fl_channels, um_per_px)
+    round 1: <work>/review/render_list.csv (code, display_channel, fl_channels, um_per_px, population_item, signal_units,
+             ctrl_pooled_p99_9), <work>/review/review_key_UNBLINDED.csv (item_id and tif_path of each code) and
+             <qc>/intensity/per_image_channel_metrics.csv (background, exposure)
+    round 2: <work>/review/render_list_round2.csv (code, display_channel, fl_channels, um_per_px) and
+             <work>/review/review_key_round2_UNBLINDED.csv (item_id and tif_path of each code)
+    A render list of 1.4.0 or earlier is refused: it can name the wrong channel. review-select with the same seed gives the
+    same codes again.
 Outputs
     round 1: <work>/review/sheets/sheet_NN.png, <work>/review/render_log.csv
     round 2: <work>/review/sheets2/sheet_NN.png, <work>/review/render_log_round2.csv
+    The logs name the codes only, not the items (since 1.4.1); the UNBLINDED key joins them. The scorer needs the folder of the
+    sheets and nothing else.
 Exit code
     0 every coded item was rendered with its calibrated scale bar; 1 an item could not be rendered ('ERROR ...') or
     its scale bar could not be drawn ('scale bar missing: <reason>', for example an unknown pixel size): such rows of
-    the render log are not 'ok' and are counted as errors; 2 --work inside the code repository.
+    the render log are not 'ok' and are counted as errors, or the render list was refused; 2 --work inside the code repository.
 Parameters
     --round 1|2, --work DIR (folder that holds review/, as written by review-select --out <work>/review),
     --qc DIR (round 1)
@@ -72,6 +78,33 @@ def _scale_bar(panel, um, font) -> float:
     return bar_um
 
 
+def _render_list(WS: str, name: str, key: str):
+    """The render list of review-select with the item and the image of each code, which stand in the UNBLINDED key only.
+    SystemExit for a list of 1.4.0 or earlier (it holds item_id itself, and can name the wrong channel) and when an image
+    cannot be found."""
+    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    rl = pd.read_csv(os.path.join(WS, "review", name), dtype=ID_DTYPES)
+    if "item_id" in rl: raise SystemExit(f"{name} was written by review-select of 1.4.0 or earlier, which could choose the wrong channel: run review-select again (the same seed gives the same codes)")
+    p = os.path.join(WS, "review", key)
+    if not os.path.exists(p): raise SystemExit(f"{key} is not beside {name}: it says which image belongs to a code")
+    rl = rl.merge(pd.read_csv(p, low_memory=False, dtype=ID_DTYPES)[["code", "item_id", "tif_path"]], on="code", how="left", validate="one_to_one")
+    if rl.item_id.isna().any(): raise SystemExit(f"{name} and {key} are of two draws: no image for " + ", ".join(rl.code[rl.item_id.isna()].astype(str)))
+    return rl
+
+
+def _blind(e, r) -> str:
+    """The text of an error for the log, without the item and the name of its file: the log stands beside the sheets."""
+    t = f"{type(e).__name__}: {e}"
+    for x in (str(r.tif_path), os.path.basename(str(r.tif_path)), str(r.tif_path).encode("unicode_escape").decode()): t = t.replace(x, "<image of this code>") if x else t
+    return t
+
+
+def _shown(r) -> int:
+    """The channel to show; a list without one (-1) must not give the last channel of the image."""
+    if int(r.display_channel) < 0: raise ValueError("table 03 names no fluorescence channel for this image")
+    return int(r.display_channel)
+
+
 def render_round1(WS: str, QC: str) -> list:
     """Round-1 sheets from <WS>/review/render_list.csv; returns the render log (list of dicts)."""
     import tifffile
@@ -82,7 +115,7 @@ def render_round1(WS: str, QC: str) -> list:
     P = 300; PER_SHEET = 6
     COL = {"blue": (0.2, 0.4, 1), "cyan": (0, 1, 1), "green": (0, 1, 0), "yellow": (1, 1, 0), "red": (1, 0, 0), "farred": (1, 0, 1)}
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
-    rl = pd.read_csv(os.path.join(WS, "review", "render_list.csv"), dtype=ID_DTYPES)
+    rl = _render_list(WS, "render_list.csv", "review_key_UNBLINDED.csv")
     met = pd.read_csv(os.path.join(QC, "intensity", "per_image_channel_metrics.csv"), low_memory=False, dtype=ID_DTYPES)
     met["channel"] = met["channel"].astype(str)
     def cyx_mip(path):
@@ -104,9 +137,9 @@ def render_round1(WS: str, QC: str) -> list:
     os.makedirs(os.path.join(WS, "review", "sheets"), exist_ok=True)
     log = []; strips = []
     for r in rl.itertuples():
-        t0 = time.time(); rec = dict(code=r.code, item_id=r.item_id, status="ok")
+        t0 = time.time(); rec = dict(code=r.code, status="ok")
         try:
-            a = cyx_mip(r.tif_path); C, H, W = a.shape; c = int(r.display_channel)
+            a = cyx_mip(r.tif_path); C, H, W = a.shape; c = _shown(r)
             fl = json.loads(r.fl_channels)
             m = met[(met.item_id == r.item_id) & (met.channel == str(c))]
             rec["raw_max_matches_metrics"] = bool(len(m) and float(m.raw_max.max()) == float(a[c].max()))
@@ -134,20 +167,20 @@ def render_round1(WS: str, QC: str) -> list:
                 um = pixel_size_for_bar(r.tif_path, r.um_per_px) * max(H, W) / P      # um per pixel of the panel
                 rec["scale_bar_um"] = _scale_bar(p1, um, fsm)
             except Exception as e:              # no calibrated scale bar: the row must not stay 'ok'
-                rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {type(e).__name__}: {str(e)[:100]}"
+                rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {_blind(e, r)[:120]}"
                 ImageDraw.Draw(p1).text((P - 90, P - 20), "no scale bar", font=fsm, fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
             strip = Image.new("RGB", (3 * P + 70, P + 4), (0, 0, 0)); ds = ImageDraw.Draw(strip)
             ds.text((6, 8), r.code, font=font, fill=(255, 255, 0))
             for j, pim in enumerate((p1, p2, p3)): strip.paste(pim, (70 + j * P, 2))
             strips.append(strip)
         except Exception as e:
-            rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:120]
+            rec["status"] = "ERROR " + _blind(e, r)[:140]
             strip = Image.new("RGB", (3 * P + 70, P + 4), (60, 0, 0)); ImageDraw.Draw(strip).text((6, 8), r.code + " render error", font=font, fill=(255, 255, 0)); strips.append(strip)
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)
         if len(strips) == PER_SHEET or r.Index == len(rl) - 1:
             n = (r.Index // PER_SHEET) + 1
             sheet = Image.new("RGB", (3 * P + 70, 24 + len(strips) * (P + 4)), (0, 0, 0)); d = ImageDraw.Draw(sheet)
-            d.text((70, 4), "channel, auto-scaled", font=fsm, fill=(255, 255, 255)); d.text((70 + P, 4), "same channel, control scale (white >= 2x ref p99.9)", font=fsm, fill=(255, 255, 255)); d.text((70 + 2 * P, 4), "merge of fluorescence channels", font=fsm, fill=(255, 255, 255))
+            d.text((70, 4), "channel, auto-scaled", font=fsm, fill=(255, 255, 255)); d.text((70 + P, 4), "control scale (white >= 2x ref p99.9)", font=fsm, fill=(255, 255, 255)); d.text((70 + 2 * P, 4), "merge of fluorescence channels", font=fsm, fill=(255, 255, 255))
             for j, s_ in enumerate(strips): sheet.paste(s_, (0, 24 + j * (P + 4)))
             sheet.save(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png")); strips = []
             _prov.embed_png(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png"), "lmproc", "qc.review-sheets")
@@ -163,8 +196,7 @@ def render_round2(WS: str) -> list:
     font, fsm = _fonts()
     P = 280; PER_SHEET = 8
     COL = {"blue": (0.2, 0.4, 1), "cyan": (0, 1, 1), "green": (0, 1, 0), "yellow": (1, 1, 0), "red": (1, 0, 0), "farred": (1, 0, 1)}
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
-    rl = pd.read_csv(os.path.join(WS, "review", "render_list_round2.csv"), dtype=ID_DTYPES)
+    rl = _render_list(WS, "render_list_round2.csv", "review_key_round2_UNBLINDED.csv")
     def cyx_mip(path):
         with tifffile.TiffFile(path) as tf:
             s = tf.series[0]; a = s.asarray(); ax = s.axes
@@ -181,9 +213,9 @@ def render_round2(WS: str) -> list:
     out = os.path.join(WS, "review", "sheets2"); os.makedirs(out, exist_ok=True)
     log = []; strips = []
     for r in rl.itertuples():
-        t0 = time.time(); rec = dict(code=r.code, item_id=r.item_id, status="ok")
+        t0 = time.time(); rec = dict(code=r.code, status="ok")
         try:
-            a = cyx_mip(r.tif_path); C, H, W = a.shape; c = int(r.display_channel); fl = json.loads(r.fl_channels)
+            a = cyx_mip(r.tif_path); C, H, W = a.shape; c = _shown(r); fl = json.loads(r.fl_channels)
             ch = a[c].astype(np.float32); lo, hi = robust(ch); p1 = small((ch - lo) / (hi - lo)).convert("RGB")
             rgb = np.zeros((H, W, 3), np.float32)
             for ci, k in fl:
@@ -194,12 +226,12 @@ def render_round2(WS: str) -> list:
                 um = pixel_size_for_bar(r.tif_path, r.um_per_px) * max(H, W) / P      # um per pixel of the panel
                 rec["scale_bar_um"] = _scale_bar(p1, um, fsm)
             except Exception as e:              # no calibrated scale bar: the row must not stay 'ok'
-                rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {type(e).__name__}: {str(e)[:100]}"
+                rec["scale_bar_um"] = None; rec["status"] = f"scale bar missing: {_blind(e, r)[:120]}"
                 ImageDraw.Draw(p1).text((P - 90, P - 20), "no scale bar", font=fsm, fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
             strip = Image.new("RGB", (2 * P + 70, P + 4), (0, 0, 0)); ImageDraw.Draw(strip).text((6, 8), r.code, font=font, fill=(255, 255, 0))
             strip.paste(p1, (70, 2)); strip.paste(p3, (70 + P, 2)); strips.append(strip)
         except Exception as e:
-            rec["status"] = "ERROR " + type(e).__name__ + ": " + str(e)[:120]
+            rec["status"] = "ERROR " + _blind(e, r)[:140]
             strip = Image.new("RGB", (2 * P + 70, P + 4), (60, 0, 0)); ImageDraw.Draw(strip).text((6, 8), r.code + " error", font=font, fill=(255, 255, 0)); strips.append(strip)
         rec["seconds"] = round(time.time() - t0, 1); log.append(rec)
         if len(strips) == PER_SHEET or r.Index == len(rl) - 1:

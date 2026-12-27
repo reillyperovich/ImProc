@@ -59,6 +59,7 @@ def para(fig, x, y, text, width=112, fs=8, gap=0.008, **kw):
 
 def build_report():
     B.style()
+    if B.D is None: B.D = B.Data()                     # the channel of the flag, the FLIM fits
     from lmproc.qc.schema import ID_DTYPES                       # item ids are text
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     for c_ in tf.columns:                              # text columns that are empty throughout (e.g. no FLIM) load as float
@@ -112,7 +113,7 @@ def build_report():
         nS = int((tr.visual_score == "S").sum()); sup = tr[tr.visual_score == "S"].groupby(["organism", "treatment"]).size(); tot = tr.groupby(["organism", "treatment"]).size()
         orgn = ORGN
         y = para(fig, 0.08, y, f"- {int(n_ev['intensity + visual'] + n_ev['visual only'])} of {len(tr)} treated images show a clear, structured signal in the expected channel by blinded visual score "
-                 f"({int(n_ev['intensity + visual'])} of them also meet intensity criteria against their references). A further {int(n_ev['intensity only'])} images are flagged by intensity alone and were not supported by eye; "
+                 f"({int(n_ev['intensity + visual'])} of them also meet intensity criteria against their references). A further {int(n_ev['intensity only'])} images are flagged by intensity alone and have no visual score S; "
                  f"{int(n_ev['no evidence'])} show no evidence above autofluorescence; {int(n_ev['not assessable'])} could not be assessed.", indent="  ")
         y = para(fig, 0.08, y, "- Visually supported signal occurs in: " + "; ".join(f"{orgn.get(o, o)} {t} ({int(v)} of {int(tot[(o, t)])})" for (o, t), v in sup.sort_values(ascending=False).items()) + ".", indent="  ")
         ffl = tf.flim_flag.dropna(); ft = ffl[~ffl.str.startswith("reference image")]
@@ -120,10 +121,13 @@ def build_report():
                  f"{int(ft.str.startswith('lifetime consistent').sum())} treated acquisition(s) with a lifetime consistent with the fluorophore; "
                  + "; ".join(f"{v} x {k}" for k, v in ft.str.replace(r" \(parent dye.*", "", regex=True).value_counts().items()) + ".", indent="  ")
         y -= 0.006; fig.text(0.07, y, "How far the answer can be trusted", fontsize=9.5, weight="bold", va="top"); y -= 0.022
+        again = B.scored_in_another_channel(tf)
+        if again: y = para(fig, 0.08, y, "- " + again, indent="  ")
         ex_none = tr.reference_excitation_match.str.startswith("no reference shares"); pcx = pc.reference_excitation_match.str.startswith("no reference shares")
-        y = para(fig, 0.08, y, "- 'No evidence' means not distinguishable from the available references. It is not evidence that a transformation or stain failed: weak or sparse expression below autofluorescence cannot be excluded.", indent="  ")
-        y = para(fig, 0.08, y, f"- {int(ex_none.sum())} treated multiphoton images and {int(pcx.sum())} of {len(pc)} positive controls have no reference image excited at the same laser lines. For them the intensity comparison is "
-                 f"uninformative in either direction; their class rests on the blinded visual review (and FLIM where acquired). All {int(tr.intensity_flag.isin(['above control', 'candidate']).sum())} intensity-flagged images have excitation-matched references.", indent="  ")
+        y = para(fig, 0.08, y, "- 'No evidence' means not distinguishable from the available references. It is not evidence that a treatment or stain failed: weak or sparse expression below autofluorescence cannot be excluded.", indent="  ")
+        flagged = tr.intensity_flag.isin(["above control", "candidate"])
+        y = para(fig, 0.08, y, f"- {int(ex_none.sum())} treated images and {int(pcx.sum())} of {len(pc)} positive controls have no reference image excited at the same laser lines. For them the intensity comparison is "
+                 f"uninformative in either direction; their class rests on the blinded visual review (and FLIM where acquired). {int((flagged & tr.reference_excitation_match.str.contains('references share')).sum())} of {int(flagged.sum())} intensity-flagged images have references excited at the same laser lines.", indent="  ")
         pc_i = int(pc.intensity_flag.isin(["above control", "candidate"]).sum()); pc_s = int((pc.visual_score == "S").sum())
         if len(pc):
             y = para(fig, 0.08, y, f"- Positive controls ({'; '.join(sorted(set(pc.treatment.astype(str).str.replace('positive control: ', ''))))}, {'; '.join(sorted(set(pc.acq_date.astype(str))))}, {'; '.join(orgn.get(o, o) for o in sorted(set(pc.organism.astype(str))))}): "
@@ -141,7 +145,7 @@ def build_report():
         y = para(fig, 0.08, y, f"- Data integrity: a pixel hash of every image found {dup.dup_set.nunique()} sets of identical images; {len(dd)} images that had been counted as separate observations "
                  f"({', '.join(dd.item_id.astype(str))}) are now treated as copies."
                  + (f" {int(dd.action.astype(str).str.contains('relabelled').sum())} of them carried a label different from the kept copy and took its label." if dd.action.astype(str).str.contains("relabelled").any() else ""), indent="  ")
-        y = para(fig, 0.08, y, "- Images of one session are not independent biological replicates (plants and fields per plant are not recorded); all n are images.", indent="  ")
+        y = para(fig, 0.08, y, "- Images of one session are not independent biological replicates (the tables do not say which animal, plant or culture and which field each image is from); all n are images.", indent="  ")
         if len(not_built):
             y = para(fig, 0.08, y, f"- Averaged analyses NOT built: {n_err} group(s) with an avg-build error and {n_skip} skipped (no assessable independent image), "
                      "listed at the top of the index page; they are missing from the counts of page 2 and from the index.", indent="  ")
@@ -167,7 +171,7 @@ def build_report():
         for x_ in (17, 50, 83): arrow(x_, 80, x_, 77.5)
         box(2, 56, 30, 21, "4a  Intensity rule (pre-specified)", "In the tissue mask, after background subtraction: (i) mean above every matched reference, AND (ii) bright-pixel fraction above every reference, AND (iii) ratio to every other channel above the references.\n"
             f"Treated images: above control {int(fl_.get('above control', 0))}, candidate {int(fl_.get('candidate', 0))}, not above {int(fl_.get('not above control', 0))}, not assessable {int(fl_.get('not assessable', 0))}.", fc="#E8F1F8")
-        box(35, 56, 30, 21, "4b  Blinded visual review", "Every assessable treated image, with blinded references and positive controls, on the reference grey scale; scored without the treatment label.\n"
+        box(35, 56, 30, 21, "4b  Blinded visual review", f"{int((~tr.visual_score.isin(['not reviewed'])).sum())} of {len(tr)} treated images, with blinded references and positive controls, on the reference grey scale; scored without the treatment label.\n"
             f"S clear structured signal {int(vs.get('S', 0))}; S? possible {int(vs.get('S?', 0))}; A autofluorescence-like {int(vs.get('A', 0))}; N none {int(vs.get('N', 0))}; U unassessable {int(vs.get('U', 0))}. Only S counts as evidence.", fc="#FBF1DD")
         box(68, 56, 30, 21, "4c  Lifetime (FLIM only)", f"{int(nfl)} acquisitions. Whole-image decay re-fitted per excitation pulse; compared with the untreated baseline of the same date and excitation, and with a published lifetime where one exists.\n"
             f"Consistent with fluorophore {int(ffl.str.startswith('lifetime consistent').sum())}; not distinguishable from autofluorescence {int(ffl.str.startswith('not distinguishable').sum())}; shifted, not toward reference {int(ffl.str.startswith('lifetime shifted').sum())}; not assessable {int(ffl.str.startswith('not assessable').sum())}.", fc="#F6E8F0")
@@ -206,7 +210,7 @@ def build_report():
         y = 0.30; ic_ = tr[tr.ev == "intensity only"]
         y = para(fig, 0.07, y, "Reading: bar length = number of images; colours = evidence class. 'clear signal' = blinded visual score S. Counts are images, pooled over sessions; the per-date breakdown follows on the next pages. "
                  + (f"The {len(ic_)} intensity-only flags rest on {int(ic_.n_control_used.min())} to {int(ic_.n_control_used.max())} reference images each (median {ic_.n_control_used.median():g}); "
-                    f"{int(ic_.control_tier.astype(str).str.startswith('C').sum())} of them use references from another date; the image mean is a median {ic_.c1_fold_over_ctrl_max.median():.2f} times the reference maximum. None was supported by eye." if len(ic_) else ""), fs=7.5)
+                    f"{int(ic_.control_tier.astype(str).str.startswith('C').sum())} of them use references from another date; the image mean is a median {ic_.c1_fold_over_ctrl_max.median():.2f} times the reference maximum. None has the visual score S." if len(ic_) else ""), fs=7.5)
         save(pdf, fig); plt.close(fig)
 
         # ================= pages 4-5: evidence by sampling date =================
@@ -229,7 +233,7 @@ def build_report():
         # ================= page 6: example images =================
         page += 1; fig = newpage(TITLE, page); fig.text(0.05, 0.955, "Example images for each evidence class", fontsize=11, weight="bold")
         def pick(mask, by="c1_fold_over_ctrl_max", how="max"):
-            d = tr[mask & tr.item_id.map(lambda i: os.path.exists(os.path.join(AVG, "_thumbs", i + ".npz")))]
+            d = tr[mask & tr.item_id.map(lambda i: thumb(i) is not None)]
             if d.empty: return None
             d = d.sort_values(by, na_position="first"); return d.iloc[-1] if how == "max" else d.iloc[len(d) // 2]
         orgs = sorted(tr.organism.dropna().astype(str).unique()); per = []
@@ -242,6 +246,9 @@ def build_report():
         axs = fig.subplots(3, 4, gridspec_kw=dict(left=0.05, right=0.97, top=0.865, bottom=0.20, wspace=0.03, hspace=0.30)).ravel()
         for k, (cls, r) in enumerate(ex):
             z = thumb(r.item_id); cl = [str(c) for c in z["classes"]]; want = str(r.expected_colour).split(";")[0]; ci = cl.index(want) if want in cl else 0
+            fc, ks = B.flag_channel(r.item_id), [str(int(c)) for c in z["ch_keys"]]                  # the channel of the flag, where there is one
+            if fc in ks: ci = ks.index(fc)
+            want = cl[ci]
             a1, a2 = axs[2 * k], axs[2 * k + 1]; x = z["chs"][ci]; lo, hi = np.percentile(x, 1), max(np.percentile(x, 99.9), np.percentile(x, 1) + 1)
             a1.imshow(np.clip((x - lo) / (hi - lo), 0, 1), cmap="gray", vmin=0, vmax=1); Hh, Ww = x.shape; rgb = np.zeros((Hh, Ww, 3), np.float32)
             for j, kc in enumerate(cl):
@@ -306,7 +313,7 @@ def build_report():
         y -= 0.012
         prov = tf[tf.flim_flag_provisional.astype(str).str.startswith("provisional")]
         para(fig, 0.07, y, f"Limits: lifetimes are from whole-image decay histograms, not per pixel, so a small labelled structure is diluted by tissue autofluorescence. The pulse-resolved fit settings are fixed analysis choices; "
-             f"{len(prov)} acquisitions change class under the alternative settings (flim-flags sensitivity) and are marked provisional ({', '.join(prov.item_id.astype(str))}). Most fits are poor by chi-square, so only relative comparison with the baseline is used.")
+             f"{len(prov)} acquisitions change class under the alternative settings (flim-flags sensitivity) and are marked provisional ({', '.join(prov.item_id.astype(str)) or 'none'})." + (f" {B.poor_fits()}. Only the relative comparison with the baseline is used." if B.poor_fits() else ""))
         save(pdf, fig); plt.close(fig)
 
         # ================= page 9: open items =================

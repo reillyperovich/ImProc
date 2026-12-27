@@ -618,9 +618,11 @@ class TestC10ScaleBar(unittest.TestCase):
                              photometric="minisblack", metadata={"axes": "CYX"}, ome=True)
             os.makedirs(os.path.join(d, "review"))
             fl = json.dumps([[0, "green"], [1, "red"]])
-            pd.DataFrame([dict(code="W001", item_id="X-1", tif_path=tif, display_channel=0, fl_channels=fl, um_per_px=0.5),
-                          dict(code="W002", item_id="X-2", tif_path=tif, display_channel=0, fl_channels=fl, um_per_px=np.nan)]
+            pd.DataFrame([dict(code="W001", display_channel=0, fl_channels=fl, um_per_px=0.5),
+                          dict(code="W002", display_channel=0, fl_channels=fl, um_per_px=np.nan)]
                          ).to_csv(os.path.join(d, "review", "render_list_round2.csv"), index=False)
+            pd.DataFrame([dict(code="W001", item_id="X-1", tif_path=tif), dict(code="W002", item_id="X-2", tif_path=tif)]
+                         ).to_csv(os.path.join(d, "review", "review_key_round2_UNBLINDED.csv"), index=False)
             rc, out = run("review-sheets", "--round", "2", "--work", d)
             log = pd.read_csv(os.path.join(d, "review", "render_log_round2.csv")).set_index("code")
         finally:

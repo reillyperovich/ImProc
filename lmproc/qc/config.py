@@ -84,10 +84,10 @@ DEFAULTS = {
     "averages": {
         "seed": None,                        # integer; group seed = [seed, CRC-32 of the group title]
         "organism_names": {},                # organism code -> name printed on the cover page
-        "family_names": {"LASX": "Leica Stellaris 8, LAS X (multiphoton / confocal)", "SpinSR_SD": "Evident SpinSR, spinning disk",
-                         "SpinSR_SR": "Evident SpinSR, super-resolution mode", "widefield_filterset": "widefield, filter sets",
-                         "RGB": "colour camera (BX53)"},
-        "family_short_names": {"LASX": "Stellaris", "SpinSR_SD": "SpinSR disk", "SpinSR_SR": "SpinSR SR", "widefield_filterset": "widefield"},
+        "family_names": {"LASX": "LAS X (Leica)", "SpinSR_SD": "spinning disk",
+                         "SpinSR_SR": "super-resolution mode", "widefield_filterset": "widefield, filter sets",
+                         "RGB": "colour camera"},
+        "family_short_names": {"LASX": "LAS X", "SpinSR_SD": "spinning disk", "SpinSR_SR": "super-resolution", "widefield_filterset": "widefield"},
         "visual_score_note": "Visual scores are blinded scores on down-sampled renders (S = clear structured signal), not an expert annotation.",
         "flim_page_note": "",                # extra line under the lifetime page (for example missing published lifetimes)
         "footer_note": "unpublished data",
@@ -100,7 +100,7 @@ DEFAULTS = {
         "open_items": [
             "Lifetime references: a measurement of each fluorophore expressed alone (or the purified protein) on the same instrument would replace missing published values.",
             "Visual scores: the images with evidence, and a sample of those without, should be confirmed by a second observer; the review sheets are stored with the analysis.",
-            "Replication: plant and field identifiers are needed for a per-plant analysis; statements are per image.",
+            "Replication: identifiers of the biological replicates and of the fields are needed for an analysis per replicate; statements are per image.",
             "Intensity rule: the pre-specified rule requires the expected channel to exceed the references relative to every other channel; bright expression that also raises a neighbouring channel fails this criterion. The rule is kept as the primary column and the two absolute criteria are reported beside it.",
         ],
     },

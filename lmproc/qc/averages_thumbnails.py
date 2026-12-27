@@ -94,12 +94,13 @@ def thumbnail_source(path):
 def run(QC):
     """Write the thumbnails; returns the log (list of dicts, one per item, status 'ok', 'cached' or 'ERROR ...')."""
     from lmproc.qc.guards import pixel_size_for_bar
-    from lmproc.qc.schema import ID_DTYPES                       # item ids are text
+    from lmproc.qc.schema import FL_CLASSES, ID_DTYPES           # item ids are text
     OUT = os.path.join(QC, "averages", "_thumbs"); os.makedirs(OUT, exist_ok=True)
     tf = pd.read_csv(os.path.join(QC, "treatment_flags.csv"), low_memory=False, dtype=ID_DTYPES)
     ca = pd.read_csv(os.path.join(QC, "04_control_assignment.csv"), low_memory=False,
                      dtype=ID_DTYPES).set_index("item_id")
     st = pd.read_csv(os.path.join(QC, "03_acquisition_settings_per_channel.csv"), low_memory=False, dtype=ID_DTYPES)
+    st = st[st.em_class.isin(FL_CLASSES)]                        # no transmitted light in a merge of fluorescence channels
     px = pd.read_csv(os.path.join(QC, "01_sheet_catalogue_reconciliation.csv"), low_memory=False, dtype=ID_DTYPES).set_index("item_id").pixel_size_um_xyz
     chs = {k: d.sort_values("channel")[["channel", "em_class"]].values.tolist() for k, d in st.groupby("item_id")}
     items = tf[tf.independent_observation.astype(str).str.lower().isin(["true", "1", "yes"]) & tf.item_id.isin(chs)].item_id.tolist()

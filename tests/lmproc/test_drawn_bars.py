@@ -574,12 +574,15 @@ class TestQcPictures(InAFolder):
                              um_per_px=str(um) if table is None else table, ctrl_pooled_p99_9=np.nan, signal_units="", population_item=""))
         os.makedirs(os.path.join(self.d, "review"), exist_ok=True)
         os.makedirs(os.path.join(self.d, "qc", "intensity"), exist_ok=True)
-        pd.DataFrame(rows).to_csv(os.path.join(self.d, "review", "render_list.csv" if number == 1 else "render_list_round2.csv"), index=False)
+        rows, second = pd.DataFrame(rows), "" if number == 1 else "_round2"                    # as review-select writes them: the key names the images
+        rows[["code", "item_id", "tif_path"]].to_csv(os.path.join(self.d, "review", f"review_key{second}_UNBLINDED.csv"), index=False)
+        rows.drop(columns=["item_id", "tif_path"]).to_csv(os.path.join(self.d, "review", f"render_list{second}.csv"), index=False)
         pd.DataFrame(columns=["item_id", "channel", "raw_max", "population", "background", "exposure_s"]).to_csv(
             os.path.join(self.d, "qc", "intensity", "per_image_channel_metrics.csv"), index=False)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             cli.main(["review-sheets", "--round", str(number), "--work", self.d] + (["--qc", os.path.join(self.d, "qc")] if number == 1 else []))
-        log = pd.read_csv(os.path.join(self.d, "review", "render_log.csv" if number == 1 else "render_log_round2.csv")).set_index("item_id")
+        log = pd.read_csv(os.path.join(self.d, "review", "render_log.csv" if number == 1 else "render_log_round2.csv"))
+        log = log.set_index(log.code.map(dict(zip(rows.code, rows.item_id))))
         folder = os.path.join(self.d, "review", "sheets" if number == 1 else "sheets2")
         strips = []
         for x in sorted(os.listdir(folder)):
