@@ -199,6 +199,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      reads `lif-xml-mismatch(0 descriptions vs C channels)` and the channels are UNKNOWN. The tile counts are used
      only when they add up to the number of series of that name. Columns `lif_entry` (k-th image of the name) and
      `lif_tile` (0 for tile 1) record the match; the LIF identifiers and duplicate detection stay with tile 1.
+     When several images of a `.lif` have the same path, liffile gives only one of them, and which one is not known. Since
+     1.4.1 none is taken for any of them: their channels are UNKNOWN, `lif_entry` is −1, and they are never a duplicate.
    * cellSens projections store no channel names; their channels are UNKNOWN unless `csmip.py` proves that the
      channel count and order equal those of the projected parent (every channel's pixels equal the parent MIP in at
      least `cs_projection.inherit_min_equal_fraction` of the pixels, unique best match). Only names are inherited; the
@@ -314,9 +316,13 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    found by the LAS X UniqueID that the catalogue recorded, else by its LAS X path and occurrence, as the catalogue
    pairs them. A difference fails the conversion; the record lists each differing plane (index, Z, C, T) with both
    digests (`status` `MISMATCH`). Recorded as `not compared`, with the reason, and neither passed nor failed: every
-   other format; an image that liffile does not give as the same planes (a FLIM histogram, a dimension such as M,
-   the tiles of a tile scan); an image found only by its path whose sizes differ (the pairing may be wrong); and a
-   file or image that liffile cannot decode. For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
+   other format; an image that liffile does not give as the same planes (a FLIM histogram); an image found only by its
+   path whose sizes differ (the pairing may be wrong); images of the same name of which liffile gives another number than
+   Bio-Formats; and a file or image that liffile cannot decode. Since 1.4.1 tile scans (tile k with the k-th Bio-Formats
+   series of the scan), wavelength scans (Bio-Formats counts the wavelengths as time points) and line scans over time are
+   compared too. Bio-Formats 8.0.0 gives wrong pixels for a tile scan whose width is no multiple of 4 pixels and for colour
+   tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in a wrong place when the
+   file stores them wavelength by wavelength: such images fail now (`FAILED_VERIFICATION`). For a Nikon `.nd2` (since 1.2.0), the nd2 package (Python, by Talley
    Lambert, BSD-3-Clause; see the end of this section) decodes the planes again in the same way. Bio-Formats
    series k is nd2 position k (a file without positions has series 0 only). A frame of nd2 holds every channel of
    one T, position and Z; Bio-Formats channel c is nd2 channel c (an RGB channel as one plane of three interleaved
@@ -953,8 +959,7 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   second decoder. For `.lif`, `.nd2` and `.ims`, `convert` compares Bio-Formats with liffile, nd2 and h5py plane by plane
   (section 3.2, step 3 (e)); each pair shares no code but interprets the same format, so a misreading that both
   make is not found (section 3.2, "What the three readers share"); every other format is recorded as
-  `not compared`. The second
-  decode of a Leica tile scan whose liffile image holds the tiles in an M dimension is also `not compared`.
+  `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
   pixel size, which a second reader takes from the source file (section 3.8, step 1; since 1.4.1 for every microscope format). When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not

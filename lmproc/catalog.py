@@ -125,6 +125,9 @@ LEICA .lif IMAGE NAMES AND TILE SCANS (lmproc.naming.resolve_image)
     (lif_uuid, lif_memblock) and the LIF duplicate detection stay with tile 1.
     Columns lif_entry (k-th image of that name) and lif_tile (0 for tile 1)
     record the match for the later steps (lmproc.analysis, lmproc.spectral).
+    When liffile finds fewer images of a name than Bio-Formats (it keeps one
+    of several images with the same path), none is taken for any of them: the
+    channels are UNKNOWN, and lif_entry is -1 (since 1.4.1).
 
 UNDATED SERIES (never crash, never invent a date)
     1. LIF child image without AcquisitionDate -> date of its parent
@@ -948,6 +951,10 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                 k = lif_seen[key]
                 lif_seen[key] += 1
                 hit = nm.resolve_image(lif_paths, nmx, k, lif_spans, bf_count[key])
+                held = sum(n for p, n in zip(lif_paths, lif_spans) if nm.name_key(p) == key)
+                if 0 < held < bf_count[key]:  # liffile keeps one of several images of a name, and which one is not known
+                    hit = None                # (since 1.4.1): the names, the colours or the pixels of another image otherwise
+                    lif_ids = dict(lif_entry=-1, lif_tile=0)               # later steps do not look for it by its name either
                 ent, tile = (lif_flat[hit[0]], hit[1]) if hit else (None, 0)
                 if ent is not None and tile > 0 and len(ent["chans"]) != info["size_c"]:
                     ent = None                # tiles 2..N with unequal channel counts: as in 1.1.0 (module doc)

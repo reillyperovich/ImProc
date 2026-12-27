@@ -161,9 +161,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_CUT_AT_ZERO, RESUME_NO_HASH, RESUME_OTHER_SERIES,
-                          RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED, convert_series, file_sha256,
-                          pixel_size_wrong, recorded_output_sha256, recorded_second_decode, recorded_sources, resume_state,
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_NO_HASH,
+                          RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED,
+                          convert_series, file_sha256, pixel_size_wrong, recorded_output_sha256,
+                          recorded_second_decode, recorded_sources, resume_state,
                           second_decode_status, set_aside_pictures, source_state)
 
     def log(text):
@@ -258,7 +259,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             rows.append(r)
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
-            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_CUT_AT_ZERO)):
+            elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""

@@ -424,8 +424,8 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     ims_without_second_reader, lif_series_occurrence, second_decoder_check, verify_with_bioformats,
-                     verify_with_tifffile)
+                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, second_decoder_check,
+                     verify_with_bioformats, verify_with_tifffile)
 from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
@@ -751,6 +751,19 @@ def projection_cut_at_zero(record: dict, projection) -> str:
     return RESUME_CUT_AT_ZERO
 
 
+def names_of_another_lif_image(record: dict, row: dict) -> bool:
+    """True when a .lif holds several images of this name of which liffile finds fewer (lif_entry -1, lmproc.catalog.probe_file), and
+    the record has other channel names than the catalogue has now: they were those of the image that liffile keeps."""
+    try:
+        if float(row.get("lif_entry")) != -1:
+            return False
+    except (TypeError, ValueError):               # no .lif, or a catalogue without this column
+        return False
+    now = row.get("channels") or "[]"
+    now = json.loads(now) if isinstance(now, str) else now
+    return [c.get("name") or "" for c in record.get("channels") or []] != [c.get("name") or "" for c in now]
+
+
 def projection_changed(record: dict, sha256: str) -> str:
     """Why a projection with this SHA-256 is not the file that `convert` wrote with the OME-TIFF, or "" when it is
     (KNOWN_ISSUES 87). A record of 1.3.1 or earlier does not hold the SHA-256 and shows nothing."""
@@ -1000,9 +1013,10 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else None
         occurrence, n_named = 0, None
         second_on = bool((cfg.get("second_decoder") or {}).get("enabled", True))
-        if second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif" and uid is None:
+        if second_on and (ext or os.path.splitext(str(row["path"]))[1]).lower() == ".lif":
             # without a UniqueID, the image is found by the series name and its occurrence among every series of the
-            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series)
+            # file, as the catalogue pairs them; a tile scan takes one occurrence per tile (lif_image_for_series). Their number
+            # shows with a UniqueID too whether liffile has every image of that name
             occurrence, n_named = lif_series_occurrence(src, s)
         second = second_decoder_check(row["path"], ext, info, zct, plane_hashes, uid, occurrence,
                                       enabled=second_on, n_series=n_named)
@@ -1275,6 +1289,11 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         why = projection_cut_at_zero(r, proj)
         if why:
             return False, why
+        why = lif_not_compared_and_in_doubt(r)
+        if why:
+            return False, f"{RESUME_IN_DOUBT}: {why}"
+        if names_of_another_lif_image(r, row):
+            return False, RESUME_OTHER_NAMES
         return True, "verified output unchanged (size and SHA-256 as recorded)"
     except Exception as e:
         return False, f"the record or the output could not be read ({e!r})"
@@ -1365,6 +1384,9 @@ RESUME_OTHER_SERIES = "the record belongs to a different source or series"
 RESUME_NO_HASH = "the record holds no SHA-256 of the output (written by 1.2.0 or earlier)"
 RESUME_PROJECTION = "the projection (proj.npz) is not the file that was written with the output"
 RESUME_CUT_AT_ZERO = "its projection was made by version 1.4.0 or earlier, which showed negative grey values as 0 (known issue 137)"
+RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159 and 160)"
+RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
+                      "(known issue 166)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

@@ -553,6 +553,36 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual(self.names_of(lif.sequential("a b"), two), [left_out, (lc.NOT_CONFIRMED, [None] * 2)])
         self.assertEqual(self.names_of(lif.sequential("a  b"), two), [(lc.READ, DYES), (lc.READ, named)])
 
+    def test_two_images_of_one_name_do_not_get_the_dyes_or_the_place_of_each_other(self):
+        """Up to 1.4.0 the first one got the names, the colours and the identifiers of the last (known issue 166)."""
+        from lmproc import catalog
+        from lmproc.convert import RESUME_OTHER_NAMES, resume_state
+
+        def named(name, dyes, **more):
+            return lif.image(name, ("Blue", "Green"), lif.setting({1: ("", "Blue"), 2: ("", "Green")}, {405: 1}), properties=[
+                dict(DetectorName=f"HyD S {k + 1}", DyeName=d) for k, d in enumerate(dyes)], **more)
+        path = os.path.join(self.src, "a.lif")
+        lif.write_lif(path, [named("one", ("DAPI", "GFP")), named("one", ("mCherry", "Cy5"), xy=(20, 12)), named("scan", ("DAPI", "GFP"))])
+        rows, _ = catalog.probe_file(pd.Series(dict(path=path, name="a.lif", ext=".lif")), self.cfg)
+        self.assertEqual([[not c["name"] for c in json.loads(r["channels"])] for r in rows], [[True] * 2, [True] * 2, [False] * 2])
+        self.assertEqual([(r["lif_entry"], r.get("lif_uuid")) for r in rows[:2]], [(-1, None)] * 2)
+        self.assertEqual(rows[2]["lif_entry"], 0)
+        self.run_steps("catalog", "convert")
+        listed = pd.read_csv(os.path.join(self.cfg["work_dir"], "catalog_series.csv"))
+        row = dict(listed[listed.series == 0].iloc[0])
+        self.assertTrue(resume_state(row)[0], resume_state(row))
+        folder, base = os.path.dirname(os.path.dirname(row["out_tif"])), row["out_base"]
+        record = os.path.join(folder, "meta", base + ".conversion.json")
+        with open(record, encoding="utf8") as fh:
+            earlier = json.load(fh)
+        earlier["channels"][0]["name"] = "HyD S 1 (mCherry)"
+        with open(record, "w", encoding="utf8") as fh:
+            json.dump(earlier, fh)
+        self.assertEqual(resume_state(row), (False, RESUME_OTHER_NAMES))
+        logs = self.run_steps("catalog", "convert")
+        self.assertTrue([x for x in logs if base in x and RESUME_OTHER_NAMES in x], logs)
+        self.assertTrue(resume_state(row)[0], resume_state(row))
+
     def test_lmproc_verify_names_the_dyes_that_bio_formats_does_not_give(self):
         """LAS X 4 with detectors whose dye stands only beside the channel."""
         from lmproc import verify_cli

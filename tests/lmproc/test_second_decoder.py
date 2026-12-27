@@ -164,11 +164,53 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertEqual(V.lif_axes_as_bioformats("ZCYX"), {})
         self.assertEqual(V.lif_axes_as_bioformats("TZCYXS"), {})
 
+    def test_a_line_scan_over_time_compares_with_the_time_as_bioformats_y(self):
+        """Known issue 159: 1.4.0 compared the sizes as they are named and refused every line scan (XT, XTY)."""
+        for dims, shape in (("CTX", (2, 6, 7)), ("YCTX", (3, 2, 6, 7))):
+            data = np.random.default_rng(8).integers(0, 4095, size=shape, dtype=np.uint16)
+            nt = 1 if dims == "CTX" else 3
+            zct = [(0, c, t) for t in range(nt) for c in range(2)]
+            bf = [sha(data[c] if nt == 1 else data[t, c]) for _, c, t in zct]
+            rec = V.second_decode_lif("x.lif", info_of(size_t=nt, size_c=2), zct, bf, "u-1", 0,
+                                      lif=StandInLif([StandInImage(data, dims, uuid="u-1")]))
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", len(zct)), rec)
+
+    def test_a_wavelength_scan_is_compared_and_a_wrong_order_of_z_and_wavelength_is_found(self):
+        """Known issue 160: Bio-Formats 8.0.0 takes Z for the faster axis, whatever the order in the file."""
+        data = np.random.default_rng(9).integers(0, 4095, size=(3, 5, 6, 7), dtype=np.uint16)     # Z, wavelength, Y, X
+        info, zct = info_of(size_z=3, size_c=1, size_t=5), [(z, 0, t) for t in range(5) for z in range(3)]
+        for letter in "λΛ":
+            image = StandInImage(data, "Z" + letter + "YX", uuid="u-1")
+            right = V.second_decode_lif("x.lif", info, zct, [sha(data[z, t]) for z, _, t in zct], "u-1", 0, lif=StandInLif([image]))
+            self.assertEqual((right["status"], right["planes"], right["axes_renamed"]), ("identical", 15, {letter: "T"}), right)
+            flat = data.reshape(15, 6, 7)                        # as the file stores them; read as if Z were the faster axis
+            wrong = V.second_decode_lif("x.lif", info, zct, [sha(flat[z + 3 * t]) for z, _, t in zct], "u-1", 0, lif=StandInLif([image]))
+            self.assertEqual((wrong["status"], wrong["passed"], wrong["n_mismatched"]), ("MISMATCH", False, 12), wrong)
+        # time points and wavelengths together, and two kinds of wavelength: counted in one row as they are stored
+        for dims in ("TλZYX", "λTZYX", "ΛλZYX"):
+            both = np.random.default_rng(10).integers(0, 4095, size=(2, 5, 3, 6, 7), dtype=np.uint16)
+            order = [(z, 0, t) for t in range(10) for z in range(3)]
+            rec = V.second_decode_lif("x.lif", info_of(size_z=3, size_c=1, size_t=10), order, [sha(both[t // 5, t % 5, z]) for z, _, t in order],
+                                      "u-1", 0, lif=StandInLif([StandInImage(both, dims, uuid="u-1")]))
+            self.assertEqual((rec["status"], rec["planes"]), ("identical", 30), rec)
+
+    def test_earlier_conversions_whose_pixels_can_be_wrong_are_known_from_their_record(self):
+        """Known issues 159 and 160: the words are those that 1.2.0 to 1.4.0 wrote into conversion.json."""
+        def doubt(dims, status="not compared", words=" (for example M, the tiles of a tile scan) have no counterpart", **info):
+            return V.lif_not_compared_and_in_doubt({"series_info": dict(size_x=512, size_z=1, rgb_channel_count=1) | info, "verification": {
+                "second_decoder": {"status": status, "liffile_dims": dims, "reason": "liffile dimension(s) ['M']" + words}}})
+        self.assertIn("510 pixels wide", doubt("MZCYX", size_x=510))
+        self.assertIn("colour", doubt("MYXS", rgb_channel_count=3))
+        self.assertIn("one after the other", doubt("ZMYX", size_z=3))
+        self.assertIn("wavelength", doubt("ZλYX", size_z=3))
+        self.assertEqual([doubt("MZCYX"), doubt("λZYX", size_z=3), doubt("λCYX"), doubt("MCYX", "identical", size_x=510),
+                          doubt("MCYX", words=" have no counterpart", size_x=510), V.lif_not_compared_and_in_doubt({})], [""] * 6)
+
     def test_images_liffile_cannot_give_as_the_same_planes_are_not_compared(self):
         flim = self.run_on(StandInImage(self.data, "ZCYX", uuid="u-1", flim=True))
-        tiles = self.run_on(StandInImage(self.data[None], "MZCYX", uuid="u-1"))
+        angle = self.run_on(StandInImage(self.data[None], "AZCYX", uuid="u-1"), info=info_of(size_z=3, size_c=2, size_t=2))
         nothing = self.run_on(StandInImage(self.data, "ZCYX", path="Other", uuid="u-9"), uid="u-1")
-        for rec, word in ((flim, "FLIM"), (tiles, "'M'"), (nothing, "no liffile image")):
+        for rec, word in ((flim, "FLIM"), (angle, "other sizes"), (nothing, "no liffile image")):
             self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
             self.assertIn(word, rec["reason"])
         self.assertEqual(nothing["match"], "none")
@@ -216,10 +258,24 @@ class SecondDecodeLif(unittest.TestCase):
             bf = [sha(tiles[tile, z, c]) for z, c, _ in self.zct]
             rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, tile, lif=StandInLif([scan, image]),
                                       n_series=4)
-            self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"]), ("not compared", None, 0), rec)
+            self.assertEqual((rec["status"], rec["passed"], rec["planes"], rec["tile"]), ("identical", True, 6, tile + 1), rec)
             self.assertEqual((rec["match"], rec["liffile_dims"]), ("name+occurrence", "MZCYX"))
-            self.assertIn("'M'", rec["reason"])
         self.assertEqual(image.frames_read, 0)                   # the later image was never decoded for a tile
+
+    def test_a_tile_with_other_pixels_and_an_image_of_unknown_pairing(self):
+        """Known issue 159: 1.4.0 did not look at tile scans, so wrong tiles passed. Where the two decoders count another number of
+        images of a name, one of two images of the same path is not in liffile, and a comparison could refuse the right one."""
+        tiles, later, scan, image = self.tile_scan_then_image()
+        info = info_of(size_z=3, size_c=2, name="A")
+        bf = [sha(tiles[1, z, c]) for z, c, _ in self.zct]
+        rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, 2, lif=StandInLif([scan, image]), n_series=4)
+        self.assertEqual((rec["status"], rec["passed"], rec["n_mismatched"], rec["tile"]), ("MISMATCH", False, 6, 3), rec)
+        first = V.second_decode_lif("x.lif", info, self.zct, [sha(tiles[0, z, c]) for z, c, _ in self.zct], "u-s", 0,
+                                    lif=StandInLif([StandInImage(tiles, "MZCYX", path="A", uuid="u-s"), image]))
+        self.assertEqual((first["status"], first["match"], first["tile"]), ("identical", "uuid", 1), first)
+        rec = V.second_decode_lif("x.lif", info, self.zct, bf, None, 0, lif=StandInLif([image]), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None), rec)
+        self.assertIn("gives 2 image(s) or tile(s) of the name 'A' and liffile 1", rec["reason"])
 
     def test_the_image_after_a_tile_scan_of_the_same_name_is_compared_with_itself(self):
         tiles, later, scan, image = self.tile_scan_then_image()

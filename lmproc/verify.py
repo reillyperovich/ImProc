@@ -800,11 +800,38 @@ def lif_axes_as_bioformats(dims) -> dict:
     A frame of liffile is the innermost two axes (and S for RGB). For a LAS X XZ scan (XZ, XZT, XZY) those are Z
     and X: liffile names the scanned depth Z, and for an XZY scan names the slower step Y. Bio-Formats gives the
     same frames as planes of Y by X, so it names the depth Y and the slower step Z. The pixels of each frame are
-    the same; only the names of the axes differ (KNOWN_ISSUES 24 of 1.2.0)."""
+    the same; only the names of the axes differ (KNOWN_ISSUES 24 of 1.2.0).
+
+    The same holds for a line scan over time (XT, XTY: liffile's T is Bio-Formats' Y, and its Y is Bio-Formats' T) and for a
+    wavelength scan, whose wavelengths (liffile's λ or Λ) Bio-Formats counts as time points, together with those of the
+    file. A tile scan keeps its dimension M: its tiles are series of their own in Bio-Formats (second_decode_lif)."""
     frame = [d for d in dims if d != "S"][-2:]
-    if frame == ["Z", "X"]:
-        return {"Z": "Y", "Y": "Z"}
-    return {}
+    out = {"Z": "Y", "Y": "Z"} if frame == ["Z", "X"] else {"T": "Y", "Y": "T"} if frame == ["T", "X"] else {}
+    return out | {d: "T" for d in dims if d not in ("Z", "C", "T", "Y", "X", "S", "M")}
+
+
+def lif_not_compared_and_in_doubt(record: dict) -> str:
+    """Why the pixels of an "ok" conversion of a .lif by 1.4.0 or earlier can be wrong (known issues 159 and 160), or "".
+
+    Those versions did not compare tile scans and wavelength scans with liffile, and Bio-Formats 8.0.0 reads some of them
+    wrongly: the tiles of a scan whose width is no multiple of 4 pixels, colour tiles that are stored red first (the
+    record does not say which are, so all colour tiles are meant), and wavelength scans that were recorded wavelength by
+    wavelength at each Z. The second decode of this version compares them all."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    dims, info = str(second.get("liffile_dims") or ""), record.get("series_info") or {}
+    if second.get("status") != "not compared" or "(for example M, the tiles of a tile scan)" not in str(second.get("reason")):
+        return ""                                 # the words of 1.2.0 to 1.4.0 for these images, and of no other version
+    if "M" in dims:
+        if int(info.get("size_x") or 0) % 4:
+            return f"a tile scan whose tiles are {info.get('size_x')} pixels wide, which is no multiple of 4"
+        if int(info.get("rgb_channel_count") or 1) > 1:
+            return "a tile scan in colour"
+        if dims[0] != "M":
+            return "a tile scan whose tiles were not recorded one after the other"
+    waves = [d for d in dims if d in "λΛ"]
+    if waves and "Z" in dims and dims.index(waves[0]) > dims.index("Z"):
+        return "a wavelength scan at several Z positions"
+    return ""
 
 
 def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: str | None = None,
@@ -822,9 +849,11 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or the image found by its UniqueID has another data type or other sizes;
       status "not compared", passed None, with the reason: no image found; an image found only by name whose
-          data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; a dimension other than Z,
-          C, T, Y, X and S (for example M, the tiles of a tile scan); or liffile cannot decode the image
-          ("exception" holds its text). A disagreement found before such an exception still fails."""
+          data type or sizes differ (the pairing may be wrong); a FLIM (TCSPC) image; an axis beside Z, C, T, Y and X
+          that Bio-Formats does not count as time points; another number of images of that name in the two decoders (which
+          one is meant is not known); or liffile cannot decode the image ("exception" holds its text). A disagreement
+          found before such an exception still fails.
+    Tile k of a tile scan (dimension M) is compared with the k-th Bio-Formats series of the scan ("tile" in the record)."""
     import time
     t0 = time.time()
     try:
@@ -846,7 +875,13 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         return done(reason=f"liffile cannot open the file: {type(err).__name__}: {err}"[:300],
                     exception=f"{type(err).__name__}: {err}"[:300])
     try:
-        im, how, why = lif_image_for_series(list(lf.images), info, uid, occurrence, n_series)
+        from . import naming as nm
+        images = list(lf.images)
+        paths = [getattr(x, "path", None) for x in images]
+        im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series)
+        if im is None:                            # a name that Bio-Formats spells otherwise than the file (known issue 5)
+            paths = [nm.as_bioformats_spells(p) for p in paths]
+            im, how, why = lif_image_for_series(images, info, uid, occurrence, n_series, spelling=nm.as_bioformats_spells)
         rec["match"] = how
         if im is None:
             return done(reason=why)
@@ -855,16 +890,25 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         if getattr(im, "is_flim", False):
             return done(reason="a FLIM (TCSPC histogram) image: liffile does not give it as the planes that "
                                "Bio-Formats gives")
-        extra = [d for d in dims if d not in ("Z", "C", "T", "Y", "X", "S")]
-        if extra:
-            return done(reason=f"liffile dimension(s) {extra} (for example M, the tiles of a tile scan) have no "
-                               "counterpart in the planes of one Bio-Formats series")
+        tiles = [lif_tiles(x) for x in images]
+        named = sum(n for p, n in zip(paths, tiles) if nm.name_key(p) == nm.name_key(info.get("name")))
+        if n_series is not None and 0 < named != int(n_series):    # liffile keeps one of two images of the same path
+            return done(reason=f"Bio-Formats gives {n_series} image(s) or tile(s) of the name {info.get('name')!r} and liffile "
+                               f"{named}, so it is not known which of them belong together")
         rename = lif_axes_as_bioformats(dims)
+        fixed = {}
+        if "M" in dims:
+            hit = nm.resolve_image(paths, info.get("name"), occurrence, tiles, n_series)
+            fixed = {"M": hit[1] if hit and images[hit[0]] is im else 0}      # by its UniqueID: only tile 1 has that
+            rec["tile"] = fixed["M"] + 1
         if rename:
             rec["axes_renamed"] = {d: rename[d] for d in dims if d in rename}
         lif_to_bf = {d: rename.get(d, d) for d in dims}
         bf_to_lif = {b: d for d, b in lif_to_bf.items()}
         sizes = {lif_to_bf[d]: int(v) for d, v in zip(dims, im.shape)}          # by Bio-Formats' axis names
+        # Bio-Formats counts the time points and the wavelengths in one row, in the order in which the file stores them
+        times = {d: int(v) for d, v in zip(dims, im.shape) if lif_to_bf[d] == "T"}
+        sizes["T"] = int(np.prod(list(times.values()) or [1]))
         rgb = int(info.get("rgb_channel_count", 1) or 1)
         want = {"Z": int(info["size_z"]), "C": int(info["size_c"]) // rgb, "T": int(info["size_t"]),
                 "Y": int(info["size_y"]), "X": int(info["size_x"]), "S": rgb}
@@ -874,15 +918,17 @@ def second_decode_lif(path: str, info: dict, zct: list, bf_hashes: list, uid: st
         if got != want or got_dtype != want_dtype or len(zct) != len(bf_hashes):
             what = (f"Bio-Formats sizes {want} and data type {want_dtype}, liffile sizes {got} and data type "
                     f"{got_dtype}")
-            if how == "uuid":                     # the same image by its UniqueID: the decoders disagree
+            if how == "uuid" and "T" not in rename.values():       # the same image by its UniqueID: the decoders disagree
                 return done(status="MISMATCH", passed=False, reason="the two decoders disagree: " + what)
-            return done(reason="the image found by its path has other sizes or another data type, so the "
-                               "pairing may be wrong: " + what)
+            return done(reason=("the axes of the image have other sizes in the two decoders, so the planes are not paired: " if how == "uuid" else
+                                "the image found by its path has other sizes or another data type, so the pairing may be wrong: ") + what)
         bad = []
         n = 0
         try:
             for i, (z, c, t) in enumerate(zct):
-                idx = {bf_to_lif[d]: int(v) for d, v in (("Z", z), ("C", c), ("T", t)) if d in bf_to_lif}
+                idx = {**fixed, **{bf_to_lif[d]: int(v) for d, v in (("Z", z), ("C", c)) if d in bf_to_lif}}
+                if times:
+                    idx.update(zip(times, map(int, np.unravel_index(int(t), tuple(times.values())))))
                 fr = np.ascontiguousarray(im.frame(**idx))
                 fr = fr.astype(fr.dtype.newbyteorder("="), copy=False)
                 digest = hashlib.sha256(fr.tobytes()).hexdigest()
