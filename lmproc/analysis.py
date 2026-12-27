@@ -1346,10 +1346,11 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
     idx, skipped, missing = [], [], []
     errors = []                                   # track failures: the series is not 'ok' (see docstring)
     chans = _json_cell(row.get("channels"), [])
+    from .channels import classified_again
     from .convert import recorded_conversion
     _cc = recorded_conversion(row)[1].get("channels")      # channels as written at conversion (e.g. CSMIP names
     if isinstance(_cc, list) and len(_cc) == len(chans):   # inherited by lmproc/csmip.py)
-        chans = _cc
+        chans = classified_again(_cc)
     ident = dict(input_identity(row), ome_tiff_compared=compared)
     unread = ""
     if file_type(row) in STATES_BITS:             # since after 1.3.1 (of_an_earlier_reading)

@@ -183,6 +183,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    lifetime-contrast gated intensity and mean-arrival-time maps; kept in the OME-TIFF, excluded from merges), `RGB`
    (colour camera, written as is) and `UNKNOWN` (not recognised: grey only, never merged, flagged for a person).
    * cellSens: vendor `Channel name #k` against the regular-expression table `NAME_RULES`.
+     A name that holds a fluorophore and also `trans`, `TL`, `phase` or `PH`, such as `GFP trans-Golgi` or `PH-GFP`, can be
+     fluorescence or the transmitted light beside it: since 1.4.1 it is UNKNOWN (up to 1.4.0 it was TL). The same table is used for the
+     channel names of `.czi`, `.nd2`, `.ims` and other formats.
    * FluoView `.oif`: the `[Channel k Parameters]` block; `LightType` `Transmitted Light` or a `TDn` detector gives TL;
      otherwise `DyeName` against the table; no usable dye gives UNKNOWN (never guessed from the laser line).
    * Leica `.lif`: the image's own `ChannelDescription` entries in the raw LIF XML (read with liffile, because

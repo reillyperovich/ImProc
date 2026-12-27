@@ -95,6 +95,7 @@ from PIL.PngImagePlugin import PngInfo
 
 from . import naming as nm
 from . import scalebar as sbar
+from .channels import classified_again
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 
 RGB = {"green": (0, 1, 0), "red": (1, 0, 0), "magenta": (1, 0, 1), "blue": (0, 0, 1),
@@ -231,7 +232,9 @@ def _projection(row: dict):
     why = projection_cut_at_zero(rec, d)
     if why:
         raise ValueError(f"{os.path.basename(path)}: {why}: run convert, with the source file in its place")
-    return d, json.loads(bytes(d["meta"]).decode())
+    meta = json.loads(bytes(d["meta"]).decode())
+    meta["channels"] = classified_again(meta["channels"])
+    return d, meta
 
 
 def pixel_type(row: dict):

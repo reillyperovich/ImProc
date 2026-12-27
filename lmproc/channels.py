@@ -70,14 +70,38 @@ LUT_COLOURS = {
 }
 
 
+# Names that are transmitted light whatever else they hold. The other words of the first rule ('trans', 'TL', 'phase', 'PH') also stand
+# in names of fluorescence channels: 'GFP trans-Golgi', or 'PH-GFP', the PH domain.
+TL_FOR_SURE = r"\b(dic|bf|bright ?field|transmitted|pmt ?trans|trans ?pmt)\b"
+
+
 def classify_name(name: str | None):
-    """Return (role, colour, rule) for a vendor channel name."""
+    """Return (role, colour, rule) for a vendor channel name. A name that can be both, transmitted light and a fluorophore, is
+    UNKNOWN: which of the two it is must not be guessed. 'pH', spelled so, is not phase contrast."""
     if not name:
         return "UNKNOWN", None, "no-name"
-    for pat, role, colour in NAME_RULES:
-        if re.search(pat, name, flags=re.I):
-            return role, colour, f"name~/{pat}/"
-    return "UNKNOWN", None, "no-rule-matched"
+    text = re.sub(r"\bpH\b", " ", name)
+    hits = [(pat, role, colour) for pat, role, colour in NAME_RULES if re.search(pat, text, flags=re.I)]
+    if not hits:
+        return "UNKNOWN", None, "no-rule-matched"
+    pat, role, colour = hits[0]
+    dye = next((p for p, r, _ in hits if r == "FL"), None)
+    if role == "TL" and dye and not re.search(TL_FOR_SURE, text, flags=re.I) and pat == NAME_RULES[0][0]:
+        return "UNKNOWN", None, f"name~/{pat}/ and /{dye}/;rendered grey only"
+    return role, colour, f"name~/{pat}/"
+
+
+def classified_again(chans: list) -> list:
+    """The channels of a conversion record: one that 1.4.0 or earlier took for transmitted light by its name gets the role that
+    classify_name() gives now. So its PNGs come out right without a new conversion."""
+    out = []
+    for c in chans:
+        if c.get("role") == "TL" and str(c.get("rule")).startswith("name~"):
+            role, colour, rule = classify_name(c.get("name"))
+            if role != "TL":
+                c = dict(c, role=role, colour=colour, rule=rule)
+        out.append(c)
+    return out
 
 
 def vsi_channel_names(series_md: dict, n_channels: int):
