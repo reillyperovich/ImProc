@@ -391,8 +391,8 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 
 **What changed.** They are checked for missing parts (known issue 162).
 
-**What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A `WARNING` for a `.czi` that holds fewer channels, Z positions or time points than its
-metadata state, and for one that was stopped within a stack, with the number of planes that were never recorded and are black.
+**What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A `WARNING` for a `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its
+metadata state, for one in which some planes of a mosaic lack tiles that others have, and for one that was stopped within a stack, with the number of planes that were never recorded and are black.
 
 **What to do.** Copy all files of the recording into one folder, and run all steps again.
 

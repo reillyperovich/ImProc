@@ -297,13 +297,29 @@ def _what_is_missing(heads: list, first: str) -> tuple:
         return (f"the recording was divided into several files: blocks of its image are in part {', '.join(map(str, gone[:8]))}"
                 f"{', ...' if len(gone) > 8 else ''}, which is not beside it"), ""
     short = []
-    for axis, what in ("C", "channels"), ("Z", "Z positions"), ("T", "time points"):
+    for axis, what in ("C", "channels"), ("Z", "Z positions"), ("T", "time points"), ("S", "scenes"):
         held = {dict(plane).get(axis.encode(), 0) for h in heads for plane in h["tiles"]}
         stated = max(int(h["sizes"].get(axis, 0)) for h in heads)
         if 0 < len(held) < stated:
             short.append(f"{len(held)} of the {stated} {what}")
+    numbers = {}                                                 # of each scene {plane: the numbers of its tiles}; ZEN counts them from 0 in the scene
+    for h in heads:
+        for plane, its in h["numbers"].items():
+            numbers.setdefault(dict(plane).get(b"S", 0), {}).setdefault(plane, set()).update(its)
+    tiles = set().union(*(its for planes in numbers.values() for its in planes.values()))
+    stated = max(int(h["sizes"].get("M", 0)) for h in heads)     # of the scene that has the most
+    if 0 < len(tiles) < stated:
+        if len(heads) > 1 and max(tiles) >= len(tiles):          # one file alone can be a tile that was exported by itself
+            return (f"the recording was divided into several files, and one is not there: the {len(heads)} that are there hold {len(tiles)} of the "
+                    f"{stated} tiles that their metadata state, and tile {min(set(range(len(tiles))) - tiles) + 1} (counted from 1) is in none of them"), ""
+        short.append(f"{len(tiles)} of the {stated} tiles")
     look = [f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
-            f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped"] if short else []
+            f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped, or only a part of it was exported"] if short else []
+    of_a_scene = [(planes, len(set().union(*planes.values()))) for planes in numbers.values()]
+    fewer = [len(its) < most for planes, most in of_a_scene for its in planes.values()]
+    if any(fewer):
+        look.append(f"in {sum(fewer):,} of the {len(fewer):,} planes of its mosaics tiles are missing that other planes of the scene have: they are black "
+                    "there. The recording was stopped, or a file of it is missing")
     planes = {}                                                  # of each scene: its planes, as (channel, Z, time point)
     for plane in {plane for h in heads for plane in h["tiles"]}:
         at = dict(plane)
@@ -322,7 +338,10 @@ def missing_parts(path: str) -> tuple:
     ZEN can divide a recording into several files, "Exp.czi" (part 0), "Exp (1).czi" (part 1) ... Bio-Formats reads the parts that it finds
     by their names. It does not say that others are missing: their planes are left out, or black. A part names itself so in its head.
     The first file alone looks like a recording that was stopped, so its channels, Z positions and time points give only something to look
-    at; and so do planes that the file does not have, as of a recording that was stopped within a stack (known issue 162). Scenes and tiles that are missing are not found. Files beside it are read only when the file does not hold everything itself."""
+    at; and so do its scenes and tiles, and planes that the file does not have, as of a recording that was stopped within a stack (known issue
+    162). When files of the recording lie beside each other and a tile between those that they hold is in none of them, one is missing.
+    Not found: a missing tile of a scene that has fewer tiles than another, because the metadata state only the highest number. Files beside it
+    are read only when the file does not hold everything itself."""
     folder, name = os.path.split(os.path.abspath(path))
     stem = os.path.splitext(name)[0]
     first = stem[:stem.rindex("(")].rstrip() if NUMBER.search(stem) else stem

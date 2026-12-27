@@ -175,7 +175,7 @@ class Names(unittest.TestCase):
         self.assertEqual(other_recording(files[0], files), "")
 
     def test_a_recording_that_was_stopped_within_a_stack(self):
-        """8 of 1,893 public .czi files are so (Zenodo records 6830734 and 14969478): Bio-Formats gives black planes for those that were never recorded."""
+        """8 of 1,882 public .czi files are so (Zenodo records 6830734 and 14969478): Bio-Formats gives black planes for those that were never recorded."""
         def blocks(*left_out, scenes=1):
             return [(picture(i), {**dict(zip("STZC", at)), "X": 100 * at[0]}) for i, at in enumerate(itertools.product(range(scenes), range(3), range(2), range(2)))
                     if at not in left_out]
@@ -222,6 +222,49 @@ class Names(unittest.TestCase):
         outcome, why = found(whole)
         self.assertEqual(outcome, "incomplete")
         self.assertIn("blocks of its image are in part 1, which is not beside it", why)
+
+    def test_tiles_of_one_recording_that_are_missing(self):
+        """The files of Zenodo record 19047136 hold one tile each, all name themselves part 0 and each has an identifier of its own. Without one of
+        them Bio-Formats draws a black quarter, or one tile alone, and says nothing. A tile that was exported by itself keeps its number (8411792)."""
+        info = "<Image><SizeX>38</SizeX><SizeY>42</SizeY><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
+        def found(path):
+            r = complete.check(path)
+            return r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]
+        def put(there, info=info):
+            for n in os.listdir(self.tmp):
+                os.remove(os.path.join(self.tmp, n))
+            return [self.put("Exp.czi" if k == 0 else f"Exp({k}).czi", [(picture(k), {"X": 18 * (k % 2), "Y": 22 * (k // 2), "M": k})],
+                             recording=bytes([k + 1]), info=info) for k in there]
+        self.assertEqual([found(p) for p in put(range(4))], [("complete", "")] * 4)
+        for there, gone in ((0, 2, 3), 2), ((0, 1, 3), 3), ((1, 2, 3), 1), ((0, 3), 2):
+            for p in put(there):
+                outcome, why = found(p)
+                self.assertEqual(outcome, "incomplete", there)
+                self.assertIn(f"the {len(there)} that are there hold {len(there)} of the 4 tiles that their metadata state, and tile {gone} (counted from 1) is "
+                              "in none of them", why)
+        for there in (0, 1, 2), (0,), (2,):                                               # stopped, or exported by itself, looks the same: no refusal
+            for p in put(there):
+                outcome, why = found(p)
+                self.assertEqual(outcome, "complete", there)
+                self.assertIn(f"the file holds {len(there)} of the 4 tiles that its metadata state", why)
+        put((), info)
+        merged = self.put("merged.czi", [(picture(k), {"X": 30 * k, "M": k}) for k in (0, 1, 5, 7)], info="<Image><SizeM>2</SizeM></Image>")
+        self.assertEqual(found(merged), ("complete", ""))                                 # more tiles than stated, numbered with gaps (10724935)
+
+    def test_scenes_and_single_tiles_that_are_missing(self):
+        def warning(tiles, info=""):
+            r = complete.check(self.put("a.czi", [(picture(i), at) for i, at in enumerate(tiles)], info=info))
+            self.assertEqual(r["outcome"], "complete")
+            return r["warning"]
+        scenes = [{"S": s, "M": m, "X": 200 * s + 20 * m} for s in range(3) for m in range(3 - s)]         # 3 tiles, 2 tiles, 1 tile: whole
+        info = "<Image><SizeS>3</SizeS><SizeM>3</SizeM></Image>"
+        self.assertEqual(warning(scenes, info), "")
+        self.assertIn("the file holds 2 of the 3 scenes that its metadata state", warning(scenes[:5], info))
+        self.assertIn("the file holds 2 of the 3 scenes, 2 of the 3 tiles that its metadata state", warning(scenes[3:], info))
+        times = [{"T": t, "C": c, "M": m, "X": 20 * m} for t in range(3) for c in range(2) for m in range(4)]
+        self.assertEqual(warning(times), "")
+        self.assertIn("in 1 of the 6 planes of its mosaics tiles are missing that other planes of the scene have: they are black there", warning(times[:-1]))
+        self.assertIn("in 2 of the 6 planes", warning([at for at in times if (at["T"], at["M"]) != (1, 2)]))
 
     def test_an_exact_copy_beside_the_parts_of_one_recording(self):
         """Bio-Formats reads one file for each number in brackets: the copy "Exp (1).czi" of the first part can take the place of "Exp(1).czi"."""
