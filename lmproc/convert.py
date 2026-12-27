@@ -352,6 +352,7 @@ class Projector:
 
     def __init__(self, info: dict, max_px: int):
         self.f = max(1, math.ceil(max(info["size_x"], info["size_y"]) / max_px))
+        self.f = max(1, min(self.f, info["size_x"], info["size_y"]))      # a line scan of few rows keeps at least one
         self.ny, self.nx = info["size_y"] // self.f, info["size_x"] // self.f
         self.spp = info["rgb_channel_count"]
         self.nc = info["size_c"] // self.spp if self.spp > 1 else info["size_c"]

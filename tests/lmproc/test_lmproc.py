@@ -114,6 +114,30 @@ class TestRender(unittest.TestCase):
         self.assertAlmostEqual(hi, 9900.0)
 
 
+    def test_projection_of_a_line_scan(self):
+        # up to 1.4.0 the projection of an image with fewer rows than the averaging factor had no pixels, and render had an IndexError
+        from lmproc.convert import Projector
+        for (ny, nx), f, shape in (((1, 200), 1, (1, 200)), ((2, 200), 2, (1, 100)), ((200, 1), 1, (200, 1)), ((8, 200), 4, (2, 50)),
+                                   ((40, 200), 4, (10, 50)), ((40, 50), 1, (40, 50))):
+            with self.subTest(size=(ny, nx)):
+                a = np.arange(ny * nx, dtype=np.uint16).reshape(ny, nx)
+                p = Projector(dict(size_x=nx, size_y=ny, rgb_channel_count=1, size_c=1, size_t=1), 50)
+                for y in range(0, ny, p.f):
+                    p.add_band(a[y:y + p.f], y, 0, 0)
+                self.assertEqual((p.f, p.t0[0].shape), (f, shape))
+                np.testing.assert_allclose(p.t0[0], a.reshape(shape[0], f, shape[1], f).mean(axis=(1, 3)))
+
+    def test_an_empty_projection_of_an_earlier_version_says_what_to_do(self):
+        from test_display_groups import render_cfg, write_series
+        with tempfile.TemporaryDirectory() as tmp:
+            row = write_series(tmp, "line", 1000.0)
+            path = os.path.join(os.path.dirname(row["out_png_dir"]), "meta", "line.proj.npz")
+            d = dict(np.load(path))
+            np.savez(path, **dict(d, t0=d["t0"][:, :0], bin=np.int32(3)))
+            with self.assertRaisesRegex(ValueError, "--force"):
+                rd.render_series(row, render_cfg(), {"lmproc": "test"})
+
+
 def heavy_deps_missing() -> str:
     """Reason string when tifffile / JPype / Java / Bio-Formats are unavailable
     ('' when all are present). Tests that need them SKIP (not error) - audit

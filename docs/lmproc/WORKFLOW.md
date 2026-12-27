@@ -414,7 +414,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    `lmproc/convert.py` after 1.1.0, without a change in what they compare).
 4. **Projections** for `render` are accumulated in the same pass: per channel the maximum over Z at the first time
    point and, for time series, over Z and T. Planes whose longer side exceeds `render.max_png_px` are block-averaged by
-   an integer factor (for the PNGs only).
+   an integer factor (for the PNGs only). The factor is never larger than the shorter side, so
+   the PNG of a line scan with very few rows can be longer than `max_png_px` (since 1.4.1; up to 1.4.0 it had no PNG).
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
 `output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel

@@ -536,6 +536,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
             return [], [dict(base=base, variant=GROUP_SKIP_VARIANT, reason=why)]
     label_on = bool(rc.get("label_display_range", False))
     binf = int(d["bin"])
+    if not d["t0"].size:
+        raise ValueError("the projection that an earlier version wrote for this image has no pixels, because the image has fewer rows or "
+                         "columns than were averaged for the display (render.max_png_px): run convert,render for it with --force")
     # Pixel size used for the scale bar: the value written into the OME-TIFF
     # (stored by convert in proj.npz; older npz files lack Y -> catalogue row).
     _e = row.get("enrich")
