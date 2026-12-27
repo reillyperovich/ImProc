@@ -124,8 +124,8 @@ def date_of_a_cell(text: str) -> tuple:
 def read_sessions(path: str) -> pd.DataFrame:
     """sessions.csv, every cell as text and an empty one as ''. NA as a confirmed organism or description is empty, as before.
     What a spreadsheet program changes when it saves the table is read: semicolons or tabs between the cells, and dates in another
-    form (date_of_a_cell; .attrs["read_as"] holds them). Where such a row is there again with the date as catalog writes it, which
-    1.4.0 and earlier added, the confirmed one of the two counts. SessionsTableError for a table that cannot be read, and for a
+    form (date_of_a_cell; .attrs["read_as"] holds them). Where a session and date is there twice, because 1.4.0 and earlier added a second
+    row beside the one with another date, the confirmed one counts (one_row_each). SessionsTableError for a table that cannot be read, and for a
     date that is none or can be two; up to 1.4.0 what a person had confirmed in such a row was not used, and no message said so."""
     how = f"{path}: "
     try:
@@ -155,10 +155,18 @@ def read_sessions(path: str) -> pd.DataFrame:
         raise SessionsTableError(how + "write the date as YYYY-MM-DD, as catalog did (a spreadsheet program changes it when it saves "
                                  "the table; format the column as text there). " + "; ".join(bad))
     t["date"] = dates
+    t = one_row_each(t, path)
+    t.attrs["read_as"] = [f"{was} is {d} ({s})" for (s, d), was in read_as.items()]
+    return t
+
+
+def one_row_each(t: pd.DataFrame, path: str) -> pd.DataFrame:
+    """The table with one row for each session and date: the confirmed one. Also where a person wrote the date by hand as
+    YYYY-MM-DD again and the row that 1.4.0 added is still there: the last of the two counted then, confirmed or not."""
+    how = f"{path}: "
     confirmed = [c for c in ("organism_confirmed", "description_confirmed") if c in t]
     drop = []
-    for key in read_as:
-        rows = t[(t["session"] == key[0]) & (t["date"] == key[1])]
+    for key, rows in t[t.duplicated(["session", "date"], keep=False)].groupby(["session", "date"]):
         said = {i: tuple(str(r[c]).strip() for c in confirmed) for i, r in rows.iterrows()}
         named = {i: v for i, v in said.items() if any(v)}
         if len(set(named.values())) > 1:
@@ -166,9 +174,34 @@ def read_sessions(path: str) -> pd.DataFrame:
                                      f"{', '.join(str(i + 2) for i in named)}). Keep one of them")
         stays = next(iter(named), rows.index[0])
         drop += [i for i in rows.index if i != stays]
-    t = t.drop(index=drop).reset_index(drop=True)
-    t.attrs["read_as"] = [f"{was} is {d} ({s})" for (s, d), was in read_as.items()]
-    return t
+    return t.drop(index=drop)                     # the index stays: the lines of the file, for a message
+
+
+def _cell_was(cell: str, name: str) -> bool:
+    """Whether a spreadsheet program can have made `cell` out of the folder name `name`: 1/18/2030 of 2030-01-18, 7 of 007. It leaves
+    2030_01_18 and 20300118 as they are."""
+    if cell.isdigit() and name.isdigit():
+        return int(cell) == int(name)
+    return not name.isdigit() and "_" not in name and bool(set(date_of_a_cell(cell)[1]) & set(date_of_a_cell(name)[1]))
+
+
+def with_folder_names(t: pd.DataFrame, path: str, sessions: set) -> tuple:
+    """(the table, ["1/18/2030 is 2030-01-18", ...], [confirmed rows to look at]). A spreadsheet program rewrites a session folder that
+    is named as a date or a number, and what was confirmed for it belonged to no folder then. No folder can have a / in its name, so
+    such a row gets the name of its folder again. Another text (18.01.2030, 7) can be a folder that is not there today: it is only
+    named, for the log. sessions: {(session, date)} of the catalogue; the date of the row decides between two folders."""
+    known, names, read_as, look = {s for s, _ in sessions}, list(t["session"]), [], []
+    confirmed = [c for c in ("organism_confirmed", "description_confirmed") if c in t]
+    is_confirmed = [any(str(r[c]).strip() for c in confirmed) for _, r in t.iterrows()]
+    done = {(s, d) for s, d, c in zip(t["session"], t["date"], is_confirmed) if c}
+    for i, (was, date) in enumerate(zip(t["session"], t["date"])):
+        can_be = [] if was in known else sorted({s for s, d in sessions if d == date and _cell_was(str(was), str(s))})
+        if len(can_be) == 1 and "/" in was:
+            names[i] = can_be[0]
+            read_as.append(f"{was} is {can_be[0]}")
+        elif can_be and is_confirmed[i] and not all((s, date) in done for s in can_be):
+            look.append(f"{was} on {date} (the folder {' or '.join(can_be)}?)")
+    return (one_row_each(t.assign(session=names), path) if read_as else t), read_as, look
 
 
 def _read(path: str) -> pd.DataFrame:

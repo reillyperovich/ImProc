@@ -167,7 +167,7 @@ from .oif_pixel_size import oif
 from .oir_pixel_size import oir
 from .pixel_size_corrections import ims_full_size, ims_level_halvings
 from .source_change import stamp
-from .tables import read_sessions, save_table
+from .tables import read_sessions, save_table, with_folder_names
 from .verify import ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
@@ -1880,6 +1880,15 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     ns = [name_session(r) if k else ("", "") for k, (_, r) in zip(named, s.iterrows())]
     s["name_session"], s["name_session_rule"] = [a for a, _ in ns], [b for _, b in ns]
     prop = []
+    if not old.empty:                     # a folder named as a date or a number, after a spreadsheet program saved the table
+        there = s[s.action == "convert"]
+        old, read_as, look = with_folder_names(old, sess_path, set(zip(there.name_session, there.date_key)))
+        if read_as:
+            log("sessions.csv: folder names in another form were read and are written back: " + ", ".join(read_as[:10])
+                + (f" and {len(read_as) - 10} more" if len(read_as) > 10 else ""))
+        if look:
+            log("WARNING: sessions.csv has confirmed rows that belong to no folder of the catalogue, perhaps because a spreadsheet program "
+                "changed the name. If so, write the name of the folder there and run catalog again: " + ", ".join(look))
     # what an earlier catalogue proposed stays, so that an archive keeps its output folders (KNOWN_ISSUES 28)
     proposed_before = set() if old.empty or "description_proposed" not in old else {
         (r.session, r.date) for r in old.itertuples() if r.description_proposed == nm.NO_WORDS}

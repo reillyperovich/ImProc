@@ -84,6 +84,43 @@ class TestSessionsTable(unittest.TestCase):
         with self.assertRaisesRegex(tables.SessionsTableError, r"2 different confirmed rows for the session day1 on 2021-11-18 \(lines 2, 3\)"):
             tables.read_sessions(self.path)
 
+    def test_a_date_that_was_put_right_by_hand_beside_the_second_row(self):
+        t = self.confirmed("2021-11-18")
+        second = t.assign(organism_confirmed="", description_confirmed="", status="TODO: organism not confirmed by owner")
+        for both in ([second, t], [t, second], [t, t]):
+            pd.concat(both).to_csv(self.path, index=False)
+            folder, now = self.catalogue()
+            self.assertEqual((folder, len(now), now.organism_confirmed[0]), ("2021_11_18_Ab_root_tips", 1, "Ab"))
+        pd.concat([t, second.assign(organism_confirmed="Cd")]).to_csv(self.path, index=False)
+        with self.assertRaisesRegex(tables.SessionsTableError, r"2 different confirmed rows .*\(lines 2, 3\)"):
+            tables.read_sessions(self.path)
+
+    def test_a_folder_that_is_named_as_a_date(self):
+        said = []
+        self.rows = pd.concat([self.rows.assign(session=x, path=f"R/{x}/a.lsm", rel=f"{x}/a.lsm") for x in ("2021-11-18", "2021_11_18", "007")],
+                              ignore_index=True)
+
+        def folders():
+            said.clear()
+            s = cat.assign_dates_and_names(self.rows, self.cfg, all_sessions=["2021-11-18", "2021_11_18", "007"], log=said.append)
+            return dict(zip(s.session, s.out_folder))
+        before = folders()
+        self.assertEqual(said, [])
+        t = pd.read_csv(self.path, dtype=str, keep_default_na=False)
+        one = t[t.session == "2021-11-18"].assign(organism_confirmed="Ab", description_confirmed="leaf")
+        others = t[t.session != "2021-11-18"]
+        for cell, second in (("11/18/2021", []), ("18/11/2021", [t[t.session == "2021-11-18"]])):
+            pd.concat([one.assign(session=cell, date=cell), others, *second]).to_csv(self.path, index=False)
+            self.assertEqual(folders(), {**before, "2021-11-18": "2021_11_18_Ab_leaf"})
+            self.assertIn(f"{cell} is 2021-11-18", "".join(said))
+            self.assertEqual(sorted(pd.read_csv(self.path, dtype=str).session), sorted(before))
+        # without a / it can be a folder that is not there today: named, not guessed
+        for cell, name in (("18.11.2021", "2021-11-18"), ("7", "007")):
+            pd.concat([one.assign(session=cell), others]).to_csv(self.path, index=False)
+            self.assertEqual(folders(), before)
+            self.assertIn("WARNING: sessions.csv has confirmed rows that belong to no folder", "".join(said))
+            self.assertIn(f"{cell} on 2021-11-18 (the folder {name}?)", "".join(said))
+
     def test_what_cannot_be_read_is_named(self):
         self.confirmed("1/5/2030")
         with self.assertRaisesRegex(tables.SessionsTableError, r"line 2 \(session day1\): '1/5/2030' can be 2030-01-05 or 2030-05-01"):
