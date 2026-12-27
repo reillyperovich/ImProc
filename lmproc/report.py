@@ -54,6 +54,7 @@ from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_AN
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
 from .source_change import mark
 from .tables import read_sessions, table_or_warning, with_names
+from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED
 
 
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
@@ -387,6 +388,9 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
         "source_check_of_series_converted_ok": {
             (k or "not recorded").replace(" ", "_"): int(((log_df.status == "ok") & (log_df.source_check == k)).sum())
             for k in (COMPLETE, *TO_LOOK_AT, INCOMPLETE, NOT_CHECKED, "")},
+        # ... and whether a second reading of the file, not by Bio-Formats, confirms the pixel size in X, on which the scale bars rest
+        "pixel_size_x_of_series_converted_ok": {k: int(v) for k, v in
+                                                log_df[log_df.status == "ok"]["pixel_size_x_check"].value_counts().items() if k},
         "source_formats_of_series_converted_ok": _source_formats(reps),
         "lif_channels_of_series_converted_ok": _lif_channels(reps),
         "series_failed": int((~log_df.status.isin(["ok", STATUS_NOT_RUN])).sum()),
@@ -560,6 +564,21 @@ def _n(s: dict, key: str) -> str:
     return "an unknown number of" if n is None else str(n)
 
 
+def _size_text(s: dict) -> str:
+    """The sentence on the second reading of the pixel size; "" for a summary that does not hold the counts."""
+    n = s.get("pixel_size_x_of_series_converted_ok") or {}
+    said = [f"{n[k]} {words}" for k, words in (
+        (SIZE_CONFIRMED, "confirmed"),
+        (SIZE_REPLACED, "replaced by the size that the file states, because Bio-Formats gave another one"),
+        (SIZE_MISMATCH, "kept although the file states another one (convert.on_pixel_size_mismatch: ome)"),
+        (SIZE_NOT_COMPARED, "not confirmed, because the file has no second value that can be compared"),
+        (SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"),
+        (SIZE_NONE, "without a pixel size")) if n.get(k)]
+    return "" if not said else ("The pixel size in X was read a second time in the source file, without Bio-Formats. Of the "
+                                f"{sum(n.values())} OME-TIFFs: " + "; ".join(said) + " (conversion_log.csv). A wrong setting at the "
+                                "microscope cannot be found in this way. ")
+
+
 def methods_text(s: dict, cfg: dict) -> str:
     v = {**s["versions"], **{k: _version_text((s.get("versions_of_conversions") or {}).get(k), s["versions"].get(k))
                              for k in CONVERSION_VERSIONS}}
@@ -640,7 +659,7 @@ change is listed per image. Losslessness was verified for every plane: the
 SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
 (tifffile and Bio-Formats), and the OME-XML was validated against the OME
-schema; files failing any check were quarantined. """
+schema; files failing any check were quarantined. {_size_text(s)}"""
     filed = f"""No image was converted and verified (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}),
 so there is no conversion to describe.
 """ if not made else f"""Images were filed by

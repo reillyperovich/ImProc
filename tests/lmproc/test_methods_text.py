@@ -140,6 +140,23 @@ class MethodsText(unittest.TestCase):
         self.text()                               # an image that analyse refused has no record of its own
         self.assertEqual(self.summary["analysis_of_series_converted_ok"], {"ok": 1, "not_ok": 2, "none": 0})
 
+    def test_how_many_pixel_sizes_were_confirmed(self):
+        """The scale bars rest on the pixel size in X: the text says how many a second reading of the file confirmed, and not that all were."""
+        rows = self.archive(("a", "ok", 6, 1), ("b", "ok", 6, 1), ("c", "ok", 6, 1), ("d", "ok", 6, 1), ("e", "FAILED_VERIFICATION", 6, 1))
+        checked = {"a": ({"outcome": "ok"}, {"um": 0.5}), "b": ({"outcome": "mismatch", "bioformats_um": 1.0, "vendor_um": 0.5},
+                                                              {"um": 0.5, "source": "vendor_on_mismatch"}),
+                   "c": ({"outcome": "not checked", "reason": "no second value"}, {"um": 0.5}), "d": ({"outcome": "ok"}, {"um": None}),
+                   "e": ({"outcome": "ok"}, {"um": 0.5})}
+        for r in rows:
+            axis, written = checked[r["out_base"]]
+            write_record(r, status="ok" if r["out_base"] != "e" else "FAILED_VERIFICATION", output=r["out_tif"], output_bytes=1,
+                         uncompressed_bytes=1, verification={"pixel_size_check": {"axes": {"x": axis}}}, physical_size_written={"x": written})
+        text = self.text()
+        self.assertIn("Of the 4 OME-TIFFs: 1 confirmed; 1 replaced by the size that the file states, because Bio-Formats gave another one; "
+                      "1 not confirmed, because the file has no second value that can be compared; 1 without a pixel size (conversion_log.csv).", text)
+        self.assertEqual(self.summary["pixel_size_x_of_series_converted_ok"],
+                         {"confirmed": 1, "replaced": 1, "NOT COMPARED": 1, "no pixel size": 1})
+
     def test_no_sentence_about_what_was_not_made(self):
         self.archive(("a", "FAILED_VERIFICATION", 6, 1))
         text = self.text()
