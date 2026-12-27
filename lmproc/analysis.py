@@ -1089,15 +1089,19 @@ def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
     of the display group (or 1.4.0 or earlier did not look at the group); or they do not name the group of the image as it is now,
     also when `render` refuses the image. Else ""."""
     other, name = "the display range of its image panels is not the one that render uses now", ""
+    from .channels import classified_again
     from .convert import recorded_conversion
     if not acfg.get("_render"):
         return ""
-    was, sides, now = record.get("render_display"), panel_sides(row, acfg, record), render_display(acfg["_render"])
-    if sides and isinstance(was, dict) and {k: was.get(k) for k in now} != now:
+    was, sides, rule = record.get("render_display"), panel_sides(row, acfg, record), render_display(acfg["_render"])
+    if sides and isinstance(was, dict) and {k: was.get(k) for k in rule} != rule:
         return other
-    chans = recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), [])
+    chans = classified_again(recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), []))
     for side in sides:
         shown, c = side.get("display") or {}, side.get("channel")
+        if isinstance(c, int) and c < len(chans) and shown.get("percentiles") and \
+                list(shown["percentiles"]) != list(rule["tl_percentiles" if chans[c].get("role") == "TL" else "fl_percentiles"]):
+            return other                          # 1.4.0 took the channel for transmitted light by its name (known issue 167)
         now = group_range(row, acfg, chans, c, int(_f(row.get("size_t")) or 1)) if isinstance(c, int) and c < len(chans) else {}
         if "lo" in now and not (_same_size(now["lo"], shown.get("lo")) and _same_size(now["hi"], shown.get("hi"))) or \
                 "lo" not in now and shown.get("range_source") in ("reference", "fixed"):

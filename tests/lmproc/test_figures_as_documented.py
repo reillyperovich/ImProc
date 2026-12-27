@@ -36,6 +36,7 @@ sys.path[:0] = [REPO, HERE]
 
 import lif_files as L  # noqa: E402
 from lmproc import analysis as an  # noqa: E402
+from lmproc import channels as ch  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import flim as F  # noqa: E402
 from lmproc import render as rd  # noqa: E402
@@ -232,7 +233,7 @@ class Wavelengths(Base):
                     self.assertFalse([f for f in os.listdir(folder) if f.startswith(base + "__t_profile")])
 
 
-class PanelRange(Base):
+class Panels(Base):
     def setUp(self):
         super().setUp()
         rng = np.random.default_rng(7)
@@ -262,6 +263,8 @@ class PanelRange(Base):
         row = dict(self.rows[name], out_png_dir=os.path.join(self.tmp, "png"))
         return rd.render_series(row, cfg, VERSIONS, display=plans.get(rd.member_id(row)))[0]
 
+
+class PanelRange(Panels):
     def test_the_panel_has_the_range_of_the_png(self):
         own = self.shown("control", self.cfg)
         self.assertNotIn("display_group", own)
@@ -298,6 +301,34 @@ class PanelRange(Base):
         self.assertIn("is not the one that render uses now", said)
         self.assertIn("analyse: ok 1", said)
         self.assertNotEqual(self.shown("sample", cfg)["hi"], before["hi"])
+
+
+class AChannelWithAnotherRoleNow(Panels):
+    """1.4.0 took a channel for transmitted light by a word in its name (known issue 167): the figures of its archive must follow the new role."""
+    TL = [dict(index=0, name="GFP trans-Golgi", role="TL", colour="grey", rule=f"name~/{ch.NAME_RULES[0][0]}/")]
+
+    def setUp(self):
+        with mock.patch(__name__ + ".GFP", self.TL):
+            super().setUp()
+        for n, row in self.rows.items():
+            self.edit(an.meta_dir_of(row), n + ".conversion.json", lambda j: j.update(channels=self.TL))
+
+    def test_the_panel_of_1_4_0_is_made_again_once(self):
+        row, acfg = self.rows["sample"], an.settings(self.cfg, REPO)
+        with mock.patch("lmproc.channels.classified_again", lambda chans: chans):                    # as 1.4.0 did
+            before = self.shown("sample", self.cfg)
+        self.assertEqual(before["percentiles"], self.cfg["render"]["tl_percentiles"])
+        self.assertEqual(an.analysis_status(row, acfg)[0], an.STATUS_DRAWN_OTHERWISE)
+        after, png = self.shown("sample", self.cfg), self.png_range("sample", self.cfg)[0]
+        self.assertEqual((after["lo"], after["hi"], after["percentiles"]), (png["lo"], png["hi"], self.cfg["render"]["fl_percentiles"]))
+        self.assertEqual(an.analysis_status(row, acfg)[0], "ok")
+
+    def test_a_group_with_such_a_channel_is_not_analysed_at_every_run(self):
+        cfg = self.with_render(display_groups={"g": dict(members=self.names, reference=self.names[0])})
+        for name in self.rows:
+            shown, png = self.shown(name, cfg), self.png_range(name, cfg)[0]
+            self.assertEqual((shown["lo"], shown["hi"], shown["range_source"]), (png["lo"], png["hi"], "reference"))
+            self.assertEqual(an.analysis_status(self.rows[name], an.settings(cfg, REPO))[0], "ok")
 
 
 if __name__ == "__main__":
