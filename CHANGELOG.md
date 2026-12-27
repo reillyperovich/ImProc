@@ -18,7 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `vsi_pixel_size.py`), and the Z step of a `.lif`.
 - **LmProc says of every scale bar whether a second reading of the file confirmed it** (UPGRADING, entry 78): in `run.log`, in the PNG text `PixelSize_check` and in the new columns `pixel_size_x_check` and
   `pixel_size_x_note`. Images of exactly 1 µm per pixel are named, because programs also write this number when they know no size.
-- LmProc: where the pixels of an image are not square, the label of its scale bar reads "5 µm (X)", because the bar holds along X only, and `run.log` names these images.
+- LmProc: where the width and the height of the pixels differ by more than 1 %, the label of its scale bar reads "5 µm (X)", because the bar holds along X only, and `run.log` names these images.
 - LmProc: `run.log` names the images of an earlier version that the catalogue no longer holds, because their source file is gone: nothing compared their pixel size (UPGRADING, entry 78).
 - **Tests that measure every kind of scale bar of LmProc in the pixels of the finished pictures** (`tests/lmproc/test_drawn_bars.py`): PNGs, figures, combined PDF, contact sheets and averages.
 - Tests that measure the drawn scale bar in finished SEmProc pictures and read its label (`tests/emproc/sem/test_drawn_bars.py`).
@@ -65,6 +65,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
   134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
 - SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).
+- **LmProc: tile scans and wavelength scans in a Leica `.lif` are compared with the second decoder** (known issues 159 and 160; UPGRADING, entry 99). They were left out, and Bio-Formats 8.0.0 gives wrong pixels for tiles whose width is no
+  multiple of 4 pixels and for colour tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in wrong places when it is stored wavelength by wavelength. Such images fail now. Also in 1.2.0 to 1.4.0, and
+  in the earlier releases, which had no second decoder. No image of 623 public `.lif` files is concerned.
+- LmProc: line scans over time in a `.lif` are no longer refused.
+- SEmProc: a micrograph stored as WhiteIsZero, or with a colour table that runs from light to dark, came out as its negative, without a message (known issue 165; UPGRADING, entry 104). It is a failed item now, with the reason. Files of SmartSEM with
+  their usual grey table are not concerned.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

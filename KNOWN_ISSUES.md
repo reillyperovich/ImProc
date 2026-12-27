@@ -46,6 +46,16 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - `.ims`: some files store the size rounded, so a difference of up to 5 % is accepted. `pixel_size_x_note` in `conversion_log.csv` says how large it is.
 - LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
 
+#### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
+
+- Bio-Formats 8.0.0 gives wrong pixels for them. ImProc 1.4.0 and earlier wrote these with the status `ok`; since 1.4.1 they fail (`FAILED_VERIFICATION`; [docs/UPGRADING.md](docs/UPGRADING.md), entry 99). The files that show it were made for the
+  test: no image of 623 public `.lif` files is of this kind.
+- What to do: export the tile scan from LAS X as TIFF, or save the tiles as single images.
+
+#### 160. Leica `.lif` wavelength scans at several Z positions are refused when they are stored wavelength by wavelength
+
+- The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails. Also seen in a file made for the test only.
+
 #### 151. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
 
 - FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
@@ -643,6 +653,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
   In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
   1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+- **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.

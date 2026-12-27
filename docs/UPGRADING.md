@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 98). It says what to do with images that an earlier version converted.
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 110). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -37,6 +37,8 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 95 | LmProc `catalog`, `convert`, `verify` | [`.ims` of Andor Fusion: the distance between the planes is the step](#95-ims-of-andor-fusion-the-distance-between-the-planes-is-the-step) | | | a larger `PhysicalSizeZ` for these stacks; X, Y and scale bars as before |
 | 96 | LmProc `catalog`, `convert`, `verify` | [Smaller resolution levels of an `.ims`: 2, 4, 8 and so on times the size of the full image](#96-smaller-resolution-levels-of-an-ims-2-4-8-and-so-on-times-the-size-of-the-full-image) | | | a pixel size up to 1.5 % smaller in X and Y for a smaller level |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
+| 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
+| 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -1363,6 +1365,24 @@ them only entries 17 and 25 apply.
 
 A safe way to upgrade: run the new version on a source you processed with 1.2.0, into a new output folder, and
 compare the two folders with the entries below in hand.
+
+### 99. Tile scans and wavelength scans of a `.lif` are compared with the second decoder
+
+**What changed.** `convert` compares every tile of a tile scan, every plane of a wavelength scan and line scans over time with liffile, as it does with the other images of a `.lif` (known issues 159 and 160). 1.2.0 to 1.4.0 left the first two out
+and accepted them (`not compared`), and refused line scans.
+
+**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again. When its pixels are wrong, it ends with
+`FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
+
+**What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
+
+### 104. SEmProc: micrographs whose grey values run from light to dark are refused
+
+**What changed.** A TIFF that says that 0 is white, or whose colour table runs from light to dark, is a failed item. Until now its negative was written (known issue 165).
+
+**What you see.** Exit code 1, and a row in `catalog/errors.csv`.
+
+**What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
 
 ## What changes at a glance
 
