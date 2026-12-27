@@ -81,6 +81,11 @@ brightness = photons; amplitude maps), `lasx_tauhist`, `lasx_fitqc` (χ², IRF s
 histograms use pixels with at least `lasx.min_photons_per_pixel` photons (`lasx.hist_bins` bins); the maps themselves
 are not masked.
 
+When the LAS X images have a Z axis, each figure shows one map of all planes: photons (`Phasor Intensity`, `Intensity`,
+`FlimIntensity`) and amplitudes are added; every other quantity (lifetimes, `Fast Flim`, phasors, χ²) is the mean of the
+planes, weighted by the photons of the pixel in each plane, without the planes in which LAS X did not fit the pixel. The notes of the
+figure give the number of planes. Up to version 1.4.0 all of them were added, so 5 planes of 2.4 ns gave 12 ns (known issue 144).
+
 ## 3. Decay-curve fits (section B)
 
 **Histogram.** Source (`fit.source`): `auto` = a PTU export if one is found, else the whole-image decay stored by LAS

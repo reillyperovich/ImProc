@@ -12,7 +12,7 @@ What is tested (all files are made here; no microscope file, no network)
                               (images that span more are not tested here)
     TestStoredLifetimeMaps    FLIM_METHODS.md, sections 1 and 2: the unit of each map of LAS X is compared with the file; the
                               results of LAS X are named as such and kept out of the fits of lmproc; the photon limit of the
-                              map statistics (maps of one plane; maps with several planes are not tested here)
+                              map statistics; maps with several planes in Z have the lifetime of the planes, not its sum
     TestSettingsOfTheAnalysis KNOWN_ISSUES 122: `--steps analyse --force` after a change under `analysis:`
     TestTheDisplayCopy        WORKFLOW.md 3.3: `render` leaves the OME-TIFF, the projection and the records as they are
     TestTwoRunsAtOnce         KNOWN_ISSUES 80: a conversion that is overtaken by one of a second run gives no wrong image
@@ -127,7 +127,8 @@ class Map:
         attachment = f'<Attachment Name="F16" FactorF32ToF16="{factor!r}" />' if factor else ""
         self.xml_element = ET.fromstring(f"<Element><Data><Image>{attachment}</Image></Data></Element>")
         self.name, self.path, self.uuid, self.a = name, "scan/FLIM/" + name, uuid, np.asarray(values, "f2")[None]
-        self.dims, self.shape, self.dtype, self.nbytes = ("C", "Y", "X"), self.a.shape, self.a.dtype, self.a.nbytes
+        self.dims = ("C", "Z", "Y", "X") if self.a.ndim == 4 else ("C", "Y", "X")
+        self.shape, self.dtype, self.nbytes = self.a.shape, self.a.dtype, self.a.nbytes
 
     def asarray(self, out=None):
         return self.a.copy()
@@ -138,8 +139,9 @@ class TestStoredLifetimeMaps(unittest.TestCase):
     say 7.5 ns, so that no value of the one can pass for a value of the other."""
     HALF = np.repeat([[LASX_TAU, 4.0]], 24, 1).reshape(1, 48) * np.ones((32, 1))             # ns; left 7.5, right 4.0
 
-    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2):
-        """factor: what the file states for its 16-bit times; highest, mean: the statistics in its XML, in ns."""
+    def run_flim(self, photons=None, factor=1e9, highest=LASX_TAU, mean=(LASX_TAU + 4.0) / 2, times=None):
+        """factor: what the file states for its 16-bit times; highest, mean: the statistics in its XML, in ns; times: the maps, in ns."""
+        times = self.HALF if times is None else times
         import liffile
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -164,8 +166,8 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                 "SequenceItem": {"Detectors": {"Detectors": {"Name": "HyD 1", "Identifier": "1"}}}}}}
         photons = np.full(self.HALF.shape, 200.0) if photons is None else photons
         raw = Acquisition()
-        maps = [Map("Phasor Intensity", photons, None, "u0"), Map("FlimMeanDecayTime 1 ch1", self.HALF, factor, "u1"),
-                Map("Fast Flim", self.HALF, factor, "u2")]
+        maps = [Map("Phasor Intensity", photons, None, "u0"), Map("FlimMeanDecayTime 1 ch1", times, factor, "u1"),
+                Map("Fast Flim", times, factor, "u2")]
         children = {id(m.xml_element) for m in maps}
         source = os.path.join(d.name, "a.lif")
         open(source, "wb").close()
@@ -208,6 +210,39 @@ class TestStoredLifetimeMaps(unittest.TestCase):
                     self.assertEqual((table.n_pixels[name], table.n_photons[name]), (pixels, photons[photons >= limit].sum()))
                     drawn = pd.read_csv(f"{stem}{figure}.csv")
                     self.assertAlmostEqual(drawn.photon_weighted_count.sum(), photons[photons >= limit].sum(), places=3)
+
+    def test_maps_with_several_planes_in_z(self):
+        """FLIM_METHODS.md, sections 1 and 2, for a FLIM z-stack (known issue 144: the lifetimes of the planes were added). Five equal
+        planes have the lifetimes of one; planes of different times and photons have the mean weighted by the photons."""
+        flat = np.full(self.HALF.shape, 200.0)
+        two = np.stack([np.full(self.HALF.shape, 4.0), np.full(self.HALF.shape, LASX_TAU)])
+        for name, times, photons, mean in (("equal", np.stack([self.HALF] * 5), np.stack([flat] * 5), (LASX_TAU + 4.0) / 2),
+                                           ("two", two, np.stack([3 * flat, flat]), (3 * 4.0 + LASX_TAU) / 4)):
+            with self.subTest(name):
+                stem = self.run_flim(photons, times=times, mean=mean)
+                table = self.statistics(stem)
+                for kind, figure in (("FlimMeanDecayTime", "lasx_meantau_ch1"), ("Fast Flim", "fastflim_ch1")):
+                    self.assertAlmostEqual(table.photon_weighted_mean[kind], mean, places=2)
+                    self.assertEqual(table.n_photons[kind], photons.sum())
+                    self.assertEqual(table.unit_check[kind], "verified")
+                    self.assertIn(f"{len(times)} Z planes", load_json(f"{stem}{figure}.json")["notes"])
+
+    def test_how_the_planes_of_a_map_are_put_together(self):
+        """_child_plane: a plane in which LAS X did not fit the pixel (0) does not count; photons and amplitudes are added."""
+        times = np.stack([np.full((4, 6), 2.0), np.full((4, 6), 4.0)])
+        times[1, 0] = 0                                                              # not fitted in the second plane
+        times[:, 1] = 0                                                              # nor in any
+        photons = np.stack([np.full((4, 6), 30.0), np.full((4, 6), 10.0)])
+        photons[:, 2] = 0
+        tau, count = Map("FlimMeanDecayTime 1 ch1", times, 1.0, "u"), Map("Phasor Intensity", photons, None, "p")
+        got = F._child_plane(tau, 0, 1.0, count)
+        np.testing.assert_allclose(got[:, 0], [2.0, np.nan, 3.0, 2.5])               # 3.0: no photons, the plain mean
+        np.testing.assert_allclose(F._child_plane(tau, 0, 1.0)[3], 3.0)              # no image of the photons
+        np.testing.assert_allclose(F._child_plane(tau, 0, 1.0, Map("Intensity", photons[0], None, "i"))[3], 3.0)       # of one plane only
+        np.testing.assert_allclose(F._child_plane(count, 0, 1.0, count)[:, 0], [40, 40, 0, 40])
+        np.testing.assert_allclose(F._child_plane(Map("FlimAmplitude 1 ch1", times, 1.0, "a"), 0, 1.0, count)[3], 6.0)
+        np.testing.assert_allclose(F._child_range(tau, 0, 1.0), [2.0, 4.0])
+        self.assertEqual((F.n_planes(tau), F.n_planes(Map("Intensity", photons[0], None, "i"))), (2, 1))
 
     def test_the_results_of_las_x_are_named_as_such(self):
         """FLIM_METHODS.md, section 2: "These are reported as LAS X results, never as lmproc fits." """

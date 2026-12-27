@@ -1995,13 +1995,13 @@ def _cbar(fig, ax, vmin, vmax, cmap, label):
 # ---------------------------------------------------------------------------
 # reading LAS X child maps for one channel (bounded RAM)
 # ---------------------------------------------------------------------------
-def _child_plane(im, c, max_ram_gb):
+ADDED_OVER_Z = {"Phasor Intensity", "Intensity", "FlimIntensity", "FlimAmplitude"}      # photons and amplitudes; the mean of all others
+
+
+def _child_planes(im, c, max_ram_gb):
     """
-    2-D float64 map (SI units, F16 factor applied) of channel `c` of a LAS X
-    child. (C,Y,X) children: plane c. (Y,X): as is. With a Z axis the map is
-    the Z-sum for count kinds and is returned with the per-z planes reduced
-    by the caller-independent rule 'sum' (intensities) - lifetime-like Z
-    children are reduced intensity-weighted in analyse via _child_zstack.
+    The 2-D float64 maps (SI units, F16 factor applied) of channel `c` of a LAS X
+    child, one for each Z plane; one map without a Z axis. NaN = not fitted.
     Large children are read through a temporary memmap (liffile out='memmap').
     """
     fac = _f16_factor(im.xml_element)
@@ -2011,21 +2011,53 @@ def _child_plane(im, c, max_ram_gb):
     if "C" in dims:
         a = np.take(a, c, axis=dims.index("C"))
         dims = dims.replace("C", "")
-    if "Z" in dims:
-        zax = dims.index("Z")
-        acc = None
-        for z in range(a.shape[zax]):
-            pl = np.asarray(np.take(a, z, axis=zax), dtype=np.float64)
-            acc = pl if acc is None else acc + pl
-        a = acc
-    a = np.asarray(a, dtype=np.float64)
-    if a.ndim == 1:                               # liffile leaves out an axis of one row or column
-        a = a[None, :] if "X" in dims else a[:, None]
-    if str(im.dtype) == "float16" and fac not in (0.0, 1.0):
-        a = a / fac
-    if parse_child_name(im.name)["kind"] in ZERO_IS_NOT_FITTED:
-        a[a == 0] = np.nan
-    return a
+    zax = dims.find("Z")
+    for z in range(a.shape[zax] if zax >= 0 else 1):
+        p = np.array(np.take(a, z, axis=zax) if zax >= 0 else a, dtype=np.float64)
+        if p.ndim == 1:                           # liffile leaves out an axis of one row or column
+            p = p[None, :] if "X" in dims else p[:, None]
+        if str(im.dtype) == "float16" and fac not in (0.0, 1.0):
+            p /= fac
+        if parse_child_name(im.name)["kind"] in ZERO_IS_NOT_FITTED:
+            p[p == 0] = np.nan
+        yield p
+
+
+def _child_plane(im, c, max_ram_gb, photons=None):
+    """
+    One map of a LAS X child (_child_planes). With a Z axis, photons and amplitudes
+    (ADDED_OVER_Z) are added over the planes. Every other quantity (lifetimes, phasors,
+    chi-square) is the mean of the planes, weighted by the photons of the pixel in each
+    plane; a plane in which the pixel was not fitted is left out. photons: the LAS X image
+    of the photons; without one of as many planes, every plane has the same weight.
+    Up to 1.4.0 all of them were added: 5 planes of 2.4 ns gave 12 ns (known issue 144).
+    """
+    planes = _child_planes(im, c, max_ram_gb)
+    if n_planes(im) == 1:
+        return next(planes)
+    if parse_child_name(im.name)["kind"] in ADDED_OVER_Z:
+        return sum(planes)
+    weights = _child_planes(photons, c, max_ram_gb) if photons is not None and n_planes(photons) == n_planes(im) else None
+    total = weight = plain = count = 0.0
+    for p in planes:
+        w = np.nan_to_num(next(weights)) if weights is not None else np.ones(p.shape)
+        w = np.where(np.isfinite(p), w if w.shape == p.shape else 1.0, 0.0)
+        v = np.where(np.isfinite(p), p, 0.0)
+        total, weight, plain, count = total + v * w, weight + w, plain + v, count + np.isfinite(p)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(weight > 0, total / weight, plain / count)      # a pixel without photons: the mean of its planes
+
+
+def n_planes(im) -> int:
+    """The Z planes of a LAS X child (1 without a Z axis)."""
+    dims = "".join(im.dims)
+    return int(im.shape[dims.index("Z")]) if "Z" in dims else 1
+
+
+def _child_range(im, c, max_ram_gb):
+    """Smallest and largest value in all Z planes of a child, for unit_check: the statistics in the XML are those of the whole child."""
+    ends = [(p[np.isfinite(p)].min(), p[np.isfinite(p)].max()) for p in _child_planes(im, c, max_ram_gb) if np.isfinite(p).any()]
+    return np.array([min(e[0] for e in ends), max(e[1] for e in ends)] if ends else [np.nan])
 
 
 def _hist_rows(values, weights, bins, label, unit):
@@ -2222,10 +2254,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
             chname = f"{det.get('Name')} ({wtxt})"
             # ---------------- A. LAS X maps ------------------------------
             w = None; w_src = ""
+            photons = stack.get("Phasor Intensity", stack.get("Intensity"))
             if "Phasor Intensity" in stack:
-                w = _child_plane(stack["Phasor Intensity"], c, fc["max_ram_gb"]); w_src = "LAS X 'Phasor Intensity' (photons/pixel)"
+                w = _child_plane(photons, c, fc["max_ram_gb"]); w_src = "LAS X 'Phasor Intensity' (photons/pixel)"
             elif "Intensity" in stack:
-                w = _child_plane(stack["Intensity"], c, fc["max_ram_gb"]); w_src = "LAS X 'Intensity'"
+                w = _child_plane(photons, c, fc["max_ram_gb"]); w_src = "LAS X 'Intensity'"
             if w is not None:
                 b = display_bin(w.shape, fc)
                 um, no_um = size_of(w.shape)      # every LAS X map below has the pixels of w
@@ -2251,12 +2284,14 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                              f"of pixels >= {thr_l} photons; brightness linear 0..p{fc['display']['intensity_percentile']:g} "
                              f"of binned photons; weights = {w_src}; pixel size {um} um ({cal_src})"
                              + (f"; {w.shape[1]} x {w.shape[0]} map pixels, each of {um / cal:g} x {um / cal:g} pixels of the image"
-                                if um and um != cal else ""))
+                                if um and um != cal else "")
+                             + (f"; {n_planes(photons)} Z planes: photons and amplitudes are added, every other value is the mean of the planes, "
+                                "weighted by their photons" if n_planes(photons) > 1 else ""))
                 # mean decay time
                 k_md = single.get(("FlimMeanDecayTime", c, 1))
                 if k_md is not None:
-                    md = _child_plane(k_md, c, fc["max_ram_gb"])
-                    uc = unit_check(md, k_md.uuid, stats, None, "FlimMeanDecayTime", rtol)
+                    md = _child_plane(k_md, c, fc["max_ram_gb"], photons)
+                    uc = unit_check(_child_range(k_md, c, fc["max_ram_gb"]), k_md.uuid, stats, None, "FlimMeanDecayTime", rtol)
                     md_ns = md * 1e9
                     fig, ax = plt.subplots(1, 2, figsize=(7.0, 3.2), gridspec_kw={"width_ratios": [1.15, 1]})
                     sb, why, rng_ = tau_panel(ax[0], md_ns, "LAS X mean decay time (amplitude-weighted)", fig)
@@ -2282,7 +2317,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     sbc, notes_c, rows_c = None, [], []
                     for j, comp in enumerate(comps):
                         kt = single[("FlimDecayTime", c, comp)]
-                        tv = _child_plane(kt, c, fc["max_ram_gb"]); uc = unit_check(tv, kt.uuid, stats, None, "FlimDecayTime", rtol)
+                        tv = _child_plane(kt, c, fc["max_ram_gb"], photons)
+                        uc = unit_check(_child_range(kt, c, fc["max_ram_gb"]), kt.uuid, stats, None, "FlimDecayTime", rtol)
                         tns = tv * 1e9
                         st = _map_stats(f"FlimDecayTime {comp}", tns, w, "ns", uc, thr_l)
                         mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": kt.path, **st})
@@ -2318,7 +2354,7 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                              [(f"FlimDecayTime {cp}", single[("FlimDecayTime", c, cp)]) for cp in comps]
                     allv = []
                     for nm, kk in series:
-                        allv.append(_child_plane(kk, c, fc["max_ram_gb"]) * 1e9)
+                        allv.append(_child_plane(kk, c, fc["max_ram_gb"], photons) * 1e9)
                     finite = np.concatenate([v[np.isfinite(v) & (w >= thr_l)] for v in allv]) if allv else np.zeros(0)
                     if finite.size:
                         lo_h, hi_h = np.percentile(finite, [0.5, 99.5]); hi_h = hi_h if hi_h > lo_h else lo_h + 1e-3
@@ -2345,8 +2381,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     fig, axs = plt.subplots(1, len(qc), figsize=(2.6 * len(qc) + 0.4, 2.8), squeeze=False)
                     sbq = None; nq = []
                     for j, (k_, t_, u_, s_, kk) in enumerate(qc):
-                        v = _child_plane(kk, c, fc["max_ram_gb"]) * s_
-                        uc = unit_check(v / s_, kk.uuid, stats, None, k_, rtol)
+                        v = _child_plane(kk, c, fc["max_ram_gb"], photons) * s_
+                        uc = unit_check(_child_range(kk, c, fc["max_ram_gb"]), kk.uuid, stats, None, k_, rtol)
                         st = _map_stats(k_, v, w, u_, uc, thr_l)
                         mapstat_rows.append({"channel": c + 1, "detector": det.get("Name"), "child": kk.path, **st})
                         V = _block(np.where(np.isfinite(v), v, np.nan), b, "mean")
@@ -2366,8 +2402,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 # fast FLIM
                 if "Fast Flim" in stack:
                     kf = stack["Fast Flim"]
-                    fv = _child_plane(kf, c, fc["max_ram_gb"])
-                    uc = unit_check(fv, kf.uuid, stats, c, "Fast Flim", rtol)
+                    fv = _child_plane(kf, c, fc["max_ram_gb"], photons)
+                    uc = unit_check(_child_range(kf, c, fc["max_ram_gb"]), kf.uuid, stats, c, "Fast Flim", rtol)
                     st_fx = stats.get(kf.uuid, {})
                     # XML 'FastFlimImage' stores a photon-weighted mean (SI) - verify the unit with it
                     xm = None
@@ -2531,8 +2567,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                         G, S = raw_acc["IG"][c] / I, raw_acc["IS"][c] / I
                     pmap_src = "per-pixel phasor from raw photons (phasorpy phasor_from_signal, axis H)"
                 elif "Phasor Real" in stack and "Phasor Imaginary" in stack and w is not None:
-                    pr = _child_plane(stack["Phasor Real"], c, fc["max_ram_gb"])
-                    pi_ = _child_plane(stack["Phasor Imaginary"], c, fc["max_ram_gb"])
+                    pr = _child_plane(stack["Phasor Real"], c, fc["max_ram_gb"], photons)
+                    pi_ = _child_plane(stack["Phasor Imaginary"], c, fc["max_ram_gb"], photons)
                     pint = _child_plane(stack["Phasor Intensity"], c, fc["max_ram_gb"]) if "Phasor Intensity" in stack else w
                     chk = lasx_phasor_frame_check(pint, pr, pi_, dec, freq_hz, fc["phasor"]["frame_check_tol"])
                     prow.update({f"lasx_frame_{k}": v for k, v in chk.items()})
