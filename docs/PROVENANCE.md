@@ -269,7 +269,8 @@ against the newest manifest that lists it:
   SHA-256 of its manifest.
 * A PNG, a figure or a table that a later LmProc run moved to the `_superseded/` folder beside its place and did not write
   again, because the image has no such channel any more, for example, is not looked for either (since 1.4.0). This holds
-  only when the manifest of a later run lists the move (`moved_aside`). A run that was stopped lists none, so what
+  only when the manifest of a later run lists the move (`moved_aside`). The same holds for `mrc/mrc_crosscheck.csv` of vEmProc, which a
+  later run without `crosscheck: true` moves aside (since 1.4.1). A run that was stopped lists none, so what
   it moved is MISSING until the next complete run of the step for the same series, which writes the file again or lists the
   move. What a stopped run had made again and noted is CHANGED until the next run in that folder begins, which writes the
   manifest of the stopped one (`stopped`, above). What it had not noted yet, the PNGs of a `render` that was stopped or the

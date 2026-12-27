@@ -28,6 +28,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import importlib.util
 import io
+import json
 import struct
 import sys
 import tempfile
@@ -321,6 +322,31 @@ class CrossCheck(unittest.TestCase):
         self.assertEqual([p.read_bytes() for p in moved], [old])
         self.assertIn("does not belong to these headers", console)
         self.assertEqual(run_quiet(load_step("mrc").run, cfg)[0], 0)              # nothing left to move
+
+    def test_the_cross_check_that_was_moved_aside_is_not_missing(self):
+        """python -m improc verify: the run that moved the table says so in its manifest, so nothing is lost."""
+        from emproc.vem import cli as vem_cli
+        from improc import cli as improc_cli
+        data, work = self.dir / "data", self.dir / "work"
+        data.mkdir()
+        (data / "a.mrc").write_bytes(mrc_bytes(0))
+        config = self.dir / "p.yaml"
+
+        def runs(crosscheck):
+            config.write_text(json.dumps({"work_dir": str(work), "inventory": {"roots": [str(data)]}, "mrc": {"crosscheck": crosscheck}}))
+            code, console = run_quiet(vem_cli.main, ["--config", str(config), "--steps", "inventory,mrc"])
+            self.assertEqual(code, 0, console)
+            return run_quiet(improc_cli.main, ["verify", str(work)])
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            self.assertEqual(runs(True)[0], 0)
+            for _ in range(2):                                              # the run that moves it, and one after that
+                code, text = runs(False)
+                self.assertEqual(code, 0, text)
+        table = next((work / "mrc" / "_superseded").glob("*__mrc_crosscheck.csv"))
+        table.rename(work / "mrc" / "mrc_crosscheck.csv")
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 0)
+        (work / "mrc" / "mrc_headers.csv").unlink()                         # a table that is really gone is still missing
+        self.assertEqual(run_quiet(improc_cli.main, ["verify", str(work)])[0], 1)
 
     def test_bytes_that_the_header_calls_signed_are_read_signed(self):
         for order in "<>":

@@ -207,7 +207,9 @@ _STAMP = re.compile(r"^(\d{8}T\d{6}Z)")
 # that passed tif/<base>.ome.tif
 _FAILED_DIR, _FAILED, _GOOD = "_failed", ".FAILED.ome.tif", ".ome.tif"
 _EARLIEST = _dt.datetime.min.replace(tzinfo=_dt.timezone.utc)
-_HASH_TABLES = ("content_hashes.csv", "source_hashes.csv")       # of LmProc, in the output folder itself
+# Tables in the output folder itself that a later run moves aside without a new one: the hashes of LmProc and, since 1.4.1, the
+# cross-check of the vEmProc step mrc
+_NOT_MADE_AGAIN = ("content_hashes.csv", "source_hashes.csv", "mrc_crosscheck.csv")
 
 
 class UnreadableManifest(ValueError):
@@ -316,7 +318,8 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
         of its entry (moved_aside; 1.3.1 and earlier did not list what they moved).
     A PNG, a figure or a table that is gone from its place is left out too when a newer manifest says that its run moved it
     aside: LmProc `render` and `analyse` do that with what they do not make again, and a table of hashes that was changed is
-    not made again when no file needs a hash. A run that was stopped writes no manifest,
+    not made again when no file needs a hash. So is mrc_crosscheck.csv of the vEmProc step `mrc`, which is not made without
+    `crosscheck: true`. A run that was stopped writes no manifest,
     so what it moved and did not write again is still found missing. The OME-TIFF and its record are always looked for.
     In every other case the entry is returned, so a file that is lost is still found missing.
 
@@ -361,7 +364,7 @@ def earlier_entries(current: list[Path], superseded: list[Path]) -> dict:
             name, name_of_1_3_0 = name[:-len(_FAILED)], True
         else:
             session, kind = os.path.split(folder)
-            return bool(session or rel in _HASH_TABLES) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
+            return bool(session or rel in _NOT_MADE_AGAIN) and kind not in ("tif", "meta", _FAILED_DIR) and key in gone
         stem = os.path.join(folder, name)                                   # <folder>/tif/<base>
         record = os.path.join(os.path.dirname(folder), "meta", name)       # <folder>/meta/<base>
         if (_path_key(base, record + ".conversion.json") not in listed
