@@ -139,12 +139,14 @@ width / height.
 - `convert` reads the pixel size of every image a second time, and compares it with that of Bio-Formats, for each microscope format (known issue 5; the entries 76, 87, 88 and 89 give the details of a format). What
   the comparison says is no longer in the conversion record alone.
 - An axis that is no length gets no size, and an image without a size in X gets no scale bar: a Leica snapshot, which states its size in pixels; the rows of a line scan, which are times (known issue 132); and a
-  size that is the resolution of a screen, 72 or 96 dots per inch (known issue 133).
-- `convert` looks at the images that an earlier version converted, too. One whose pixel size is not the one that the file states is not taken as done: it is converted again, and its earlier files are moved to `_superseded/`.
+  size that is the resolution of a screen, 72 or 96 dots per inch (known issue 133). With `convert.on_pixel_size_mismatch: ome`, which keeps the size of Bio-Formats, these sizes stay and the bar is drawn (known issue 5). A `WARNING` then names the images
+  whose size in X nothing could confirm, but not the line scans, whose `PhysicalSizeY` is wrong.
+- `convert` looks at the images that an earlier version converted, too. One whose pixel size is not the one that the file states is not taken as done: it is converted again, and its earlier files are moved to `_superseded/`. The one exception is below, at `ome`.
 
 **What you see.**
 - `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C` (after A, when there are any: how many of these images come from an `.ims` that names no unit). A `WARNING` names the images that nothing could confirm, those of
-  exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`. An image of an earlier version is made again once also with this setting, because that version did not say that the sizes differ.
+  exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`. An image of an earlier version is made again once also with this setting when that version had not compared the size. Where 1.4.0 had found the difference and kept the size because of this setting, the image and its scale bar stay as they are, also when you
+  set `refuse` now: the `WARNING` names it, and `convert` with `--force` and `--match` makes it again.
 - `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
   `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`. The older column `pixel_size_check` keeps what the conversion itself compared: it can be `not_checked` for an image of an earlier version that is `confirmed` now.
@@ -266,7 +268,7 @@ earlier version made without it is not made again; use `--force` for it.
 - `convert` compares X, Y and Z of every image of these formats with the size that the file states, and refuses an image for which they differ
   (`convert.on_pixel_size_mismatch`). An `.lsm` and an `.oir` are read without Bio-Formats; for an `.oif` or `.oib` the value comes from another entry of its text
   than the one that Bio-Formats takes for X and Y, and from the same one for Z. In 584 images of 570 public files all are equal.
-- The rows of a line scan are times. Bio-Formats gives them the height of a pixel, so 1.4.0 and earlier wrote a `PhysicalSizeY` in µm for them (known issue 148). It is left out now,
+- The rows of a line scan are times. Bio-Formats gives them the height of a pixel, so 1.4.0 and earlier wrote a `PhysicalSizeY` in µm for them (known issue 148). It is left out now (not with `convert.on_pixel_size_mismatch: ome`, entry 78),
   as is that of an x-z scan of an `.oif`, `.oib` or `.lsm`, whose rows are planes: Bio-Formats does not give it their distance.
 - The distance between planes is left out for an image of one plane when the file states none (`.oif`, `.oib` and most `.lsm`): 1.4.0 and earlier wrote the 1 µm or
   10⁻¹³ µm of Bio-Formats.
@@ -401,7 +403,7 @@ those taken before 3:00 in Vancouver, for example, now have the next day, and th
 where summer time was in force). Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
-What was confirmed in `sessions.csv` goes with the images to their new day, and no image gets names that were confirmed for others. In its first run, `catalog` compares image by image with the catalogue that the earlier version left in `work_dir`. A row is confirmed when all its images had the same names;
+What was confirmed in `sessions.csv` goes with the images to their new day, and no image gets names that were confirmed for others, but for one case that `catalog` does not name: a deconvolved image whose raw `.lsm` is away in a later run goes to the row of its own time, and gets the names of that row (known issue 250). In its first run, `catalog` compares image by image with the catalogue that the earlier version left in `work_dir`. A row is confirmed when all its images had the same names;
 `run.log` names the rows that got their names from another day. Where that is not certain, nothing is confirmed in the row any more: its images had different names, or one had none, is new in this run or comes from another folder, or a file that shows it was changed or is missing. A `WARNING` names such
 rows, and their images get the folder of the proposed names (with `Xx` for the organism when `naming.organisms` names none for them) and the status `TODO`. This can happen to a row that was right, because a row that you confirm again costs a minute and a wrong name does harm.
 

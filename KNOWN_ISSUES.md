@@ -46,6 +46,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   size is 0.1 to 0.2 % too large.
 - `.ims`: a smaller copy whose number of pixels is not that of the full image halved has no exact size. It is `NOT COMPARED`, with this reason, when the size is within 5 %, and is refused otherwise. No public file has one.
 - LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
+- With `convert.on_pixel_size_mismatch: ome`, which keeps the size of Bio-Formats, sizes that are no length stay, too: the height of the rows of a line scan, which are times, without a word; and the size of a Leica snapshot or
+  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that 1.4.0 kept with this setting stays as it is, also after a change to `refuse`; a `WARNING` names it, and `--force` makes it again
+  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). The default, `refuse`, is not concerned.
 
 #### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
 
@@ -444,6 +447,13 @@ Also in all earlier releases, without a message.
 - How to find it: planes with equal pixels have equal values in `plane_sha256` in the `<name>.conversion.json` of the image ([docs/lmproc/WORKFLOW.md](docs/lmproc/WORKFLOW.md)).
 - Planned: a line at the end of `convert`, as for planes that hold nothing but zeros (known issue 231).
 
+#### 250. LmProc `catalog`: a deconvolved Zeiss `.lsm` can get the confirmed names of another day when its raw image is away
+
+- What happens: a deconvolved image is filed under the day of its raw image. When the raw `.lsm` is away in a later run and the deconvolved file states another day itself (or none, with `undated.action: convert`), it goes to the row of that day in `sessions.csv`, and gets the names
+  that were confirmed there for other images. When the raw image is back, the image is in its own row again.
+- What the user sees: the names and the status `CONFIRMED`, without a `WARNING` of `catalog`; when the image had been converted before, `convert` names it as one that has another folder or name now. Pixels, sizes and scale bars are right. None of 922 public files is a deconvolved `.lsm`.
+- What to do: keep a raw image beside what was made of it, in every run.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -567,7 +577,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
   - damage in the middle of a file is not looked for, and `.oib` and the other formats have no such check. An `.ims` has one
     since 1.4.0 (UPGRADING, entry 41), and an `.oir` and an `.oif` since 1.4.1 (entries 101 and 134).
   - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
-    closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
+    closed`, so that no such image has the status `ok` before somebody looked at it. A `.czi` that ZEN divided into several files is not safe by this: when the list of blocks stands in front of the pixels and one file is damaged in its last block,
+    only that file is marked or refused, and the images of the others are `ok` with black pixels in its place. The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
   - Of the 27 wrong results in the table below, 19 are now refused (all 17 files that were cut short and 2 with an
     unfilled end) and 8 are converted and marked `ends in zeros` (6 `.lif`, 2 `.lsm`). 7 copies whose planes were right
@@ -974,7 +985,7 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   `scale_bar_missing.csv`, `display_ranges.csv` and `png_skipped.csv` of `reports/`. Only the PNGs of the images of the present catalogue are counted now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 155).
 - **247.** LmProc `catalog`, in all earlier releases: `sessions.csv` was written in its place. When the disk was full or the run was stopped at that moment, the table was cut short and names that a person had confirmed were lost. At nearly every place of a cut the next run took
   the rest for the whole table, and no message said so; only an empty file, and a cut inside a cell in quotation marks or inside a letter such as ä, stopped it with an error. Now the new table is written under another name and takes the place of the earlier one when it is complete. In a folder in which
-  you can write the table but make or replace no file, it is still written in its place: a full disk leaves the earlier table there, and when a run is stopped at that moment, the names are lost as before, but the next run stops and says that the table has no column names. When Zeiss
+  you can write the table but make or replace no file, it is still written in its place: a full disk leaves the earlier table there, unless another program takes the room at that moment, and when a run is stopped at that moment, the names are lost as before, but the next run stops and says that the table has no column names. When Zeiss
   `.lsm` images need other files beside the table, the run stops in such a folder before it changes anything ([docs/UPGRADING.md](docs/UPGRADING.md), entry 100).
 - **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
   one, no image of the whole file was converted. In `catalog_files.csv` the cut file then has the class `unreadable` (exit code 1, but no line said that a whole copy was left out) or `header_only` with the reason
