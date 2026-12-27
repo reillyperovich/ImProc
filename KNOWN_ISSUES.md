@@ -47,8 +47,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - `.ims`: a smaller copy whose number of pixels is not that of the full image halved has no exact size. It is `NOT COMPARED`, with this reason, when the size is within 5 %, and is refused otherwise. No public file has one.
 - LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
 - With `convert.on_pixel_size_mismatch: ome`, which keeps the size of Bio-Formats, sizes that are no length stay, too: the height of the rows of a line scan, which are times, without a word; and the size of a Leica snapshot or
-  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that 1.4.0 kept with this setting stays as it is, also after a change to `refuse`; a `WARNING` names it, and `--force` makes it again, or refuses it
-  ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). The default, `refuse`, is not concerned.
+  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that was made with this setting, by 1.4.0 or by this version, stays as it is, also after a change back to `refuse`, and for the height of a line scan
+  no message says so. After such a change run `--steps convert --force` and then the other steps: this makes the images again, or refuses them ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Outputs that were
+  always made with the default, `refuse`, are not concerned.
 
 #### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
 
@@ -456,9 +457,17 @@ Also in all earlier releases, without a message.
 
 #### 252. LmProc `catalog`: a `.vsi` whose folder of pixel files is a link to a folder that you may not read gives its small preview picture
 
-- What happens: when `_<name>_` beside a `.vsi` is a link, and the folder that it points to, or one below it, cannot be read, Bio-Formats finds no pixel files and gives the small picture that the `.vsi` itself holds. `convert` writes it with the status `ok`.
-- What the user sees: the folder is not in `access_denied.csv`, and the exit code is 0. `source_check` in `conversion_log.csv` is `not checked`, and the image is much smaller than the recording. A folder that is no link is named, with exit code 1.
+- What happens: when `_<name>_` beside a `.vsi` is a link, and the folder that it points to, or one below it, cannot be read, Bio-Formats finds no pixel files. Most such `.vsi` files are then left out: they have the class `header_only` and stand in `missing_pixel_data.csv` (10 of 15 public files). Of others Bio-Formats gives the small picture that the `.vsi` itself holds, and `convert` writes it with the status `ok` (4 of 15; one ended with exit code 1).
+- What the user sees: the folder is not in `access_denied.csv`, and the exit code is 0. `source_check` in `conversion_log.csv` is `not checked`, and the small image is much smaller than the recording. A folder that is no link is named, with exit code 1.
 - What to do: see that the user who runs ImProc can open the folders behind such links. Planned: such folders are listed, too, and the `.vsi` is refused.
+
+#### 257. LmProc `convert`: a damaged `.czi` stored with JPEG XR can end the whole run
+
+- What happens: ZEN can store the pixels of a `.czi` with the compression JPEG XR. When such a block is damaged, the library that Bio-Formats uses for it can crash, and Java and ImProc end with it. This depends on chance: with a copy of a public file whose last part was
+  filled with zeros it happened in 4 of 5 runs. Also in all earlier releases.
+- What the user sees: `SIGSEGV` and the name `libjxrjava` on the screen, no line `convert: ok ...` in `run.log`, and an exit code that is not 0. The files that come after this one are not converted, and no report is written. There is no wrong picture: the image that was being
+  written is not in the output folder of its session.
+- What to do: run the same command once more with `--jobs 2`. Finished images stay done; when the file crashes again, only one worker process ends, `run.log` names the file, the other files are converted, and the exit code is 1. Then copy the file again from where it was first saved, or leave it out with `exclude_files`.
 
 #### 254. LmProc `analyse`: the unit of an amplitude map of a FLIM z-stack is called `mismatch` although it is right
 
@@ -1013,6 +1022,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   file only, and Bio-Formats says nothing. This happens when the list of the blocks stands before the pixels in the file, as in 2 of 6 public `.czi` files that were looked at (neither is a divided recording), and with every file whose end was never filled. Now each file of the recording is checked, and what is found in one holds for the image of all of them: it is refused as incomplete, or marked `ends in zeros` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 156). One case is left: when there is neither an `Exp (1).czi` nor an `Exp (2).czi` (written so: not `Exp (01).czi`, and on Linux not `Exp (1).CZI`), and each file states only its own number of tiles, time points, channels, Z planes or scenes, or none, a later file that was cut short, or never filled, within its last block is not found: its part is black, with the status `ok`. When two files have the same number (`Exp (1).czi` and `Exp(1).czi`), Bio-Formats reads one of them, but both are checked. When each of two copies of a recording has another damaged file, a third, whole copy counts as a duplicate of the two and is not converted: `duplicates.csv` names it, and `exclude_paths` leaves the damaged copies out. Shown with files made for the test.
 - **256.** LmProc, in all earlier releases that compare the source files (1.3.1 and 1.4.0): when a source file had been replaced under its name, and `source_hashes.csv` in the work folder could not be written, because it was write-protected or open in a program that locks it, such as Excel, the image of the earlier file counted as done. New pictures showed it, with its scale bar, with the status `ok` and the exit code 0, and no
   message said so. Now the files are compared all the same, the image is made again, and a `WARNING` names the table ([docs/UPGRADING.md](docs/UPGRADING.md), entry 158). To find earlier cases, run all steps again with the table closed: `NOT ACCEPTED AS DONE` names each image that is made again. Shown with public files whose copies were replaced for the test.
+- **258.** LmProc, in all earlier releases: a cellSens `.vsi` can hold pictures in itself and have no `.ets` file. When it held several, Bio-Formats put all of them behind a grey one into the same image: one of another width, height or bit depth became a scrambled channel, with the pixel size and the scale bar of the first
+  and the status `ok`. Of several in colour it gave the first only, and no message named the others. Such a file is refused now ([docs/UPGRADING.md](docs/UPGRADING.md), entry 159). Shown with files made for the test; none of 221 public `.vsi` files is of this kind.
 - **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
   one, no image of the whole file was converted. In `catalog_files.csv` the cut file then has the class `unreadable` (exit code 1, but no line said that a whole copy was left out) or `header_only` with the reason
   "only cellSens thumbnail readable" (exit code 0 beside other files): look for rows `duplicate` whose `canonical_copy` has one of these two classes. When the cut file has the class `raw`, compare the number of images (232).

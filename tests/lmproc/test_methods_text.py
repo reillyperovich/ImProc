@@ -190,7 +190,7 @@ class MethodsText(unittest.TestCase):
                          uncompressed_bytes=1, verification={"pixel_size_check": {"axes": {"x": axis}}}, physical_size_written={"x": written})
         text = self.text()
         self.assertIn("Of the 4 OME-TIFFs: 1 confirmed; 1 replaced by the size that the file states, because Bio-Formats gave another one; "
-                      "1 not confirmed, because the file has no second value that can be compared; 1 without a pixel size (conversion_log.csv).", text)
+                      "1 not confirmed by a second value (the reason for each image is in the column pixel_size_x_note); 1 without a pixel size (conversion_log.csv).", text)
         self.assertEqual(self.summary["pixel_size_x_of_series_converted_ok"],
                          {"confirmed": 1, "replaced": 1, "NOT COMPARED": 1, "no pixel size": 1})
 

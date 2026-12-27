@@ -97,6 +97,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 156 | LmProc `convert`, `verify` | [Every file of a divided `.czi` recording is checked](#156-every-file-of-a-divided-czi-recording-is-checked) | 0 → 1 for a recording with a file that was cut short; 0 → 2 with `python -m lmproc verify` | | no output for such a recording, where it was `ok` and black in part |
 | 157 | SEmProc | [No later step runs when `catalog` could not finish](#157-semproc-no-later-step-runs-when-catalog-could-not-finish) | | | `NOT RUN` in the last line on the screen |
 | 158 | LmProc | [A replaced source file is found also when `source_hashes.csv` cannot be written](#158-a-replaced-source-file-is-found-also-when-source_hashescsv-cannot-be-written) | 0 → 1 for `report` without `convert` over such an image | | `convert` makes the image again; a `WARNING` names the table |
+| 159 | LmProc | [A `.vsi` with several pictures inside and no `.ets` file is refused](#159-a-vsi-with-several-pictures-inside-and-no-ets-file-is-refused) | 0 → 1 for such a file; 0 → 2 with `python -m lmproc verify` | | no output for such a file |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -149,7 +150,7 @@ width / height.
 **What you see.**
 - `run.log`: `convert: pixel size of the N series ok or already done: confirmed by a second reading of the file A, not compared B, no pixel size C` (after A, when there are any: how many of these images come from an `.ims` that names no unit). A `WARNING` names the images that nothing could confirm, those of
   exactly 1 µm per pixel, and those that keep another size than the file states because of `convert.on_pixel_size_mismatch: ome`. An image of an earlier version is made again once also with this setting when that version had not compared the size. Where 1.4.0 had found the difference and kept the size because of this setting, the image and its scale bar stay as they are, also when you
-  set `refuse` now: the `WARNING` names it, and `convert` with `--force` and `--match` makes it again. Where Bio-Formats and the file still give different sizes, `refuse` then refuses it (`FAILED_VERIFICATION`, exit code 1), and the earlier image is in `_superseded/`.
+  set `refuse` now: the `WARNING` names it, and `convert` with `--force` and `--match` makes it again. (An image that this version made with `ome` stays, too, when you go back to `refuse`: run `convert --force` after such a change.) Where Bio-Formats and the file still give different sizes, `refuse` then refuses it (`FAILED_VERIFICATION`, exit code 1), and the earlier image is in `_superseded/`.
 - `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
   `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`. The older column `pixel_size_check` keeps what the conversion itself compared: it can be `not_checked` for an image of an earlier version that is `confirmed` now.
@@ -681,7 +682,9 @@ wrong, and `improc verify` goes on naming it. For this change alone SEmProc fold
 ### 122. No scale bar by a catalogue of an earlier version
 
 **What changed.** 1.4.0 and before did not compare every pixel size with the one that the source file states. `catalog` of 1.4.1 reads the stated size, and `convert` makes an image with another one again. A run of `render`, `analyse` or
-`report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74): images that are done stay as they are, also with a wrong size, and a `WARNING` names them as not compared. An `.ims` image that it has to make is refused when that catalogue holds another size (entries 95 and 96). For SEmProc see entry 135.
+`report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74): images that are done stay as they are, also with a wrong size, and a `WARNING` names them as not compared. An `.ims` image whose size is seen to be another one than in the file is the exception: its earlier output goes to `_superseded/`, and it is made again, or refused when that catalogue holds another size (entries 95 and 96; exit code 1). With `catalog` it is made. For SEmProc see entry 135.
+
+A pixel size that only 1.4.0 had read a second time is called `NOT COMPARED` in `run.log`, in the tables, in the PNGs and in the methods text, until `catalog` of this version has read it, because that reading could be wrong itself (up to 1.5 % in smaller copies of public `.ims` files).
 
 The quality-control steps did the same: `review-sheets` and `avg-thumbnails` compare the size of table 01 with that of the OME-TIFF, and both hold the same wrong number then. They ask the catalogue now, too.
 
@@ -966,6 +969,8 @@ A later file is also refused, with the class `unreadable`, when Bio-Formats read
 two spaces before it, or when the name of the first file has brackets of its own (`Exp (63x)(1).czi` beside `Exp (63x).czi`). Earlier versions made an image with a part of the recording of such a file, with the status `ok`; the same `WARNING` names it. When the reason says that the image of the first file holds this
 part, too, that image is whole.
 
+On Linux, when the names end with `.CZI` in capitals, each later file (`Exp (1).CZI` and so on) also gives an image of its own, with its part only, and no message says so; the image of the first file is whole. Rename such files to `.czi`.
+
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Give the files of a recording that is refused because of its names other ones: the same name without brackets for all, and only the number behind it (`Exp 63x.czi`,
 `Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where the `WARNING` still names an earlier image and says that the image of the whole recording is there, delete the earlier one with its pictures. Keep one for which it says that there is no image now.
 If the files are no divided recording, but tiles that were exported one by one, give them names without brackets, or move each into a folder of its own.
@@ -1064,6 +1069,15 @@ Now the files are compared all the same. With `convert.jobs` above 1, a good con
 **What you see.** A `WARNING` that `source_hashes.csv` cannot be written, and `NOT ACCEPTED AS DONE` for each image whose source file was replaced. It is converted again. In a run without `convert`, a `WARNING` names the image instead: `render` and `analyse` make no picture of it, and `report` gives it the status `RECORD_OF_ANOTHER_SOURCE` and ends with exit code 1, until `catalog` and `convert` have run.
 
 **What to do.** If you ever replaced a source file under its name, run all steps once with this version and with the tables of the work folder closed. When `run.log` says `NOT ACCEPTED AS DONE`, do not use the earlier pictures of that image.
+
+### 159. A `.vsi` with several pictures inside and no `.ets` file is refused
+
+**What changed.** A cellSens `.vsi` can hold pictures in itself, without a folder of `.ets` files. When there are several, Bio-Formats does not give them as they are (known issue 258): behind a grey picture, all others become channels of the same image, and one of another size or bit depth is scrambled; behind one in
+colour, the others are missing. `convert` refuses such a file as incomplete now. A file with one picture, or with one page for each channel of one picture, is converted as before. When two grey pictures have the same size and the list in the file does not say that both belong to one image, they still become two channels, without a pixel size and without a scale bar.
+
+**What you see.** Exit code 1, the status `REFUSED_INCOMPLETE_SOURCE`, and `the .vsi has no .ets file, its pictures are not of one kind` or `it holds the pixels of 2 images`. What an earlier version made of the file is moved to `_superseded/`. With `convert.on_incomplete_source: convert` it is converted, with a `WARNING` and without a pixel size.
+
+**What to do.** Save or export each image as a file of its own with the software of the microscope. Do not use the later channels of the earlier image, nor their scale bars.
 
 # From 1.3.1 to 1.4.0
 
@@ -1782,7 +1796,7 @@ place of another part, is refused.
 **What you see.**
 - `catalog` ends with exit code 1, and in `catalog_files.csv` the file has the class `unreadable`. The reason begins with `because of its
   name, Bio-Formats reads Exp.czi instead of this file` or `because of the names, Bio-Formats reads this file and Exp (1).czi as one
-  image`, and then says what is wrong and what to do. No image is converted from the file. An output that an earlier version made
+  image`, and then says what is wrong and what to do; for some pairs it is only an error text of Java, such as `Invalid C index`. No image is converted from the file. An output that an earlier version made
   of it stays where it is, and nothing marks it. Since 1.4.1 every run with `catalog`, `convert` or `report` names it in `run.log` (entry 111).
 - `WARNING convert: N .czi image(s) were made from other files too, or from another file, because Bio-Formats goes by the names ...` names
   the images of an earlier version that are in the catalogue, with their output folders. A new `catalog` leaves out the images of a file

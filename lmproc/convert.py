@@ -1545,7 +1545,15 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
     filled = (written.get("x") or {}).get("source") == "vendor"          # Bio-Formats gave none: `now` is the reading that wrote it
     again = bar_size_check(now, written) if now is not None and not filled else recorded
     # confirmed both times: the words of this version also say how exactly the file fixes the size (known issue 151)
-    return again if recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED) or recorded[0] == again[0] == SIZE_CONFIRMED else recorded
+    said = again if recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED) or recorded[0] == again[0] == SIZE_CONFIRMED else recorded
+    if said[0] == SIZE_CONFIRMED and of_an_earlier_catalogue(row):
+        # the second reading of 1.4.0 could be wrong itself (.ims: UPGRADING, entries 95 and 96): log, tables, pictures and methods text all say so
+        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}. It found: {said[1]}"
+    return said
+
+
+READ_BY_AN_EARLIER_VERSION = ("only version 1.4.0 or earlier read the size a second time, and that reading can be wrong itself: run --steps catalog,convert with "
+                              "the source file")
 
 
 def of_an_earlier_catalogue(row: dict) -> bool:
@@ -1563,8 +1571,6 @@ def pixel_size_lines(rows: list) -> tuple:
         got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
         if of_an_earlier_catalogue(r):
             unread.add(name)
-            if got and got[0] == SIZE_CONFIRMED:   # by the reading of 1.4.0, which could be wrong itself (.ims: UPGRADING, entries 95 and 96)
-                got = (SIZE_NOT_COMPARED, got[1])
         if got:
             found.setdefault(got[0], []).append((name, got[1]))
             if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):

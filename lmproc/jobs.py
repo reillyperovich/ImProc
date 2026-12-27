@@ -366,7 +366,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             keep_error(r, late, versions, log)
         for r, why in unproven:
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it is not converted again before catalog has run, the "
-                "present file and its record stay as they are")
+                "present file stays as it is")
             wrong_size_stays(r)
         pictures_moved()
         return
@@ -422,7 +422,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             keep_error(r, f"the source file could not be opened: {e!r}", versions, log)
         for r, why in unproven:
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
-                "present file and its record stay as they are")
+                "present file stays as it is")
             wrong_size_stays(r)
         pictures_moved()
         return

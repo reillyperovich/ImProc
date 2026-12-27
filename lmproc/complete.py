@@ -30,7 +30,8 @@ What is checked
                 when some have one, "warning" says how many have not (the outcome stays that of the .ets files). Since
                 1.4.1 the list of images in the .vsi itself is read (lmproc/vsi_pixel_size.py): when the folder of one
                 of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
-                Bio-Formats then gives images the size and the pixel size of others, without an error;
+                Bio-Formats then gives images the size and the pixel size of others, without an error. So it is when there
+                is no .ets file and the .vsi holds several pictures in itself that Bio-Formats would mix up or leave out;
          .oif   since 1.4.1, every .tif file of its folder <name>.oif.files as .lsm: Bio-Formats fills what such a file lacks
                 with zeros, without an error. A .tif that is missing altogether is refused by Bio-Formats.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An

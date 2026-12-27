@@ -613,7 +613,7 @@ def _size_text(s: dict) -> str:
         (SIZE_CONFIRMED, "confirmed"),
         (SIZE_REPLACED, "replaced by the size that the file states, because Bio-Formats gave another one"),
         (SIZE_MISMATCH, "kept although the file states another one (convert.on_pixel_size_mismatch: ome)"),
-        (SIZE_NOT_COMPARED, "not confirmed, because the file has no second value that can be compared"),
+        (SIZE_NOT_COMPARED, "not confirmed by a second value (the reason for each image is in the column pixel_size_x_note)"),
         (SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"),
         (SIZE_NONE, "without a pixel size")) if n.get(k)]
     return "" if not said else ("The pixel size in X was read a second time in the source file, without Bio-Formats. Of the "

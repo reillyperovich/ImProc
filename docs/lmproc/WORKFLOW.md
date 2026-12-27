@@ -75,7 +75,7 @@ knows (`undated.action: Hold`); a `timezone` that is not in the tz database; a f
 heading `analysis:` or has an unknown key; and FLIM settings that would have no effect (`phasor.harmonic` other than 1, or a `flim:` that is
 not below `analysis:`); and a run that cannot start (`run.log` not writable, the JVM
 does not start). After a change of the percentiles or of a display group under `render:`, `analyse` makes the finished figures again; after
-any other change it names them in `run.log`, with the settings that differ, and `--force` makes them again. A series that fails to convert, render or analyse does not stop the run; it is reported in
+any other change it names them in `run.log`, with the settings that differ, and `--force` makes them again. A series that fails to convert, render or analyse does not stop the run (one exception: a damaged `.czi` stored with JPEG XR can end Java itself, and the run with it; not with `--jobs 2`; known issue 257); it is reported in
 `run.log`, `conversion_log.csv` and `analysis_skipped.csv`, and the run then ends with exit code 1 (counts per step
 in `run.log`). Exit code 1 is also given for: a vendor file that Bio-Formats cannot open or a source folder that
 cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header without its pixel folder are documented

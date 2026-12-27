@@ -206,7 +206,7 @@ class ThroughTheCommandLine(unittest.TestCase):
                         mock.patch.object(cv, "recorded_conversion", return_value=("ok", {"verification": {"pixel_size_check": earlier}})), \
                         mock.patch.object(cv, "written_size_now", return_value=({"x": {"source": source}}, now)), \
                         mock.patch.object(cv, "bar_size_check", side_effect=lambda check, written: check):
-                    self.assertEqual(cv.recorded_bar_size_check({}), expected)
+                    self.assertEqual(cv.recorded_bar_size_check({"catalog_version": "1.4.1"}), expected)
 
     def test_a_size_that_is_the_only_reading_of_the_file_is_not_called_confirmed(self):
         """Bio-Formats gives none, and ImProc writes its own reading: comparing that with itself said "confirmed by a second reading"."""
@@ -324,6 +324,27 @@ class ThroughTheCommandLine(unittest.TestCase):
             self.assertNotIn("ScaleBar_um", Image.open(os.path.join(self.row["out_png_dir"], f)).text)
         self.assertEqual(set(pd.read_csv(os.path.join(self.cfg["work_dir"], "scale_bar_missing.csv")).reason),
                          {"scale bars disabled in config (render.scale_bar.enabled = false)"})
+
+    def test_a_size_that_only_version_1_4_0_read_twice_is_called_confirmed_nowhere(self):
+        """run.log said "confirmed 0", and the tables, the pictures and the text for a paper "confirmed", also of sizes that were 1.5 % off."""
+        from PIL import Image
+        self.archive("read_by_1.4.0")
+        self.assertIn("confirmed by a second reading of the file 1,", self.lmproc("convert", second_reading(0.5))[1])
+        pd.DataFrame([dict(path=self.src, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")]).to_csv(
+            os.path.join(self.cfg["work_dir"], "catalog_files.csv"), index=False)
+        self.cfg.setdefault("render", {}).setdefault("scale_bar", {})["enabled"] = False
+        code, log = self.lmproc("render,report", second_reading(0.5), version="")
+        self.assertEqual((code, len(self.pngs())), (0, 4), log)
+        why = "only version 1.4.0 or earlier read the size a second time"
+        for f in self.pngs():
+            said = Image.open(os.path.join(self.row["out_png_dir"], f)).text["PixelSize_check"]
+            self.assertTrue(said.startswith(f"{V.SIZE_NOT_COMPARED}: {why}"), said)
+        wd = self.cfg["work_dir"]
+        self.assertEqual(set(pd.read_csv(os.path.join(wd, "scale_bar_missing.csv")).pixel_size_x_check), {V.SIZE_NOT_COMPARED})
+        table = pd.read_csv(os.path.join(wd, "reports", "conversion_log.csv"))
+        self.assertEqual((table.pixel_size_x_check[0], table.pixel_size_x_note[0].startswith(why)), (V.SIZE_NOT_COMPARED, True))
+        with open(os.path.join(wd, "reports", "METHODS_batch_conversion.md"), encoding="utf8") as fh:
+            self.assertIn("Of the 1 OME-TIFFs: 1 not confirmed by a second value (the reason", " ".join(fh.read().split()))
 
     def test_the_record_of_a_wrong_size_that_cannot_be_made_again_says_so(self):
         """Without its source file the image stays, and a reader of its record alone must not find "ok" beside the wrong size."""

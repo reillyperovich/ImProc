@@ -793,7 +793,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"STOPPED: ImProc 1.4.0 or an earlier version wrote the catalogue in {wd}. It did not compare every pixel size with the one that "
             f"the source file states, so scale bars of the {len(todo)} selected image(s) can be wrong, and the step(s) {', '.join(steps)} "
             "would draw them. Nothing was done. Run --steps catalog,convert,render,analyse,report once, with the source files in the folders that "
-            "'sources' names: an image whose pixel size is right is not converted again. If you do not have the source files, do not run catalog, "
+            "'sources' names: an image whose pixel size is right is not converted again for this reason. If you do not have the source files, do not run catalog, "
             "which would find no image, but set render.scale_bar.enabled: false in the configuration and run --steps render,analyse,report --force: "
             "the pictures, figures and combined PDFs are then made again without a scale bar")
         failed["catalogue_of_an_earlier_version"] = len(todo)
