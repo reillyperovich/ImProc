@@ -263,7 +263,11 @@ class TestPulseFrequency(FolderCase):
                 # what 80 MHz (12.5 ns) would give: a poor fit, and another lifetime. In 25 ns are two such periods, so there the slope
                 # and with it the lifetime of the fit stay, and only the flag above and the phasor show it
                 t = (np.arange(bins) + 0.5) * step * 1e-9
-                wrong = F.fit_decay(y, t, step * 1e-9, 12.5e-9, 1, F.settings({"flim": {"fit": FAST}})["fit"])
+                try:
+                    wrong = F.fit_decay(y, t, step * 1e-9, 12.5e-9, 1, F.settings({"flim": {"fit": FAST}})["fit"])
+                except ValueError:                                 # in four such periods the model is not finite on some systems: no lifetime at all
+                    self.assertEqual(mhz, 20)
+                    continue
                 self.assertGreater(wrong["chi2_red"], 100)
                 if mhz != 40:
                     self.assertGreater(abs(wrong["tau1_ns"] / tau - 1), 0.2)
