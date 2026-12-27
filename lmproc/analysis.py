@@ -1637,7 +1637,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                 if row.get("series_class") == "deconvolved" or str(row.get("parent_is_decon")) == "True":
                     bg_txt += "; deconvolved data: an intensity floor, not a camera offset"
                 thr = otsu_threshold(mip, icfg["float_bins"])
-                mask = mip > thr
+                mask = (mip > thr) & np.isfinite(mip)        # an infinite value is above every threshold, and no number
                 nmask = int(mask.sum())
                 mv = mip[mask].astype(np.float64) if nmask else np.zeros(0)
                 pcts = sorted(set(icfg["table_percentiles"]) | set(icfg["percentiles"]))

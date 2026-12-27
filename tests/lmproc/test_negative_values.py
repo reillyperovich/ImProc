@@ -126,6 +126,23 @@ class TestTheNumbersOfAnalyse(unittest.TestCase):
                         np.testing.assert_allclose(got["mean"], [k.mean() for k in kept], rtol=1e-6, err_msg=name)
 
 
+    def test_the_mean_in_the_mask_with_an_infinite_pixel(self):
+        a = np.random.default_rng(3).normal(100, 10, (80, 120)).astype(np.float32)
+        a[20:40, 20:60] += 200
+        a[5, 6] = np.inf
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg, row = ta.base_cfg(tmp), ta.row_for(tmp, "f", chans=CHANNEL)
+            ta.write_ome(row["out_tif"], a, "YX", PhysicalSizeX=0.5, PhysicalSizeY=0.5)
+            acfg = an.settings(cfg, ta.REPO)
+            res = an.analyse_series(row, cfg, ta.VERSIONS, acfg)
+            self.assertEqual((res["status"], res["errors"]), ("ok", []))
+            got = pd.read_csv(os.path.join(an.analysis_dir(row, acfg), "f__intensity_stats.csv")).set_index("population").loc["mip"]
+        signal = a[np.isfinite(a) & (a > got.otsu_threshold)].astype(np.float64)
+        self.assertGreaterEqual(signal.size, 790)
+        self.assertEqual(got.otsu_mask_n_pixels, signal.size)
+        np.testing.assert_allclose((got.mean_in_mask, got.sd_in_mask), (signal.mean(), signal.std()), rtol=1e-3)
+
+
 class TestThePicture(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="lmproc_negative_")
