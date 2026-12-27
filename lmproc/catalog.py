@@ -224,7 +224,7 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     denied', vanished, ...) are appended to `denied` with the OS error - they
     are reported, never silently treated as absent. So is a link to a folder,
     which os.walk does not follow (since 1.4.1); one whose target the scan
-    reaches or excludes anyway goes to `excluded`.
+    reaches or excludes anyway goes to `excluded`. A link to nothing goes to `denied` too.
     """
     rows = []
     denied = [] if denied is None else denied
@@ -267,6 +267,12 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
                     size = os.path.getsize(p)
                 except OSError:
                     size = -1
+                    # a link to nothing is among the files, also one that led to a folder (of a drive that is not connected). One with
+                    # the ending of an image file is unreadable below; .name: the lock files of some editors
+                    if os.path.islink(p) and not f.startswith(".") and os.path.splitext(f)[1].lower() not in VENDOR_EXT | TIF_EXT:
+                        denied.append(dict(path=p, winerror=None, errno=None,
+                                           error=f"a link to {os.readlink(p)}, which is not there (a drive that is not connected?): make it "
+                                                 "reachable and give it under 'sources', or name this path in 'exclude_files'"))
                 rel = os.path.relpath(p, root)
                 sess, cont, ris = split_session(rel, session_containers)
                 rows.append(dict(root=root, root_priority=prio, path=p, rel=rel,

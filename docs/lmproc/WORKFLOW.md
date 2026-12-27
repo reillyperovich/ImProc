@@ -70,7 +70,7 @@ each group is checked by its own rules, section 3.3), an output folder inside th
 folder, an `analysis.combined_dir` that is not a plain folder name, a configuration
 file that is not valid YAML or not a text in UTF-8, an invalid `--match` / `--match-base` regular expression, a negative `--limit`, a
 `--jobs` or `convert.jobs` below 1, and, since 1.4.1 (`lmproc/config_values.py`): a misspelt key inside `constructs.windows`, its rules
-or `duplicates.rank_patterns`; a value of another type than the template has (a text in place of a list, for example); a word that no step
+or `duplicates.rank_patterns`; two windows of one name where one has a `no_match_label`; a value of another type than the template has (a text in place of a list, for example); a word that no step
 knows (`undated.action: Hold`); a `timezone` that is not in the tz database; a file in `analysis_config` that is not there, has no
 heading `analysis:` or has an unknown key; and FLIM settings that would have no effect (`phasor.harmonic` other than 1, or a `flim:` that is
 not below `analysis:`). `analyse` does not make finished figures again when a setting has changed (`--force` does), but it names them in
@@ -146,7 +146,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      platform; paths (`exclude_paths`, `exclude_files`) are case-insensitive on Windows only.
    * Folders that cannot be listed are recorded in `access_denied.csv` and `run.log`; they are not treated as absent.
      Since 1.4.1 the same holds for a link to a folder outside the sources, which is not followed: name its target under `sources`, or
-     the link under `exclude_paths`. Where `output_root` holds a source folder, the folders below that source are left out,
+     the link under `exclude_paths`. A link to something that is not there is named too (exclude it with `exclude_files`). Where `output_root` holds a source folder, the folders below that source are left out,
      `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
    * A cellSens `.vsi` is a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
@@ -260,7 +260,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    Since 1.4.1 a table that a spreadsheet program has saved is read too: with semicolons or tabs between the cells, and with
    dates in another form when they can be only one day (`run.log` lists them). A date that can be two days (`1/5/2030`) or none, two
    confirmed rows for one session and date that differ, and a table that is not UTF-8 stop the run with exit code 1 before any file
-   is read; the message names the rows.
+   is read; the message names the rows. Of two rows for one session and date the confirmed one counts. A session folder that is itself
+   named as a date (`2030-01-18`) and stands in the table as `1/18/2030` is found again; where the changed name has no `/`, or is a
+   number (`7` for `007`), a WARNING names the row and the folder.
 7. **Sample annotation** (`constructs.py`, section `constructs`). A text label per series (`construct`,
    `construct_source`, `construct_window`, `construct_fp_channel`) from dated windows over the acquisition date (start
    inclusive, end exclusive, `null` = open) and path rules inside a window, most specific level first: image name in a

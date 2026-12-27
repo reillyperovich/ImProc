@@ -93,6 +93,16 @@ class TestFolders(Case):
         self.assertTrue(res["excluded"][0]["rule"].startswith("link:"))
         self.assertEqual(self.catalog(exclude_paths=[os.path.join(self.src, "s2")])[1]["denied"], [])
 
+    def test_a_link_to_a_folder_that_is_not_there(self):
+        self.file(self.src, "s1", "a.lif")
+        gone, link = os.path.join(self.tmp, "drive", "s2"), os.path.join(self.src, "s2")
+        self.link(gone, link)
+        self.link(gone, os.path.join(self.src, ".#lock"))
+        res = self.catalog()[1]
+        self.assertEqual([d["path"] for d in res["denied"]], [link])
+        self.assertEqual(len(self.said("denied: " + link, gone, "which is not there")), 1)
+        self.assertEqual(self.catalog(exclude_files=[link])[1]["denied"], [])
+
     def test_a_linked_folder_of_pixel_files_is_read_with_its_vsi(self):
         self.file(self.src, "s1", "slide.vsi")
         self.file(self.tmp, "disk2", "stack1", "frame_t.ets")
