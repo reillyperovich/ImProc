@@ -1272,7 +1272,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
     early = []                                    # rows that keep the tables of an earlier version
     otherwise = {}                                # series that keep figures made with other settings -> these settings
-    drawn, bins = [], []                          # (name, why) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow
+    drawn, bins = [], []                          # (name, why, why not again) of figures that stay although an.drawn_otherwise; names: an.bins_that_grow
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1330,7 +1330,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY
                     early.append(r)
                 why = an.drawn_otherwise(r, acfg, rec)                  # and not made again, for the same reason
-                drawn += [(f"{r['out_folder']}/{base}", why)] if why else []
+                drawn += [(f"{r['out_folder']}/{base}", why, an.KEPT_WHY.get(an.file_type(r), ("its files cannot be read",))[0])] if why else []
                 bins += [f"{r['out_folder']}/{base}"] if an.bins_that_grow(r, acfg) else []
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
@@ -1444,9 +1444,9 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
             "with the present settings, run --steps analyse --force")
     for n, text in an.kept_texts(early):
         log(f"WARNING analyse: {n} series keep {text}")
-    for name, why in drawn:
+    for name, why, not_again in drawn:
         log(f"WARNING analyse {name}: {why} (known issue 185, or a setting of render was changed). It cannot be analysed again now, "
-            "because its .lif or its saved metadata is not there, cannot be read or is another file: do not use the figures that this names")
+            f"because {not_again}. Do not use the figures that this names")
     if bins:
         log(f"NOTE analyse: the histograms of {len(bins)} series were drawn by version 1.4.0 or earlier with bins that grow in width with "
             "the grey value. They are right and say \"log-spaced bins\"; since 1.4.1 all bins of a histogram have one width. To draw "
