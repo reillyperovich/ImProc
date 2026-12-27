@@ -129,7 +129,7 @@ def scored_in_another_channel(g):
     """A sentence on the images whose visual score was made on another channel than that of the flag (column visual_basis of
     consolidate); "" when there are none."""
     i = g.item_id[g.visual_basis.astype(str).str.contains("to be scored again")] if "visual_basis" in g else []
-    return f"The visual score of {len(i)} image(s) was made on another channel than the expected one and has to be made again: {', '.join(i)}." if len(i) else ""
+    return f"The visual score of {len(i)} image(s) was made on another channel than that of the flag and has to be made again: {', '.join(i)}." if len(i) else ""
 
 def fnum(x):
     """Number for running text: one decimal from 10 to 1000, otherwise three significant figures."""
@@ -295,7 +295,11 @@ def build(session, family, label, is_ref=False):
         em = pd.Series(list(cls_.values())).value_counts(sort=False).idxmax()
         other = [i for i in items if i in cls_ and cls_[i] != em]
         nm_ = ifl.expected_channel_name[[i for i in items if cls_.get(i) == em]].dropna()
-        ename = nm_.iloc[0] if len(nm_) else ename
+        # An image with two expected channels of one emission class: the class does not tell which of them the flag rests on, the name does.
+        want_ = {i: [str(int(float(c))) for c in str(e).split(";") if c.strip()] for i, e in zip(g.item_id, g.expected_channels) if pd.notna(e)}
+        two = [i for i in nm_.index if D.met[(D.met.item_id == i) & D.met.channel.isin(want_.get(i, [])) & (D.met.em_class == em)].channel.nunique() > 1]
+        ename = nm_.value_counts(sort=False).idxmax() if two else nm_.iloc[0] if len(nm_) else ename
+        other = [i for i in items if i in other or (i in two and nm_[i] != ename)]
     if is_ref:                                                  # reference groups: describe the green (else first) channel
         cl = D.met[D.met.item_id.isin(items)].em_class.value_counts(); em = "green" if "green" in cl.index else (cl.index[0] if len(cl) else None)
     refs = [] if is_ref else sorted({r for s_ in ifl.control_items_used.dropna().astype(str) for r in s_.split(";") if r.strip()})

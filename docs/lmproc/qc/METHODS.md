@@ -127,7 +127,7 @@ The number of scorers and who they are must be reported with the results.
 intensity and visual evidence (score S and an intensity flag "above control" / "candidate", or c1 and c2 met without
 c3); visual evidence only (S without those); intensity flag only (flag without S); not assessable; no evidence of
 signal above autofluorescence (everything else). The pre-specified intensity flag stays the primary column. Where the keys of the
-visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the expected one
+visual review lie in `<qc>/visual_review`, consolidate names the images that were scored on another channel than the one of their flag
 (column `visual_basis`), and says so when the middle
 panels of round 1 let the scorer tell references and other images apart.
 
@@ -155,10 +155,11 @@ same holds for the review sheets), signal in the expected channel against the re
 C), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
 acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel in which the
 flags compared them. A document describes one channel, the one that most flags of the group rest on; an image whose flag
-rests on another of several expected channels is named on the cover and has no value on the signal pages. Channels without
+rests on another of several expected channels, also one of the same emission class, is named on the cover and has no value on
+the signal pages. Channels without
 fluorescence are in no picture. Names of instruments come from table 04 (`instrument`) and from `averages.family_names`; the
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
-another channel than the expected one (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
+another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
 and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
