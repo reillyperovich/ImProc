@@ -479,8 +479,8 @@ def methods_text(s: dict, cfg: dict) -> str:
     sb = _sbs(r)
     sb_mant, sb_frac = "/".join(str(m) for m in sb["allowed_mantissas"]), float(sb["target_fraction"])
     bar_text = "No scale bar was drawn on the PNGs (switched off in the settings)." if not sb["enabled"] else (
-        f"""{_n(s, 'pngs_with_scale_bar')} PNGs carry a burned-in scale bar whose length ({sb_mant} x 10^n um, the
-value closest to {sb_frac:.0%} of the image width) was computed from the OME
+        f"""PNGs carry a burned-in scale bar ({_n(s, 'pngs_with_scale_bar')} PNGs), whose length ({sb_mant} x 10^n um,
+the value closest to {sb_frac:.0%} of the image width) was computed from the OME
 physical pixel size (X) corrected for any display block-averaging; bar length
 in um and pixels is recorded per PNG. Images without a calibrated pixel size,
 or too small for a bar and its label, received no bar and are listed with the
