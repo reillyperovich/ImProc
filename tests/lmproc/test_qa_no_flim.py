@@ -29,6 +29,12 @@ import yaml
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def write_some(path):
+    """A stand-in for a picture: a file of 0 bytes counts as missing."""
+    with open(path, "wb") as fh:
+        fh.write(b"x")
+
+
 class TestQaWithoutFlim(unittest.TestCase):
     def test_runs_and_reports_zero_flim(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,7 +49,7 @@ class TestQaWithoutFlim(unittest.TestCase):
             png = os.path.join(sess, "png", base + "__merge_all.png")
             fig = os.path.join(sess, "analysis", base + "__ch00_intensity.png")
             for f in (tif, png, fig):
-                open(f, "wb").close()
+                write_some(f)
             for name in (os.path.join(sess, "meta", base + ".conversion.json"),
                          os.path.join(sess, "analysis", base + "__analysis.json")):
                 with open(name, "w", encoding="utf8") as fh:
@@ -108,7 +114,7 @@ class TwoFolders(unittest.TestCase):
                 with open(name, "w", encoding="utf8") as fh:
                     json.dump({"status": "ok"}, fh)
             for name in (p("tif", ".ome.tif"), p("png", "__merge_all.png"), p("analysis", "__ch00_intensity.png")):
-                open(name, "wb").close()
+                write_some(name)
             with open(p("analysis", "__flim_summary.json"), "w", encoding="utf8") as fh:
                 json.dump({"image_path": "FLIM " + folder, "raw_format": "raw"}, fh)
             rows.append(dict(action="convert", path=src, name="I", series=0, out_folder=folder, out_base=self.base,
@@ -231,7 +237,7 @@ class TestWhatIsNotThere(TwoFolders):
     def listed(self, tmp, names=("__ch00_intensity.png", "__flim_summary.json", "__flim_fits.csv")):
         """s1 with a record that lists its files, as `analyse` writes it, and the PDF of its figure."""
         d = os.path.join(tmp, "out", "s1", "analysis")
-        open(os.path.join(d, self.base + "__ch00_intensity.pdf"), "wb").close()
+        write_some(os.path.join(d, self.base + "__ch00_intensity.pdf"))
         with open(os.path.join(d, self.base + "__analysis.json"), "w", encoding="utf8") as fh:
             json.dump({"status": "ok", "outputs": [os.path.join(d, self.base + n) for n in names]}, fh)
         return d

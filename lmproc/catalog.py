@@ -1955,6 +1955,16 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
                 log(f"WARNING: {len(named)} confirmed row(s) of sessions.csv are not used, because no image of such a session and date "
                     "is converted (the folder was renamed or not read, its images are held, or the time zone or the table was changed): " + ", ".join(named[:10])
                     + (f" and {len(named) - 10} more" if len(named) > 10 else ""))
+                days = {(str(s), str(d)): str((pd.Timestamp(d) + pd.Timedelta(days=1)).date()) for s, d in zip(prop.session, prop.date) if d != NODATE}
+                moved = [(s, day, d) for (s, d), day in days.items() if ((unused.session.astype(str) == s) & (unused.date.astype(str) == day)).any()
+                         and not any(str(x or "").strip() for c in conf_cols if c in prop
+                                     for x in prop[(prop.session == s) & (prop.date == d)][c].fillna(""))]
+                if moved:                              # up to 1.4.0 the date of a Zeiss .lsm was 5 hours late (known issue 164)
+                    log("WARNING: the same session has images of the day before, with nothing confirmed: "
+                        + ", ".join(f"{s}: confirmed for {was}, now {d}" for s, was, d in moved[:10])
+                        + (f" and {len(moved) - 10} more" if len(moved) > 10 else "") + ". Up to 1.4.0 the time of a Zeiss .lsm was 5 hours late "
+                        "(UPGRADING.md, entry 100). If they are the same images, copy organism_confirmed and description_confirmed into the row of the "
+                        "new date in sessions.csv, and run all steps again")
             prop = pd.concat([prop, gone.assign(in_current_catalogue=False, n_series=0)], ignore_index=True)
     else:
         prop["in_current_catalogue"] = True

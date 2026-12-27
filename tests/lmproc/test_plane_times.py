@@ -24,7 +24,8 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lmproc import bf, cli, plane_times, verify_cli                                # noqa: E402
 from lmproc import convert as cv                                                   # noqa: E402
-from lmproc.plane_times import czi_exposures, interval, oir_times, seconds, times_in  # noqa: E402
+from lmproc.convert import other_times_in_file                                     # noqa: E402
+from lmproc.plane_times import another_interval, czi_exposures, interval, oir_times, seconds, times_in  # noqa: E402
 from test_cli_strict import filled                                                 # noqa: E402
 from test_czi_names import picture, write_czi                                      # noqa: E402
 from test_lsm_pixel_size import settings, write_lsm                                # noqa: E402
@@ -208,6 +209,31 @@ class Conversions(unittest.TestCase):
             for name in wrong:
                 code, text = self.verify(name + ext, files[name])
                 self.assertEqual((code, row.get(name, "-- no such line") in text), (0, False) if corrected or name not in right else (1, True), text)
+
+
+class OifAndOib(unittest.TestCase):
+    """The time between two time points of an .oif or .oib of 1.4.0 or earlier (known issue 152) stayed in the OME-TIFF without a word."""
+    def xml(self, step, times, unit="s"):
+        planes = "".join(f'<Plane TheZ="0" TheC="0" TheT="{t}"' + (f' DeltaT="{x}"' if x is not None else "") + "/>" for t, x in enumerate(times))
+        given = "" if step is None else f' TimeIncrement="{step}" TimeIncrementUnit="{unit}"'
+        return f'<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0"{given}>{planes}</Pixels></Image></OME>'
+
+    def test_the_time_that_an_earlier_version_wrote(self):
+        for wrong, step, times, *unit in ((True, 2.5, [0.0, 2.0, 4.0, 6.0, 8.0]), (False, 2.0, [0.0, 2.0, 4.0, 6.0, 8.0]), (False, None, [0.0, 2.0]),
+                                          (True, 1.0, [0.0]), (False, None, [0.0]), (True, 2.0, [0.0, 2.0, 9.0]), (True, 2.0, [None, None]),
+                                          (False, 2000.0, [0.0, 2.0, 4.0], "ms"), (False, 3, [0.0, 1.0], "frames")):
+            with self.subTest(step=step, times=times):
+                self.assertEqual(another_interval(self.xml(step, times, *unit), len(times)), wrong)
+
+    def test_the_images_that_convert_names(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, "a.ome.tif")
+        for name, status, wrong in (("a.oib", "ok", True), ("a.OIF", "ok", True), ("a.oib", "FAILED", False), ("a.lsm", "ok", False)):
+            for step in (2.5, 2.0):
+                tifffile.imwrite(path, np.zeros((5, 8, 8), "uint8"), description=self.xml(step, [0.0, 2.0, 4.0, 6.0, 8.0]), metadata=None)
+                with mock.patch("lmproc.convert.recorded_conversion", return_value=(status, {"series_info": {"size_t": 5}})):
+                    self.assertEqual(other_times_in_file(dict(path=os.path.join(folder, name), out_tif=path)), wrong and step == 2.5, name)
 
 
 class Oir(Conversions):

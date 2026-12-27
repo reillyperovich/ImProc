@@ -29,7 +29,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
 | 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
 | 86 | LmProc `qa_full_run`, `verify` | [`qa_full_run` and `verify` name what nothing confirmed](#86-qa_full_run-and-verify-name-what-nothing-confirmed) | 0 → 1 with `qa_full_run` when a PNG is gone; 0 → 1 with `verify` for an `.ims` without a calibration that 1.3.1 or earlier converted | | new keys in `qa_summary.json` |
-| 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
+| 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing or the file is cut short, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-or-the-file-is-cut-short-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated; the right size in X where the file also holds a former calibration |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 | 90 | LmProc `analyse` | [Scale bars of FLIM maps](#90-scale-bars-of-flim-maps) | | | FLIM figures with a bar are made again |
@@ -179,7 +179,7 @@ sidecar does not name the slices between.
 left out of the display range, the percentiles and the means; NaN is drawn black.
 
 **What you see.** For signed and floating-point images with such values: `NOT ACCEPTED AS DONE` in `run.log`, other PNGs, and other values of `lo` and `hi` in `display_ranges.csv`, which has the column `not_finite_px` when an image holds such
-pixels. `--steps render` alone ends with exit code 1 for them and moves the wrong PNG to `_superseded/`, because only `convert` can make the projection again.
+pixels. After `catalog` of this version has run, `--steps render` alone ends with exit code 1 for them and moves the wrong PNG to `_superseded/`, because only `convert` can make the projection again.
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. To find the images without a run: `pixel_type` is `int8`, `int16`, `int32`, `float` or `double` in `meta/<base>.conversion.json`. Do not use
 their earlier PNGs when the image has values below 0. All other images keep their files.
@@ -219,18 +219,20 @@ keys `pixel_size_x_check`, `pixel_size_x_not_confirmed`, `png_listed_and_not_the
 
 **What to do.** After an update from an earlier version, run all steps once before `qa_full_run`: the tables of an earlier version do not say what was compared. When a PNG is gone, run `--steps render`.
 
-### 87. `.vsi`: refused when a stack folder is missing, and compared with the size in the file
+### 87. `.vsi`: refused when a stack folder is missing or the file is cut short, and compared with the size in the file
 
 **What changed.** A `.vsi` names its images, and the pixels of each lie in a folder of its own, `_<name>_/stack<number>/`. Bio-Formats 8.0.0 does not look at the number: when one folder is missing, it gives the later images the
 width, the height and the pixel size of others (known issue 146). Now the list in the `.vsi` is read, and a file whose folders are not those that it names is refused. The pixel size in X, Y and Z is compared with the
 one that the list states for the image, with its unit. A small preview, for which the file states no size, gets none. An `.ets` file that holds an image of another width and height than the `.vsi` names for its folder,
 for example from another recording with the same name, gets no pixel size. Where only the number of tiles shows it, and for one image alone, the size stays with a WARNING that it was not compared.
+A `.vsi` that was itself cut short, while its folders are whole, is refused too, when it names a place behind its own end: Bio-Formats then gives the images that it read until there, and the others were missing without a word (known issue 232).
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.
 
 `python -m improc verify` reports an output that an earlier version made of such a file, and that is in `_superseded/` now, as `MISSING` with its new place, and ends with exit code 1 until the complete file was converted.
 
-**What to do.** Copy the `.vsi` again together with the whole folder `_<name>_`, and run all steps again. If the folder does not exist any more, `convert.on_incomplete_source: convert` writes what is there, without a pixel size
+**What to do.** Copy the `.vsi` again together with the whole folder `_<name>_`, and run all steps again. For what an earlier version converted, compare the number of images with the software of the microscope, or run `python -m lmproc.tools.check_sources`
+over the `.vsi` files. If the folder does not exist any more, `convert.on_incomplete_source: convert` writes what is there, without a pixel size
 where it is not certain. Do not use what 1.4.0 or earlier made of such a file: the width, the height and the scale bar can be those of another image.
 
 ### 88. `.nd2`: compared, and no size for an image that is not calibrated
@@ -294,10 +296,11 @@ that passed (known issue 152). It is now the mean time between the time points, 
   planes have no times.
 - In an `.oif` or `.oib`, planes without a time of their own (images of the reference scan) had the times 0 s, 1 s, 2 s and so on (`DeltaT`). They have none now.
 
-**What you see.** A row in `reports/metadata_corrections.csv` for each image. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
+**What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are all converted again, because of their date (entry 100). The `.oif` and `.oib` images of an earlier
+version stay as they are: `convert` names those with a wrong interval in a `WARNING`, also when their source files are not there. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
 The time of each plane (`DeltaT`) was right, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes.
 
-**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `convert` with `--force` and `--match` for these images. Speeds, rates and
+**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](oif|oib)$" --force`, then the other steps. Speeds, rates and
 time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.
 
 ### 93. Several FLIM images in one series
@@ -369,6 +372,7 @@ and accepted them (`not compared`), and refused line scans.
 `FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
+A tile scan or wavelength scan of an earlier version that is not in doubt stays as it is, and a `WARNING` says that it was not compared. To have it compared, too, run `--steps catalog,convert --match "[.]lif$" --force`, then the other steps.
 
 ### 100. The date and time of a Zeiss `.lsm` are 5 hours earlier than before
 
@@ -377,7 +381,9 @@ and accepted them (`not compared`), and refused line scans.
 **What you see.** `AcquisitionDate` of the OME-TIFF, `acq_utc` in the tables, and, for images of the last 5 hours of a day, another date and another output folder. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
-**What to do.** Run all steps over the earlier output folder. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. Correct dates and times of `.lsm` images that you took from ImProc.
+**What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the later day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and
+`description_confirmed` into the row of the new day, and run all steps again. Then delete the earlier folders that the `WARNING` names, once you have checked the new ones. From then on `improc verify` names their files as `MISSING` and ends with
+exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images that you took from ImProc.
 
 ### 101. An `.oir` file that was cut short is refused
 
@@ -431,7 +437,7 @@ metadata state, for one in which some planes of a mosaic lack tiles that others 
 **What changed.** `render` with `--match` or `--limit` names the members of a display group that stay on an earlier range. `render.time_mode` is followed: with `first` there is no maximum over time. A changed `render.max_png_px` gets a `WARNING`
 with the command that applies it. `analyse` compares the settings of the figures that are there with those of the run, and names them in one `WARNING analyse` when they differ. After a change of the percentiles or of a display group under `render:` it makes the figures again; after any other change `--force` does (known issues 122 and 169).
 
-**What to do.** Run `render` without `--match` and `--limit`. For the figures, run `--steps analyse --force`, with `--match` for some images.
+**What to do.** Over the output of an earlier version, run all steps once first (entry 122). Then run `render` without `--match` and `--limit`. For the figures, run `--steps analyse --force`, with `--match` for some images.
 
 ### 108. Float micrographs, methods text, Hitachi files and linked folders
 
@@ -565,7 +571,7 @@ the earlier ones when table 04 holds a copy of a reference.
 New lines `NOT CONVERTED` (images without a date) and `WARNING` (images that were not compared, or analysed with other settings) do not change the exit code. `verify` can say `NOT VERIFIED` for a file that 1.4.0 verified. An OME-TIFF that 1.4.0 or earlier made of a Zeiss `.lsm` is such a file, because its date is 5 hours late (entry 100). Images, figures and tables of a right configuration do not change.
 
 **What to do.** Correct the values that the message names. When a setting had been passed over until now, run `--steps catalog,convert --force` after a correction under `constructs`, then all steps, and `--steps analyse --force` after a correction under `analysis` or in the file of `analysis_config`.
-Write the dates of `sessions.csv` as `YYYY-MM-DD`, and format the columns `session` and `date` as text in the spreadsheet program. When a confirmed row is used for the first time, the images go into a new folder with the confirmed name; the earlier folder with `Xx` stays, and can be deleted once the new one is there.
+Write the dates of `sessions.csv` as `YYYY-MM-DD`, and format the columns `session` and `date` as text in the spreadsheet program. When a confirmed row is used for the first time, the images go into a new folder with the confirmed name; the earlier folder with `Xx` stays, and can be deleted once the new one is there. `improc verify` then names its files as `MISSING`.
 Give the place that a linked folder leads to under `sources`, or name the link in `exclude_paths`. A link that leads to nothing goes into `exclude_files`. Put `output_root` beside the source folders, not above them.
 
 ### 118. Figures of `analyse` as the methods document says, and a methods text of what was done
@@ -581,7 +587,7 @@ bits the histogram then looks coarser at low grey values. After a change of the 
 The methods text has fewer sentences when the archive holds no `.lif`, no `.vsi`, no cellSens projection or no PNG, and new lines `NOT ANALYSED` and `NOT CONVERTED` when they hold. When you run `report` before `analyse`, a `TODO` line gives the
 number of images whose figures the next `analyse` makes again. When PNGs are there and the tables of `render` hold none of them, the text has a `TODO` in place of the display ranges and scale bars.
 
-**What to do.** Run `--steps analyse,report` over the earlier folder, with the `.lif` files in their place. Do not use time profiles and bleaching ratios of wavelength scans. To have all histograms with bins of one width, run
+**What to do.** Run all steps over the earlier folder, with the source files in their place. Do not use time profiles and bleaching ratios of wavelength scans. To have all histograms with bins of one width, run
 `--steps analyse --force`. For narrower bins set `analysis.intensity.histogram_max_bins` higher. Read the new methods text before you use it, and compare it with a text that you copied from an earlier one.
 
 ### 119. vEmProc: nothing is left out, and a comparison of nothing is no success
@@ -604,12 +610,12 @@ SEmProc reads every OME-TIFF back with a second program and fails when it finds 
 the citation inside them has the DOI. The pixels are the same.
 
 **What to do.** Run `python -m improc verify` on finished folders. Where an `<image>.conversion.json` is `CHANGED`, run all steps of LmProc again (`catalog,convert,render,analyse,report`). `convert` then makes the image and its record again when the record is empty or cannot be read, and the pictures and figures of that image are made again too. A record that can still be read is taken as done: add `--force`. For a `.json` in `intensity/_cache/` run `python -m lmproc.qc intensity-metrics` with `--force`. Where you edited a record by hand on purpose, nothing else is
-wrong, and `improc verify` goes on naming it. For this change alone SEmProc folders of earlier versions need no new run; for the pixel sizes they do (entry 80).
+wrong, and `improc verify` goes on naming it. For this change alone SEmProc folders of earlier versions need no new run; for the pixel sizes they do (entries 80 and 135).
 
 ### 122. No scale bar by a catalogue of an earlier version
 
 **What changed.** 1.4.0 and before did not compare every pixel size with the one that the source file states. `catalog` of 1.4.1 reads the stated size, and `convert` makes an image with another one again. A run of `render`, `analyse` or
-`report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74).
+`report` without `catalog` over an output of an earlier version could do neither, and drew a wrong scale bar again (known issue 192). It stops now, before it writes anything. `convert` alone runs as before (entries 71 and 74). For SEmProc see entry 135.
 
 The quality-control steps did the same: `review-sheets` and `avg-thumbnails` compare the size of table 01 with that of the OME-TIFF, and both hold the same wrong number then. They ask the catalogue now, too.
 
@@ -621,7 +627,7 @@ and makes the thumbnails of 1.4.0 again. `avg-build` and `avg-summary` draw no b
 Then run the quality-control steps again, with the sizes of the present files in table 01. If `work_dir` is not in `output_root`, give it to `review-sheets` and `avg-thumbnails` with the new option `--work-dir`.
 
 Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration and run `--steps render,analyse,report --force`: the pictures, the figures and the combined PDFs are made again without a
-scale bar (without `--force`, the figures of the earlier version stay, with their bars). If you did run
+scale bar (without `--force`, the figures of the earlier version stay, with their bars). The pixel size in the tables and on the first page of a combined PDF can still be a wrong one. If you did run
 `catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.
 
 ### 123. Source files that change between two steps
@@ -639,7 +645,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** The notes of the figure give the number of planes. Figures of an earlier version are not made again by themselves.
 
-**What to do.** If your LAS X lifetime images have several planes in Z, or if `__flim_lasx_mapstats.csv` says `mismatch` in `unit_check`, run `--steps analyse,report --force --match "<name>"`, and replace the lifetimes that you used.
+**What to do.** If your LAS X lifetime images have several planes in Z, or if `__flim_lasx_mapstats.csv` says `mismatch` in `unit_check`, run all steps once (entry 122), then `--steps analyse,report --force --match "<name>"`, and replace the lifetimes that you used.
 
 ### 125. Dates and raw images of deconvolved files
 
@@ -647,7 +653,8 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** Some deconvolved files move to the folder of another day; `convert` names both places.
 
-**What to do.** Run all steps, compare, and then delete the earlier folder yourself if you do not need it.
+**What to do.** Run all steps and compare. When the names of the session are confirmed in `sessions.csv` for the other day, copy them into the row of the new day and run all steps again. Then delete the earlier folder yourself if you do not need it;
+`improc verify` names its files as `MISSING` from then on.
 
 ### 126. Manifests of earlier runs that are gone
 
@@ -663,7 +670,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** New images, and other names for images that were the only one of their file. A `WARNING` names both names.
 
-**What to do.** Run all steps, and then delete the earlier files that the `WARNING` names.
+**What to do.** Run all steps, and then delete the earlier files that the `WARNING` names. `improc verify` names them as `MISSING` from then on.
 
 ### 128. `.czi` files that are not numbered from 0
 
@@ -793,7 +800,7 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 
 - `--steps report` alone and `python -m lmproc.tools.qa_full_run` stop when the catalogue gives another place than `output_root` for the images, as `convert`, `render` and `analyse` do since 1.4.0.
 - An OME-TIFF that has another number of bytes than its record says gets the status `OUTPUT_CHANGED` in the tables of `report`, and counts as failed.
-- `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table, and when `render` failed for an image.
+- `qa_full_run` fails when an analysis was refused, when a PNG is empty or in no table of `render` (such as one of an earlier version that could not be replaced because it was open in another program), and when `render` failed for an image.
 - `analyse` makes the figures and tables of an image again when one of them is empty.
 - `python -m improc verify` ends with `OK for the files checked; n file(s) NOT CHECKED` when the folder holds files that no manifest lists. The exit code stays 0.
 - `python -m lmproc verify` lists the times of the planes that differ in the other formats as `not compared`, takes a file that holds the number of bits stated by the source as right, and refuses `--source` and `--ome-tiff` that are the same file (exit code 2).
@@ -1482,7 +1489,7 @@ one or a typographic apostrophe: these could be those of another channel too.
 - Once, for an image that 1.3.1 or earlier analysed with one of these wrong values, and for a `.lif`, `.czi` or `.nd2` image with the
   saturation value of the storage type whose `<base>.original_metadata.json` is gone or damaged: `analyse <folder>/<image>: version 1.3.1 or
   earlier did not read the bits or the laser lines that its source file states, or fitted its FLIM decays (known issues 100, 102, 108 and
-  109), or its table of these fits is damaged: analysed again`. Until
+  109), or ...: analysed again`. Until
   then `qa_full_run` gives exit code 1 with `ANALYSIS_OF_AN_EARLIER_READING`, and `--combine` makes no combined PDF of them. When a `.lif` is not there, is
   damaged or is not the file that was converted, or when the saved metadata of a `.vsi` cannot be read, the tables stay as they are. `--steps
   analyse` then has a line `WARNING analyse: N series keep a saturation value, laser lines or lifetimes ...`, and `--combine` one of the same kind;

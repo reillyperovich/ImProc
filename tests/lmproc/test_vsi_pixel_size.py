@@ -249,12 +249,22 @@ class Vsi(unittest.TestCase):
 
     def test_a_tree_that_cannot_be_followed_refuses_nothing(self):
         good = vsi(PAGES, OVERVIEW, MASK, SCAN_1)
-        for data in (b"II*\0" + bytes(300), b"II*\0", b"", b"II*\0\x08\0\0\0" + b"\xff" * 400, good[:60], good[:400]):
+        for data in (b"II*\0" + bytes(300), b"II*\0", b"", b"II*\0\x08\0\0\0" + b"\xff" * 400, b"MM\0*" + good[4:], good[:8] + bytes(24) + good[32:]):
             p = self.put(data, 1)
             self.assertEqual((V.missing_stacks(p), V.stacks_fault(p)), ([], ""))
             got, = self.sizes(p, (1575, 757, 1, True))
             self.assertIn("could not be read", got["not_checked"]["x"])
             self.assertNotIn("x_um", got)
+
+    def test_a_vsi_that_is_itself_cut_short_is_incomplete(self):
+        """Known issue 232: Bio-Formats gives the images that it has read until the end of the file, and three of four were missing without a word."""
+        good = vsi(PAGES, OVERVIEW, MASK, SCAN_1, POINTS, SCAN_2)
+        for n in [len(good) - 1, len(good) - 4, *range(32, len(good), 37)]:
+            p = self.put(good[:n], 1, 10001, 10004)
+            self.assertEqual(V.vsi_images(p)["images"], [])
+            r = complete.check(p)
+            self.assertEqual((r["outcome"], f"behind its own end ({n} bytes): it was cut short" in r["reason"]), ("incomplete", True), r)
+        self.assertEqual(complete.check(self.put(good, 1, 10001, 10004))["outcome"] == "incomplete", False)
 
     def test_damaged_bytes_never_stop_the_program(self):
         """600 copies with changed bytes: an answer for each, within the limit of fields."""

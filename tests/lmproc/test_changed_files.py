@@ -382,7 +382,7 @@ class TestAnOmeTiffChangedAfterConvert(Changed):
         shutil.copy(png if os.path.exists(png) else figure, os.path.join(os.path.dirname(png), "b_01__unknown.png"))
         self.run_steps("render", "analyse")
         shutil.copy(figure, os.path.join(os.path.dirname(png), "b_01__unknown.png"))
-        self.assertIn("1 PNG(s) in png/ that no table of `render` names", self.qa(0)[0])
+        self.assertIn("1 PNG(s) in png/ that no table of `render` names", self.qa(1)[0])
 
     def test_a_copy_of_the_archive_is_not_checked_in_the_place_of_the_original(self):
         """`report` and qa_full_run looked at the files of the original, and called a damaged copy right."""

@@ -386,6 +386,9 @@ def resolve_image(paths, name, occurrence: int = 0, spans=None, n_series: int | 
 
 
 def not_found_reason(name, occurrence: int, n_images: int, where: str = "") -> str:
-    """Text of the row written for an occurrence that does not exist (analysis_skipped.csv)."""
+    """Text of the row written for an occurrence that does not exist (analysis_skipped.csv). Below 0: `catalog` could not tell which one it is."""
+    if int(occurrence) < 0:
+        return (f"the file{(' ' + where) if where else ''} holds several images of the name '{name}', and liffile finds only {n_images} of them (leading "
+                "and trailing spaces ignored): it is not known which one belongs to this image, so none was used")
     return (f"LIF image '{name}' occurrence {int(occurrence) + 1} not found{(' in ' + where) if where else ''}: "
             f"the file holds {n_images} image(s) of that name (leading and trailing spaces ignored)")

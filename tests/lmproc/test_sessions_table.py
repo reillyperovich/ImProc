@@ -83,6 +83,20 @@ class TestSessionsTable(unittest.TestCase):
             named = [x for x in said if "confirmed row(s) of sessions.csv are not used" in x]
             self.assertEqual((len(named), named[0][:19], "815 on 2021-11-18" in named[0], "old on" in named[0]), (1, "WARNING: 1 confirme", True, False))
 
+    def test_a_confirmed_row_for_the_day_after_is_explained(self):
+        """The date of a Zeiss .lsm was 5 hours late up to 1.4.0: what was confirmed for the wrong day is not lost without a word."""
+        for date, said in (("2021-11-19", True), ("2021-11-17", False), ("2021-11-20", False)):
+            with self.subTest(date):
+                self.catalogue()
+                self.confirmed(date)
+                said_ = []
+                cat.assign_dates_and_names(self.rows, self.cfg, all_sessions=["day1"], log=said_.append)
+                text = "".join(said_)
+                self.assertIn("confirmed row(s) of sessions.csv are not used", text)
+                self.assertEqual("day1: confirmed for 2021-11-19, now 2021-11-18" in text, said, text)
+                self.assertEqual("copy organism_confirmed and description_confirmed into the row of the new date" in text, said, text)
+                os.remove(self.path)
+
     def test_the_second_row_that_an_earlier_version_added_gives_way(self):
         t = self.confirmed("11/18/2021")
         t["in_current_catalogue"] = "False"

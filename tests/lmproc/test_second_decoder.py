@@ -786,6 +786,13 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
         found = jobs.not_decoded_twice(rows)
         self.assertEqual([[n.split("/")[-1] for n in names] for names in found.values()], [["n_not"], ["n_old"]], found)
         self.assertTrue(list(found)[0].startswith("liffile"), found)
+        # a scan that 1.2.0 to 1.4.0 left out, and that this version compares: the command that does it, not "could not compare"
+        rec["verification"]["second_decoder"] = dict(decoder="liffile 2026.2.16", status="not compared", reason="liffile dimension(s) ['λ'] "
+                                                     "(for example M, the tiles of a tile scan) have no counterpart in the planes of one Bio-Formats series")
+        with open(old, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        said = [why for why, names in jobs.not_decoded_twice(rows).items() if names[0].endswith("/n_old")]
+        self.assertEqual((len(said), '--steps catalog,convert --match "[.]lif$" --force' in said[0], "λ" in said[0]), (1, True, False), said)
 
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml

@@ -998,15 +998,25 @@ def side_file(folder: str, figure: str) -> dict:
     return side if isinstance(side, dict) else {}
 
 
+def own_files(row: dict, acfg: dict, record: dict, begin: str, end: str, ext: str) -> list:
+    """The names <base><begin>*<end><ext> in the analysis folder of a series, in order. They are taken from the list in its record: to look for
+    them in the folder takes longer the more images it holds, for each of these images. Only a record without a list needs that."""
+    folder, base = analysis_dir(row, acfg), str(row["out_base"])
+    listed = listed_outputs(record)
+    if not listed:
+        return sorted(map(os.path.basename, glob.glob(os.path.join(glob.escape(os.path.join(folder, base))) + f"{begin}*{end}{ext}")))
+    stems = {os.path.splitext(f)[0] for f in listed}
+    return [s + ext for s in sorted(stems) if s.startswith(base + begin) and s.endswith(end) and os.path.exists(os.path.join(folder, s + ext))]
+
+
 PANEL_COLOURS = "gray"             # of the image panels; in their side files since 1.4.1 ("display": {"colours": ...})
 
 
-def in_false_colours(row: dict, acfg: dict) -> bool:
+def in_false_colours(row: dict, acfg: dict, record: dict) -> bool:
     """Whether 1.4.0 or earlier drew an image panel of this series without a scale bar: it is in colours from purple to yellow, on
     its own lowest and highest value, under the words "linear greyscale" (known issue 139)."""
-    folder = analysis_dir(row, acfg)
-    for path in glob.glob(os.path.join(glob.escape(os.path.join(folder, str(row["out_base"]))) + "__ch*_intensity.json")):
-        shown = side_file(folder, os.path.basename(path)).get("display")
+    for side in panel_sides(row, acfg, record):
+        shown = side.get("display")
         if isinstance(shown, dict) and shown.get("scale_bar_missing_reason") and "colours" not in shown:
             return True
     return False
@@ -1048,11 +1058,10 @@ def group_range(row: dict, acfg: dict, chans: list, c: int, n_t: int) -> dict:
     return dict(out, lo=lo, hi=hi, percentiles=pct, range_source=rnd.RANGE_REFERENCE, range_reference=plan["reference"])
 
 
-def panel_sides(row: dict, acfg: dict) -> list:
+def panel_sides(row: dict, acfg: dict, record: dict) -> list:
     """The contents of the side files of the intensity figures of a series, one per channel."""
     folder = analysis_dir(row, acfg)
-    paths = sorted(glob.glob(os.path.join(glob.escape(os.path.join(folder, str(row["out_base"]))) + "__ch*_intensity.json")))
-    return [side_file(folder, os.path.basename(p)) for p in paths]
+    return [side_file(folder, f) for f in own_files(row, acfg, record, "__ch", "_intensity", ".json")]
 
 
 def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
@@ -1063,7 +1072,7 @@ def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
     from .convert import recorded_conversion
     if not acfg.get("_render"):
         return ""
-    was, sides, now = record.get("render_display"), panel_sides(row, acfg), render_display(acfg["_render"])
+    was, sides, now = record.get("render_display"), panel_sides(row, acfg, record), render_display(acfg["_render"])
     if sides and isinstance(was, dict) and {k: was.get(k) for k in now} != now:
         return other
     chans = recorded_conversion(row)[1].get("channels") or _json_cell(row.get("channels"), [])
@@ -1079,10 +1088,10 @@ def panels_of_another_range(row: dict, acfg: dict, record: dict) -> str:
     return name
 
 
-def bins_that_grow(row: dict, acfg: dict) -> bool:
+def bins_that_grow(row: dict, acfg: dict, record: dict) -> bool:
     """Whether an intensity figure of 1.4.0 or earlier has bins whose width grows with the grey value. The figure is right and says so,
     but ANALYSIS_METHODS.md describes bins of one width (known issue 185): the run names it, and --force draws it again."""
-    return any(side.get("histogram_binning") == "log" for side in panel_sides(row, acfg))
+    return any(side.get("histogram_binning") == "log" for side in panel_sides(row, acfg, record))
 
 
 def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
@@ -1093,8 +1102,8 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
         no_time = time_axis_is_no_time(row, int(entry) if entry else 0)
         if no_time:
             out.append(f"its time profile and bleaching ratio are along {no_time} of the .lif, which are no time course")
-    for path in glob.glob(os.path.join(glob.escape(os.path.join(analysis_dir(row, acfg), str(row["out_base"]))) + "__rgb_histogram*.csv")):
-        kind = os.path.basename(path)[len(str(row["out_base"])) + 2:-4]
+    for name in own_files(row, acfg, record, "__rgb_histogram", "", ".csv"):
+        kind = name[len(str(row["out_base"])) + 2:-4]
         table = _table_of(row, acfg, kind)
         if table is not None and {"bin_lo", "bin_hi"} <= set(table) and "histogram_binning" not in side_file(
                 analysis_dir(row, acfg), f"{row['out_base']}__{kind}.png"):
@@ -1102,7 +1111,7 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
             if width.max() > 1.5 * width.min():
                 out.append("the curves of its colour histogram rise with the width of the bins")
                 break
-    if any(side.get("histogram_binning") == "float" and side.get("saturation_value") is not None for side in panel_sides(row, acfg)):
+    if any(side.get("histogram_binning") == "float" and side.get("saturation_value") is not None for side in panel_sides(row, acfg, record)):
         out.append("the histogram of its 32-bit whole numbers has bins that are not whole numbers wide")
     if panels := panels_of_another_range(row, acfg, record):
         out.append(panels)
@@ -1161,7 +1170,7 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_A_CHANGED_FILE, rec, ""
         if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
             return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
-        if status == "ok" and in_false_colours(row, acfg) and inputs_can_be_read(row, acfg):
+        if status == "ok" and in_false_colours(row, acfg, rec) and inputs_can_be_read(row, acfg):
             return STATUS_IN_FALSE_COLOURS, rec, ""
         why = drawn_otherwise(row, acfg, rec) if status == "ok" else ""
         if why and inputs_can_be_read(row, acfg):
@@ -1170,6 +1179,17 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
     except (OSError, ValueError, TypeError, AttributeError):
         return STATUS_UNREADABLE, {}, ""
     return (STATUS_FILES_MISSING if gone else status), rec, ", ".join(gone)
+
+
+def why_an_earlier_reading(record: dict) -> str:
+    """What the version that wrote this record can have read or drawn wrongly (of_an_earlier_reading), in words."""
+    drew = ("could draw the scale bar of an image this flat, narrow or small outside the picture, or that of a FLIM map too long (known issues 129 and "
+            "149), or kept only the last of several FLIM images (153)")
+    version = tuple(int(n) for n in re.findall(r"\d+", str((record.get("software") or {}).get("lmproc")))[:3])
+    if version >= (1, 4):
+        return "version 1.4.0 " + drew + "; or its table of the FLIM fits is damaged"
+    return ("version 1.3.1 or earlier did not read the bits or the laser lines that its source file states, or fitted its FLIM decays (known issues 100, "
+            "102, 108 and 109), or " + drew + "; or its table of these fits is damaged")
 
 
 def why_again(row: dict, acfg: dict) -> str:
@@ -1191,11 +1211,7 @@ def why_again(row: dict, acfg: dict) -> str:
                                           "conversion",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
-            STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
-                                          "source file states, or fitted its FLIM decays (known issues 100, 102, 108 and 109), or its "
-                                          "table of these fits is damaged; or version 1.4.0 or earlier could draw the scale bar "
-                                          "of an image this flat, narrow or small outside the picture, or that of a FLIM map too "
-                                          "long (known issues 129 and 149), or kept only the last of several FLIM images (153)",
+            STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
             STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, or a setting of render was changed)",

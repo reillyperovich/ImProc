@@ -38,6 +38,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -268,7 +269,6 @@ class TestIntensity(unittest.TestCase):
     def test_rgb_of_more_than_8_bits(self):
         """Up to 1.4.0 the bins grew in width with the grey value above 1024 grey values, and the curve with them. It gives pixels per
         grey value now. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""
-        from unittest import mock
         import matplotlib.axes
         rng = np.random.default_rng(0)
         for base, dtype, top in (("wide", np.uint16, 16384), ("narrow", np.uint8, 256)):
@@ -537,6 +537,12 @@ class TestCliAnalyse(unittest.TestCase):
         logs.clear()
         cli.run_analyse(ns, cfg, wd, series, series, VERSIONS, logs.append)
         self.assertIn("already analysed 1", logs[-1])
+        # the names of its figures come from the record: a listing of the folder for each image takes longer the more images it holds
+        acfg = an.settings(cfg, REPO)
+        with mock.patch.object(an.glob, "glob", side_effect=AssertionError("the folder was listed")):
+            status, record, _ = an.analysis_status(r1, acfg)
+            self.assertEqual((status, len(an.panel_sides(r1, acfg, record))), ("ok", 1))
+        self.assertEqual(an.panel_sides(r1, acfg, {}), an.panel_sides(r1, acfg, record))            # a record without a list
         idx2 = pd.read_csv(os.path.join(wd, "reports", "analysis_index.csv"))
         self.assertEqual(len(idx2), len(idx))
         # --force: re-analysed, previous outputs moved to _superseded (never deleted)
@@ -546,6 +552,12 @@ class TestCliAnalyse(unittest.TestCase):
         sup = os.path.join(out, "_superseded")
         self.assertTrue(os.path.isdir(sup) and any(f.endswith("a1__ch00_intensity.png") for f in os.listdir(sup)))
 
+
+    def test_the_reason_names_the_version_that_wrote_the_record(self):
+        for version, named in (("1.3.1", True), ("1.2.0", True), (None, True), ("1.4.0", False)):
+            said = an.why_an_earlier_reading({"software": {"lmproc": version}} if version else {})
+            self.assertEqual("1.3.1 or earlier" in said, named, version)
+            self.assertIn("scale bar", said)
 
     def test_a_changed_setting_is_said(self):
         """KNOWN_ISSUES 122: figures that are there keep the settings that they were made with. One WARNING names the series and the settings;

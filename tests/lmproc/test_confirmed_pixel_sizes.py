@@ -463,6 +463,27 @@ class ThroughTheCommandLine(unittest.TestCase):
             self.assertEqual(json.load(fh)["status"], cv.STATUS_WRONG_PIXEL_SIZE)
         self.assertIn("because their source file is not there or was refused (status WRONG_PIXEL_SIZE", log)
 
+    def test_an_image_that_a_later_run_compared_keeps_that_when_its_source_file_is_gone(self):
+        """1.4.1 confirmed the size of an image of 1.4.0, and said "not compared with anything" as soon as the source file was away."""
+        for given, named in ((second_reading(0.5), False), (None, True)):                    # confirmed by a later run; no run in between
+            with self.subTest(given):
+                self.archive(f"later_{'none' if given is None else len(given)}")
+                self.lmproc("convert", second_reading(0.5))
+                path = cv.record_path(self.row)
+                with open(path, encoding="utf8") as fh:
+                    before = dict(json.load(fh), versions={"lmproc": "1.3.1"})
+                with open(path, "w", encoding="utf8") as fh:
+                    json.dump(before, fh)
+                for _ in range(2 if given is not None else 0):
+                    self.assertEqual(self.lmproc("convert", given)[0], 0)
+                    with open(path, encoding="utf8") as fh:
+                        now = json.load(fh)
+                    self.assertEqual(now.pop(cv.COMPARED_LATER)["outcome"], V.SIZE_CONFIRMED)
+                    self.assertEqual(now, json.loads(json.dumps(before)))
+                gone = [dict(self.row, series=9, out_base="another", out_tif=self.row["out_tif"].replace(self.row["out_base"], "another"))]
+                old, wrong, moved, unread = cv.outside_the_catalogue(self.cfg["output_root"], [dict(gone[0], path="/gone/b.lif")])
+                self.assertEqual((bool(old or unread), wrong, moved), (named, [], []))
+
     def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
         """`catalog` reads source files only: an image whose source file is gone is in no row, and no step compares its size."""
         self.archive("outside")

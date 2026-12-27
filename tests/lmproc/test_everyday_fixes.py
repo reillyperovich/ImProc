@@ -162,6 +162,8 @@ class TestNameResolver(unittest.TestCase):
         # tile counts that do not add up to the series of that name are not used: one series per image
         self.assertEqual(nm.resolve_image(paths, "A", 1, spans, n_series=2), (2, 0))
         self.assertIn("occurrence 3 not found", nm.not_found_reason("A", 2, 2))
+        unknown = nm.not_found_reason("A", -1, 1, "in t.lif")          # `catalog` could not tell which of them it is
+        self.assertTrue("holds several images of the name 'A'" in unknown and "occurrence" not in unknown, unknown)
 
 
 class TestTileScan(unittest.TestCase):

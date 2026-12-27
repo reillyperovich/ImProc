@@ -11,7 +11,7 @@ Purpose
     for micrometres without a look at the unit that stands beside it. This module reads the list itself.
 
 What it gives
-    stacks_fault(path)                 why the folders beside the .vsi do not fit its list, or "" (lmproc.complete refuses such a source
+    stacks_fault(path)                 why the .vsi was cut short, or the folders beside it do not fit its list, or "" (lmproc.complete refuses such a source
                                        file before anything is converted); missing_stacks(path): the numbers that are missing
     vsi_pixel_sizes(path, src, infos)  one dict per Bio-Formats series, as lmproc.verify.check_pixel_size takes it:
                                        {"x_um", "y_um", "z_um", "source", "convention", "not_checked": {axis: reason},
@@ -165,12 +165,14 @@ def _pages(data) -> list:
 
 def vsi_images(path: str) -> dict:
     """{"images": [...], "pages": [...], "reason": text}. An image: {"stack", "name", "width", "height" (None when its pixels do not lie in
-    a folder), "x", "y", "unit", "z", "z_unit", "page", "copy_page"}. "reason" says why the list is empty when it could not be read."""
-    out = {"images": [], "pages": [], "reason": ""}
+    a folder), "x", "y", "unit", "z", "z_unit", "page", "copy_page"}. "reason" says why the list is empty when it could not be read; "cut": because
+    a file with such a tree names a place that lies behind its own end."""
+    out, has_tree = {"images": [], "pages": [], "reason": "", "cut": False}, False
     try:
         with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
             if data[:4] != b"II*\0":
                 raise _Unknown("the file does not begin as a .vsi does")
+            has_tree = len(data) >= 8 + _HEAD.size and _HEAD.unpack_from(data, 8)[0] == _HEAD.size
             out["pages"] = _pages(data)
             tree = _Tree(data)
             for stack, image in tree.below(8, 2000, 2001):
@@ -198,7 +200,7 @@ def vsi_images(path: str) -> dict:
             if not out["images"]:
                 raise _Unknown("it names no image")
     except (_Unknown, struct.error, IndexError, ValueError, OverflowError) as err:
-        out.update(images=[], reason=f"{SOURCE} could not be read: {err}")
+        out.update(images=[], reason=f"{SOURCE} could not be read: {err}", cut=has_tree and isinstance(err, (struct.error, IndexError)))
     return out
 
 
@@ -292,8 +294,13 @@ def missing_stacks(path: str, images: list | None = None) -> list:
 
 def stacks_fault(path: str) -> str:
     """Why Bio-Formats would give images of this .vsi the size of others: stack folders are missing, or are not those of the list, one
-    file each, in the same order. "" when all is as it should be, for other files, and when the list could not be read."""
-    images = vsi_images(path)["images"] if os.path.splitext(path)[1].lower() == ".vsi" else []
+    file each, in the same order. Or the .vsi itself was cut short: Bio-Formats then gives the images that it has read until there, and does not say
+    that others are missing. "" when all is as it should be, for other files, and when the list could not be read for another reason."""
+    listed = vsi_images(path) if os.path.splitext(path)[1].lower() == ".vsi" else {"images": [], "cut": False}
+    if listed["cut"]:
+        return (f"the .vsi names a place that lies behind its own end ({os.path.getsize(path)} bytes): it was cut short, and images would be missing "
+                "without a word. Copy the .vsi again")
+    images = listed["images"]
     if not images:
         return ""
     folder = f"_{os.path.splitext(os.path.basename(path))[0]}_"

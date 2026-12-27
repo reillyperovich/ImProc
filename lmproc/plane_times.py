@@ -34,6 +34,7 @@ Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
+         another_interval(xml, n)            whether an OME-XML text gives another time between its time points than its planes
          other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file, outcome)] for DeltaT and ExposureTime: the first
                                              plane in an OME-TIFF of series s that has another time than in src (a FAIL for DeltaT of an .oir and
                                              ExposureTime of a .czi, whose times are proved; else "not compared", with both values), and the
@@ -184,6 +185,19 @@ def times_in(xml: str, field: str = "DeltaT") -> dict:
         elif tag == "Pixels":
             break
     return out
+
+
+def another_interval(xml: str, n: int) -> bool:
+    """Whether the OME-XML text of an image with n time points gives another time between them (TimeIncrement) than the times of its own planes, or
+    one although there is none, as 1.4.0 and earlier wrote it for .oif and .oib (KNOWN_ISSUES 152). No source file is needed for this."""
+    from .verify import _S_PER_UNIT
+    pixels = next((e for _, e in ET.iterparse(io.BytesIO(xml.encode("utf-8")), events=("start",)) if e.tag.rsplit("}", 1)[-1] == "Pixels"), None)
+    unit = None if pixels is None or pixels.get("TimeIncrement") is None else _S_PER_UNIT.get(pixels.get("TimeIncrementUnit", "s"))
+    if not unit:
+        return False
+    planes = times_in(xml)
+    step = interval([planes.get((0, 0, t)) for t in range(n)])[0]
+    return step is None or abs(step - float(pixels.get("TimeIncrement")) * unit) > 1e-5 * step
 
 
 def other_times(ome_tiff: str, src, s: int) -> list:

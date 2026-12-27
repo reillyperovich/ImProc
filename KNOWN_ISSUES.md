@@ -897,6 +897,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   files of the original folder and said that all was in order. (b) An OME-TIFF with another number of bytes than its record says, as after a copy that was stopped, was counted as converted by `report`. (c) `qa_full_run` ended with exit code 0 when an analysis had been refused, when a PNG
   was empty or in no table, or when `render` had failed for an image. The columns of its table were right. (d) An empty figure or table of `analyse` counted as made. All of these end with exit code 1 now (entry 142). The line of `python -m improc verify` that counts files in no manifest
   was easy to miss after `OK`: the last line says `OK for the files checked; n file(s) NOT CHECKED` now.
+- **232.** Olympus `.vsi`, in all earlier releases: when the `.vsi` itself was cut short and its folders were whole, Bio-Formats 8.0.0 gave the images that it had read until the end of the file and did not say that others are
+  missing. A public slide scan with four images, cut to 90 %, gave its overview only, with the status `ok` and exit code 0. In 8 of 52 shortened copies of four public files images were missing without a word. Now a `.vsi` that names a
+  place behind its own end is refused as incomplete (entry 87): 45 of the 52 copies. The other 7 still give all images.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same

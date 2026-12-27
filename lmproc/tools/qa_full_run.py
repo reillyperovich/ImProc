@@ -394,7 +394,7 @@ def main(argv=None):
                 analysis_ok=int((ST.analysis == "ok").sum()),
                 analysis_not_ok=ST[ST.analysis != "ok"][["out_folder", "series", "analysis"]].to_dict("records"),
                 png_files=int((QA.kind == "png").sum()), png_with_bar=int(((QA.kind == "png") & QA.has_bar).sum()),
-                png_without_bar=QA[(QA.kind == "png") & ~QA.has_bar][["file", "reason"]].to_dict("records"),
+                png_without_bar=QA[(QA.kind == "png") & ~QA.has_bar & ~QA.reason.isin([EMPTY, IN_NO_TABLE])][["file", "reason"]].to_dict("records"),
                 analysis_figures=int(QA.kind.str.startswith("analysis").sum()),
                 analysis_figures_with_bar=int((QA.kind.str.startswith("analysis") & QA.has_bar).sum()),
                 analysis_image_panels_without_bar=QA[QA.reason == "IMAGE PANEL WITHOUT SCALE BAR"][["file"]].to_dict("records"),
@@ -414,7 +414,8 @@ def main(argv=None):
         said = recorded_bar_size_check(r)
         if said:
             sizes.setdefault(said[0], []).append(f"{r['out_folder']}/{r['out_base']}")
-    with_png = {str(x["file"]).replace("\\", "/").split("/")[-3] + "/" + str(x["series"]) for x in qa if x["kind"] == "png"}
+    with_png = {str(x["file"]).replace("\\", "/").split("/")[-3] + "/" + str(x["series"]) for x in qa if x["kind"] == "png"
+                and x["reason"] not in (EMPTY, IN_NO_TABLE)}
     summ["pixel_size_x_check"] = {k: len(v) for k, v in sizes.items()}
     summ["pixel_size_x_not_confirmed"] = [dict(image=n, check=k) for k, v in sizes.items() if k not in (SIZE_CONFIRMED, SIZE_NONE) for n in v]
     summ["png_listed_and_not_there"] = lost
@@ -451,11 +452,11 @@ def main(argv=None):
                   + ". After an earlier version, run --steps catalog,convert with this one", file=sys.stderr)
     for what, names in (("PNG(s) that `render` listed are not there, or are empty (0 bytes)", lost),
                         ("series whose pictures `render` could not make (png_skipped.csv says why): run the step render", undrawn),
-                        ("PNG(s) in png/ that no table of `render` names, so nothing is known of them: do not use them", summ["png_in_no_table"]),
+                        ("PNG(s) in png/ that no table of `render` names, such as one that could not be replaced because it was open: do not use them", summ["png_in_no_table"]),
                         ("converted image(s) have no PNG (run.log and png_skipped.csv say why)", summ["converted_series_without_png"])):
         if names:
             print(f"qa_full_run: WARNING: {len(names)} {what}: " + ", ".join(names[:20]), file=sys.stderr)
-    return 1 if n_bad or no_manifest or lost or undrawn else 0
+    return 1 if n_bad or no_manifest or lost or undrawn or summ["png_in_no_table"] else 0
 
 
 if __name__ == "__main__":

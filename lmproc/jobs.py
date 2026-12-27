@@ -533,6 +533,9 @@ def not_decoded_twice(rows: list) -> dict:
         if status != "ok" or ext not in SECOND_DECODERS or second.get("status", "not compared") != "not compared":
             continue
         why = str(second.get("reason") or "") if second.get("decoder") else "an earlier release converted them without a second decoder"
+        if "(for example M, the tiles of a tile scan)" in why:              # the words of 1.2.0 to 1.4.0 (verify.lif_not_compared_and_in_doubt)
+            why = ('1.4.0 or an earlier version did not compare tile scans and wavelength scans of a .lif; this version does, after --steps '
+                   'catalog,convert --match "[.]lif$" --force')
         if "second_decoder.enabled: false" not in str(second.get("reason")):
             out.setdefault((f"{second['decoder']}: {why}" if second.get("decoder") else why)[:300], []).append(f"{r['out_folder']}/{r['out_base']}")
     return out

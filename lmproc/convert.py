@@ -1560,12 +1560,40 @@ def pixel_size_lines(rows: list) -> tuple:
 SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the pixel size with a second reading in every format that allows it
 
 
+def version_of_record(rec: dict) -> tuple:
+    """The version of LmProc that wrote a conversion record, as numbers; () when it names none."""
+    return tuple(int(n) for n in re.findall(r"\d+", str((rec.get("versions") or {}).get("lmproc") or ""))[:3])
+
+
+def note_compared_sizes(rows: list, version: str) -> int:
+    """Writes into the conversion record of an image of 1.4.0 or earlier what this version found when it compared the pixel size with the second
+    reading in the catalogue: "pixel_size_compared_later". Without it the image counts as one that nothing was compared with as soon as its source
+    file is taken away, although an earlier run had confirmed it. Only once, and nothing else in the record changes. Number of records written."""
+    n, before = 0, min(SIZES_COMPARED_SINCE, version_of_record({"versions": {"lmproc": version}}))
+    for r in rows:
+        try:
+            with open(lp(record_path(r)), encoding="utf8") as fh:
+                rec = json.load(fh)
+            if of_an_earlier_catalogue(r) or rec.get("status") != "ok" or version_of_record(rec) >= before or COMPARED_LATER in rec:
+                continue
+            got = recorded_bar_size_check(r)
+            if got and got[0] != SIZE_CHECK_NOT_RECORDED:
+                write_json_atomic(record_path(r), {**rec, COMPARED_LATER: dict(lmproc=version, outcome=got[0], note=got[1])}, [], indent=1, default=str)
+                n += 1
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue                               # a record that cannot be read or written: other lines name it
+    return n
+
+
+COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record: note_compared_sizes
+
+
 def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     """(not_compared, wrong, moved, unread): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
-    SIZES_COMPARED_SINCE wrote the record, which says "ok"; `wrong`: the record says STATUS_WRONG_PIXEL_SIZE; `moved`: like `not_compared`, but
-    the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example); `unread`: like
+    SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
+    `moved`: an earlier version wrote the record, and the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example); `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
     read, for example). rows: the whole catalogue."""
     def place(path, series):
@@ -1587,14 +1615,14 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
             try:
                 with open(lp(os.path.join(meta, name)), encoding="utf8") as fh:
                     rec = json.load(fh)
-                version = str((rec.get("versions") or {}).get("lmproc") or "")
+                early = version_of_record(rec) < SIZES_COMPARED_SINCE
                 status = rec.get("status")
                 same = [r for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
             except (OSError, ValueError, AttributeError, TypeError):
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
-            elif status == "ok" and tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < SIZES_COMPARED_SINCE:
+            elif status == "ok" and early and (same or COMPARED_LATER not in rec):
                 if same:
                     moved.append(f"{folder}/{base} -> {same[0]['out_folder']}/{same[0]['out_base']}")
                 elif os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
@@ -1635,7 +1663,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
     if moved:
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier version converted have another folder or name now, because their date, "
                      "their place or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
-                     "step looks at them any more: use the new ones, and delete the earlier ones with their pictures when you have checked them: "
+                     "step looks at them any more: use the new ones, and delete the earlier ones with their pictures when you have checked them (improc "
+                     "verify then names the deleted files as MISSING): "
                      f"{names(moved)}")
     return lines, len(wrong)
 
@@ -1703,11 +1732,18 @@ def lif_other_names_shown(row: dict) -> bool:
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
-    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then."""
+    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then. Or an .oif or .oib with another time between
+    its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
     import struct
     import tifffile
-    from .plane_times import czi_exposures, oir_times, same, times_in
+    from .plane_times import another_interval, czi_exposures, oir_times, same, times_in
     status, rec = recorded_conversion(row)
+    if str(row["path"]).lower().endswith((".oif", ".oib")):
+        try:
+            with tifffile.TiffFile(lp(row["out_tif"])) as tf:
+                return status == "ok" and another_interval(tf.ome_metadata or "<OME/>", int((rec.get("series_info") or row).get("size_t") or 1))
+        except (OSError, SyntaxError, TypeError, ValueError):
+            return False
     czi = str(row["path"]).lower().endswith(".czi")
     files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
     n = int((rec.get("series_info") or row).get("size_t") or 0)

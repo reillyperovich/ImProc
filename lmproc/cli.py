@@ -847,7 +847,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
-                              lif_other_names_shown, other_times_in_file, path_key, pixel_size_lines, second_decode_counts)
+                              lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -938,6 +938,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
         for line in lines:
             log(line)
+        note_compared_sizes([r for _, records in files for r in records], versions["lmproc"])
         ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
         if ims:
             log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "
@@ -959,16 +960,20 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
                 + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
                   "file states, and none where it does not confirm them")
-        for ext, what in ((".oir", "the times of the planes (DeltaT) in {} .oir time series of an earlier version are not those that the microscope wrote, "
+        for exts, entry, what in (((".oir",), 110, "the times of the planes (DeltaT) in {} .oir time series of an earlier version are not those that the microscope wrote, "
                                    "or the file does not prove them. A pause between two scans is left out in them (known issue 105), also in the "
                                    "time axis of the time course (t_profile)"),
-                          (".czi", "the exposure times in {} .czi image(s) of an earlier version are not those that the file records, mostly 1000 times "
-                                   "too long (known issues 93 and 104). So is exposure_s in the tables of analyse")):
-            other = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(ext) for r in records
+                          ((".czi",), 110, "the exposure times in {} .czi image(s) of an earlier version are not those that the file records, mostly 1000 "
+                                   "times too long (known issues 93 and 104). So is exposure_s in the tables of analyse"),
+                          ((".oif", ".oib"), 92, "the time between two time points (TimeIncrement) in {} .oif or .oib image(s) of an earlier version is not "
+                                   "the time that passed, or there is one although the image has one time point (known issue 152). Other programs show it as "
+                                   "the frame interval. The times of the planes, the pictures and the tables of analyse are right")):
+            other = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(exts) for r in records
                      if other_times_in_file(r)]
             if other:
                 log(f"WARNING convert: {what.format(len(other))}: " + ", ".join(other)
-                    + f'. Run --steps catalog,convert --match "[.]{ext[1:]}$" --force, then the other steps (UPGRADING.md, entry 110)')
+                    + f'. Run --steps catalog,convert --match "[.]({"|".join(x[1:] for x in exts)})$" --force, then the other steps (UPGRADING.md, '
+                      f'entry {entry})')
         czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi") for r in records
                if czi_of_other_files(r)]
         if czi:
@@ -1123,7 +1128,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "png/_superseded/ (is it open in another program?); do not use it")
         if n_rfail:
             log(f"render: {n_rfail} series FAILED (run.log; png_skipped.csv, variant 'all'). They have no PNG in png/: those of an earlier "
-                "run, and those made before the error, are in png/_superseded/")
+                "run, and those made before the error, are in png/_superseded/" + ("" if not not_moved else ", but for those named in a WARNING above, "
+                "which are still in png/ and must not be used"))
         failed["render"] = n_rfail + n_gskip + sum(map(len, apart.values()))
 
     if "analyse" in steps or "analyze" in steps:
@@ -1338,7 +1344,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                     early.append(r)
                 why = an.drawn_otherwise(r, acfg, rec)                  # and not made again, for the same reason
                 drawn += [(f"{r['out_folder']}/{base}", why, an.KEPT_WHY.get(an.file_type(r), ("its files cannot be read",))[0])] if why else []
-                bins += [f"{r['out_folder']}/{base}"] if an.bins_that_grow(r, acfg) else []
+                bins += [f"{r['out_folder']}/{base}"] if an.bins_that_grow(r, acfg, rec) else []
                 for t, new in zip((idx, skipped, missing), rows_):
                     t += [dict(x, out_folder=key[0]) for x in new]
                 done.add(key)
