@@ -9,6 +9,9 @@ of another file, or of both, and every later check compares with this reading. S
 
 Of two files with one number, such as "Exp (1).czi" and "Exp(1).czi", Bio-Formats reads the one that the folder lists last.
 
+A later file of a divided recording is opened alone when its name is not that of the first file with a number behind it: "Exp (1) 63x.czi", "Exp  (1).czi", or
+"Exp (63x)(1).czi" beside "Exp (63x).czi". Its image lacks what the first file holds, so it is refused, too (since 1.4.1).
+
 Usage:   reason = other_recording(path, used)      used: the files that Bio-Formats read, Source.used_files()
 Returns: "" when the image is that of `path`: it was read alone, or with all the parts of its own recording that are there, or with
          exact copies that do not change it; else what is wrong and what to do.
@@ -243,17 +246,36 @@ def _passed_over(used: list) -> list:
             and NUMBER.search(n) and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
 
 
-def part_not_read(path: str, used: list) -> str:
-    """The name of a file beside a .czi that is one more part of its recording, by its name and by what it holds, or "". used: the files of which an earlier image was made.
-    Bio-Formats would read that file with them now: it was copied there since (known issues 162 and 240)."""
+def _first_file(path: str) -> str:
+    """The path of the file beside "Exp (1).czi" that has the name without the number, "Exp.czi", or "" when there is none."""
     folder, name = os.path.split(os.path.abspath(path))
-    used, stem = [p for p in used if os.path.exists(p) and is_czi(p)], os.path.splitext(name)[0]
-    first = NUMBER.sub("", stem).rstrip() + ".czi"
+    stem = os.path.splitext(name)[0]
+    first = os.path.join(folder, NUMBER.sub("", stem).rstrip() + ".czi")
+    return first if NUMBER.search(stem) and os.path.exists(first) else ""
+
+
+def _read_without_the_first(path: str) -> str:
+    """Why the image of a .czi that Bio-Formats read alone is only a part of its recording, or "": the first file is beside it, but the name of this one goes on after
+    the number ("Exp (1) 63x.czi"), or has two spaces or other brackets before it ("Exp (63x)(1).czi")."""
+    first, name = _first_file(path), os.path.basename(path)
+    if not first or not _another_part(first, _asked([path])):
+        return ""
+    stem = os.path.splitext(os.path.basename(first))[0]
+    whole = f"The image of {stem}.czi holds this part, too. " if name.startswith((stem + "(", stem + " (")) else ""
+    return (f"because of its name, Bio-Formats reads this file without {stem}.czi, the first file of the same recording. {whole}"
+            "Give the files of the recording names such as Exp.czi and Exp (1).czi, without other brackets and with nothing after the number")
+
+
+def parts_not_read(path: str, used: list):
+    """The paths of the files beside a .czi that are one more part of its recording, by their names and by what they hold. used: the files of which an
+    earlier image was made. Bio-Formats would read most of them with this file now: they were copied there since (known issues 162 and 240)."""
+    used = [p for p in used if os.path.exists(p) and is_czi(p)]
     try:
-        beside = [os.path.join(folder, first)] if first != name and os.path.exists(os.path.join(folder, first)) else []
-        return next((os.path.basename(p) for p in beside + _passed_over(used) if _another_part(p, _asked(used))), "") if used else ""
+        if used:
+            files = _asked(used)
+            yield from (p for p in filter(None, [_first_file(path), *_passed_over(used)]) if _another_part(p, files))
     except (OSError, ValueError):
-        return ""                                                # one of them cannot be read
+        return                                                   # one of them cannot be read
 
 
 def other_recording(path: str, used: list) -> str:
@@ -262,7 +284,7 @@ def other_recording(path: str, used: list) -> str:
     name = os.path.normcase(os.path.abspath(path))
     itself = not used or any(os.path.normcase(os.path.abspath(p)) == name for p in used) or any(_same_file(path, p) for p in used)
     if itself and len(used) < 2:
-        return ""
+        return _read_without_the_first(path)
     names = [os.path.basename(p) for p in used if os.path.basename(p) != os.path.basename(path)]
     names = ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
     as_one = f"because of the names, Bio-Formats reads this file and {names} as one image"

@@ -25,8 +25,12 @@ sys.path.insert(0, ROOT)
 from lmproc import complete                                             # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.convert import czi_of_other_files                           # noqa: E402
-from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, other_recording, part_not_read, read_heads      # noqa: E402
+from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, other_recording, parts_not_read, read_heads      # noqa: E402
 from lmproc.czi_tiles import numbered_otherwise                         # noqa: E402
+
+
+def part_not_read(path, used) -> str:
+    return next((os.path.basename(p) for p in parts_not_read(path, used)), "")
 
 
 def segment(name: str, body: bytes) -> bytes:

@@ -34,7 +34,7 @@ from multiprocessing.connection import wait
 from improc import provenance as _prov
 
 from . import complete
-from .czi_names import MOVED, part_not_read
+from .czi_names import MOVED, parts_not_read
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
 from .source_change import changed_since_catalog, other_image
@@ -287,6 +287,15 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             log(f"WARNING {r['out_folder']}/{r['out_base']}: whether this photo of a slide is whole could not be checked: {text}"[:500])
         return ""
 
+    def new_part(r):
+        """The name of a file of the same recording that is beside a .czi now and was not read with it when this output was made, or "". A file that was
+        only renamed since is none."""
+        was = recorded_sources(r)
+        try:
+            return next((os.path.basename(p) for p in parts_not_read(path, list(was)) if digest(p) not in {sha for _, sha in was.values()}), "")
+        except OSError:
+            return ""
+
     rows, refused, photos = [], [], 0             # refused: (row, why there is no output to accept); photos: refused now as cut photos
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
     before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
@@ -304,9 +313,6 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 done, why = False, wrong
             elif wrong:
                 wrong_size_stays(r)
-            part = part_not_read(path, list(recorded_sources(r))) if done and path.lower().endswith(".czi") else ""
-            if part:
-                done, why = False, f"{RESUME_NEW_PART}: {part}"
             if done:
                 cut = cut_as_recorded(r, state, text)
                 if cut:
@@ -314,6 +320,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                     move_pictures(r)
                     photos += 1
                     continue
+            part = new_part(r) if done and path.lower().endswith(".czi") else ""
+            if part:
+                done, why = False, f"{RESUME_NEW_PART}: {part}"
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -414,8 +423,22 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     # Nothing shows that an output of an earlier version without a SHA-256 is wrong, or one of which only the projection was
     # changed. It is moved aside only now that its source file could be opened, so that a folder whose source files are not
     # there (another disk, an archive) keeps it.
+    kept = 0
     for r, why in unproven:
-        not_accepted(r, why)
+        if why.startswith(RESUME_NEW_PART) and set(sh.values()) == {sha for _, sha in recorded_sources(r).values()}:
+            before[id(r)] = recorded_output_sha256(r)     # Bio-Formats does not read the new file with this one: "Exp.czi" beside "Exp (1) 63x.czi"
+            if not force:
+                rows[:] = [x for x in rows if x is not r]
+                kept += 1
+                emit("second", recorded_second_decode(r))
+                cv.note_kept_outputs(r)
+        else:
+            not_accepted(r, why)
+    emit("skip", kept)
+    if not rows:
+        close_source()
+        pictures_moved()
+        return
     try:
         # Before the first series: the OME-XML text of the file is made (it is kept for the series) and its length
         # is compared with the heap. A file whose length cannot be had is converted without this check.

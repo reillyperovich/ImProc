@@ -307,6 +307,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`lmproc.qc`: scale bars of flat, narrow and uncalibrated images** (UPGRADING, entry 146): no bar without a pixel size in the OME-TIFF; bar and label wholly inside the picture or below it; an image without a bar is named, with the reason.
 - **LmProc converted a divided `.czi` recording without a word when a file between the others was missing**, and a scene with a black corner or black time points had the status `ok`. The files are refused now, by the numbers of their parts and by the tiles of each scene, and the reason names the missing file
   (known issue 240; UPGRADING, entry 149). Also in all earlier releases. When the file is copied back, `convert` makes the images that were made without it again.
+  A later file of a recording that Bio-Formats reads alone because of its name, `Exp (63x)(1).czi` beside `Exp (63x).czi` for example, is refused, too, and a `WARNING` names the images that an earlier run made of a later file without the first one.
   Exact copies, several acquisitions in one file, tiles that are numbered on from scene to scene and channels that a processing such as Airyscan left out are not taken for missing parts, and the reason for a
   `.czi` that is not numbered from 0 says when a file can be missing.
 - `lmproc.qc review-sheets` names the sheets of an earlier, longer draw that are still in the folder (known issue 238). Their codes mean other images.

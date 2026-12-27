@@ -496,7 +496,7 @@ class ThroughTheCommandLine(unittest.TestCase):
                     self.assertEqual(now.pop(cv.COMPARED_LATER)["outcome"], V.SIZE_CONFIRMED)
                     self.assertEqual(now, json.loads(json.dumps(before)))
                 gone = [dict(self.row, series=9, out_base="another", out_tif=self.row["out_tif"].replace(self.row["out_base"], "another"))]
-                old, wrong, moved, unread, _ = cv.outside_the_catalogue(self.cfg["output_root"], [dict(gone[0], path="/gone/b.lif")])
+                old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], [dict(gone[0], path="/gone/b.lif")])
                 self.assertEqual((bool(old or unread), wrong, moved), (named, [], []))
 
     def test_an_image_that_a_later_run_could_not_compare_goes_on_being_named(self):
@@ -513,7 +513,7 @@ class ThroughTheCommandLine(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("confirmed by a second reading of the file 0, not compared 1", log)
         other = [dict(self.row, series=9, out_base="another", path="/gone/b.lif", out_tif=self.row["out_tif"].replace(self.row["out_base"], "another"))]
-        old, wrong, moved, unread, _ = cv.outside_the_catalogue(self.cfg["output_root"], other)
+        old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], other)
         self.assertEqual((len(old) + len(unread), wrong, moved), (1, [], []))
 
     def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
@@ -657,7 +657,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.earlier("same_file", "a", source_used_files_sha256={"/elsewhere/image.ome.tif": next(iter(self.rec["source_used_files_sha256"].values()))}, plane_sha256=planes)
         self.earlier("same_planes", "a", source_used_files_sha256=files)
         self.earlier("no_hashes", "a", source_used_files_sha256={}, plane_sha256=[])
-        old, wrong, moved, unread, _ = cv.outside_the_catalogue(self.cfg["output_root"], [self.row])
+        old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], [self.row])
         self.assertEqual((old, wrong, moved, unread), (["day1/a", "no_hashes/a"], [], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")], []))
         # two source folders hold a file of this name: the new image is that of the same recording, wherever its row stands
         other = dict(self.row, path="/day3/image.ome.tif", out_folder="day3", out_tif=os.path.join(self.cfg["output_root"], "day3", "tif", "image.ome.tif"))

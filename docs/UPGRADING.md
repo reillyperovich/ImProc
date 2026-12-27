@@ -414,10 +414,10 @@ exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images tha
 
 **What changed.** They are checked for missing parts (known issue 162).
 
-**What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A later file without the first one (`Exp (1).czi` without `Exp.czi`) can be `unreadable` in `catalog_files.csv` instead, with the same reason and exit code 1. What an earlier version made of it then stays where it is, and a `WARNING` of `convert` names it (`were not compared with anything`): do not use it, and move it away as in entry 111. A `WARNING` for a `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its
+**What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A later file without the first one (`Exp (1).czi` without `Exp.czi`) can be `unreadable` in `catalog_files.csv` instead, with the same reason and exit code 1. What an earlier version made of it then stays where it is, and a `WARNING` of `convert` names it (`were not compared with anything`, or, when the first file is there again, `were made by an earlier run without a file of their recording`): do not use it, and move it away as in entry 111. A `WARNING` for a `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its
 metadata state, for one in which some planes of a mosaic lack tiles that others have, and for one that was stopped within a stack, with the number of planes that were never recorded and are black.
 
-**What to do.** Copy all files of the recording into one folder, and run all steps again. An image that was made without a file that is there now is made again (entry 149).
+**What to do.** Copy all files of the recording into one folder, and run all steps again. An image that was made without a file that is there now is made again; what was made of a later file without the first one has to be deleted (entry 149).
 
 ### 103. `python -m lmproc verify` looks at the source file first
 
@@ -910,8 +910,15 @@ and `convert` moves what an earlier version made of these files to `_superseded/
 (`were not compared with anything`). One file alone whose tiles have such a gap is converted with a `WARNING`, because a part of a recording can be exported; every run of `convert` says so, also for an image of an earlier version, which it does not make again.
 Files that were merged from others can have such a gap and be whole. Tiles that are numbered on from scene to scene are no gap; of such files that do not state their numbers a `WARNING` asks to see that all are there.
 When the missing file is there again, `convert` makes the images that were made without it again, once: `NOT ACCEPTED AS DONE <image>: it was made without a file of its recording that is there now (known issues 162 and 240): Exp (1).czi`. The earlier image and its pictures go to `_superseded/`.
+It is different when the first file (`Exp.czi`) was the missing one. An earlier version then made images of the later files, `Exp_1` and `Exp_2`; the image of the whole recording has the name `Exp`, so nothing takes their place. They stay, and each run of `convert` names them: `image(s) of .czi files were made
+by an earlier run without a file of their recording that is there now`.
 
-**What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
+A later file is also refused, with the class `unreadable`, when Bio-Formats reads it alone although the first file is beside it: `because of its name, Bio-Formats reads this file without Exp.czi, the first file of the same recording`. This happens when the name goes on after the number (`Exp (1) 63x.czi`), has
+two spaces before it, or when the name of the first file has brackets of its own (`Exp (63x)(1).czi` beside `Exp (63x).czi`). Earlier versions made an image with a part of the recording of such a file, with the status `ok`; the same `WARNING` names it. When the reason says that the image of the first file holds this
+part, too, that image is whole.
+
+**What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Give the files of a recording that is refused because of its names other ones: the same name without brackets for all, and only the number behind it (`Exp 63x.czi`,
+`Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
 If the files are no divided recording, but tiles that were exported one by one, give them names without brackets, or put each into a folder of its own.
 Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
 

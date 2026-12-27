@@ -495,6 +495,8 @@ itself, without Java and by reading a few small parts of it:
   `source_check_note` (since 1.4.1): they were never recorded, as in a `.lif` that was stopped, or nothing was seen there. Not found is a missing file, the last one or, when each
   file has an identifier of its own, any other, that held only tiles at the end of a scene, when another scene has all its tiles: the metadata state only the highest number
   of tiles, and a scene can have fewer. Count the files of a divided recording after you copied them. An image that was made without a file of its recording is made again when that file lies beside the others.
+  When the first file was the missing one, the images of the later files stay, and a `WARNING` names them: the image of the whole recording has the name of the first file. A later file that Bio-Formats reads alone because of its name, although the first one is beside it, is `unreadable` (`Exp (1) 63x.czi`, or `Exp (63x)(1).czi`
+  beside `Exp (63x).czi`).
   An exact copy beside a file is no part of the recording, and each scene, acquisition, view and phase is looked at by itself. Tiles that are numbered on from scene to scene have no gap; when such files
   do not state their numbers, a `WARNING` asks to see that all are there, because what is left of a recording can look so. Channels are not missed when the list of channels in the
   metadata has as many as the file holds: a processing such as Airyscan leaves channels out. By their heads alone, two tiles that were exported one by one as `tile (1).czi` and `tile (3).czi`

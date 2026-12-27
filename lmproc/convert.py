@@ -1636,7 +1636,7 @@ COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record
 
 
 def outside_the_catalogue(output_root: str, rows: list) -> tuple:
-    """(not_compared, wrong, moved, unread, interval): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    """(not_compared, wrong, moved, unread, interval, without_part): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
@@ -1646,18 +1646,27 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     another recording counts as one whose source file is not in the catalogue. `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
     read, for example). `interval`: .oif and .oib images of an earlier version, but not those of `moved` with a new image, with another time between
-    their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. rows: the whole catalogue."""
+    their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
+    .czi, which was read without a file that is beside it now, the first one as a rule; the image of the whole recording has the name of
+    the first file, so nothing takes their place (not in `not_compared`). rows: the whole catalogue."""
+    from .czi_names import parts_not_read
     from .report import STATUS_NOT_RUN, conversion_status
 
     def place(path, series):
         return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
+
+    def part_of_czi(rec, tif, base):
+        """Whether an image was made of files of a divided .czi that are all there, without another one that is there, too."""
+        source = str(rec.get("source"))
+        used = list(recorded_sources({"out_tif": tif, "out_base": base, "path": source})) if source.lower().endswith(".czi") else []
+        return bool(used) and all(os.path.isfile(lp(p)) for p in used) and any(True for _ in parts_not_read(source, used))
     now = {}
     for r in rows:
         if r.get("action") == "convert" and isinstance(r.get("out_tif"), str) and r["out_tif"]:
             now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
     with_images = {path_key(str(r.get("path"))) for r in rows}
-    old, wrong, moved, unread, interval, end = [], [], [], [], [], ".conversion.json"
+    old, wrong, moved, unread, interval, without_part, end = [], [], [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
         meta = os.path.join(output_root, folder, "meta")
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
@@ -1678,6 +1687,8 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
+            elif status == "ok" and not same and part_of_czi(rec, tif, base):
+                without_part.append(f"{folder}/{base}")
             elif status == "ok" and (same or early and COMPARED_LATER not in rec):
                 if same:
                     moved.append((f"{folder}/{base}", f"{same[0][0]['out_folder']}/{same[0][0]['out_base']}", same[0][1] or STATUS_NOT_RUN))
@@ -1689,7 +1700,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     old.append(f"{folder}/{base}")
             if status == "ok" and early and not renewed and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
                 interval.append(f"{folder}/{base}")
-    return old, wrong, moved, unread, interval
+    return old, wrong, moved, unread, interval, without_part
 
 
 EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of an earlier run that have another folder or name now
@@ -1756,7 +1767,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong, moved, unread, interval = outside_the_catalogue(output_root, rows)
+    old, wrong, moved, unread, interval, without_part = outside_the_catalogue(output_root, rows)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -1773,6 +1784,10 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
                      "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
                      "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
                      f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
+    if without_part:
+        lines.append(f"WARNING convert: {len(without_part)} image(s) of .czi files were made by an earlier run without a file of their recording that is "
+                     "there now (known issue 162): planes, scenes or tiles are not in them, or black. The image of the whole recording has the name of its first "
+                     f"file. Use that one, and delete these with their pictures and tables (UPGRADING.md, entry 149): {names(without_part)}")
     if interval:                                  # those that the catalogue holds are named at the end of `convert` (other_times_in_file)
         lines.append(f"WARNING convert: the time between two time points (TimeIncrement) in {len(interval)} .oif or .oib image(s) of an earlier version is not "
                      f"the time that passed, or there is one although the image has one time point (known issue 152). They are not converted again: {why}. "

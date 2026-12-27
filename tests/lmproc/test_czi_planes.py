@@ -23,6 +23,8 @@ from unittest import mock
 import numpy as np
 import tifffile
 import yaml
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
@@ -401,8 +403,85 @@ class Planes(unittest.TestCase):
                 self.assertEqual(run(), (1, 0, {(0, 1, 2, 5)}))                              # the tiles are refused; the time points are not in the catalogue
             for name in "times", "tiles":
                 os.rename(os.path.join(home, f"{name} (1).czi"), os.path.join(source, name, f"{name} (1).czi"))
-            self.assertEqual(run(), (0, 6 if order == "before" else 2, {(1, 2, 3, 4, 5, 6), (1, 2, 3), (11, 12, 13)}))
+            if order == "after":                                                       # the picture shows the fault: it goes also when the new conversion fails
+                folder = next(d for d, _, names in os.walk(cfg["output_root"]) if os.path.basename(d) == "tif" and "times.ome.tif" in names)
+                png, text = os.path.join(os.path.dirname(folder), "png"), PngInfo()
+                text.add_text("OME-TIFF", "times.ome.tif")
+                os.makedirs(png)
+                Image.new("L", (2, 2)).save(os.path.join(png, "times__ch00_grey.png"), pnginfo=text)
+                with mock.patch("lmproc.convert.convert_series", side_effect=ValueError("no conversion")):
+                    code, again, shown = run()
+                self.assertEqual((code, again, shown, os.listdir(png)), (1, 2, set(), ["_superseded"]))
+            self.assertEqual(run(), (0, 6 if order == "before" else 0, {(1, 2, 3, 4, 5, 6), (1, 2, 3), (11, 12, 13)}))
             self.assertEqual(run(), (0, 0, {(1, 2, 3, 4, 5, 6), (1, 2, 3), (11, 12, 13)}))                    # once
+
+    def test_images_of_a_later_file_alone(self):
+        """A later file that Bio-Formats opened without the first one gives images with a part of the recording. Nothing takes their place, because the images of the
+        whole recording have the name of the first file, so a WARNING names them: when the first file was missing, and when the name of the later file is another
+        one than the number behind the name of the first. No image is made again in each run, also when a file was only renamed."""
+        at = (0, 0), (0, 1), (1, 0), (0, 2), (1, 1), (1, 2)                                  # scene and tile; the first file holds three of them
+        source, config = os.path.join(self.tmp, "src"), os.path.join(self.tmp, "pipeline.yaml")
+        for k, names in enumerate((("Exp.czi", "Exp (1) 63x.czi"), ("Two (63x).czi", "Two (63x)(1).czi"), ("New.czi", "New(1).czi"), ("First.czi", "First (1).czi"))):
+            os.makedirs(os.path.join(source, str(k)))
+            for part, name in enumerate(names):
+                write_czi(os.path.join(source, str(k), name), [(tile(10 * k + 3 * s + m + 1), {"S": s, "M": m, "X": 5000 * s + 20 * m}, 0) for s, m in at[3 * part:3 * part + 3]],
+                          part=part, info="<Image><SizeS>2</SizeS><SizeM>3</SizeM></Image>", recording=bytes([k + 1]))
+        first, held, renamed = os.path.join(source, "3", "First.czi"), os.path.join(self.tmp, "First.czi"), os.path.join(source, "2", "New(1).czi")
+        os.rename(first, held)
+        cfg = filled(self.tmp)
+        cfg["sources"], cfg["tiff"]["threads"], cfg["undated"] = [source], 2, {"action": "convert"}
+        with open(config, "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+
+        def run(steps="catalog,convert", *more):
+            """(exit code, lines of the log, {name of an image: (its values, when the file was written)})"""
+            out, shown = io.StringIO(), {}
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = cli.main(["--config", config, "--steps", steps, *more])
+            for folder, _, names in os.walk(cfg["output_root"]):
+                for name in names:
+                    if name.endswith(".ome.tif") and "_superseded" not in folder:
+                        path = os.path.join(folder, name)
+                        shown[name[:-len(".ome.tif")]] = set(np.unique(tifffile.imread(path)).tolist()) - {0}, os.stat(path).st_mtime_ns
+            return code, out.getvalue().splitlines(), shown
+        names_alone = mock.patch("lmproc.czi_names._read_without_the_first", return_value="")
+        with mock.patch.object(complete, "missing_parts", return_value=("", "")), without_the_earlier_rules(), names_alone, mock.patch.object(
+                czi_planes, "wrongly_read", return_value=""):                             # 1.4.0
+            code, lines, was = run()
+        whole = {f"{name}__s{s:02d}_Scene_{s + 1}": {10 * k + 3 * s + m + 1 for m in range(3)} for s in (0, 1)
+                 for k, name in ((0, "Exp"), (1, "Two_63x"), (2, "New"), (2, "New_1"), (3, "First"))}
+        alone = {name for name in was if name not in whole}
+        self.assertEqual((code, len(alone), {k: v for k, (v, _) in was.items() if k in whole}), (0, 6, {k: v for k, v in whole.items() if "First" not in k}), lines)
+        for folder, _, names in os.walk(cfg["output_root"]):
+            for path in (os.path.join(folder, name) for name in names if name.endswith(".conversion.json")):
+                with open(path, encoding="utf8") as fh:
+                    record = json.load(fh)
+                record["versions"]["lmproc"] = "1.4.0"
+                with open(path, "w", encoding="utf8") as fh:
+                    json.dump(record, fh)
+        self.assertTrue(all(len(was[name][0]) in (1, 2) and name.startswith(("Exp_1_63x__", "Two_63x_1__", "First_1__")) for name in alone), was)
+        os.rename(held, first)
+        for steps in "catalog,convert", "convert":                                        # by what Bio-Formats reads with a file, not by its name alone
+            with names_alone:
+                code, lines, now = run(steps, "--match", "Exp|Two")
+            self.assertEqual((code, now, [x for x in lines if "NOT ACCEPTED AS DONE" in x]), (0, was, []), lines)
+        os.rename(renamed, renamed.replace("(1)", " (1)"))
+        for n in range(3):
+            code, lines, now = run()
+            again = [x for x in lines if "NOT ACCEPTED AS DONE" in x]
+            self.assertEqual((code, len(again)), (1, 0 if n else 2))                         # 1: two files are refused
+            self.assertTrue(all("/New_1__" in x and "New(1).czi; converted again" in x for x in again), again)        # the image of the file that has another name now
+            self.assertEqual({k: v for k, v in now.items() if k in was and "New_1" not in k}, {k: v for k, v in was.items() if "New_1" not in k})
+            self.assertEqual({k: v for k, (v, _) in now.items() if k not in alone}, whole)
+            said = [x for x in lines if "were made by an earlier run without a file of their recording that is there now" in x]
+            self.assertTrue(len(said) == 1 and "6 image(s) of .czi files" in said[0] and all(f"/{name}" in said[0] for name in alone), lines)
+            self.assertFalse([x for x in lines if x not in said and "] OK   " not in x and any(f"/{name}" in x for name in alone)])
+            self.assertIn(f"convert: ok {0 if n else 6}, failed 0, already done {12 if n else 6}", "\n".join(lines))
+        with open(os.path.join(cfg["work_dir"], "catalog_files.csv"), encoding="utf-8-sig") as fh:
+            why = {row["name"]: row["reason"] for row in csv.DictReader(fh) if row["file_class"] == "unreadable"}
+        self.assertEqual(sorted(why), ["Exp (1) 63x.czi", "Two (63x)(1).czi"])
+        for name, begin in ("Exp (1) 63x.czi", "Exp"), ("Two (63x)(1).czi", "Two (63x)"):
+            self.assertIn(f"Bio-Formats reads this file without {begin}.czi, the first file of the same recording. The image of {begin}.czi holds this part, too.", why[name])
 
     def test_the_tables_say_that_a_channel_is_moved(self):
         """A channel that is drawn two pixels beside the other is no plain "ok": the log, the record, the table and the methods text say so."""
