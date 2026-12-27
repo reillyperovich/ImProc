@@ -317,12 +317,18 @@ def end_process(code: int) -> None:
     os._exit(code)
 
 
+NO_NETWORK = [f"-D{p}.{k}" for p in ("http", "https", "ftp") for k in ("proxyHost=127.0.0.1", "proxyPort=9", "nonProxyHosts=")]
+
+
 def start_jvm(max_heap: str = "1g") -> None:
     """Start the JVM once per process with Bio-Formats on the classpath.
 
     -Xrs: Java leaves Ctrl+C and the signals to end a process to Python and to the system. Its own handler ended the process
     at any moment through exit() of the C library: then HDF5 cleans up and calls h5py, which waits for the lock that the main
-    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c."""
+    thread of Python can hold, and the run never ended (KNOWN_ISSUES 74). See ends_after_ctrl_c.
+    NO_NETWORK: the XML of an image file can name an address (<!DOCTYPE ... SYSTEM "http://...">), and the XML parser of
+    Bio-Formats asks for it. ImProc makes no network connection: Java is told to go through a proxy at a port of this computer
+    where nothing listens, so that no request leaves it (since 1.4.1)."""
     global _JVM_STARTED
     import jpype
     import jpype.imports  # noqa: F401  (enables `from loci... import ...`)
@@ -334,7 +340,7 @@ def start_jvm(max_heap: str = "1g") -> None:
     notice = outside_jvm_notice(jvm, found_by)
     if notice:                            # once per process: the JVM starts once
         print(notice, file=sys.stderr, flush=True)
-    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", classpath=[jar])
+    jpype.startJVM(jvm, "-Xrs", f"-Xmx{max_heap}", "-Djava.awt.headless=true", *NO_NETWORK, classpath=[jar])
     _JVM_STARTED = True                   # from here on a JVM that does not run was ended (jvm_gone)
     _JVM_PATH, _JAR_PATH, _JVM_FOUND_BY = jvm, jar, found_by
     try:

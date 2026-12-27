@@ -19,6 +19,7 @@ What is tested (all files are made here; no microscope file, no network)
     TestAnalyseThatEnds       KNOWN_ISSUES 123: a process that ends at a figure, without a message
     TestVendorKeysAndAnnotation  lmproc/README.md and WORKFLOW.md 3.1: every key of Bio-Formats is stored; the sample annotation
                               changes no pixel, role or colour. Needs Java and Bio-Formats, and is skipped without them.
+    TestNoNetworkConnection   README.md: no command but two uses the network, also when the XML of an image names an address. Needs Java.
     TestSmallColourImages     WORKFLOW.md 3.1: a small colour image is converted like any other (known issue 194). Needs Java too.
 How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_published_promises.py -v
@@ -28,9 +29,11 @@ import datetime as dt
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import xml.etree.ElementTree as ET
 from unittest import mock
@@ -560,6 +563,48 @@ def colour_snapshot(name, rgb):
     data[:, : 3 * w] = rgb[:, :, ::-1].reshape(h, 3 * w)
     return name, (f'<Data><Image TextDescription=""><ImageDescription><Channels>{chans}</Channels><Dimensions>{sizes}</Dimensions>'
                   "</ImageDescription></Image></Data>"), data.tobytes()
+
+
+class TestNoNetworkConnection(unittest.TestCase):
+    """Up to 1.4.0 the XML parser of Bio-Formats asked for the address that a <!DOCTYPE> in the XML of an image named."""
+
+    def test_the_xml_of_an_image_names_an_address(self):
+        """README.md: "Every other command makes no network connection"."""
+        why = core.java_missing()
+        if why:
+            self.skipTest(why)
+        from lmproc.bf import start_jvm
+        start_jvm()
+        from loci.formats import ImageReader
+        asked = []
+        with tempfile.TemporaryDirectory() as tmp, socket.create_server(("127.0.0.1", 0)) as server:
+
+            def listen():
+                while True:
+                    try:
+                        c, _ = server.accept()
+                    except OSError:                     # the test has ended
+                        return
+                    asked.append(c.recv(300))
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")
+                    c.close()
+
+            threading.Thread(target=listen, daemon=True).start()
+            path = os.path.join(tmp, "a.ome.tif")
+            tifffile.imwrite(path, np.zeros((2, 64, 80), np.uint16), metadata={"axes": "CYX"}, ome=True)
+            xml = tifffile.tiffcomment(path)
+            begin = xml.index("<OME")
+            address = f"http://127.0.0.1:{server.getsockname()[1]}/ome.dtd"
+            tifffile.tiffcomment(path, (xml[:begin] + f'<!DOCTYPE OME SYSTEM "{address}">' + xml[begin:]).encode("utf8"))
+            for _ in range(2):
+                reader = ImageReader()
+                try:
+                    reader.setId(path)
+                except Exception:                       # that such a file is refused is no fault
+                    pass
+                finally:
+                    reader.close()
+        self.assertEqual(asked, [])
 
 
 class TestSmallColourImages(unittest.TestCase):
