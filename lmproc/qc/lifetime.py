@@ -757,9 +757,11 @@ def step_evidence(qc_dir, out_dir, refit=False, recompute_px=False):
             px_cache = px_cache[there]
     to_read = {i for i, _, _ in px_jobs} if px_cache is None else set(spreads_to_read(px_cache, px_jobs, analysed_again))
     if px_cache is not None:             # up to 1.4.0 only the first plane of a stack was read, and the cache does not say so
-        c = px_cache.reindex(columns=["item_id", "px_planes", "px_n_pixels_recomputed"])
+        c = px_cache.reindex(columns=["item_id", "px_planes", "px_n_pixels_recomputed", "px_note"])
         first_plane = set(c.loc[c["px_planes"].isna() & c["px_n_pixels_recomputed"].notna(), "item_id"]) - to_read
-        there = {i for i, summ, _ in px_jobs if i in first_plane and os.path.exists(str(summ.get("lif_path")))}
+        # its words for the maps of several detectors with several planes, which it did not use at all
+        not_used = set(c.loc[c["px_note"].astype(str).str.contains("is not in the LAS X phasor map stack (shape", regex=False), "item_id"])
+        there = {i for i, summ, _ in px_jobs if i in first_plane | not_used and os.path.exists(str(summ.get("lif_path")))}
         to_read |= there
         if first_plane - there:
             log(f"[evidence] WARNING: the per-pixel spread of {len(first_plane - there)} acquisition(s) is from version 1.4.0 or earlier, which used "
@@ -1214,6 +1216,18 @@ def choose_baselines(reg, layer, det, band, exc, obj, date, cfg, minor=False):
 
 NO_DISPERSION = "not assessable: the dispersion of the baseline cannot be estimated (its phasors are identical or lie on a line)"
 
+def read_shift(out_dir):
+    """flim_shift_vs_baseline.csv. In a table of 1.4.0 or earlier a value without a region (no phasor_p) is called 'compared' and lies
+    'inside': it gets the status that step_shift gives it now, for step reference as for step flags."""
+    sh = read_csv(os.path.join(out_dir, "flim_shift_vs_baseline.csv"))
+    comp = sh["status"] == "compared"
+    lost = comp & sh["phasor_p"].isna()
+    if lost.any():
+        key = sh[["item_id", "detector", "layer", "excitation"]].astype(str).agg("|".join, axis=1)
+        inside = comp & ~lost & ~sh["phasor_outside_95"].map(_b)                    # inside one baseline: that decides, as in step_shift
+        sh.loc[lost | (comp & key.isin(key[lost]) & ~key.isin(key[inside])), "status"] = NO_DISPERSION
+    return sh
+
 def _shift_stats(row, bid, pts, match):
     tp = t_prediction(row["tau"], pts["tau"].to_numpy())
     hp = hotelling_prediction(np.array([row["g"], row["s"]]), pts[["g", "s"]].to_numpy())
@@ -1442,7 +1456,7 @@ def step_reference(qc_dir, out_dir, table=None, synthetic=False):
         for v in list(e["sub"].values()) + list(e["subr"].values()) + list(e["date"].values()) + ([e["pooled"]] if e["pooled"] else []):
             pts_of[v[0], obj] = v[1]
     objective = dict(zip(zip(both["item_id"], both["intensity_channel_index"], both["layer"]), both["objective"]))
-    sh = read_csv(os.path.join(out_dir, "flim_shift_vs_baseline.csv"))
+    sh = read_shift(out_dir)
     keep = ["item_id", "acq_date", "detector", "band", "intensity_channel_index", "excitation_config", "excitation",
             "baseline_id", "baseline_match", "baseline_n", "tau_ns", "baseline_tau_mean_ns", "g", "s", "baseline_g_mean",
             "baseline_s_mean", "mahalanobis_d", "d_crit_95", "phasor_p", "phasor_outside_95", "combo_shifted"]
@@ -1658,7 +1672,12 @@ def other_reference(consistency, flim) -> set:
     was = consistency.reindex(columns=["item_id", "reference_mode", "reference_label", "reference_table", "reference_status", "reference_value_kind",
                                        "fluorophore", "ref_tau_ns", "ref_tau_low_ns", "ref_tau_high_ns", "ref_doi", "ref_conditions", "parent_protein_context"])
     tables, other = {}, set()
-    text = lambda v: "" if pd.isna(v) else str(v).strip()
+    def text(v):                                 # conditions such as 25 come back from the file as 25.0
+        v = "" if pd.isna(v) else str(v).strip()
+        try:
+            return f"{float(v):.6g}"
+        except ValueError:
+            return v
     num = lambda v: "" if pd.isna(v) else f"{float(v):.6g}"
     for path in was["reference_table"].dropna().unique():
         try:
@@ -1682,6 +1701,10 @@ def other_reference(consistency, flim) -> set:
             now = {(text(r["fluorophore"]), num(r["tau_ns"]), num(low(r, "tau_low_ns")), num(low(r, "tau_high_ns")), text(r["doi"]), text(r["conditions"]))
                    for _, r in sel["rows"].iterrows() if np.isfinite(r["tau_ns"])}
             same = now == then
+        span = w[(w["reference_status"] == "evaluated") & (w["reference_value_kind"] != "single published value")]
+        if same and len(span):                   # the range over all rows of a substitute
+            same = (set(zip(span["ref_tau_low_ns"].map(num), span["ref_tau_high_ns"].map(num)))
+                    == {(num(np.nanmin(sel["rows"]["tau_low_ns"].to_numpy(float))), num(np.nanmax(sel["rows"]["tau_high_ns"].to_numpy(float))))})
         if not same:
             other.add(it["item_id"])
     return other
@@ -1689,9 +1712,10 @@ def other_reference(consistency, flim) -> set:
 def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
     ca, st, flim = load_phase1(qc_dir)
     ev = read_csv(os.path.join(out_dir, "flim_evidence_per_channel.csv"))
-    sh = read_csv(os.path.join(out_dir, "flim_shift_vs_baseline.csv"))
-    sh.loc[(sh["status"] == "compared") & sh["phasor_p"].isna(), "status"] = NO_DISPERSION       # a table of 1.4.0 or earlier
+    sh = read_shift(out_dir)
     loo = read_csv(os.path.join(out_dir, "flim_baseline_leave_one_out.csv"))
+    if "phasor_p" in loo:
+        loo = loo[loo["phasor_p"].notna()]                   # without a region a reference lies neither inside nor outside
     real_path = os.path.join(out_dir, "flim_fluorophore_consistency.csv")
     from_file = consistency is None and tag == "" and os.path.exists(real_path)
     if from_file:
@@ -1732,7 +1756,6 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
             ctx = str(c_it["parent_protein_context"].dropna().iloc[0]) if c_it["parent_protein_context"].notna().any() else ""
         if it["reference_class"] in REFERENCE_CLASSES:
             l = loo[(loo["item_id"] == it["item_id"]) & (loo["layer"] == "pulse-resolved")]
-            l = l[l["status"] == "compared"] if "status" in l else l
             r.update(flim_role="reference (autofluorescence baseline)", flim_flag=FLAG_REFERENCE,
                      part_a_class="not applicable (reference image)",
                      flag_reason=(f"member of the autofluorescence baseline; leave-one-out: {int(l['phasor_outside_95'].sum())} of "

@@ -159,6 +159,23 @@ class TestL1PerPixelSpreadReasons(unittest.TestCase):
             rc, txt = run(*step)
             self.assertEqual((rc, value(), "first plane" in txt), (0, 36, False), txt)
 
+    def test_the_maps_of_several_detectors_and_planes_are_read_after_an_earlier_version(self):
+        """1.4.0 did not use maps with the axes C, Z, Y, X and wrote that the channel is not in them; that text stayed in the cache."""
+        d = tempfile.mkdtemp(prefix="lmproc_flim_l1_")
+        self.addCleanup(shutil.rmtree, d, True)
+        cfg = qc_synth.write_config(d)
+        note = "per-pixel spread not computed: channel 1 is not in the LAS X phasor map stack (shape (1, 3, 6, 6))"
+        qc, out = flim_archive(d, EXCITATION_920, lif_summary=True, px_cache=pd.DataFrame([dict(item_id="F-01", flim_channel=1, px_note=note)]))
+        lif = json.loads(next(Path(d).rglob("*__flim_summary.json")).read_text(encoding="utf-8"))
+        imgs = [_Image(m.path, np.repeat(m.asarray()[:, None], 3, axis=1), ("C", "Z", "Y", "X")) for m in maps(lif["image_path"])]
+        with mock.patch.dict(sys.modules, {"liffile": fake_liffile(imgs)}):
+            for there, pixels in ((False, None), (True, 108)):            # without the .lif the row stays, and the step does not fail
+                with mock.patch.object(lifetime.os.path, "exists", lambda p, real=os.path.exists: (there and p == lif["lif_path"]) or real(p)):
+                    rc, txt = run("flim-flags", "evidence", "--qc", qc, "--out-dir", out, "--config", cfg)
+                self.assertEqual(rc, 0, txt)
+                ev = pd.read_csv(os.path.join(out, "flim_evidence_per_channel.csv"), comment="#").iloc[0]
+                self.assertEqual(ev.get("ph_px_n_pixels_recomputed"), pixels)
+
     def test_reason_reaches_value_caveat_and_does_not_fail_the_step(self):
         d = tempfile.mkdtemp(prefix="lmproc_flim_l1_")
         self.addCleanup(shutil.rmtree, d, True)
@@ -465,6 +482,19 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         self.assertEqual(flags, {"F-01": self.NEAR})
         self.assertIn("whether its values have changed is not known", txt)
 
+    def test_a_corrected_range_of_a_substitute_is_pending(self):
+        """The flag of a substitute rests on the range over all its rows, also on a row without a central value."""
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="substitute", prefix="dye", label="25")}))
+        table = lambda low: pd.DataFrame([dict(fluorophore="dye a", tau_ns=0.3, tau_low_ns=0.2, tau_high_ns=0.4, conditions="25", doi="10.0/0"),
+                                          dict(fluorophore="dye b", tau_ns="", tau_low_ns=low, tau_high_ns=5.0, conditions="", doi="")]).to_csv(self.table, index=False)
+        table(2.0)
+        self.flags("all")
+        flag = self.flags("reference", "--table", self.table)[0]
+        flags, txt = self.flags("all")
+        self.assertEqual((flags, "[flags] WARNING" in txt), (flag, False), txt)           # 25 is read back as 25.0: not another one
+        table(0.1)
+        self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_PENDING})
+
     def copy_of(self, item, of):
         f = os.path.join(self.qc, "04_control_assignment.csv")
         t = pd.read_csv(f).astype({"unit_role": object})
@@ -494,7 +524,17 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
         f = os.path.join(self.out, "flim_shift_vs_baseline.csv")                          # a table of 1.4.0, and the step flags alone
         t = pd.read_csv(f, comment="#")
         t.assign(status="compared", combo_shifted=False, combo_n_baselines=1).to_csv(f, index=False)
-        self.assertEqual(self.flags("flags")[0], {"F-01": lifetime.FLAG_NOT_ASSESSABLE})
+        for step in (["flags"], ["reference", "--table", self.table], ["flags"]):         # and reference, which wrote 'evaluated' rows from it
+            flags, txt = self.flags(*step)
+            self.assertEqual((flags, "[flags] WARNING" in txt), ({"F-01": lifetime.FLAG_NOT_ASSESSABLE}, False), txt)
+
+    def test_a_shift_table_of_an_earlier_version_with_one_baseline_without_a_region(self):
+        """Outside one baseline and without a region for the other one: not known, as when the step shift is run now."""
+        base = dict(item_id="F-01", detector="D1", layer="pulse-resolved", excitation="920 nm", status="compared")
+        for outside, status in ((True, lifetime.NO_DISPERSION), (False, "compared")):
+            pd.DataFrame([dict(base, phasor_p=0.001 if outside else 0.5, phasor_outside_95=outside), dict(base, phasor_p=np.nan, phasor_outside_95=False)]
+                         ).to_csv(os.path.join(self.d, "flim_shift_vs_baseline.csv"), index=False)
+            self.assertEqual(lifetime.read_shift(self.d).status.tolist(), [status, lifetime.NO_DISPERSION])
 
     def test_the_text_does_not_name_a_test_that_was_not_made(self):
         f = os.path.join(self.qc, "03_acquisition_settings_per_channel.csv")
