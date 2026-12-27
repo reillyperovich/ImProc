@@ -25,7 +25,8 @@ Outputs (<work_dir>/mesh/)
                            With --session or --tag on the command line the name ends in _<tag> (since 1.4.1).
 Result (since 1.4.1; before, the step ended ok whatever the numbers were)
     The step fails when the volumes differ by more than VOLUME_TOLERANCE (5 %) or the lower corner of the
-    mesh lies more than one voxel from the grid origin. It is NOT VERIFIED (exit code 1) when the surface is open
+    mesh lies more than one voxel from the lower corner of the voxels of the label (the grid origin, for a label that
+    reaches the first column, row and slice). It is NOT VERIFIED (exit code 1) when the surface is open
     or has triangles that are turned against their neighbours: it then encloses no volume, and the table gives none.
 Method
     Volume: sum of signed tetrahedron volumes (valid only for a closed surface, which is tested:
@@ -50,6 +51,15 @@ from emproc.vem.steps import NOT_VERIFIED
 from emproc.vem.stl import measure_stl
 
 VOLUME_TOLERANCE = 0.05    # largest relative difference between the volume of the surface and of the voxels that "agrees"
+
+
+def first_voxel(begin, end, grid) -> np.ndarray:
+    """The smallest x, y and z that inclusive runs of linear indices reach (a run can go on in the next row or slice)."""
+    nx, ny, _nz = (int(v) for v in grid)
+    row0, row1 = begin // nx, end // nx
+    x = np.where(row1 > row0, 0, begin % nx)
+    y = np.where(row1 // ny > row0 // ny, 0, row0 % ny)
+    return np.array([x.min(), y.min(), (row0 // ny).min()], float)
 
 
 def run(cfg) -> int:
@@ -97,13 +107,15 @@ def run(cfg) -> int:
     inward = usable and vol_stl < 0
     vol_stl = abs(vol_stl) if usable else float("nan")
     ratio = vol_stl / vol_vox if vol_vox else float("nan")
-    corner = (m["lo"] * 1e3 - origin_um) / sp_um            # distance of the two corners in voxels
+    # Distance of the lower corners of surface and voxels, in voxels. A label need not begin in the first column, row or slice.
+    first = first_voxel(begin[label == k], end[label == k], mr["geom"]["n"]) if voxels else np.zeros(3)
+    corner = (m["lo"] * 1e3 - origin_um) / sp_um - first
     wrong = []
     if usable and not abs(ratio - 1) <= VOLUME_TOLERANCE:
         wrong.append(f"the volume of the surface is {ratio:.4g} times that of the voxels of label {names[k]!r} (more than "
                      f"{VOLUME_TOLERANCE:.0%} apart)")
     if not np.all(np.abs(corner) <= 1):
-        wrong.append(f"the corner of the surface lies {np.round(corner, 2).tolist()} voxels (x, y, z) from the grid origin")
+        wrong.append(f"the corner of the surface lies {np.round(corner, 2).tolist()} voxels (x, y, z) from that of the voxels of the label")
 
     rows = [
         ("stl_triangles", m["triangles"], ""),

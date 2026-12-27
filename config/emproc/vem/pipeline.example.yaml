@@ -30,7 +30,8 @@ work_dir: "<folder outside the repository that receives all outputs>"
 # ---------------------------------------------------------------------------------------------
 # The Dragonfly session used by the steps session_index, session_read, export_compare, morpho,
 # traced and mesh. Can be replaced for one run with --session PATH (and --tag NAME); the tables of
-# session_index, morpho and mesh then have _<tag> at the end of their names (since 1.4.1).
+# session_index, export_compare, morpho, traced and mesh then have _<tag> at the end of their names
+# (since 1.4.1). Without --tag the tag is made from the file name: give one for each of two files of one name.
 session:
   # The .ORSSession (or .ORSObject) file. Read-only.
   path: "<path to a Dragonfly .ORSSession>"

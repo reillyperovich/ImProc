@@ -44,9 +44,11 @@ explained by a comment in the template. `work_dir` receives one sub-folder per s
 | Every step that ran succeeded (steps skipped under `--steps all` do not count) and at least one step ran | Exit code 0 |
 
 `--session <file>` and `--tag <name>` replace `session.path` and `session.tag` for one run, so the same configuration
-can be used on several saved versions of a session. Since 1.4.1 the tables of `session-index`, `morpho` and `mesh` of such a
-run have `_<tag>` at the end of their names, as those of `session-read` have in every run, and all of these tables say in `tag` and
-`source_session` which session they describe. Up to 1.4.0 the second session replaced the tables of the first. After each step the elapsed time and the peak memory of the process
+can be used on several saved versions of a session. Since 1.4.1 the tables of `session-index`, `export-compare`, `morpho`,
+`traced` and `mesh` of such a run have `_<tag>` at the end of their names, as those of `session-read` have in every run, and all of these tables say in `tag` and
+`source_session` which session they describe. Up to 1.4.0 the second session replaced the tables of the first. Without `--tag`
+the tag is made from the file name: two session files of the same name in different folders need a `--tag` each, or the tables of the
+second replace those of the first. After each step the elapsed time and the peak memory of the process
 are printed (measured values).
 
 ## 3. Steps
@@ -170,8 +172,8 @@ a grid is refused where it stores its run limits a second time, because the layo
   and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin. It
   does not test orientation: a mirrored volume has the same volume and box. Since 1.4.1 a title that several multi-ROIs
   of the session have, and a name that several labels have, is refused (before, the first one was taken), and the
-  comparison is judged: the step fails when the two volumes differ by more than 5 % or the corner of the surface lies
-  more than one voxel from the grid origin. A surface with a gap, or with triangles turned against their neighbours,
+  comparison is judged: the step fails when the two volumes differ by more than 5 % or the lower corner of the
+  surface lies more than one voxel from that of the voxels of the label. A surface with a gap, or with triangles turned against their neighbours,
   encloses no volume: the table then gives none and the step is `NOT VERIFIED` (exit code 1).
 
 ## 4. Outputs

@@ -45,7 +45,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
 import synth  # noqa: E402
 from emproc.vem import cli  # noqa: E402
 from emproc.vem.config import Config, ConfigError  # noqa: E402
-from emproc.vem.steps import NOT_VERIFIED, load_step, session_read  # noqa: E402
+from emproc.vem.steps import NOT_VERIFIED, load_step, mesh, session_read  # noqa: E402
 
 TRACED = dict(object_roi_prefixes=["obj"], rim_yes=0.5, rim_uncertain=0.2, sparse_below=0.5, filled_from=0.9, round_multiple=5)
 
@@ -181,7 +181,7 @@ class Mesh(Base):
                 ("inwards", self.box[:, ::-1], s, 0, "agrees", "NOTE: all triangles of the surface face inwards"),
                 ("open", self.box[:-1], s, NOT_VERIFIED, "volume not compared", "NOT VERIFIED: the surface has gaps"),
                 ("two turned", turned, s, NOT_VERIFIED, "volume not compared", "has triangles turned against their neighbours"),
-                ("shifted", self.box + 1e-4, s, 1, "does not agree", "voxels (x, y, z) from the grid origin"),
+                ("shifted", self.box + 1e-4, s, 1, "does not agree", "voxels (x, y, z) from that of the voxels of the label"),
                 ("another label", self.box, other, 1, "does not agree", "times that of the voxels of label 'cell'")):
             with self.subTest(surface=name):
                 code, text, t = self.mesh(tri, session)
@@ -191,6 +191,30 @@ class Mesh(Base):
                     self.assertEqual((t["stl_encloses_a_volume"], t["volume_ratio_stl_over_voxels"]), ("False", ""))
                 elif expected == 0:
                     self.assertAlmostEqual(float(t["volume_ratio_stl_over_voxels"]), 1.0, places=5)
+
+    def test_a_label_that_does_not_begin_at_the_grid_origin(self):
+        """A surface that fits its label is right wherever the label begins; the corner is not that of the grid."""
+        lab = np.zeros((10, 20, 500), np.uint8)
+        lab[:, :, 4:] = 1                                                    # the mesh box is 0.8 % shorter than the grid box
+        s = self.session(multis=[("seg", lab, {1: "cell"})])
+        lo = np.array(synth.ORIGIN_NM) * 1e-6
+        step = np.array(synth.SPACING_NM) * 1e-6
+        right = synth.box_triangles(lo + [4 * step[0], 0, 0], lo + np.array([500, 20, 10]) * step)
+        code, text, t = self.mesh(right, s)
+        self.assertEqual((code, t["result"]), (0, "agrees"), text)
+        code, text, t = self.mesh(right - [4 * step[0], 0, 0], s)            # moved to the grid origin: wrong
+        self.assertEqual((code, t["result"]), (1, "does not agree"), text)
+        self.assertIn("[-4.0, ", text)
+
+    def test_the_first_voxel_of_runs_that_cross_rows_and_slices(self):
+        rng = np.random.default_rng(3)
+        for _ in range(20):
+            vol = ndi.binary_dilation(rng.random((4, 5, 6)) > 0.97, iterations=1)
+            vol[0, 0, 0] = False
+            if not vol.any():
+                continue
+            begin, end, _label = synth.volume_to_runs(vol)                   # runs over the ends of rows and slices
+            self.assertEqual(mesh.first_voxel(begin, end, vol.shape[::-1]).tolist(), [i.min() for i in np.nonzero(vol)][::-1])
 
     def test_two_labels_of_one_name_are_refused(self):
         lab = self.full.copy()
