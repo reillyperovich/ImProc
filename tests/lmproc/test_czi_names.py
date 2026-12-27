@@ -311,16 +311,22 @@ class Names(unittest.TestCase):
             self.assertEqual(found(*files, numbered=False)[0], "incomplete", files)
 
     def test_tiles_that_are_numbered_on_and_recorded_in_several_phases(self):
-        """Each phase of a scene has the numbers of the scene once more: a whole recording of two scenes and two phases was refused."""
+        """Each phase of a scene has the numbers of the scene once more. Such a recording in several files is refused, also a whole one (UPGRADING, entry 149): taken for whole, it
+        was converted with a black plane and the status ok when the last file, a phase of one scene, was missing."""
         for axis in "BVHIR":
             info = f"<Image><SizeM>4</SizeM><Size{axis}>2</Size{axis}></Image><Document><CreationDate>1</CreationDate></Document>"
-            blocks = [(picture(m), {"S": m // 2, axis: k, "M": m, "X": 900 * (m // 2) + 18 * m}) for m in range(4) for k in range(2)]
+            blocks = [(picture(m), {"S": s, axis: k, "M": m, "X": 900 * s + 18 * m}) for s in range(2) for k in range(2) for m in (2 * s, 2 * s + 1)]
             alone = complete.check(self.put("a.czi", blocks, info=info))
-            self.assertEqual((alone["outcome"], alone["warning"]), ("complete", ""), axis)
-            for lost, outcome in (None, "complete"), (7, "incomplete"), (3, "incomplete"):              # tile 4 of the second phase, tile 2 of the second phase
-                left = [b for i, b in enumerate(blocks) if i != lost]
-                for p in [self.put("Exp.czi", left[:4], info=info), self.put("Exp (1).czi", left[4:], info=info, part=1)]:
-                    self.assertEqual(complete.check(p)["outcome"], outcome, (axis, lost))
+            self.assertEqual(alone["outcome"], "complete", axis)
+            self.assertIn(" 2 holds tile 4, but not tile 1 (counted from 1)", alone["warning"])
+            for name, stated, left in ("whole", 2, blocks), ("without_a_phase", 2, blocks[:6]), ("without_the_third_phase", 3, blocks):
+                its = info.replace(f"<Size{axis}>2<", f"<Size{axis}>{stated}<")
+                for p in [self.put(name + ".czi", left[:4], info=its), self.put(name + " (1).czi", left[4:], info=its, part=1)]:
+                    self.assertEqual(complete.check(p)["outcome"], "incomplete", (axis, name))
+            # tiles numbered from 0 in each scene, without part numbers: a file between the two that are there is missing
+            four = [(picture(m), {"S": s, axis: k, "M": m, "X": 900 * s + 18 * m}) for s, m in ((0, 0), (0, 1), (1, 2), (1, 3)) for k in range(2)]
+            for p in [self.put("Own.czi", four[:4], info=info), self.put("Own (2).czi", four[4:], info=info, recording=b"\2")]:
+                self.assertEqual(complete.check(p)["outcome"], "incomplete", axis)
 
     def test_the_gap_is_named_with_its_acquisition(self):
         for axis, name in dict(B="acquisition", V="view", H="phase", I="illumination", R="rotation").items():

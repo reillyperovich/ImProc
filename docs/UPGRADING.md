@@ -910,6 +910,8 @@ says nothing about it, and the check of entry 102 counted the tiles of all scene
 and `convert` moves what an earlier version made of these files to `_superseded/`. Where Bio-Formats would also give black time points or a black scene, the files are `unreadable` in `catalog_files.csv`, with the same reason first; the earlier images then stay where they are, and a `WARNING` of `convert` names them
 (`were not compared with anything`). One file alone whose tiles have such a gap is converted with a `WARNING`, because a part of a recording can be exported; every run of `convert` says so, also for an image of an earlier version, which it does not make again.
 Files that were merged from others can have such a gap and be whole. Tiles that are numbered on from scene to scene are no gap; of such files that do not state their numbers a `WARNING` asks to see that all are there.
+When such a recording of several files also has several phases, views, illuminations, rotations or acquisitions, it is refused, even if it is whole, because the file of a phase could be missing (none of 805 public files is numbered on in this way). The
+same recording in one file is converted, with the `WARNING` of a gap.
 When the missing file is there again, `convert` makes the images that were made without it again, once: `NOT ACCEPTED AS DONE <image>: it was made without a file of its recording that is there now (known issues 162 and 240): Exp (1).czi`. The earlier image and its pictures go to `_superseded/`.
 It is different when the first file (`Exp.czi`) was the missing one. An earlier version then made images of the later files, `Exp_1` and `Exp_2`; the image of the whole recording has the name `Exp`, so nothing takes their place. They stay, and each run names them: `image(s) of .czi files were made
 by an earlier run without a file of their recording that is there now`. The `WARNING` then says one of two things: `The image of the whole recording is there now` (it was made of the same files and more), so that these can be deleted; or `There is no image now that holds their planes`, because
@@ -965,7 +967,8 @@ or table of ImProc that you changed and saved under its own name is not noticed,
   example, is not in the table once the new image is there. Before that, nothing shows which of the two it is: it is in the table, with `False`.
 - An image whose source file, or the folder of it, was renamed or moved is in the table once its new image is there: the SHA-256 of the source files shows that it is the same one.
 - Not named and not in the table is an earlier image when the source file was saved again since, and the image has another number in it, or the file was renamed or moved as well (a `.lif` from which
-  the first image was taken out, for example): an OME-TIFF in a folder `tif/` of `output_root` that is not in the column `out_tif` of `catalog_series.csv` is one of an earlier run.
+  the first image was taken out, for example): an OME-TIFF in a folder `tif/` of `output_root` that is not in the column `out_tif` of `catalog_series.csv` is one of an earlier run. It can be the only image of its recording,
+  when the source file is gone or cannot be read now: look for the new image before you delete it.
 - `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. When the table is open in a spreadsheet program on Windows,
   `convert` does nothing, says so (`STOPPED: earlier_images.csv`) and ends with exit code 1: close it, and run again. After `catalog` alone
   no folder has `True`. When there is no such image any more, there is no table.

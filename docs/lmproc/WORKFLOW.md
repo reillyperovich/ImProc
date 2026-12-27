@@ -498,7 +498,8 @@ itself, without Java and by reading a few small parts of it:
   When the first file was the missing one, the images of the later files stay, and a `WARNING` names them: the image of the whole recording has the name of the first file. A later file that Bio-Formats reads alone because of its name, although the first one is beside it, is `unreadable` (`Exp (1) 63x.czi`, or `Exp (63x)(1).czi`
   beside `Exp (63x).czi`).
   An exact copy beside a file is no part of the recording, and each scene, acquisition, view and phase is looked at by itself. Tiles that are numbered on from scene to scene have no gap; when such files
-  do not state their numbers, a `WARNING` asks to see that all are there, because what is left of a recording can look so. Channels are not missed when the list of channels in the
+  do not state their numbers, a `WARNING` asks to see that all are there, because what is left of a recording can look so; and when it also has several
+  phases, views, illuminations, rotations or acquisitions, a recording of several files is refused, even if it is whole. Channels are not missed when the list of channels in the
   metadata has as many as the file holds: a processing such as Airyscan leaves channels out. By their heads alone, two tiles that were exported one by one as `tile (1).czi` and `tile (3).czi`
   look like a divided recording without its first file: they are refused, and the reason says what to do.
 * A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
@@ -606,7 +607,8 @@ the new conversion; one that is accepted is converted again and replaced when th
 of it, because the folder is named by what the names of the files have in common and the organism that they give. It is converted under the new name, and the earlier files stay. `catalog`, `convert` and `report` name such images of an earlier run in a `WARNING`, and
 `<work_dir>/earlier_images.csv` lists them: `earlier_image`, `image_now` (folder and name), `image_now_status` and `earlier_folder_can_be_deleted`. An earlier image is in the table when the conversion records of the two hold the same
 SHA-256 of the source files or of the planes, or when there is no new image yet; `image_now_status` is `ok` only in the first case. An image whose source file or folder was renamed or moved is in the table only once it has a new image, because only the SHA-256 shows that it is the same. An image of another recording whose source file has the same name counts as one whose source file is not in the catalogue. Not named and not in the table is an earlier image when
-the source file was saved again since, and the image has another number in it, or the file was renamed or moved as well: an OME-TIFF in a folder `tif/` of `output_root` that is not in the column `out_tif` of `catalog_series.csv` is one of an earlier run.
+the source file was saved again since, and the image has another number in it, or the file was renamed or moved as well: an OME-TIFF in a folder `tif/` of `output_root` that is not in the column `out_tif` of `catalog_series.csv` is one of an earlier run. It can be the only image of its recording,
+when the source file is gone or cannot be read now: look for the new image before you delete it.
 The last column is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the catalogue puts no image into it, so that nothing else is lost with the folder (a figure that you changed and saved under its own name is not noticed). `convert` moves the table to
 `_superseded/` when it begins and writes it at its end; `report` makes it anew; after `catalog` alone nothing in it is `True`. Without such images there is no table.
 
