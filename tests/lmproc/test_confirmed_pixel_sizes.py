@@ -530,7 +530,8 @@ class ThroughTheCommandLine(unittest.TestCase):
 
         def other(base, version, status="ok", image=True, source="/gone/a.lif"):
             with open(os.path.join(folder, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
-                json.dump(dict(rec, status=status, source=source, versions={"lmproc": version} if version else {}), fh)
+                files = rec["source_used_files_sha256"] if source == rec["source"] else {source: "d" * 64}
+                json.dump(dict(rec, status=status, source=source, source_used_files_sha256=files, versions={"lmproc": version} if version else {}), fh)
             if image:
                 open(os.path.join(folder, "tif", base + ".ome.tif"), "wb").close()
         other("early", "1.4.0"), other("no_version", ""), other("of_now", "1.4.1"), other("later", "1.10.0")
@@ -598,7 +599,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertFalse(os.path.exists(table))                                     # nothing to say: no table
         for i in range(25):
             self.earlier("many", f"i{i:02d}")
-        self.earlier("mixed", "a"), self.earlier("mixed", "only_copy", source="/gone/b.lif"), self.earlier(self.row["out_folder"], "earlier_base")
+        self.earlier("mixed", "a"), self.earlier("mixed", "only_copy", source="/gone/b.lif", source_used_files_sha256={"/gone/b.lif": "d" * 64}), self.earlier(self.row["out_folder"], "earlier_base")
         code, log = self.lmproc("convert", second_reading(0.5))
         self.assertEqual(code, 0, log)
         said = [x for x in log.splitlines() if "have another folder or name now" in x]
@@ -700,6 +701,57 @@ class ThroughTheCommandLine(unittest.TestCase):
         # two source folders hold a file of this name: the new image is that of the same recording, wherever its row stands
         other = dict(self.row, path="/day3/image.ome.tif", out_folder="day3", out_tif=os.path.join(self.cfg["output_root"], "day3", "tif", "image.ome.tif"))
         self.assertEqual(cv.outside_the_catalogue(self.cfg["output_root"], [other, self.row])[2][2:], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")])
+
+    def test_an_image_whose_source_file_or_folder_was_renamed(self):
+        """Its record names a file that is not there: the image was made again under the new name, and no message named the earlier one."""
+        now, table = self.converted("renamed")
+        files = {"/elsewhere/other_name.czi": next(iter(self.rec["source_used_files_sha256"].values()))}
+        self.earlier("other_name", "a", source="/elsewhere/other_name.czi", source_used_files_sha256=files, versions={"lmproc": "1.4.1"})
+        self.earlier("other_series", "a", source="/elsewhere/other_name.czi", source_used_files_sha256=files, versions={"lmproc": "1.4.1"}, source_series=1)
+        self.earlier("no_hash", "a", source="/elsewhere/other_name.czi", source_used_files_sha256={"/elsewhere/other_name.czi": ""}, versions={"lmproc": "1.4.1"})
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual((code, pd.read_csv(table).values.tolist()), (0, [["other_name/a", now, "ok", True]]), log)
+        self.assertIn("WARNING convert: 1 image(s) that an earlier run converted have another folder or name now", log)
+        os.rename(self.row["out_tif"], self.row["out_tif"] + ".away")                   # no new image: nothing shows that it is the same one
+        self.assertEqual(cv.outside_the_catalogue_lines(self.cfg["output_root"], [self.row]), ([], 0, []))
+
+    def test_an_image_of_a_later_file_is_only_to_be_deleted_when_there_is_one_of_all_files(self):
+        """The line said "use that one, and delete these" also when the image of the whole recording was refused or not converted yet, so that the only one was deleted."""
+        self.converted("parts")
+        ours = next(iter(self.rec["source_used_files_sha256"].values()))
+        for folder, files in ("part", {"/src/E (1).czi": "b" * 64}), ("other", {"/src/F (1).czi": "c" * 64}), ("none", {}):
+            self.earlier(folder, "a", source="/src/E (1).czi", source_used_files_sha256=files, versions={"lmproc": "1.4.1"})
+        with open(cv.record_path(self.row), "w", encoding="utf8") as fh:                # the image of now was made of two files
+            json.dump(dict(self.rec, source_used_files_sha256={"/src/E.czi": ours, "/src/E (1).czi": "b" * 64}), fh)
+
+        def said():
+            lines = cv.outside_the_catalogue_lines(self.cfg["output_root"], [self.row])[0]
+            return {what: [x.rsplit(": ", 1)[1] for x in lines if what in x] for what in ("is there now, under the name", "There is no image now")}
+        self.assertEqual(said(), {"is there now, under the name": ["part/a"], "There is no image now": []})
+        with mock.patch("lmproc.czi_names.parts_not_read", return_value=iter(["/src/E.czi"])), mock.patch("os.path.isfile", return_value=True):
+            self.assertEqual(said(), {"is there now, under the name": ["part/a"], "There is no image now": ["other/a"]})
+        os.rename(self.row["out_tif"], self.row["out_tif"] + ".away")
+        with mock.patch("lmproc.czi_names.parts_not_read", side_effect=lambda *a: iter(["/src/E.czi"])), mock.patch("os.path.isfile", return_value=True):
+            self.assertEqual(said(), {"is there now, under the name": [], "There is no image now": ["other/a, part/a"]})
+
+    def test_the_table_is_open_in_another_program(self):
+        """Windows does not let a file be moved that a spreadsheet program holds open: `convert` ended with a traceback, although the WARNING says to look at this table."""
+        _, table = self.converted("open_table")
+        self.earlier("old", "a")
+        self.assertEqual(self.lmproc("convert", second_reading(0.5))[0], 0)
+        real = os.replace
+
+        def replace(a, b):
+            if str(a).endswith(cv.EARLIER_IMAGES) or str(b).endswith(os.sep + cv.EARLIER_IMAGES):
+                raise PermissionError(13, "The process cannot access the file because it is being used by another process", a)
+            return real(a, b)
+        with mock.patch("os.replace", replace):
+            code, log = self.lmproc("convert", second_reading(0.5), "--force")
+            self.assertEqual((code, "STOPPED: earlier_images.csv in" in log, "OK   " in log), (1, True, False), log)
+            with mock.patch("lmproc.report.build_reports", return_value={}):
+                code, log = self.lmproc("report", second_reading(0.5))
+        self.assertEqual((code, "ERROR earlier_images.csv in" in log), (1, True), log)
+        self.assertEqual((self.lmproc("convert", second_reading(0.5))[0], os.path.exists(table)), (0, True))
 
     def test_no_table_of_an_earlier_run_stays_with_true(self):
         """The table was made before `convert`: after a conversion that failed or a run that was stopped it still said that the earlier folder can be deleted."""

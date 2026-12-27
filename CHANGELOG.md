@@ -141,7 +141,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `timezone` from UTC: after 18:00 in Berlin (17:00 in summer), 13:30 in India, 10:00 in Tokyo, 9:00 in Sydney (8:00 in summer). West of New York, one taken in the first hours of a day was filed under
   the day before: before 3:00 in Vancouver (2:00 in summer). Also in all earlier releases.
 - LmProc names every image of an earlier run that has another folder or name now, whichever version made it: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones. The same holds
-  when other files were put into its folder or taken out of it. The new table `earlier_images.csv` in `work_dir` lists all of them with their new names, and says which earlier folders can be deleted as a whole (known issue 245; UPGRADING, entry 154).
+  when its source file or the folder of it was renamed or moved, and when other files were put into its folder or taken out of it. The new table `earlier_images.csv` in `work_dir` lists all of them with their new names, and says which earlier folders can be deleted as a whole (known issue 245; UPGRADING, entry 154).
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
   file is refused now. Also in all earlier releases. No public file of this kind is known.
@@ -314,7 +314,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc `analyse`: the label of the scale bar can be read in the figures of images that are wider than high** (UPGRADING, entry 148). "50 µm" could look like "30 µm" there. Such figures of an earlier version are made again. An image over 1,024 pixels long and only a few pixels high has an image panel, and
   such a FLIM image its figures.
 - **LmProc: times of the planes of a Zeiss `.czi` that are no times are left out** (known issue 241; UPGRADING, entry 150). A placeholder in the file gave every plane of a time series the same time, for example -63,891,976,353.559 s, in the OME-TIFF and in the
-  time course of `analyse`, or `NaN` in the OME-TIFF. Such images of an earlier version are converted again. Also in all earlier releases.
+  time course of `analyse`, or `NaN` in the OME-TIFF. Such images of an earlier version are converted again. A date in the year 1 is no date: such an image is held as undated, and does not end `catalog` with an `OverflowError`. Also in all earlier releases.
 - **LmProc `analyse`: the phases of a Zeiss `.czi` were analysed as a time series**, with a time profile and a bleaching ratio along the phases (known issue 242; UPGRADING, entry 151). Such an image has no time profile now, and `analysis_skipped.csv` gives the reason. Also in all earlier
   releases.
 - `python -m lmproc verify` names a time between time points, and a time of a plane, that the checked file has and the source does not state (known issue 152; UPGRADING, entry 92). Two times that are both `NaN` are the same, and a pixel size that neither the source nor the file states is no longer

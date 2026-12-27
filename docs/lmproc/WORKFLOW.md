@@ -319,7 +319,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    known issues 93, 104, 105, 152, 164 and 241). `DeltaT` of the planes of an `.oir` time series is the time in the first frame of the time point,
    counted from the first one, and only when it fits the date of that frame to 0.1 s. `ExposureTime` of a `.czi` is the one under
    `Information/Image/Dimensions/Channels` of the file (nanoseconds), and only when their number is that of the channels. `DeltaT` of a `.czi`
-   is left out for all planes of the image when one is more than two days before the start or not a finite number, or when a time series has the same times at all
+   is left out for all planes of the image when one is more than two days before the start, more than ten years after it or not a finite number, or when a time series has the same times at all
    time points; the second does not hold for a file with several phases (axis H), which are time points for Bio-Formats. The time between two
    time points of an `.lsm`, `.oif` or `.oib` is the mean of the times between the planes. What the file does not prove is left out, and
    each change is listed (`Plane.DeltaT(corrected)`, `Plane.ExposureTime[C0](removed)`). A provenance record (source path,
@@ -602,10 +602,10 @@ source file and series that it names, and give the series the status `RECORD_OF_
 asks the same questions of the present output as a run without it, and moves one that is not accepted before
 the new conversion; one that is accepted is converted again and replaced when the new one passes.
 
-**Images under an earlier name** (since 1.4.1). An image gets another output folder or name when its date, its place, a setting or the names in `sessions.csv` are others than before, and also when other files were put into its folder or taken out
+**Images under an earlier name** (since 1.4.1). An image gets another output folder or name when its date, its place, a setting or the names in `sessions.csv` are others than before, when its source file or the folder of it was renamed or moved, and also when other files were put into its folder or taken out
 of it, because the folder is named by what the names of the files have in common. It is converted under the new name, and the earlier files stay. `catalog`, `convert` and `report` name such images of an earlier run in a `WARNING`, and
 `<work_dir>/earlier_images.csv` lists all of them: `earlier_image`, `image_now` (folder and name), `image_now_status` and `earlier_folder_can_be_deleted`. An earlier image is in the table when the conversion records of the two hold the same
-SHA-256 of the source files or of the planes, or when there is no new image yet; `image_now_status` is `ok` only in the first case. An image of another recording whose source file has the same name counts as one whose source file is not in the catalogue.
+SHA-256 of the source files or of the planes, or when there is no new image yet; `image_now_status` is `ok` only in the first case. An image whose source file or folder was renamed or moved is in the table only once it has a new image, because only the SHA-256 shows that it is the same. An image of another recording whose source file has the same name counts as one whose source file is not in the catalogue.
 The last column is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the catalogue puts no image into it, so that nothing else is lost with the folder (a figure that you changed and saved under its own name is not noticed). `convert` moves the table to
 `_superseded/` when it begins and writes it at its end; `report` makes it anew; after `catalog` alone nothing in it is `True`. Without such images there is no table.
 
@@ -1009,7 +1009,7 @@ SHA-256 before and after the run is recorded and must be equal.
    where the source gives no size for that axis and the file has the one of Bio-Formats all the same: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
    (known issue 127), a file that was never calibrated, the resolution of a screen. Since 1.4.1 also `DeltaT` of an `.oir` time series and
    `ExposureTime` of a `.czi` are compared, with the times that the file itself records (section 3.2, step 1): another time fails, and so does one
-   that Bio-Formats gives and the file does not prove, such as a `DeltaT` of a `.czi` that is more than two days before the start or no number. For the other formats, a time of a plane that differs, and planes for which the checked file states no time, are listed as
+   that Bio-Formats gives and the file does not prove, such as a `DeltaT` of a `.czi` that is more than two days before the start, more than ten years after it, or no number. For the other formats, a time of a plane that differs, and planes for which the checked file states no time, are listed as
    `not compared`, because another program can count or round these times otherwise; so is a time that Bio-Formats gives for a plane of an `.oif` or `.oib` and
    that is only the number of the plane. Not looked at: the positions of the stage, the aperture, the gain, the pinhole and
    every other setting of the microscope. The number of

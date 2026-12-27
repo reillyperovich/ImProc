@@ -52,6 +52,9 @@ class TestNaming(unittest.TestCase):
         d = nm.local_date(nm.parse_utc("2030-03-07T04:52:27"), "Etc/GMT+8")
         self.assertEqual(d, dt.date(2030, 3, 6))
         self.assertIsNone(nm.parse_utc(float("nan")))
+        for placeholder in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00", "9999-12-31T23:59:59"):           # one such file ended the catalogue with an OverflowError
+            self.assertIsNone(nm.local_date(nm.parse_utc(placeholder), "Etc/GMT+8"))
+            self.assertIsNone(nm.parse_local_date(placeholder.rstrip("Z")))
 
     def test_organism_and_description(self):
         v = nm.vocabulary({"naming": {"organisms": {"Ab": ["ab", "alphaplant", "leaf"], "Cd": ["cd", "betaplant"]},

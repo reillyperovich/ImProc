@@ -767,8 +767,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
             f"allows 260) and are held (path_too_long.csv); {how}: "
             + ", ".join(names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
             + ". With another description the series of these sessions that are converted already, and with a shorter "
-            "output_root every series, get a new folder and are converted again; their files in the earlier folder stay and "
-            "can be deleted then. A shorter analysis.output_root changes the place of the figures only: the converted "
+            "output_root every series, get a new folder and are converted again; their files in the earlier folder stay, and "
+            "earlier_images.csv says after that run which of them have a new image. A shorter analysis.output_root changes the place of the figures only: the converted "
             "images stay where they are and in use")
         failed["path_too_long"] = len(held)
     undated = series[series.action == "hold:NODATE"]
@@ -801,7 +801,13 @@ def run_steps(a, cfg, wd, steps, versions, log):
     from .convert import EARLIER_IMAGES, move_aside, outside_the_catalogue_lines
     outside = {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root")
     if outside and "convert" in steps:            # made anew after it; a run that is stopped before that leaves none: a True can be wrong by then
-        move_aside(os.path.join(wd, EARLIER_IMAGES))
+        try:
+            move_aside(os.path.join(wd, EARLIER_IMAGES))
+        except OSError as e:
+            log(f"STOPPED: {EARLIER_IMAGES} in {wd} cannot be moved to _superseded/ ({e}). Nothing was converted. Is it open in another program, in a spreadsheet "
+                "for example? Close it, and run again")
+            failed["table_in_use"] = 1
+            return failed
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
     series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:
@@ -1006,10 +1012,15 @@ def run_steps(a, cfg, wd, steps, versions, log):
         lines, n_outside, earlier = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"), "convert" in steps or "catalog" not in steps)
         for line in lines:
             log(line)
-        if earlier:
-            save_table(pd.DataFrame(earlier), os.path.join(wd, EARLIER_IMAGES))
-        else:
-            move_aside(os.path.join(wd, EARLIER_IMAGES))        # that of an earlier run: there is nothing to delete any more
+        try:
+            if earlier:
+                save_table(pd.DataFrame(earlier), os.path.join(wd, EARLIER_IMAGES))
+            else:
+                move_aside(os.path.join(wd, EARLIER_IMAGES))    # that of an earlier run: there is nothing to delete any more
+        except OSError as e:
+            log(f"ERROR {EARLIER_IMAGES} in {wd} is that of an earlier run and could not be replaced ({e}): do not use it. Is it open in another program? Close it, "
+                "and run again")
+            failed["table_in_use"] = 1
         if n_outside:
             failed["wrong_size_outside_the_catalogue"] = n_outside
 

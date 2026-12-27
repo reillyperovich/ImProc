@@ -98,7 +98,9 @@ listed in <work_dir>/source_hashes.csv.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import hashlib
+import itertools
 import json
 import math
 import ntpath
@@ -1449,7 +1451,8 @@ RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that
                     "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
                     "issues 152 and 148)")
 RESUME_NEW_PART = "it was made without a file of its recording that is there now (known issues 162 and 240)"
-RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that are more than two days before the start, no number, or the same at all time points "
+RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that are more than two days before the start, more than ten years after it, no number, or the "
+                   "same at all time points "
                    "(known issue 241)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
@@ -1642,23 +1645,40 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
     `moved`: the catalogue holds the same image under another name, (earlier name, name now, status of the new image: "ok" only while its OME-TIFF is
     there), whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now). The two records show whether it
-    is the same recording (_same_recording). Without a new image nothing shows it, so the earlier one is in `not_compared` and `interval`, too. An image of
+    is the same recording (_same_recording). The new image is looked for by the place of the source file, and then by the SHA-256 of the files that were used,
+    because a file or its folder can be renamed. Without a new image nothing shows it, so the earlier one is in `not_compared` and `interval`, too. An image of
     another recording counts as one whose source file is not in the catalogue. `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
     read, for example). `interval`: .oif and .oib images of an earlier version, but not those of `moved` with a new image, with another time between
     their time points than their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. `without_part`: images of a later file of a divided
-    .czi, which was read without a file that is beside it now, the first one as a rule; the image of the whole recording has the name of
-    the first file, so nothing takes their place (not in `not_compared`). rows: the whole catalogue."""
+    .czi, which was read without a file that is beside it now, the first one as a rule (not in `not_compared`): (name, whether an image of now was made
+    of the same files and more). The image of the whole recording has the name of the first file. It can be missing: not converted yet, or refused because another
+    file is not there. rows: the whole catalogue."""
     from .czi_names import parts_not_read
     from .report import STATUS_NOT_RUN, conversion_status
 
     def place(path, series):
         return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
 
+    def files_of(rec):
+        """The SHA-256 of the source files of which an image was made; empty when the record does not hold them all."""
+        its = frozenset(map(str, (rec.get("source_used_files_sha256") or {}).values()))
+        return its if all(len(sha) == 64 for sha in its) else frozenset()
+
+    @functools.lru_cache(maxsize=None)
+    def images_of_now():
+        """{(files_of, number in the file): (row, "ok", record)} of the images of the catalogue that are there. Read only when an earlier image needs it."""
+        its = {}
+        for r in itertools.chain(*now.values()):
+            status, rec = conversion_status(r)
+            if status == "ok" and files_of(rec):
+                its.setdefault((files_of(rec), int(r["series"])), (r, status, rec))
+        return its
+
     def part_of_czi(rec, tif, base):
         """Whether an image was made of files of a divided .czi that are all there, without another one that is there, too."""
         source = str(rec.get("source"))
-        used = list(recorded_sources({"out_tif": tif, "out_base": base, "path": source})) if source.lower().endswith(".czi") else []
+        used = list(recorded_sources({"out_tif": tif, "out_base": base, "path": source}))
         return bool(used) and all(os.path.isfile(lp(p)) for p in used) and any(True for _ in parts_not_read(source, used))
     now = {}
     for r in rows:
@@ -1682,13 +1702,17 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                 same = [(r, *conversion_status(r)) for r in now.get(place(rec.get("source"), rec.get("source_series")), []) if _same_source(rec.get("source"), r)]
                 same = [x for x in same if x[1] != "ok" or _same_recording(rec, x[2])]
                 same.sort(key=lambda x: (x[1] != "ok", path_key(str(x[0]["path"])) != path_key(str(rec["source"]))))
+                if status == "ok" and not (same and same[0][1] == "ok"):
+                    renamed = images_of_now().get((files_of(rec), int(rec["source_series"])))
+                    same = [renamed] if renamed else same
                 renewed = bool(same) and same[0][1] == "ok"
             except (OSError, ValueError, AttributeError, TypeError):
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
-            elif status == "ok" and not same and part_of_czi(rec, tif, base):
-                without_part.append(f"{folder}/{base}")
+            elif status == "ok" and not same and str(rec.get("source")).lower().endswith(".czi") and (
+                    (in_the_whole := bool(files_of(rec)) and any(files_of(rec) < files for files, _ in images_of_now())) or part_of_czi(rec, tif, base)):
+                without_part.append((f"{folder}/{base}", in_the_whole))
             elif status == "ok" and (same or early and COMPARED_LATER not in rec):
                 if same:
                     moved.append((f"{folder}/{base}", f"{same[0][0]['out_folder']}/{same[0][0]['out_base']}", same[0][1] or STATUS_NOT_RUN))
@@ -1804,10 +1828,13 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
                      "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
                      "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
                      f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
-    if without_part:
-        lines.append(f"WARNING convert: {len(without_part)} image(s) of .czi files were made by an earlier run without a file of their recording that is "
-                     "there now (known issue 162): planes, scenes or tiles are not in them, or black. The image of the whole recording has the name of its first "
-                     f"file. Use that one, and delete these with their pictures and tables (UPGRADING.md, entry 149): {names(without_part)}")
+    for replaced, what in (True, "The image of the whole recording is there now, under the name of its first file. Use that one, and delete these with their pictures and tables"), (
+            False, "There is no image now that holds their planes (not converted yet, or refused: see catalog_files.csv). Do not use them as images of the whole recording, "
+                   "and keep them until it is converted"):
+        those = [name for name, is_replaced in without_part if is_replaced == replaced]
+        if those:
+            lines.append(f"WARNING convert: {len(those)} image(s) of .czi files were made by an earlier run without a file of their recording that is there now "
+                         f"(known issue 162): planes, scenes or tiles are not in them, or black. {what} (UPGRADING.md, entry 149): {names(those)}")
     if interval:                                  # those that the catalogue holds are named at the end of `convert` (other_times_in_file)
         lines.append(f"WARNING convert: the time between two time points (TimeIncrement) in {len(interval)} .oif or .oib image(s) of an earlier version is not "
                      f"the time that passed, or there is one although the image has one time point (known issue 152). They are not converted again: {why}. "

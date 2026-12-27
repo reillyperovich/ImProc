@@ -488,6 +488,9 @@ class Czi(Conversions):
                                  (["2029-12-31T11:00:00Z", noon + "01Z", noon + "02Z"], {}, (-90000, 1, 2))):                  # another clock or time zone
             with self.subTest(times, **kw):
                 self.assertEqual(read(times, **kw), ({(c, t): v for c in (0, 1) for t, v in enumerate(right)}, {}))
+        got = read([noon + "01Z", noon + "03Z", noon + "06Z"], start=year_1)                # the placeholder is the start of the recording
+        self.assertEqual(got[0], none)
+        self.assertIn("more than ten years after it", got[1]["Plane.DeltaT(removed)"])
         no_number = {(0, 0, t): float("nan") for t in range(3)}
         self.assertIn("no number", plane_times.no_czi_times(no_number, "not needed", 3))
         self.assertIn("no number", plane_times.no_czi_times({(0, 0, 0): 1.0, (0, 0, 1): float("inf")}, "not needed", 2))

@@ -466,6 +466,11 @@ class Planes(unittest.TestCase):
                 code, lines, now = run(steps, "--match", "Exp|Two")
             self.assertEqual((code, now, [x for x in lines if "NOT ACCEPTED AS DONE" in x]), (0, was, []), lines)
         os.rename(renamed, renamed.replace("(1)", " (1)"))
+        lines = run("catalog")[1]                                                          # the image of the whole recording "First" is not made yet: keep those that are there
+        for what, those in (("The image of the whole recording is there now, under the name of its first file. Use that one, and delete these", ("Exp_1_63x__", "Two_63x_1__")),
+                            ("there is no new image yet (not converted by this run, failed or refused), and it can be another recording whose file has the same name: keep", ("First_1__",))):
+            said = [x for x in lines if what in x]
+            self.assertTrue(len(said) == 1 and all((f"/{name}" in said[0]) == name.startswith(those) for name in alone), lines)
         for n in range(3):
             code, lines, now = run()
             again = [x for x in lines if "NOT ACCEPTED AS DONE" in x]
@@ -474,7 +479,7 @@ class Planes(unittest.TestCase):
             self.assertEqual({k: v for k, v in now.items() if k in was and "New_1" not in k}, {k: v for k, v in was.items() if "New_1" not in k})
             self.assertEqual({k: v for k, (v, _) in now.items() if k not in alone}, whole)
             said = [x for x in lines if "were made by an earlier run without a file of their recording that is there now" in x]
-            self.assertTrue(len(said) == 1 and "6 image(s) of .czi files" in said[0] and all(f"/{name}" in said[0] for name in alone), lines)
+            self.assertTrue(len(said) == 1 and "6 image(s) of .czi files" in said[0] and "is there now, under the name of its first file" in said[0] and all(f"/{name}" in said[0] for name in alone), lines)
             self.assertFalse([x for x in lines if x not in said and "] OK   " not in x and any(f"/{name}" in x for name in alone)])
             self.assertIn(f"convert: ok {0 if n else 6}, failed 0, already done {12 if n else 6}", "\n".join(lines))
         with open(os.path.join(cfg["work_dir"], "catalog_files.csv"), encoding="utf-8-sig") as fh:

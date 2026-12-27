@@ -692,7 +692,7 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 **What you see.** New images, and other names for images that were the only one of their file. A `WARNING` names both names.
 
-**What to do.** Run all steps, and then delete the earlier files that the `WARNING` names. `improc verify` names them as `MISSING` from then on.
+**What to do.** Run all steps and look at the new images. Then delete the earlier ones that have the `image_now_status` `ok` in the table `earlier_images.csv` in `work_dir`, with their pictures and tables (entry 154). `improc verify` names the deleted files as `MISSING` from then on.
 
 ### 128. `.czi` files that are not numbered from 0
 
@@ -910,25 +910,27 @@ and `convert` moves what an earlier version made of these files to `_superseded/
 (`were not compared with anything`). One file alone whose tiles have such a gap is converted with a `WARNING`, because a part of a recording can be exported; every run of `convert` says so, also for an image of an earlier version, which it does not make again.
 Files that were merged from others can have such a gap and be whole. Tiles that are numbered on from scene to scene are no gap; of such files that do not state their numbers a `WARNING` asks to see that all are there.
 When the missing file is there again, `convert` makes the images that were made without it again, once: `NOT ACCEPTED AS DONE <image>: it was made without a file of its recording that is there now (known issues 162 and 240): Exp (1).czi`. The earlier image and its pictures go to `_superseded/`.
-It is different when the first file (`Exp.czi`) was the missing one. An earlier version then made images of the later files, `Exp_1` and `Exp_2`; the image of the whole recording has the name `Exp`, so nothing takes their place. They stay, and each run of `convert` names them: `image(s) of .czi files were made
-by an earlier run without a file of their recording that is there now`.
+It is different when the first file (`Exp.czi`) was the missing one. An earlier version then made images of the later files, `Exp_1` and `Exp_2`; the image of the whole recording has the name `Exp`, so nothing takes their place. They stay, and each run names them: `image(s) of .czi files were made
+by an earlier run without a file of their recording that is there now`. The `WARNING` then says one of two things: `The image of the whole recording is there now` (it was made of the same files and more), so that these can be deleted; or `There is no image now that holds their planes`, because
+the recording is not converted yet, or is refused since another file is missing: keep them until it is converted.
 
 A later file is also refused, with the class `unreadable`, when Bio-Formats reads it alone although the first file is beside it: `because of its name, Bio-Formats reads this file without Exp.czi, the first file of the same recording`. This happens when the name goes on after the number (`Exp (1) 63x.czi`), has
 two spaces before it, or when the name of the first file has brackets of its own (`Exp (63x)(1).czi` beside `Exp (63x).czi`). Earlier versions made an image with a part of the recording of such a file, with the status `ok`; the same `WARNING` names it. When the reason says that the image of the first file holds this
 part, too, that image is whole.
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Give the files of a recording that is refused because of its names other ones: the same name without brackets for all, and only the number behind it (`Exp 63x.czi`,
-`Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
-If the files are no divided recording, but tiles that were exported one by one, give them names without brackets, or put each into a folder of its own.
+`Exp 63x (1).czi`). Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where the `WARNING` still names an earlier image and says that the image of the whole recording is there, delete the earlier one with its pictures. Keep one for which it says that there is no image now.
+If the files are no divided recording, but tiles that were exported one by one, give them names without brackets, or move each into a folder of its own.
 Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
 
 ### 150. Times of the planes of a `.czi` that are no times
 
-**What changed.** The planes of a `.czi` image have no `DeltaT` when the time that Bio-Formats gives for one of them is more than two days before the start of the recording or not a finite number, or when a time series has the same times at all time points (known issue 241).
+**What changed.** The planes of a `.czi` image have no `DeltaT` when the time that Bio-Formats gives for one of them is more than two days before the start of the recording, more than ten years after it or not a finite number, or when a time series has the same times at all time points (known issue 241).
 In one public file the blocks hold a placeholder, which gave -63,891,976,353.559 s for all planes of 60 time points. In another (Zenodo 22090339) the list `TimeStamps` holds `NaN`; its blocks state the times of the planes that were projected (`AcquisitionTimes`), which
 Bio-Formats and ImProc do not read. A smaller negative time stays as Bio-Formats gives it, because the two times can come from two clocks or two time zones. The time between two time points (`TimeIncrement`) comes from another place
 in the file and is not changed. Files with several phases are time series for Bio-Formats, and keep
 times that are the same for all phases. Of 22 public time series, two are concerned; the others keep their times.
+The start of a recording can be a placeholder, too. A date in the year 1 or 9999 is no date now: `catalog` holds such an image as undated (`hold:NODATE`), instead of making a folder `1_01_01_...` for it or ending with an `OverflowError`. No public file is so; shown with files made for the test.
 
 **What you see.** `convert` makes such images of an earlier version again, once, and `run.log` names them (`NOT ACCEPTED AS DONE`). The source file has to be in its place. A row `Plane.DeltaT(removed)` with the first of the earlier times and the reason is in
 `reports/metadata_corrections.csv`. `analyse` makes the figures again. In `<base>__t_profile.csv`, `time_s` is then the number of the time point times `TimeIncrement`, and the label of the axis says so; when the file states no `TimeIncrement` either, `time_s` is empty and the figure shows the
@@ -951,16 +953,18 @@ value in all rows of a channel, in `<base>__t_profile.csv` shows it. `NaN` stand
 
 ### 154. A table of the images that have another folder or name now
 
-**What changed.** A `WARNING` names the images of an earlier run that have another folder or name now. One reason was not given before: other files were put into the folder of the source files, or taken out of it. The name of the output folder is made of
+**What changed.** A `WARNING` names the images of an earlier run that have another folder or name now. Two reasons were not given before: the source file or its folder was renamed or moved, or other files were put into the folder of the source files, or taken out of it. The name of the output folder is made of
 what the names of the files have in common, so it can change with them, and the images are then converted again into the new folder (known issue 245). `run.log` names 20 images at most; all of them are in the new table `earlier_images.csv` in `work_dir`.
 
 **What you see.** One row for each image: `earlier_image` and `image_now`, both as folder and name; `image_now_status`, which is `ok` when the new image is there, and otherwise says why it is not, in the words of `conversion_log.csv` (`NOT_RUN`: not
 converted yet); and `earlier_folder_can_be_deleted`. This is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the present catalogue puts no image into it. It is `False` for a
 folder with an image whose source file is gone or was refused, with an earlier OME-TIFF in `tif/_superseded/`, or with a file of your own, because these can be the only ones. A file of your own is known by its name, a PNG by the text in it that says from which OME-TIFF it was made, and an OME-TIFF by its size. A figure
-or table of ImProc that you changed and saved under its own name is not noticed.
+or table of ImProc that you changed and saved under its own name is not noticed, and neither is an OME-TIFF that you changed so that it kept its size.
 - Only the same recording counts as the same image: the two conversion records hold the same SHA-256 of the source files or of the planes. An image of another recording whose source file has the same name, `Image0001.oib` of another day for
   example, is not in the table once the new image is there. Before that, nothing shows which of the two it is: it is in the table, with `False`.
-- `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. After `catalog` alone
+- An image whose source file, or the folder of it, was renamed or moved is in the table once its new image is there: the SHA-256 of the source files shows that it is the same one.
+- `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. When the table is open in a spreadsheet program on Windows,
+  `convert` does nothing, says so (`STOPPED: earlier_images.csv`) and ends with exit code 1: close it, and run again. After `catalog` alone
   no folder has `True`. When there is no such image any more, there is no table.
 
 **What to do.** Look at the new images. Then delete the files of each `earlier_image` whose `image_now_status` is `ok` in its folder: `tif/<name>.ome.tif`, the files of this name in `meta/`, and those that begin with `<name>__` in `png/`, `analysis/` and
@@ -1696,7 +1700,7 @@ place of another part, is refused.
 **What to do.**
 1. Before anything else, run `--steps convert` and keep the names that the `WARNING` gives. If you have run `catalog` already, look for
    the images of the refused files, and of the files that the reasons name, in `tif/`.
-2. Give the files names without brackets (`Exp control.czi`), or put each into a folder of its own. Take an exact copy out of the folder.
+2. Give the files names without brackets (`Exp control.czi`), or move each into a folder of its own. Take an exact copy out of the folder.
    When a file is damaged, copy it again. Leave the names of the parts of one recording as they are, and keep all parts together.
    A folder of its own is best made inside the folder of the session: the output folder of a session can change with its files and
    their names.

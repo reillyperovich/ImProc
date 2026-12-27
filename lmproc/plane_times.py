@@ -34,8 +34,8 @@ for which Bio-Formats gives none stays without.
 The time of a plane of a .czi is the time in its block (AcquisitionTime) minus the time at which the recording began, or, when the block has none, the
 one in the list TimeStamps of the file. Blocks can hold a placeholder (the year 1, so that every plane of a public file has -63,891,976,353.559 s), and
 the list can hold NaN: so in the public file Zenodo 22090339, whose blocks state the times of the planes that were projected (AcquisitionTimes), which
-Bio-Formats and ImProc do not read. The planes get no time when one of them is more than two days before the start (BEFORE) or not a finite number, or
-when no plane of a time series has another time at another time point (no_czi_times). A smaller negative time stays as Bio-Formats gives it: the two
+Bio-Formats and ImProc do not read. The planes get no time when one of them is more than two days before the start (BEFORE), more than ten years after it (LONGEST: then the start is the placeholder)
+or not a finite number, or when no plane of a time series has another time at another time point (no_czi_times). A smaller negative time stays as Bio-Formats gives it: the two
 times can come from two clocks or two time zones, and those between the planes are right all the same. The second rule is not for a file with several
 phases (axis H): Bio-Formats gives them as time points, and they can have one time.
 The time between two time points (TimeIncrement) comes from another place in the file and stays.
@@ -70,6 +70,7 @@ LSM_LATE = dt.timedelta(hours=5)            # by this much the date that Bio-For
 SAME = 1e-6                                 # relative: the two numbers are the same
 CLOCK = 0.1                                 # seconds: the time of a frame and its date, which is written to 0.001 s, agree
 BEFORE = 2 * 24 * 3600.0                    # seconds: two time zones, or two clocks that were set, differ by less
+LONGEST = 10 * 366 * 24 * 3600.0            # seconds: no recording is longer; the start of the recording is a placeholder
 NOT_STATED = "not compared: ImProc has no time of the source for it"      # an outcome of other_times: a time that Bio-Formats gives and correct_times took out
 HEAD, FRAME, LAST_KIND = 96, 1, 5           # of an .oir: bytes of the head, the type of a block with the text of a frame, the largest type
 
@@ -324,8 +325,8 @@ def no_czi_times(times: dict, path: str, size_t: int) -> str:
     """See the head of this module."""
     from .czi_names import phases_and_times
     known = {place: v for place, v in times.items() if v is not None}
-    if not all(-BEFORE <= v < float("inf") for v in known.values()):
-        return "Bio-Formats gives a time more than two days before the start of the recording, or no number"
+    if not all(-BEFORE <= v < LONGEST for v in known.values()):
+        return "Bio-Formats gives a time more than two days before the start of the recording or more than ten years after it, or no number"
     points = {}                                                      # {(z, c): the times of its time points}
     for (z, c, _), v in known.items():
         points.setdefault((z, c), []).append(v)

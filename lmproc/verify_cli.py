@@ -51,7 +51,7 @@ REFERENCE
     are not compared, and a line says so. DeltaT of an .oir time series and ExposureTime of a .czi are compared with the times
     that the file itself records (lmproc/plane_times.py; KNOWN_ISSUES 93, 104, 105): another time fails, and so does one that
     Bio-Formats gives and the file does not prove. DeltaT of a .czi fails when it is no time (more than two days before the
-    start, no number, or the same at all time points; KNOWN_ISSUES 241) and the source has another, or none.
+    start or ten years after it, no number, or the same at all time points; KNOWN_ISSUES 241) and the source has another, or none.
     A colour, an emission wavelength, a magnification or a date is compared when both the source and the file state it; one
     that the file leaves out is listed as not compared. The excitation wavelengths, and the emission wavelengths of a .vsi, are
     listed but not judged, because Bio-Formats can give them to other channels; a line names those that differ.

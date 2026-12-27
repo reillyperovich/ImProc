@@ -51,7 +51,7 @@ TIMES = "AcquisitionDateAndTime", "CreationDate"     # what tells one recording 
 PLACE = b"X", b"Y", b"M"                             # the axes that say where a tile is; M is its number
 AXES = {b"B": "acquisition", b"V": "view", b"H": "phase", b"I": "illumination", b"R": "rotation"}
 NUMBER = re.compile(r"\([+-]?\d+\)[^()]*$")             # the whole number in the last brackets of a name
-WHAT_TO_DO = "Give the files names without brackets, or put each into a folder of its own"
+WHAT_TO_DO = "Give the files names without brackets, or move each into a folder of its own"
 ONE_COPY = "Take the exact copy out of the folder and leave the other names as they are"
 
 

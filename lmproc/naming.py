@@ -111,13 +111,15 @@ DATE_PATTERNS = [
 
 
 def parse_utc(ts: str | None) -> dt.datetime | None:
-    """ISO-8601 string (assumed UTC when naive) -> aware UTC datetime."""
+    """ISO-8601 string (assumed UTC when naive) -> aware UTC datetime; None for no date, also for a day in the year 1 or 9999."""
     if not isinstance(ts, str) or not ts.strip() or ts.strip().lower() in ("nan", "none"):
         return None
     s = ts.strip().replace("Z", "+00:00")
     try:
         d = dt.datetime.fromisoformat(s)
     except ValueError:
+        return None
+    if d.year in (1, 9999):                  # a placeholder: the first or the last day that a program can count
         return None
     if d.tzinfo is None:
         d = d.replace(tzinfo=dt.timezone.utc)
@@ -136,7 +138,7 @@ def parse_local_date(ts: str | None) -> dt.date | None:
         d = dt.datetime.fromisoformat(s.replace("T", " "))
     except ValueError:
         return None
-    if d.tzinfo is not None:
+    if d.tzinfo is not None or d.year in (1, 9999):
         return None
     return d.date()
 
