@@ -92,7 +92,7 @@ pixel_size_scaling, calibration_basis`; `calibration_tolerance` and `pixel_size_
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
-| instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: instrument = text before the LAST `-`, serial = text after it (TODO: unconfirmed convention); no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
+| instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: serial = `NN-NN` or ten digits at the end, instrument = the text before it (since 1.4.1); any other value is split at the LAST `-`; no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
 | pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |

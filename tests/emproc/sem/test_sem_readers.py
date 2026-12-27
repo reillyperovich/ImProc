@@ -153,6 +153,11 @@ class TestZeiss(unittest.TestCase):
         self.assertEqual(dict(missing)["instrument"], "format_unknown:sv_serial_number")
         v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": "Test Model 12-34-5678"})
         self.assertEqual((v["instrument"], v["serial"]), ("Test Model 12-34", "5678"))
+        for raw, split in {"Crossbeam 340-47-38": ("Crossbeam 340", "47-38"), "1550-95-83": ("1550", "95-83"),
+                           "MERLIN compact VP-60-63": ("MERLIN compact VP", "60-63"),
+                           "Sigma 300-8211011238": ("Sigma 300", "8211011238")}.items():        # forms of public files
+            v, _m = self._norm(overrides={"SV_SERIAL_NUMBER": raw})
+            self.assertEqual((v["instrument"], v["serial"], v["serial_raw"]), (*split, raw))
 
     def test_unit_unknown_and_no_pixel_size_from_magnification(self):
         v, missing = self._norm(overrides={"AP_WD": "5.1 furlong"},

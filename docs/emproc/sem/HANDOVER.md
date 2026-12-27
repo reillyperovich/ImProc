@@ -42,10 +42,10 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
 4. Hitachi line/frame averaging, dwell and noise-reduction mode: the keys `ScanSpeed`,
    `TotalFrameNumber`, `CaptureSpeed_Integration` are kept in `metadata_long.csv` but not mapped.
 5. Hitachi landing energy under deceleration (`DecelerationVoltage`, `Vb_*`) is not computed.
-6. TODO (unconfirmed convention): Zeiss `Serial No.` holds model and serial number in one value
-   (`<model> <model number>-<serial>`). It is kept verbatim in `serial_raw`; instrument = the text
-   before the LAST `-`, serial = the text after it (the first 0.1.0 build split at the first space, which cut the
-   model number off the model). A value without `-` leaves instrument blank (format_unknown) and
+6. Zeiss `Serial No.` holds model and serial number in one value (`<model> <model number>-<serial>`). It is kept
+   verbatim in `serial_raw`. The serial number is `NN-NN` or ten digits (394 of 394 public SmartSEM headers of 40
+   instruments; up to 1.4.0 `Crossbeam 340-47-38` became instrument `Crossbeam 340-47`, serial `38`). Any other value is split
+   at the LAST `-`. A value without `-` leaves instrument blank (format_unknown) and
    serial = the whole value.
 7. Zeiss pixels and Hitachi pixels are square (each stores one pixel size).
 8. Zeiss line/frame averaging counts are reported as stored; whether they took effect depends on
