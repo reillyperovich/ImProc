@@ -167,7 +167,8 @@ population (all voxels, or the maximum projection) in which the flags compared t
 reference class describes the channel in which the flags compared these references most often; without a comparison it is green, or else the first channel. An image whose flag
 rests on another of several expected channels, also one of the same emission class, is named on the cover and has no value on
 the signal pages. Values in counts per second need the exposure time: an image without one has no such value and is named on the cover. The channel
-ratios are corrected for the exposure times, as in criterion c3 (section 3); where a time is not known, the page and the CSV call them raw grey values. Channels without
+ratios are corrected for the exposure times, as in criterion c3 (section 3); an image without one of the two times has no ratio and is named on the cover. Where no image of the group, or no reference, has both times, the page and the CSV call the ratios raw grey values, and the cover says that they are not comparable. The medians of a group
+that holds single planes and stacks pool both and are called descriptive only. The brightness of reference images is called comparable only when their settings (`sig_strict`) and exposure times are equal. Channels without
 fluorescence are in no picture. Names of instruments come from table 04 (`instrument`) and from `averages.family_names`; the
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
 another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the

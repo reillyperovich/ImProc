@@ -83,7 +83,11 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 140 | LmProc `analyse` | [Three tables of figures hold every plotted value](#140-three-tables-of-figures-hold-every-plotted-value) | | new columns and rows in three tables | |
 | 141 | LmProc `catalog` | [`olympus_oif.enabled: false` leaves `.oif` files out](#141-olympus_oifenabled-false-leaves-oif-files-out) | | | only with this setting |
 | 142 | LmProc, `improc verify` | [What a check could not see is no success](#142-what-a-check-could-not-see-is-no-success) | 0 → 1 for `report` and `qa_full_run` in a copy of an archive, for changed, empty and missing files, and for a failed `render` | status `OUTPUT_CHANGED` | another last line of `improc verify` when files are in no manifest |
+| 143 | `lmproc.qc` `avg-build` | [Averaged documents: one for each group, with the values of the flags](#143-averaged-documents-one-for-each-group-with-the-values-of-the-flags) | 1 → 0 for a FLIM image without a laser line | a code in the names of groups that shared a file name; one document per sampling date and organism | other reference values, ratios and labels in some documents |
+| 144 | `lmproc.qc` | [Marked images, copies and studies without FLIM](#144-marked-images-copies-and-studies-without-flim) | 1 → 0 for a study without a FLIM image or without `duplicate_sets.csv`; `validate` 0 → 1 for an expected channel without fluorescence | names of the `_sensitivity_*` folders when the repetition rate is not 80 MHz | other flags where table 04 marks images as `not assessable`; other counts of FLIM acquisitions where there are copies |
 | 145 | LmProc `convert`, `report` | [Planes that hold nothing but zeros are named](#145-planes-that-hold-nothing-but-zeros-are-named) | | | text in `source_check_note` of `conversion_log.csv` |
+| 146 | `lmproc.qc` `review-sheets`, `avg-thumbnails`, `avg-build`, `avg-summary` | [Scale bars of flat, narrow and uncalibrated images](#146-scale-bars-of-flat-narrow-and-uncalibrated-images) | | | bar inside or below the picture, or "no scale bar" with a reason |
+| 147 | SEmProc `render` | [The scale bar does not cover the scale of the microscope](#147-the-scale-bar-does-not-cover-the-scale-of-the-microscope) | | new column `place` in `scale_bars.csv` | bar at the top right in such pictures |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -811,6 +815,31 @@ phasor plot that holds photons, and the rows `phasor_summed_decay`, `phasor_fitt
 **What to do.** For a copy of an archive use `python -m improc verify <folder>`, which compares each file with the manifests that lie in the copy. For `OUTPUT_CHANGED`, put the file back or run `convert` again. A script that looks for `: OK` at the end of the last line of `improc verify` has to
 read the exit code.
 
+### 143. Averaged documents: one for each group, with the values of the flags
+
+**What changed.** Known issues 223 to 226. The flags do not change, only the averaged documents and the tables made from them.
+- Two groups of a session folder that would get the same file name each get a code of eight characters in the name, for example `..__dye-1a2b3c4d__analysis_AVG.pdf`. All other names stay. There is one document per sampling date and organism, also within one session folder.
+- `avg_build_log.csv` has two new columns, `sampling_date` and `group_organism`, and `treatment_flag_summary_ratios.csv` has `sampling_date` and `organism`. The index of the summary has a heading for each date and organism.
+- Each reference is read as the flags compared it: in all voxels or in the maximum projection. An image without an exposure time has no value in counts per second and no channel ratio, and the cover names it. Channel ratios are corrected for the exposure times; where no image of the group, or no reference, has both times, the title and the column `note` of the CSV say "raw grey values". An image that table 04 marks as `empty` or `not assessable` is not averaged.
+- "Permitted" and "matched settings" stand only where the flags made an absolute comparison for every image of the group. A group of single planes and stacks says that its medians pool both and are descriptive only.
+- The document of a reference class describes the channel in which the flags compared these references most often. Up to 1.4.0 it was always green, if there was a green channel.
+- The lifetime page uses `flim.rep_rate_mhz` and `flim.minor_pulse_fraction`.
+
+**What you see.** Other numbers for groups that mix single planes and stacks, for groups with an image without an exposure time, and for channel ratios of images with different exposure times. `avg-build` prints a `NOTE` with the documents of an earlier run whose name belonged to several groups.
+
+**What to do.** Run `avg-build` and `avg-summary` again. Delete the documents that the `NOTE` names, and the `.csv` beside each. Compare numbers that you took from an averaged document or from `treatment_flag_summary_ratios.csv` with the new ones.
+
+### 144. Marked images, copies and studies without FLIM
+
+**What changed.** Known issues 227 to 230. An image with `not assessable: <reason>` (or `empty`) in the column `assessability` of table 04 gets no intensity flag and no evidence class, and it is no reference. The same holds for its copies and derived images; one of these can also be marked by itself. The summary counts only independent FLIM acquisitions, and says of identical images what `dup-hash` has found.
+A study without a FLIM image needs no `flim-flags`: `consolidate` writes the lifetime tables without rows. `duplicates/duplicate_sets.csv` is needed only when `dup-hash` has found identical images. `validate` refuses an expected channel that is no fluorescence channel in table 03 when the image is compared, and names FLIM images with an empty `excitation`. The texts of `flim-flags` name the configured repetition rate.
+
+**What you see.** Where table 04 marks images: `not assessable according to table 04: <reason>` in `intensity_flags.csv`, fewer references, and often a lower threshold, so that flags of other images can change. In the summary: smaller numbers of FLIM acquisitions where there are copies, and a sentence that names sets of identical images that nobody has decided.
+`avg-summary` says in a `WARNING` when `dup-hash` was not run. `consolidate` ends with exit code 1 and one sentence when the study has FLIM images and the tables of `flim-flags` are missing. `review-sheets` prints each reason for an image that was not drawn.
+
+**What to do.** Look in table 04 for `not assessable` in the column `assessability`. If an image has it, run `intensity-flags` and the steps after it again. When a study has copies among its FLIM images, or `comparison_strength` says "at most 'candidate'", run `flim-flags all`, `flim-flags reference`, `flim-flags sensitivity`, `consolidate`, `avg-build` and `avg-summary` again. The fits are not computed again for this.
+In all other studies `consolidate` and `avg-summary` are enough, if you want the new sentences. With another repetition rate than 80 MHz, you can delete the folders `_sensitivity_*12p5ns` after the next `flim-flags sensitivity`.
+
 ### 145. Planes that hold nothing but zeros are named
 
 **What changed.** A recording that was stopped can hold planes that were never recorded; they are black in every program (known issue 231). `convert` finds them by the SHA-256 of each plane, which it has always kept.
@@ -819,6 +848,27 @@ read the exit code.
 that an earlier version converted get both from their records, without a new conversion. Pixels, records, statuses and exit codes are as before.
 
 **What to do.** Leave these planes out of measurements over Z, time or channels. Zeros can also be real, as at the dark end of a computed stack.
+
+### 146. Scale bars of flat, narrow and uncalibrated images
+
+**What changed.** The pictures of `lmproc.qc` have a scale bar only when the OME-TIFF states a pixel size and table 01 has the same one. Before, a size that only table 01 had was enough (known issue 233). In `avg-build` and `avg-summary`,
+the bar and its label lie wholly inside the picture; where they do not fit, they are drawn in black below it. A picture that is too narrow on the page for a bar has the words "no scale bar". On the review sheets, a line scan or a very
+narrow image is shown with a short side of a third of the panel, so that it can be read. It is stretched along that side, and its bar has the label "(X)", because it holds along X only. The bar is calculated from the columns
+that the picture really has.
+
+**What you see.** `avg-thumbnails` names each image without a pixel size and says why. New column `no_scale_bar` in `avg_build_log.csv`, and the same reason in the output of `avg-build` and `avg-summary`. `avg-build` also names the documents
+`nan__...` of an earlier version, which it now writes as `date-not-recorded__...` and does not delete.
+
+**What to do.** Run `review-sheets`, `avg-thumbnails`, `avg-build` and `avg-summary` again. Delete the documents `nan__...` yourself.
+
+### 147. The scale bar does not cover the scale of the microscope
+
+**What changed.** Where the microscope drew its own scale into the image at the bottom right, without an information bar behind it, and the box of ImProc's scale bar would cover it, the box is drawn at the top right. The bar has the same
+length and label as before (known issue 234). All other pictures are the same as before.
+
+**What you see.** New column `place` in `render/scale_bars.csv` (`bottom right`, `top right`, or empty without a bar), and the reason in the column `reason`.
+
+**What to do.** Run SEmProc again with `--steps all`; it makes these pictures again. `--steps render` alone does it only over a catalogue of 1.4.1.
 
 # From 1.3.1 to 1.4.0
 

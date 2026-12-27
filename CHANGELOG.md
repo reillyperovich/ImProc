@@ -288,6 +288,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc: over the output of an earlier version, `convert` names the `.oif` and `.oib` images whose OME-TIFF still has the wrong time between two time points (known issue 152; UPGRADING, entry 92).
 - LmProc: an image of an earlier version whose pixel size a run of 1.4.1 has compared keeps that in its conversion record (`pixel_size_compared_later`), so it is not named as "not compared" when its source file is moved away later. A tile scan or
   wavelength scan of a `.lif` that an earlier version did not compare is named with the command that does it, and so is a row of `sessions.csv` that was confirmed for the later day of a Zeiss `.lsm` (UPGRADING, entries 99 and 100).
+- **`lmproc.qc avg-build`: two treatments with similar names no longer share one document**, and images of different sampling dates or organisms are no longer averaged together (known issue 223; UPGRADING, entry 143). Also in all earlier releases.
+- **`lmproc.qc avg-build`: reference values, counts per second and channel ratios are those of the flags**, also for groups of single planes and stacks, for images without an exposure time, for different exposure times and for empty frames (known issue 224; UPGRADING, entry 143). The flags were right. Also in all earlier releases.
+- `lmproc.qc avg-build` calls an absolute comparison permitted only where the flags made it for every image, and describes a reference class in the channel in which it was compared (known issue 225; UPGRADING, entry 143). Also in all earlier releases.
+- `lmproc.qc avg-build` builds the documents of images without a recorded laser line and of references without a `session_folder`, and its lifetime page uses the repetition rate of the configuration (known issue 226; UPGRADING, entry 143). Also in all earlier releases.
+- **`lmproc.qc intensity-flags`: an image that table 04 marks as `not assessable: <reason>` kept its flag, and as a reference it still set the threshold** (known issue 227; UPGRADING, entry 144). Also in all earlier releases.
+- **`lmproc.qc avg-summary` counted copies as FLIM acquisitions, and said that no identical images were found when nobody had looked or decided** (known issue 228; UPGRADING, entry 144). Also in all earlier releases.
+- `lmproc.qc`: a study without a FLIM image, without per-pixel lifetimes, without stored decays or without a file of decisions on duplicates goes through all steps. An expected channel without fluorescence is refused by `validate`, and one sentence takes the place of the Python errors (known issue 229; UPGRADING, entry 144).
+- `lmproc.qc flim-flags`: the texts, the axis and the names of the sensitivity tables follow `flim.rep_rate_mhz` (known issue 230; UPGRADING, entry 144). The numbers were right.
+- **`lmproc.qc`: scale bars of flat, narrow and uncalibrated images** (UPGRADING, entry 146): no bar without a pixel size in the OME-TIFF; bar and label wholly inside the picture or below it; an image without a bar is named, with the reason.
+- **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.
 
 ## 1.4.0 - 2026-12-26
 
