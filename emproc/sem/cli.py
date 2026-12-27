@@ -25,6 +25,8 @@ Behaviour
       step starts (exit 2).
     * A step that reports a failed item (returns 1) or raises is reported; the remaining steps
       still run; the exit code is then 1.
+    * No later step runs when `catalog` raises (since 1.4.1), for example because one of its tables is open in
+      another program: they could take the pixel sizes that the catalogue of an earlier run holds.
 Exit code
     0  every requested step succeeded
     1  at least one item of a step failed, or the run manifest (improc_manifest.json) could not be
@@ -115,17 +117,25 @@ def main(argv: list[str] | None = None) -> int:
     for name in steps:
         print(f"\n=== step {name} ===")
         t0 = time.time()
+        old_tables = False
         try:
             code = load_step(name).run(cfg)
         except StepInputError as err:              # a table is missing or of an earlier version: one sentence
             print(f"error: {err}", file=sys.stderr)
             code = 1
-        except Exception:                          # report, then go on with the remaining steps
+        except Exception:                          # report, then go on with the remaining steps, but not without a catalogue
             traceback.print_exc()
             code = 1
+            old_tables = name == "catalog"
         status = "ok" if code == 0 else "FAILED"
         print(f"--- step {name}: {status}; elapsed {time.time() - t0:.1f} s")
         results.append((name, status))
+        if old_tables:                             # a new picture with the scale bar of the earlier run (up to 1.4.0)
+            print("catalog did not finish (reason above): its tables in catalog/ can be missing, cut short or those of an earlier run. No later "
+                  "step runs without them, because it could take the pixel sizes of an earlier run. If a table is open in another program, for "
+                  "example Excel, close it there; then run the same steps again, with catalog.")
+            results += [(s, "NOT RUN") for s in steps if s != name]
+            break
     print("\nsummary: " + ", ".join(f"{n} {r}" for n, r in results))
     manifests = _prov.write_run_manifests(prov_roots, prov_before, "sem", ",".join(steps))
     if manifests.failed:                           # since 1.2.0: a run without its manifest is not a complete run

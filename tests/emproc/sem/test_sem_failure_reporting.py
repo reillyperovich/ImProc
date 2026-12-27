@@ -148,6 +148,70 @@ class TestPictureCutShort(unittest.TestCase):
         self.assertTrue([m for m in said if m.startswith(f"{locked.name} could not be removed (PermissionError)")], said)
 
 
+class TestCatalogueNotWritten(unittest.TestCase):
+    """A table of catalog is open in another program (Excel on Windows) or write-protected, and the pixel size was corrected since the run before.
+    Up to 1.4.0 the later steps went on with the old table: a new picture with the old, wrong scale bar, status ok in every table."""
+
+    def corrected(self):
+        """Finished run of a Hitachi micrograph, whose text file then gets twice the pixel size and twice the field of view."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_locked_"))
+        synth.write_hitachi(base / "source", "a")
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+        self.assertEqual(code, 0, out + err)
+        keys = dict(synth.HITACHI_KEYS)
+        size, (width, unit) = float(keys["PixelSize"]), keys["FOV"].split(" ")
+        synth.write_hitachi(base / "source", "a", overrides={"PixelSize": f"{2 * size}", "FOV": f"{2 * float(width)} {unit}"})
+        return base / "work", cfg, size
+
+    def outputs(self, work):
+        return {k: v for k, v in H.census(work).items() if k.split("/")[0] in ("convert", "render", "analyse", "report")}
+
+    def test_no_later_step_runs(self):
+        from emproc.sem.steps import catalog
+
+        work, cfg, size = self.corrected()
+        before, whole = self.outputs(work), catalog.write_csv
+        for table in ("files.csv", "micrographs.csv", "metadata_long.csv"):
+
+            def write(path, rows, columns):
+                if Path(path).name == table:
+                    raise PermissionError(13, "open in another program", str(path))
+                return whole(path, rows, columns)
+
+            with self.subTest(table=table), mock.patch.object(catalog, "write_csv", side_effect=write):
+                code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+                self.assertEqual(code, 1, out + err)
+                self.assertIn("PermissionError", err)
+                self.assertIn("catalog did not finish", out)
+                self.assertIn("summary: catalog FAILED, convert NOT RUN, render NOT RUN, analyse NOT RUN, report NOT RUN", out)
+                self.assertEqual(self.outputs(work), before)
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])               # the table is closed again
+        self.assertEqual(code, 0, out + err)
+        self.assertAlmostEqual(float(read_csv(work / "render" / "scale_bars.csv")[0]["pixel_size_nm"]), 2 * size, places=6)
+
+    def test_a_refused_micrograph_does_not_stop_the_others(self):
+        """catalog finished and names a failed item: that is no reason to stop."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_goes_on_"))
+        synth.write_hitachi(base / "source", "a")
+        synth.write_hitachi(base / "source", "b", seed=5, overrides={"PixelSize": "1"})
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("summary: catalog FAILED, convert ok, render ok, analyse ok, report ok", out)
+
+    def test_another_step_that_ends_with_an_error_does_not_stop_the_others(self):
+        from emproc.sem.steps import render
+
+        base = Path(tempfile.mkdtemp(prefix="semproc_goes_on_"))
+        synth.write_hitachi(base / "source", "a")
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        with mock.patch.object(render, "run", side_effect=OSError("x")):
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "all"])
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("summary: catalog ok, convert ok, render FAILED, analyse ok, report ok", out)
+
+
 class TestUnreadableText(unittest.TestCase):
     def test_sniff_raises_for_an_unreadable_file(self):
         folder = Path(tempfile.mkdtemp(prefix="semproc_fail_")) / "not_a_file.txt"

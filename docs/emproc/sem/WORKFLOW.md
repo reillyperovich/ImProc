@@ -184,7 +184,9 @@ contradicts the pixel size: no size is taken from the magnification.
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
 did not write again; those are not deleted. One that a step began to write again and could not finish does not stay, and `errors.csv` names it. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
-and `report` stop with exit code 1: run all steps again, so that every pixel size is checked.
+and `report` stop with exit code 1: run all steps again, so that every pixel size is checked. When `catalog` itself cannot finish, for example because
+one of its tables is open in Excel, no later step of that run starts (`NOT RUN` in the last line, exit code 1), because it could take the pixel sizes of an
+earlier run: close the table and run the same steps again, with `catalog`. A later step that is run alone takes the catalogue as it is.
 
 **What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth
 unnamed value by 1024 / columns rests on 398 public SmartSEM headers of 41 named instruments, with frames of 512 to 3072

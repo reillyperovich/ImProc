@@ -41,7 +41,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
-  verified (the rest still ran); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
+  verified (the rest still ran, except after a `catalog` that could not finish); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
   `WARNING`, because the file cannot tell whether it is whole: a file that ends in zeros (such as a `.lif` or `.lsm` whose copy was
   broken off; whole files can end so, too) and an `.nd2` that was never closed. Their last images can be black: look at the files that the
   last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). Damage in the middle of a file, and a
