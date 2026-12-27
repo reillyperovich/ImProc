@@ -175,11 +175,17 @@ class Tiles(unittest.TestCase):
             bf.find_bioformats_jar()
         except Exception as e:
             self.skipTest(f"no Bio-Formats here: {e}")
-        code = ("import sys; sys.path.insert(0, sys.argv[1])\nfrom lmproc import bf, czi_tiles\nkeep = czi_tiles.numbered_otherwise\n"
-                "for p in sys.argv[2:]:\n    for czi_tiles.numbered_otherwise in (keep, lambda path, used: ''):\n        try:\n"
-                "            with bf.Source(p) as s:\n                i = s.series_info(0)\n"
-                "                print('READ', [int(s.read_plane(0, k).max()) for k in range(i['size_z'] * i['size_c'] * i['size_t'])])\n"
-                "        except bf.OtherRecording as e: print('REFUSED', e)\n")
+        code = "\n".join((
+            "import sys; sys.path.insert(0, sys.argv[1])",
+            "from lmproc import bf, czi_tiles",
+            "keep = czi_tiles.numbered_otherwise",
+            "for p in sys.argv[2:]:",
+            "    for czi_tiles.numbered_otherwise in (keep, lambda path, used: ''):",
+            "        try:",
+            "            with bf.Source(p) as s:",
+            "                i = s.series_info(0)",
+            "                print('READ', [int(s.read_plane(0, k).max()) for k in range(i['size_z'] * i['size_c'] * i['size_t'])])",
+            "        except bf.OtherRecording as e: print('REFUSED', e)"))
         r = subprocess.run([sys.executable, "-c", code, ROOT, *paths], capture_output=True, text=True)
         said = [x for x in r.stdout.splitlines() if x.startswith(("READ", "REFUSED"))]
         self.assertEqual(len(said), 2 * len(paths), r.stdout + r.stderr[-2000:])
