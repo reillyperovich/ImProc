@@ -494,6 +494,17 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(len(said), 1, log)
         self.assertTrue(said[0].endswith(f": 2030-01-01_Xx_other/dated_wrongly -> {self.row['out_folder']}/{self.row['out_base']}"), said[0])
         self.assertIn("the pixel size of 2 image(s)", log)
+        # the source file is there, and this Bio-Formats cannot read it: "put the source files back" was no help
+        unreadable = self.src + ".ims"
+        open(unreadable, "wb").close()
+        other("read_by_another_release", "1.3.1", source=unreadable)
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        said = [x for x in log.splitlines() if "their source file is there, but the catalogue has no image of it" in x]
+        self.assertEqual(len(said), 1, log)
+        self.assertIn("WARNING convert: 1 image(s)", said[0])
+        self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/read_by_another_release"), said[0])
+        self.assertIn("the pixel size of 2 image(s)", log)
         # a size that is known to be wrong is a failure as long as the image is there
         other("known", "1.4.0", cv.STATUS_WRONG_PIXEL_SIZE)
         code, log = self.lmproc("convert", second_reading(0.5))

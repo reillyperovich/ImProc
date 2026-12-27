@@ -1554,12 +1554,13 @@ SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the 
 
 
 def outside_the_catalogue(output_root: str, rows: list) -> tuple:
-    """(not_compared, wrong, moved): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    """(not_compared, wrong, moved, unread): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok"; `wrong`: the record says STATUS_WRONG_PIXEL_SIZE; `moved`: like `not_compared`, but
-    the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example). rows: the whole
-    catalogue."""
+    the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example); `unread`: like
+    `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
+    read, for example). rows: the whole catalogue."""
     def place(path, series):
         return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
     now = {}
@@ -1567,7 +1568,8 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
         if r.get("action") == "convert" and isinstance(r.get("out_tif"), str) and r["out_tif"]:
             now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
-    old, wrong, moved, end = [], [], [], ".conversion.json"
+    with_images = {path_key(str(r.get("path"))) for r in rows}
+    old, wrong, moved, unread, end = [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
         meta = os.path.join(output_root, folder, "meta")
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
@@ -1588,9 +1590,11 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
             elif status == "ok" and tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < SIZES_COMPARED_SINCE:
                 if same:
                     moved.append(f"{folder}/{base} -> {same[0]['out_folder']}/{same[0]['out_base']}")
+                elif os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
+                    unread.append(f"{folder}/{base}")
                 else:
                     old.append(f"{folder}/{base}")
-    return old, wrong, moved
+    return old, wrong, moved, unread
 
 
 def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
@@ -1604,9 +1608,9 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong, moved = outside_the_catalogue(output_root, rows)
-    why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or they have another name or "
-           "folder now")
+    old, wrong, moved, unread = outside_the_catalogue(output_root, rows)
+    why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
+           "name or folder now")
     lines = []
     if wrong:
         lines.append(f"WARNING convert: {len(wrong)} image(s) in the output folders have a wrong pixel size (status "
@@ -1616,6 +1620,11 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
                      f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, \"From 1.4.0 to 1.4.1\"). Put "
                      f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    if unread:
+        lines.append(f"WARNING convert: {len(unread)} image(s) that an earlier version converted were not compared with anything: their source file is "
+                     "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
+                     "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
+                     f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
     if moved:
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier version converted have another folder or name now, because their date, "
                      "their place or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "

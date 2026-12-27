@@ -234,6 +234,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The citation inside images and manifests has the DOI, as in `CITATION.cff`, and `python -m improc provenance --explain` names every field (known issue 189). Also in all earlier releases.
 - **`python -m lmproc verify` said VERIFIED for an OME-TIFF with the mixed stacks that Bio-Formats makes of some `.nd2` files** (known issue 176; UPGRADING, entry 113), because it decoded the source with
   Bio-Formats only. It compares the planes of a `.lif`, `.nd2` or `.ims` with the second decoder of `convert` first, and refuses a source on which the two differ (exit code 2). In 1.2.0 to 1.4.0.
+- LmProc `convert` names an image of an earlier version whose source file is in its place but cannot be read any more, for example an LZ4-compressed `.ims` that another release of Bio-Formats had turned into zeros. The `WARNING` says that
+  its pixels, too, can be wrong, and that `--force` does not help.
+- LmProc `convert`: an `.ims` image that is refused because Bio-Formats gives it another number of pixels than the file holds says so in the reason.
 
 ## 1.4.0 - 2026-12-26
 
