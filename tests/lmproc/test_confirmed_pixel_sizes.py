@@ -283,6 +283,38 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertNotEqual(cv.recorded_conversion(self.row)[0], "ok")
         self.assertRegex(log, "have a wrong pixel size and scale bar, and could not be converted again")
 
+    def test_an_image_that_the_catalogue_no_longer_holds_is_named(self):
+        """`catalog` reads source files only: an image whose source file is gone is in no row, and no step compares its size."""
+        self.archive("outside")
+        self.lmproc("convert", second_reading(0.5))
+        folder = os.path.join(self.cfg["output_root"], "2030-01-01_Xx_other")
+        for d in ("tif", "meta"):
+            os.makedirs(os.path.join(folder, d))
+        with open(cv.record_path(self.row), encoding="utf8") as fh:
+            rec = json.load(fh)
+
+        def other(base, version, status="ok", image=True):
+            with open(os.path.join(folder, "meta", base + ".conversion.json"), "w", encoding="utf8") as fh:
+                json.dump(dict(rec, status=status, versions={"lmproc": version} if version else {}), fh)
+            if image:
+                open(os.path.join(folder, "tif", base + ".ome.tif"), "wb").close()
+        other("early", "1.4.0"), other("no_version", ""), other("of_now", "1.4.1"), other("later", "1.10.0")
+        other("image_deleted", "1.3.1", image=False), other("failed", "1.4.0", "FAILED_VERIFICATION")
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        said = [x for x in log.splitlines() if "was not compared with anything" in x]
+        self.assertEqual(len(said), 1, log)
+        self.assertIn("WARNING convert: the pixel size of 2 image(s) that an earlier version converted", said[0])
+        self.assertTrue(said[0].endswith(": 2030-01-01_Xx_other/early, 2030-01-01_Xx_other/no_version"), said[0])
+        # a size that is known to be wrong is a failure as long as the image is there
+        other("known", "1.4.0", cv.STATUS_WRONG_PIXEL_SIZE)
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 1, log)
+        self.assertRegex(log, r"WARNING convert: 1 image\(s\) in the output folders have a wrong pixel size .*: 2030-01-01_Xx_other/known")
+        for i in range(30):
+            other(f"many_{i:02d}", "1.3.1")
+        self.assertIn("in the folders 2030-01-01_Xx_other (32)", self.lmproc("convert", second_reading(0.5))[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -703,6 +703,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
             "with the source files in the folders that 'sources' names (without them catalog finds no image)")
         failed["catalogue_of_another_place"] = len(todo)
         return failed
+    if {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root"):
+        # images of earlier runs whose source file is gone: no step looks at them any more, so they are named here
+        from .convert import outside_the_catalogue_lines
+        lines, n_outside = outside_the_catalogue_lines(cfg["output_root"], series.to_dict("records"))
+        for line in lines:
+            log(line)
+        if n_outside:
+            failed["wrong_size_outside_the_catalogue"] = n_outside
     # `report` can say something without a series to convert, but nothing about a catalogue without any series
     series_steps = [x for x in steps if x in ("convert", "render", "analyse") + (("report",) if series.empty else ())]
     if series_steps and todo.empty:

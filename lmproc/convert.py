@@ -1480,6 +1480,63 @@ def pixel_size_lines(rows: list) -> tuple:
     return lines, len(wrong)
 
 
+SIZES_COMPARED_SINCE = (1, 4, 1)          # the first version that compares the pixel size with a second reading in every format that allows it
+
+
+def outside_the_catalogue(output_root: str, rows: list) -> tuple:
+    """(not_compared, wrong): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
+    source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
+    SIZES_COMPARED_SINCE wrote the record, which says "ok"; `wrong`: the record says STATUS_WRONG_PIXEL_SIZE. rows: the whole catalogue."""
+    known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    old, wrong, end = [], [], ".conversion.json"
+    for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
+        meta = os.path.join(output_root, folder, "meta")
+        for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
+            base = name[:-len(end)]
+            tif = os.path.join(output_root, folder, "tif", base + ".ome.tif")
+            if path_key(tif) in known or not os.path.exists(lp(tif)):
+                continue
+            try:
+                with open(lp(os.path.join(meta, name)), encoding="utf8") as fh:
+                    rec = json.load(fh)
+                version = str((rec.get("versions") or {}).get("lmproc") or "")
+                status = rec.get("status")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if status == STATUS_WRONG_PIXEL_SIZE:
+                wrong.append(f"{folder}/{base}")
+            elif status == "ok" and tuple(int(n) for n in re.findall(r"\d+", version)[:3]) < SIZES_COMPARED_SINCE:
+                old.append(f"{folder}/{base}")
+    return old, wrong
+
+
+def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
+    """(lines of run.log, number of images with a wrong size) for outside_the_catalogue. Up to 20 images are named; of more, the folders
+    are, each with the number of its images, so that the list is complete."""
+    def names(of):
+        if len(of) <= 20:
+            return ", ".join(of)
+        per = {}
+        for x in of:
+            per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
+        return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
+
+    old, wrong = outside_the_catalogue(output_root, rows)
+    why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or they have another name or "
+           "folder now")
+    lines = []
+    if wrong:
+        lines.append(f"WARNING convert: {len(wrong)} image(s) in the output folders have a wrong pixel size and scale bar (status "
+                     f"{STATUS_WRONG_PIXEL_SIZE}) and are not converted again: {why}. Put the source files back and run all steps, or "
+                     f"delete these images with their pictures: {names(wrong)}")
+    if old:
+        lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
+                     f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, entries 76 to 98). Put "
+                     f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
+    return lines, len(wrong)
+
+
 # what a record says of the independent second decode (verify.second_decoder_check). A series whose second decode
 # is "not compared" passes when every other check passes: the second decode exists for .lif, .nd2 and .ims only,
 # and can be switched off. These statuses are counted apart, so that "passed" is not read as "compared and equal".
