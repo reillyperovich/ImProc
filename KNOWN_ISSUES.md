@@ -49,8 +49,9 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 #### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
 
 - Bio-Formats 8.0.0 gives wrong pixels for them. ImProc 1.4.0 and earlier wrote these with the status `ok`; since 1.4.1 they fail (`FAILED_VERIFICATION`; [docs/UPGRADING.md](docs/UPGRADING.md), entry 99). The files that show it were made for the
-  test: no image of 623 public `.lif` files is of this kind.
-- What to do: export the tile scan from LAS X as TIFF, or save the tiles as single images.
+  test: no tile scan of 623 public `.lif` files is of this kind.
+- A single colour image that is stored red first fails too, in 1.4.0 as well, because its two decoders differ (Bio-Formats exchanges red and blue). One of the 623 files holds such an image.
+- What to do: export the image from LAS X as TIFF; a tile scan can also be saved as single images.
 
 #### 160. Leica `.lif` wavelength scans at several Z positions are refused when they are stored wavelength by wavelength
 
