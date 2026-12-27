@@ -39,13 +39,20 @@ RUNNING_MEAN_ROWS = 9
 MAD_TO_SIGMA = 1.482602218505602
 
 
-def histogram(region: np.ndarray) -> list[tuple[int, int]]:
+def _value(v) -> int | float:
+    """A grey value as a Python number: the value itself for a float image, a whole number for every other."""
+    return float(v) if isinstance(v, np.floating) else int(v)
+
+
+def histogram(region: np.ndarray) -> list[tuple[int | float, int]]:
     """Exact histogram: (value, count) for every value (uint8: all 256; otherwise values present)."""
+    if region.dtype.kind == "f" and not np.isfinite(region).all():
+        raise ValueError("the image holds pixels that are infinite or not a number: no histogram, no measures")
     if region.dtype == np.uint8:
         c = np.bincount(region.ravel(), minlength=256)
         return [(int(v), int(n)) for v, n in enumerate(c)]
     vals, cnt = np.unique(region, return_counts=True)
-    return [(int(v), int(n)) for v, n in zip(vals, cnt)]
+    return [(_value(v), int(n)) for v, n in zip(vals, cnt)]
 
 
 def dtype_max(dtype) -> int | None:
@@ -123,7 +130,7 @@ def measures(region: np.ndarray) -> dict:
     I = region.astype(np.float64)
     rows = region.shape[0]
     m = I.mean(axis=1)
-    out = {"rows_analysed": rows, "cols": region.shape[1], "min": int(region.min()), "max": int(region.max()),
+    out = {"rows_analysed": rows, "cols": region.shape[1], "min": _value(region.min()), "max": _value(region.max()),
            "mean": float(I.mean()), "std": float(I.std()),
            "saturated_count": int(np.count_nonzero(region == mx)) if mx is not None else None,
            "zero_count": int(np.count_nonzero(region == 0))}
