@@ -40,6 +40,8 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
+    Since 1.4.1 the planes of a .lif, .nd2 or .ims are compared with those of the second decoder of `convert` first; when they
+    differ, the source is refused, because a file with the same planes would not hold the image (KNOWN_ISSUES 176).
     Four exceptions. Bio-Formats 8.0.0 can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
     from the one that `catalog` reads in the file without Bio-Formats, the stated size is expected (expected_pixel_sizes).
     An image that has the size of Bio-Formats on an axis that is no length, or for which the file states none, fails
@@ -73,7 +75,7 @@ EXIT CODE
     0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
     the checked file changed during the run), or the run manifest could not be written;
     2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a source
-    file that is incomplete (since 1.4.1, lmproc/complete.py), a refused layout, or an output folder that is refused; nothing is verified.
+    file that is incomplete (since 1.4.1, lmproc/complete.py) or whose planes a second reader does not confirm, a refused layout, or an output folder that is refused; nothing is verified.
 
 The comparison is the one `convert` runs on its own output (docs/lmproc/WORKFLOW.md, sections 3.2 and 3.3).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -495,10 +497,22 @@ def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
     return rows
 
 
+def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dict:
+    """The record of the second decoder of `convert` (lmproc.verify.second_decoder_check) on the planes of the source. Up to 1.4.0 only an .ims
+    had it here, and only with an untested release of Bio-Formats: an OME-TIFF with the mixed stacks of KNOWN_ISSUES 176 was `verified`."""
+    from .bf import bf_version
+    ext = os.path.splitext(source)[1].lower()
+    occurrence, n = 0, src.series_count or None            # .nd2: a series for each position of the file
+    if ext == ".lif":                                      # found by its name and place among the images of this name
+        occurrence, n = V.lif_series_occurrence(src, info["series"])
+    second = V.second_decoder_check(source, ext, info, zct, hashes, None, occurrence, n_series=n)
+    return V.ims_without_second_reader(second, bf_version().get("bioformats"), True) if ext == ".ims" else second
+
+
 def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     """Compare `ome_tiff` with series `series` of `source`. Returns the record (without writing anything).
     Raises Refused for unreadable input or a refused layout."""
-    from .bf import Source, bf_version, out_of_java_heap
+    from .bf import Source, out_of_java_heap
     t0 = time.time()
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
@@ -544,14 +558,10 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         except Exception as err:
             raise Refused(f"--source {source}: Bio-Formats cannot decode series {series}: {type(err).__name__}: {err}"
                           [:400]) from None
-        release = bf_version().get("bioformats") if source.lower().endswith(".ims") else None
-        if release is not None and V.ims_zeros_possible(release):
-            # another release of Bio-Formats than the tested one: the file would be compared with planes that can be zeros
-            second = V.ims_without_second_reader(V.second_decoder_check(source, ".ims", info, zct, hashes,
-                                                                       n_series=src.series_count), release, True)
-            if second["passed"] is False:
-                raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
-                              f"second reader, so nothing was compared with them: {second['reason']}"[:700])
+        second = second_reading(source, src, info, zct, hashes)
+        if second["passed"] is False:
+            raise Refused(f"--source {source}: the planes that Bio-Formats gives for series {series} are not confirmed by a "
+                          f"second reader, so nothing was compared with them: {second['reason']}"[:700])
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
@@ -607,6 +617,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
              for reader, error in broken]
             + [dict(reader="source", fact="the source file is whole", source_value=found["outcome"], file_value="",
                     outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
+            + [dict(reader=second["decoder"] or "second decoder", fact="planes of the source, by a second reader", source_value="", file_value="",
+                    outcome="pass" if second["passed"] else f"not compared: {second['reason']}")]
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
             + [dict(reader="source", fact=f"{field} (s) of plane {plane}", source_value=_fmt(right), file_value=_fmt(found), outcome="FAIL")
                for field, plane, right, found in times]
@@ -631,7 +643,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "status": "verified" if passed else "not verified",
         "exit_code": EXIT_VERIFIED if passed else EXIT_NOT_VERIFIED,
         "source": source, "source_series": series, "source_used_files_sha256": used,
-        "source_check": found,
+        "source_check": found, "source_second_decoder": second,
         "checked_file": ome_tiff, "checked_file_sha256_before": before, "checked_file_sha256_after": after,
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,

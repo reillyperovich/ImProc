@@ -350,6 +350,26 @@ class VerifyStep(unittest.TestCase):
         self.assertIn("WARNING the source: the last 5,000 bytes are zero", out.getvalue())
         self.assertEqual([r["outcome"] for r in rows if r["reader"] == "source"], ["not compared: the last 5,000 bytes are zero"])
 
+    def test_a_source_whose_planes_a_second_reader_does_not_confirm_exits_2(self):
+        """Known issue 176: an OME-TIFF with the mixed stacks that Bio-Formats made of an .nd2 was "verified", because the source was decoded
+        by Bio-Formats only."""
+        from unittest import mock
+
+        from lmproc import verify as V
+        f = write_copy(self.copy_path("mixed"), self.data)
+        rec = {"decoder": "nd2 0", "status": "MISMATCH", "passed": False, "reason": "the file holds 11 time point(s), and Bio-Formats gives 1"}
+        with mock.patch.object(V, "second_decoder_check", return_value=rec) as check:
+            code, got, _ = self.run_verify(f)
+        self.assertEqual((code, got["status"]), (2, "refused"))
+        self.assertIn("are not confirmed by a second reader, so nothing was compared with them: the file holds 11 time point(s)", got["reason"])
+        source, ext, info, zct, hashes = check.call_args.args[:5]
+        self.assertEqual((source, ext, len(zct), len(hashes)), (self.source, ".tif", 6, 6))
+        for passed, outcome in ((True, "pass"), (None, "not compared: no such reader")):
+            with mock.patch.object(V, "second_decoder_check", return_value=dict(rec, passed=passed, reason="no such reader")):
+                code, got, rows = self.run_verify(f)
+            self.assertEqual((code, got["source_second_decoder"]["passed"]), (0, passed))
+            self.assertEqual([r["outcome"] for r in rows if r["fact"] == "planes of the source, by a second reader"], [outcome])
+
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)
         self.assertEqual(code, 2)

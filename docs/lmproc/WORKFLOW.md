@@ -941,7 +941,9 @@ SHA-256 before and after the run is recorded and must be equal.
 1. **Source.** Since 1.4.1 the file is first checked as in section 3.2, "Incomplete source files": an incomplete one is refused
    (exit code 2), and a file that ends in zeros or was not closed gets a `WARNING` and a row in the `.csv`; the outcome is
    `source_check` in the record. Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
-   interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
+   interleaved) with its Z, C and T index. Since 1.4.1 the second decoder of section 3.2, step 3 (e) decodes the planes of a `.lif`, `.nd2` or `.ims` too. When its
+   planes differ from those of Bio-Formats, the source is refused (exit code 2), because an OME-TIFF with the planes of Bio-Formats would not hold the image; when it cannot
+   compare them, and for the other formats, a row in the `.csv` says so (`source_second_decoder` in the record). The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. For a confocal `.lif` the
    channel names are those of the setting in the file (section 3.2, step 1; since 1.4.0); where the setting does not confirm those of
    Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Since 1.4.1 also the colour and the emission wavelength of each channel, the magnification of the
