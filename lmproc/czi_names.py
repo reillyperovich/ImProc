@@ -362,7 +362,7 @@ def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
 
     there = {h["part"] for h in heads}
     if 0 not in there:
-        return f"it is part {min(there)} of a recording that was divided into several files, and the first of them, {first}, is not beside it", ""
+        return f"it is part {min(there)} of a recording that was divided into several files, and the first of them, {'part 0' if first in names else first}, is not beside it", ""
     gone = set(itertools.islice((k for k in range(max(there)) if k not in there), 9))              # the first ones: a damaged head can name any number
     gone = sorted(gone.union(*(h["others"] for h in heads)) - there)
     if gone:
@@ -382,8 +382,11 @@ def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
     stated = max(int(h["sizes"].get("M", 0)) for h in heads)     # of the scene that has the most
     scenes = {s: set().union(*planes.values()) for s, planes in sorted(numbers.items())}
     gaps = [(s, max(its) + 1, min(set(range(len(its))) - its) + 1) for s, its in scenes.items() if len(its) <= max(its) and len(its) < stated]
-    # no gap when the tiles are numbered on from scene to scene, or from one acquisition, view ... to the next
-    numbered_on = gaps and 0 in next(iter(scenes.values())) and [m for its in sorted(scenes.values(), key=min) for m in sorted(its)] == list(range(len(tiles)))
+    # no gap when the tiles are numbered on from scene to scene, or from one acquisition, view ... to the next; each phase or view of a scene can have the
+    # numbers of the scene once more
+    of_scene = [{frozenset(its) for s, its in scenes.items() if dict(s).get(b"S", 0) == k} for k in sorted({dict(s).get(b"S", 0) for s in scenes})] if gaps else []
+    once = [next(iter(its)) for its in of_scene] if all(len(its) == 1 for its in of_scene) else list(scenes.values())
+    numbered_on = gaps and 0 in next(iter(scenes.values())) and [m for its in sorted(once, key=min) for m in sorted(its)] == list(range(len(tiles)))
     gaps = [] if numbered_on else gaps
     gap = gaps and "scene {}{} holds tile {}, but not tile {} (counted from 1)".format(
         dict(gaps[0][0]).get(b"S", 0) + 1, "".join(f", {AXES.get(a, a.decode())} {k + 1}" for a, k in gaps[0][0] if a != b"S"), *gaps[0][1:])

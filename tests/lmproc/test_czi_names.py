@@ -209,7 +209,7 @@ class Names(unittest.TestCase):
                 put("Exp.czi", 0, **other)
             outcome, why = found(second)
             self.assertEqual(outcome, "incomplete", other)
-            self.assertIn("it is part 1 of a recording that was divided into several files, and the first of them, Exp.czi, is not beside it", why)
+            self.assertIn(f"it is part 1 of a recording that was divided into several files, and the first of them, {'part 0' if other else 'Exp.czi'}, is not beside it", why)
         first = put("Exp.czi", 0)
         for there in (True, False):                                                       # under a name that Bio-Formats does not look for; not there
             os.rename(second, os.path.join(self.tmp, "Exp_1.czi")) if there else os.remove(os.path.join(self.tmp, "Exp_1.czi"))
@@ -309,6 +309,18 @@ class Names(unittest.TestCase):
         self.assertIn("numbered on from scene to scene, or the first tiles of a scene are missing: see that all files of the recording are there", why)
         for files in ([(0, 2), (0, 3), (1, 0)], [(1, 1)]), ([(0, 0), (0, 1)], [(1, 1), (1, 3)]), ([(0, 0), (0, 2)], [(1, 1), (1, 3)]):         # these are gaps
             self.assertEqual(found(*files, numbered=False)[0], "incomplete", files)
+
+    def test_tiles_that_are_numbered_on_and_recorded_in_several_phases(self):
+        """Each phase of a scene has the numbers of the scene once more: a whole recording of two scenes and two phases was refused."""
+        for axis in "BVHIR":
+            info = f"<Image><SizeM>4</SizeM><Size{axis}>2</Size{axis}></Image><Document><CreationDate>1</CreationDate></Document>"
+            blocks = [(picture(m), {"S": m // 2, axis: k, "M": m, "X": 900 * (m // 2) + 18 * m}) for m in range(4) for k in range(2)]
+            alone = complete.check(self.put("a.czi", blocks, info=info))
+            self.assertEqual((alone["outcome"], alone["warning"]), ("complete", ""), axis)
+            for lost, outcome in (None, "complete"), (7, "incomplete"), (3, "incomplete"):              # tile 4 of the second phase, tile 2 of the second phase
+                left = [b for i, b in enumerate(blocks) if i != lost]
+                for p in [self.put("Exp.czi", left[:4], info=info), self.put("Exp (1).czi", left[4:], info=info, part=1)]:
+                    self.assertEqual(complete.check(p)["outcome"], outcome, (axis, lost))
 
     def test_the_gap_is_named_with_its_acquisition(self):
         for axis, name in dict(B="acquisition", V="view", H="phase", I="illumination", R="rotation").items():
