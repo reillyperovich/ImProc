@@ -19,6 +19,7 @@ What is tested (all files are made here; no microscope file, no network)
     TestAnalyseThatEnds       KNOWN_ISSUES 123: a process that ends at a figure, without a message
     TestVendorKeysAndAnnotation  lmproc/README.md and WORKFLOW.md 3.1: every key of Bio-Formats is stored; the sample annotation
                               changes no pixel, role or colour. Needs Java and Bio-Formats, and is skipped without them.
+    TestSmallColourImages     WORKFLOW.md 3.1: a small colour image is converted like any other (known issue 194). Needs Java too.
 How to run (repository root, environment-lmproc.yml)
     python -m unittest discover -s tests/lmproc -p test_published_promises.py -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -545,6 +546,49 @@ class TestVendorKeysAndAnnotation(unittest.TestCase):
             for n in names:
                 with Image.open(os.path.join(a["out_png_dir"], n)) as pa, Image.open(os.path.join(b["out_png_dir"], n)) as pb:
                     np.testing.assert_array_equal(np.asarray(pa), np.asarray(pb), n)
+
+
+def colour_snapshot(name, rgb):
+    """An 8-bit colour image for lif_files.write_lif, stored as LAS X does: blue, green, red, and rows filled up to 4 bytes."""
+    h, w, _ = rgb.shape
+    row = -(-3 * w // 4) * 4
+    sizes = "".join(f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0" Length="{(n - 1) * 1e-6:g}" Unit="m" BitInc="0" '
+                    f'BytesInc="{b}" />' for d, n, b in ((1, w, 3), (2, h, row)))
+    chans = "".join(f'<ChannelDescription DataType="0" ChannelTag="{t}" Resolution="8" NameOfMeasuredQuantity="" Min="0" Max="255" Unit="" '
+                    f'LUTName="{lut}" IsLUTInverted="0" BytesInc="{b}" BitInc="0" />' for b, (t, lut) in enumerate(((3, "Blue"), (2, "Green"), (1, "Red"))))
+    data = np.zeros((h, row), "u1")
+    data[:, : 3 * w] = rgb[:, :, ::-1].reshape(h, 3 * w)
+    return name, (f'<Data><Image TextDescription=""><ImageDescription><Channels>{chans}</Channels><Dimensions>{sizes}</Dimensions>'
+                  "</ImageDescription></Image></Data>"), data.tobytes()
+
+
+class TestSmallColourImages(unittest.TestCase):
+    """Up to 1.4.0 such an image was taken for the overview of a cellSens file and left out, with exit code 0 and no word."""
+
+    def test_they_are_converted_like_any_other(self):
+        """WORKFLOW.md 3.1: "In every other format, and for the images of a `.czi`, a small colour image is converted like any other"."""
+        why = core.java_missing()
+        if why:
+            self.skipTest(why)
+        from lmproc import cli
+        from lmproc.bf import start_jvm
+        start_jvm()
+        rgb = [np.random.default_rng(k).integers(0, 256, (48, w, 3), dtype="u1") for k, w in enumerate((64, 70))]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            for folder in ("src", "cfg"):
+                os.makedirs(os.path.join(tmp, folder))
+            lif.write_lif(os.path.join(tmp, "src", "slides.lif"), [colour_snapshot("HE stain", rgb[0]), lif.sequential("DAPI")])
+            lif.write_lif(os.path.join(tmp, "src", "alone.lif"), [colour_snapshot("HE alone", rgb[1])])                   # a file of such images only
+            cfg = ta.base_cfg(os.path.join(tmp, "out"))
+            cfg.update(sources=[os.path.join(tmp, "src")], config_dir=os.path.join(tmp, "cfg"), timezone="Etc/UTC", undated={"action": "convert"})
+            logs = []
+            failed = cli.run_steps(core.ns(), cfg, cfg["work_dir"], ["catalog", "convert"], core.VERSIONS, lambda *x, at=None: logs.append(" ".join(map(str, x))))
+            self.assertFalse([k for k, v in failed.items() if v], logs)
+            rows = pd.read_csv(os.path.join(cfg["work_dir"], "catalog_series.csv")).set_index("name")
+            self.assertEqual(dict(rows.action), {"HE stain": "convert", "DAPI": "convert", "HE alone": "convert"})
+            for name, pixels in zip(("HE stain", "HE alone"), rgb):
+                self.assertTrue(np.array_equal(tifffile.imread(rows.out_tif[name]), pixels), name)
 
 
 if __name__ == "__main__":

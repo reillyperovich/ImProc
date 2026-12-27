@@ -109,7 +109,7 @@ SERIES CLASSES (column series_class; a .lif file holds many series)
                    of the same file. Parent acquisition = the top-level
                    ancestor image (rule 1) or the image named by the prefix
                    (rule 2; recorded as not found when absent).
-    thumbnail      cellSens overview beside a full image (skipped)
+    thumbnail      small overview of a cellSens .vsi, or small picture of the label or the slide of a .czi, beside a full image (skipped)
     otherwise the file class.
 
 LEICA .lif IMAGE NAMES AND TILE SCANS (lmproc.naming.resolve_image)
@@ -159,6 +159,7 @@ from . import naming as nm
 from .bf import Source, jvm_max_heap, start_jvm, stop_if_jvm_gone
 from .bf import out_of_java_heap as _out_of_java_heap
 from .czi_photos import cut_photo, photos_not_given
+from .czi_tiles import PICTURES
 from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
@@ -918,7 +919,9 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
         extent = ims_extent(row.path) if row.ext == ".ims" else {}
         sizes = stated_pixel_sizes(row, src, infos, gmd)
         lif_by_place = lif_entry_of_each_series(lif_flat, infos)
-        thumbs = [is_thumbnail(i) for i in infos]
+        # the overview of a cellSens .vsi, or the picture of the label or the slide of a .czi; in any other file a small colour image is an
+        # image of the user, and left out without a word up to 1.4.0 (known issue 194)
+        thumbs = [is_thumbnail(i) and (row.ext == ".vsi" or (row.ext == ".czi" and i["name"] in PICTURES)) for i in infos]
         only_thumbs = all(thumbs)
         bf_names = {i["name"] or "" for i in infos}
         bf_count = defaultdict(int)                   # Bio-Formats series per image name (name_key)

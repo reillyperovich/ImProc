@@ -158,9 +158,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
 3. **Series.** Every candidate is opened with Bio-Formats (one series per pyramid; the smaller resolution levels of an
    `.ims` with fewer Z planes than the image are series of their own) and each series is recorded: dimensions, dtype, RGB,
-   pixel sizes, vendor channel names, timestamps. An 8-bit RGB series of at most 1024 px with Z = T = 1 in a file that
-   also holds a series that is not of this kind is the cellSens overview and is classed `thumbnail` (skipped); a `.vsi`
-   that holds only such series is `header_only`. LAS X analysis products inside a `.lif` (`lasx_derived`) are listed, not
+   pixel sizes, vendor channel names, timestamps. An 8-bit RGB series of at most 1024 px with Z = T = 1 in a `.vsi` that
+   also holds a series that is not of this kind is the cellSens overview and is classed `thumbnail` (skipped), and so is such a picture of
+   the slide or its label in a `.czi`; a `.vsi` that holds only such series is `header_only`. In every other format, and for the images
+   of a `.czi`, a small colour image is converted like any other (since 1.4.1, known issue 194). LAS X analysis products inside a `.lif` (`lasx_derived`) are listed, not
    converted: an image element nested below another image element in the LIF XML (the FLIM-analysis children of an
    acquisition), or a top-level image whose name matches `lasx_derived.name_patterns` (default: name ending in `
    separated` or ` separated <n>`). Each is listed in `derived_not_reprocessed.csv` with its parent acquisition. Since
