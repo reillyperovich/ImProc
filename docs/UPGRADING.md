@@ -439,7 +439,7 @@ A row whose images all stand in other rows now is removed from the table: its na
 5. Correct dates and times of `.lsm` images that you took from ImProc.
 
 Keep the list `lsm_names_up_to_1.4.0.csv` and the columns `catalog_version` and `confirmed_up_to_1.4.0` afterwards. Do not save the list with a spreadsheet program, which changes its days. When one of the two columns is missing, rows that you have confirmed can lose their names in the next run, with the same `WARNING`: write the names again.
-When the list is missing or was changed, a row that you have confirmed can lose its names when another image comes into it, and an image for which nothing was confirmed can get the names of its row: put the copy of the list back. Do not put `sessions_up_to_1.4.0.csv` in the place of `sessions.csv`:
+When the list is missing or was changed, a row that you have confirmed can lose its names when another image comes into it, and an image for which nothing was confirmed can get the names of its row: put the copy of the list back and run `catalog` before you write names again, otherwise the row can lose them once more. Do not put `sessions_up_to_1.4.0.csv` in the place of `sessions.csv`:
 names that the `WARNING` took out can be confirmed again then. Do not run 1.4.0 or earlier with the same `config_dir` again: it files the images under the wrong days, and in the next run of this version rows that you have confirmed can lose their names.
 
 ### 101. An `.oir` file that was cut short is refused

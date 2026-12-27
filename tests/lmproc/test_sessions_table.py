@@ -373,26 +373,26 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         self.assertEqual(list(self.names(rows)[0].values()), ["Gh bud", "Gh bud", "Ef stem"])
 
     @contextlib.contextmanager
-    def locked(self, how):
-        """What is refused. open: sessions.csv, which is open in another program; end: the same, opened after the run had looked; replace: no file can take the place of
+    def locked(self, how, number=13):
+        """What is refused, and with which number. open: sessions.csv, which is open in another program; end: the same, opened after the run had looked; replace: no file can take the place of
         another one (a folder of somebody else, a program that only reads the table); folder: no file can be made beside the table either; rename: one can be made, but not
         renamed (the right "Write" of a Windows share without "Modify")."""
         real_open, real_replace, real_write = open, os.replace, pd.DataFrame.to_csv
         in_folder = lambda name: os.path.dirname(os.fspath(name)) == self.cfg["config_dir"] and os.path.basename(name).startswith(".")        # noqa: E731
 
         def opened(name, mode="r", *rest, **kw):
-            if how == "open" and name == self.path and mode == "rb+" or how == "folder" and mode == "xb":
-                raise PermissionError(13, "Permission denied", name)
+            if how == "open" and name == self.path and mode == "rb+" or how == "folder" and mode == "xb" or how == "end" and name == self.path and mode == "wb":
+                raise OSError(number, "Permission denied", name)
             return real_open(name, mode, *rest, **kw)
 
         def replaced(a, b):
             if how in ("replace", "folder") and in_folder(a) and os.path.exists(b) or how == "rename" and in_folder(a) or how == "end" and b == self.path:
-                raise PermissionError(13, "Permission denied", a, None, b)
+                raise OSError(number, "Permission denied", a, None, b)
             return real_replace(a, b)
 
-        def written(table, name, **kw):
-            if how == "folder" and in_folder(name) or how == "end" and name == self.path:
-                raise PermissionError(13, "Permission denied", name)
+        def written(table, name=None, **kw):
+            if how == "folder" and name and in_folder(name):
+                raise OSError(number, "Permission denied", name)
             return real_write(table, name, **kw)
         with mock.patch.object(cat, "open", opened, create=True), mock.patch.object(os, "replace", replaced), mock.patch.object(pd.DataFrame, "to_csv", written):
             yield
@@ -594,20 +594,22 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         czi = self.images({"exp2": ["2021-11-18T08:00:00"]}).assign(ext=".czi", path="R/exp2/0.czi", rel="exp2/0.czi")
         self.catalogue(czi)
         self.confirm({("exp2", "2021-11-18"): "Gh bud"})
-        for how in ("folder", "replace"):
-            with self.locked(how):
-                more = czi.assign(session=how, path=f"R/{how}/0.czi", rel=f"{how}/0.czi")
-                self.assertEqual(self.names(pd.concat([czi, more], ignore_index=True))[0], {"exp2/0.czi": "Gh bud", f"{how}/0.czi": ""})
-            self.assertIn(how, set(self.table().session))
+        for how, number in (("folder", 13), ("replace", 13), ("folder", 30), ("replace", 16)):      # a disk that is only read (EROFS); a table that a container mounts (EBUSY)
+            name = f"{how}{number}"
+            with self.locked(how, number):
+                more = czi.assign(session=name, path=f"R/{name}/0.czi", rel=f"{name}/0.czi")
+                self.assertEqual(self.names(pd.concat([czi, more], ignore_index=True))[0], {"exp2/0.czi": "Gh bud", f"{name}/0.czi": ""})
+            self.assertIn(name, set(self.table().session))
         self.start_again()
         rows = self.tokyo("18 15", "18 08", names={19: "Cd root"})
         with open(self.path, "rb") as fh:
             before = fh.read()
         for there, said in ((rows, "you may make no file in that folder"), (rows[:0], "no image series was found")):
-            with self.locked("folder"), self.assertRaisesRegex(tables.SessionsTableError, said):
-                self.catalogue(there)
-            with open(self.path, "rb") as fh:
-                self.assertEqual((fh.read(), sorted(f for f in os.listdir(self.cfg["config_dir"]) if f.endswith((".csv", ".tmp")))), (before, ["sessions.csv"]))
+            for number in (13, 30):
+                with self.locked("folder", number), self.assertRaisesRegex(tables.SessionsTableError, said):
+                    self.catalogue(there)
+                with open(self.path, "rb") as fh:
+                    self.assertEqual((fh.read(), sorted(f for f in os.listdir(self.cfg["config_dir"]) if f.endswith((".csv", ".tmp")))), (before, ["sessions.csv"]))
         with self.locked("rename"):
             self.assertEqual(self.names(rows[:1])[0], {"exp1/0.lsm": "Cd root"})
         with open(os.path.join(self.cfg["config_dir"], "sessions_up_to_1.4.0.csv"), "rb") as fh:
@@ -618,6 +620,70 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         self.confirm({("exp1", "2021-11-18"): "Gh bud"})
         now, said = self.names(rows)
         self.assertEqual((set(now.values()), "WARNING" in said), ({"Gh bud"}, False), said)
+
+    def test_a_file_that_is_cut_while_it_is_written_in_its_place(self):
+        """No other file can take its place. A full disk leaves what was there; a run that is killed leaves a file without its first line, which the next run does not take
+        for the whole one: before, an image of the lines that were lost was CONFIRMED with the names of another one."""
+        rows = self.tokyo("18 08", "18 15", "19 15", names={18: "Ab leaf", 19: "Cd root", 20: "Ef stem"})
+        self.names(rows[:1])
+        path, seen = os.path.join(self.cfg["config_dir"], "lsm_names_up_to_1.4.0.csv"), []
+        table, first = pd.read_csv(path, dtype=str, keep_default_na=False), self.table()
+        for file, content in ((path, table), (self.path, first)):
+            with open(file, "rb") as fh:
+                before = fh.read()
+
+            def killed(number):
+                with open(file, "rb") as fh:                                                # what a run that is killed at this moment leaves
+                    seen.append(fh.read())
+                raise OSError(28, "No space left on device", file)
+            with mock.patch.object(cat.os, "fsync", killed), self.assertRaises(OSError):
+                cat.in_its_place(content, file)
+            with open(file, "rb") as fh:
+                self.assertEqual(fh.read(), before)
+            cat.in_its_place(content, file)
+            with open(file, "rb") as fh:
+                self.assertEqual(fh.read(), before)
+        for length in range(0, len(seen[1]) + 1, 7):
+            with open(self.path, "wb") as fh:
+                fh.write(seen[1][:length])
+            with self.assertRaises(tables.SessionsTableError):
+                tables.read_sessions(self.path)
+        cat.in_its_place(first, self.path)
+        with open(path, "wb") as fh:
+            fh.write(seen[0][:-20])
+        now, said = self.names(rows)
+        self.assertEqual((list(now.values()), "lsm_names_up_to_1.4.0.csv cannot be read" in said), (["", "", ""], True), said)
+
+    def test_a_copy_is_there_while_the_image_is_away(self):
+        """The copy does not take the place of the image in the list: the names that a person has written for the image stay when it comes back."""
+        rows = self.tokyo("18 15", names={})
+        copy = rows.assign(session="exp2", rel="exp2/0.lsm", path="R/exp2/0.lsm")
+        both = pd.concat([rows, copy], ignore_index=True)
+        self.names(both)
+        self.confirm({("exp1", "2021-11-18"): "Ab leaf", ("exp2", "2021-11-18"): "Cd root"})
+        for there in (copy, both, both):
+            now, said = self.names(there)
+            self.assertEqual((now, "have no confirmed names now" in said), ({"exp1/0.lsm": "Ab leaf", "exp2/0.lsm": "Cd root"} if len(there) > 1 else {"exp2/0.lsm": "Cd root"}, False), said)
+
+    def test_the_first_of_two_configurations_was_stopped(self):
+        """It had written sessions.csv, and the list had no name yet. The other configuration has no .lsm in this session: its image does not get the names of the .lsm."""
+        a = self.images({"exp1": ["2021-11-18T15:00:00"]})
+        b = self.images({"exp1": ["2021-11-18T03:00:00"]}).assign(path="Q/exp1/b.czi", rel="exp1/b.czi", ext=".czi", stem="b", root="Q")
+        self.cfg["timezone"] = "Asia/Tokyo"
+
+        def with_work(name, rows, version="1.4.1"):
+            self.cfg["work_dir"] = os.path.join(self.cfg["config_dir"], name)
+            self.last = os.path.join(self.cfg["work_dir"], "catalog_series.csv")
+            return self.names(rows, version)
+        c = a.assign(path="R/exp1/c.czi", rel="exp1/c.czi", ext=".czi", stem="c", acquisition_date="2021-11-18T03:00:00")
+        with_work("b", b, "1.4.0")
+        with_work("a", pd.concat([a, c], ignore_index=True), "1.4.0")
+        self.confirm({("exp1", "2021-11-18"): "Ab leaf", ("exp1", "2021-11-19"): "Cd root"})
+        self.assertEqual(with_work("a", a)[0], {"exp1/0.lsm": "Cd root"})
+        os.remove(os.path.join(self.cfg["config_dir"], "lsm_names_up_to_1.4.0.csv"))
+        for run in (1, 2):
+            now, said = with_work("b", b)
+            self.assertEqual((now, "have no confirmed names now" in said), ({"exp1/b.czi": ""}, run == 1), said)
 
     def test_a_source_folder_with_another_path(self):
         """An external disk has another letter today: the images are the same ones, in the first run and when they come back."""
@@ -769,19 +835,26 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
                 now, said = self.names(more)
                 self.assertEqual((now["exp1/0.lsm"], "exp1 on" in said), ("Ab leaf", False), said)
 
-    def test_an_lsm_without_a_time_at_the_place_of_another_one(self):
-        """Two folders were given each other's name before the first run. An .lsm that has no time is not the one that had a time and stood at its place."""
+    def test_an_image_without_a_time_at_the_place_of_another_one(self):
+        """Two folders were given each other's name before the first run. An image that has no time is not the one that had a time and stood at its place."""
         self.cfg.update(timezone="Asia/Tokyo", undated={"action": "convert"})
-        a, b = self.images({"exp1": ["2021-11-18T15:00:00"]}), self.images({"exp2": ["2021-11-18T15:00:00"]}).assign(acquisition_date="")
-        t = pd.concat([a, b], ignore_index=True).assign(name_session=["exp1", "exp2"], date_key=["2021-11-19", "NODATE"], raw_parent="", action="convert",
-                                                        acquisition_date=["2021-11-18T20:00:00", ""])       # as 1.4.0 left it
-        os.makedirs(self.cfg["work_dir"], exist_ok=True)
-        t.to_csv(self.last, index=False)
-        pd.DataFrame([dict(session=s, date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=1, in_current_catalogue="True")
-                      for s, d, o, x in (("exp1", "2021-11-19", "Ab", "leaf"), ("exp2", "NODATE", "Cd", "root"))]).to_csv(self.path, index=False)
-        rows = pd.concat([x.assign(session=n, rel=f"{n}/0.lsm", path=f"R/{n}/0.lsm") for x, n in ((b, "exp1"), (a, "exp2"))], ignore_index=True)
-        for _ in range(2):
-            self.assertNotIn("NODATE_Ab_leaf", self.catalogue(rows)[0].out_folder.tolist())
+        for ext, day in ((".lsm", "2021-11-19"), (".czi", "2021-11-18")):
+            with self.subTest(ext):
+                a, b = (self.images({s: ["2021-11-18T03:00:00" if ext == ".czi" else "2021-11-18T15:00:00"]}).assign(ext=ext, rel=f"{s}/0{ext}", path=f"R/{s}/0{ext}")
+                        for s in ("exp1", "exp2"))
+                other = self.images({"exp1": ["2021-11-20T08:00:00"]}).assign(stem="l", rel="exp1/l.lsm", path="R/exp1/l.lsm")
+                b["acquisition_date"] = ""
+                t = pd.concat([a, b, other], ignore_index=True).assign(name_session=["exp1", "exp2", "exp1"], date_key=[day, "NODATE", "2021-11-20"], raw_parent="",
+                                                                       action="convert", acquisition_date=[f"{day}T03:00:00", "", "2021-11-20T13:00:00"])      # as 1.4.0 left it
+                os.makedirs(self.cfg["work_dir"], exist_ok=True)
+                t.to_csv(self.last, index=False)
+                pd.DataFrame([dict(session=s, date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=1, in_current_catalogue="True")
+                              for s, d, o, x in (("exp1", day, "Ab", "leaf"), ("exp2", "NODATE", "Cd", "root"), ("exp1", "2021-11-20", "Ef", "stem"))]).to_csv(self.path, index=False)
+                rows = pd.concat([x.assign(session=n, rel=f"{n}/0{ext}", path=f"R/{n}/0{ext}") for x, n in ((b, "exp1"), (a, "exp2"))] + [other], ignore_index=True)
+                for _ in range(2):
+                    folders = self.catalogue(rows)[0].out_folder.tolist()
+                    self.assertEqual((folders[0], folders[2]), ("NODATE_Xx_exp1", "2021_11_20_Ef_stem"))
+                self.start_again()
 
     def test_a_deconvolved_lsm_whose_raw_image_is_away(self):
         """It has no time of its own then. It is still the image at its place, and does not get the names of the images without a date."""
@@ -835,6 +908,37 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         for run in (1, 2):
             now, said = self.names(rows[1:])
             self.assertEqual((set(now.values()), "exp1 on NODATE (before: NODATE: Cd root; 2021-11-19: Ab leaf)" in said), ({""}, run == 1), said)
+
+    def test_a_copy_whose_raw_image_was_away_in_the_last_run_of_1_4_0(self):
+        """It had no time then and stood in the row NODATE. Now it has the time of its raw image: what it had there is known all the same."""
+        self.cfg.update(timezone="Asia/Tokyo", undated={"action": "convert"})
+        for ext in (".vsi", ".lsm"):
+            with self.subTest(ext):
+                copy = pd.DataFrame([series_row(path=f"R/exp1/0_decon{ext}", rel=f"exp1/0_decon{ext}", session="exp1", stem="0_decon", ext=ext, file_class="deconvolved",
+                                                acquisition_date="")])
+                rows = pd.concat([self.images({"exp1": ["2021-11-18T15:00:00", "2021-11-18T08:00:00"]}), copy], ignore_index=True)
+                os.makedirs(self.cfg["work_dir"], exist_ok=True)
+                rows[1:].assign(name_session="exp1", date_key=["2021-11-18", "NODATE"], raw_parent="", action="convert",
+                                acquisition_date=["2021-11-18T13:00:00", ""]).to_csv(self.last, index=False)                      # as 1.4.0 left it
+                pd.DataFrame([dict(session="exp1", date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=1, in_current_catalogue="True")
+                              for d, o, x in (("2021-11-18", "Ab", "leaf"), ("NODATE", "Cd", "root"))]).to_csv(self.path, index=False)
+                self.assertEqual(self.names(rows[1:2])[0], {"exp1/1.lsm": "Ab leaf"})
+                for run in (1, 2):
+                    now, said = self.names(rows)
+                    self.assertEqual((set(now.values()), "NODATE: Cd root" in said), ({""}, run == 1), said)
+                self.start_again()
+
+    def test_1_4_0_used_again_while_an_image_was_away(self):
+        """A person confirmed the row of 1.4.0 for the image that stood there. The other one, which stands in it since 1.4.1, does not get these names when it comes back."""
+        rows = self.tokyo("18 15", "19 15")
+        self.assertEqual(set(self.names(rows)[0].values()), {""})
+        self.names(rows[:1], "1.4.0")
+        self.confirm({("exp1", "2021-11-19"): "Ab leaf"})
+        self.names(rows[:1], "1.4.0")
+        self.names(rows[:1])
+        for run in (1, 2):
+            now, said = self.names(rows)
+            self.assertEqual((now["exp1/1.lsm"], "exp1 on 2021-11-19 (before:" in said), ("", run == 1), said)
 
     def test_a_folder_whose_name_begins_with_a_space(self):
         self.cfg["timezone"] = "Asia/Tokyo"

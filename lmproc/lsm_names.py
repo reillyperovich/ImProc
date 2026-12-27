@@ -14,7 +14,8 @@ carry_the_names decides it for each row that has images of a session with .lsm i
     what each image had     The first run after 1.4.0 reads it once from the catalogue that 1.4.0 left (catalog_series.csv) and from sessions.csv, and keeps it in
                             IMAGES_FILE for the images that are not there in this run. An image is recognized by the name of its file, its number in the file
                             and its time of acquisition (without a time: by its place), so another file at the same place is another image, and one whose
-                            folder was renamed or moved is known again.
+                            folder was renamed or moved is known again. One that was made of another image is known at its place too when it had no
+                            time then or has none now.
     what the row says       The column BEFORE_COLUMN names what the images of the row had. A person who confirmed the row since then has seen it.
 
 A row of 1.4.0 (no version in VERSION_COLUMN) or a row that is not there yet is confirmed only when all its images had the same names, none of them had
@@ -24,6 +25,7 @@ another configuration with the same table). A row of 1.4.1 stays as it is when e
 moves to another folder after a run of 1.4.1 found it counts as new there. When IMAGES_FILE is gone or changed, an image that was not in this row in the last
 run opens it too, unless the row says already that this is not known. When the catalogue is one of 1.4.0 and a row of the session has a version, 1.4.0 was used
 again, another configuration has the same table, or the first run was stopped before it wrote the list: what the images had is not certain then (NOT_KNOWN).
+The rows of that catalogue that have no image now count as rows of 1.4.0 again.
 A run that finds no image at all replaces the catalogue too: it writes the list before that (catalog.keep_the_images). As long as neither the catalogue of before
 nor the run has an .lsm, there is nothing to compare: the rows of 1.4.0 keep no version, and the first .lsm in a session opens them.
 
@@ -183,7 +185,7 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
     ours = {r for r in at if r[0] not in rows_of and (r in marked or marked and not first and not any(cell(r, c) for c in BY_CATALOG))}      # or a person added it
     old = set(at) - ours - marked
     concerned = ({row[0] for i in images if i.lsm for row in (i.now, i.late)} | {row[0] for x in lines if x.rel for row in (x.before, x.now or x.before)}
-                 | (last.lsm if first else set()))
+                 | (last.lsm if first else set()) | {r[0] for r in at if cell(r, BEFORE_COLUMN)})      # the last: also when a run stopped before it wrote the list
     if not concerned:                                                             # an .lsm that comes later finds rows of 1.4.0: nothing says what it had there
         return Carried(t, ours | marked, {}, {}, False, None, old)
     blind = was is None or (not was and not first and any(cell(r, BEFORE_COLUMN) for r in at))
@@ -205,13 +207,14 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
         for add in (-1, 0, 1) if x.rel and x.time else (0,) if x.rel else ():
             of_file[_key(x, add)].append(k)
         if x.rel and x.time:
-            of_file[x.rel, x.series, None].append(k)                              # for a copy that has no time now, because its raw image is away
+            of_file[x.rel, x.series, None].append(k)                              # for one that was made of another image
         if any(x.names):
             of_row[x.before][x.names] = None
     lines_of = {}                                                                 # those of its path when there are such, else those of its copies or of its earlier folder
     for i in images:
-        found = [k for k in of_file.get(_key(i), ())                              # an .lsm without a time is not the one that had its own time at this place
-                 if (abs(lines[k].time - i.time) <= SAME_TIME if i.time else not lines[k].time or i.made or not i.rel.lower().endswith(".lsm"))]
+        at_its_place = of_file.get((i.rel, i.series, None), ()) if i.made else ()      # it has the time of its raw image, which can be away now or have been away then
+        found = [k for k in dict.fromkeys([*of_file.get(_key(i), ()), *at_its_place])
+                 if (abs(lines[k].time - i.time) <= SAME_TIME if i.time and lines[k].time else i.made or not lines[k].time)]      # without a time: not the one that had its own
         lines_of[i] = [k for k in found if lines[k].rel == i.rel] or found
     in_last_run = {(x.rel, x.series, x.before) for x in last.images} if blind and last is not None and not last.old else set()
 
@@ -281,7 +284,8 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
     waiting = {x.before for k, x in enumerate(lines) if x.rel and k not in used}
     gone = {x.before for x in lines if x.rel} & old - set(here) - waiting
     changed |= any(any(names(r)) or any(cell(r, c) for c in further) for r in gone)
-    today = {k: i.now for own in (False, True) for i, ks in lines_of.items() for k in ks if (lines[k].rel == i.rel) is own}      # a copy in another folder does not take its place
+    today = {k: i.now for own in (False, True) for i, ks in lines_of.items() for k in ks      # a copy in another folder does not take its place, also while it is away
+             if (lines[k].rel == i.rel) is own and (own or not lines[k].now)}
     lines = [x._replace(now=today.get(k, x.now)) for k, x in enumerate(lines)]
     table = t.drop(index=[at[r] for r in gone])
     rows = {r: table.loc[at[r]].to_dict() if r in at else dict.fromkeys(table.columns, "") | dict(zip(("session", "date"), r)) for r in rewritten}
@@ -289,4 +293,6 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
         table = pd.concat([table.drop(index=[at[r] for r in rows if r in at]), pd.DataFrame([rows[r] | x for r, x in rewritten.items()])], ignore_index=True).fillna("")
     seen = None if blind or lines == was else pd.DataFrame(
         [(x.path, x.rel, x.series, x.time.isoformat() if x.time else "", *x.before, *x.names, *(x.now or NOTHING), x.stamp) for x in lines], columns=IMAGES_COLUMNS)
+    if first:                                                                     # 1.4.0 was used once more: a person can have confirmed a row for its images. Those
+        marked -= {x.before for x in last.images}                                 # that have no image now wait as rows of 1.4.0
     return Carried(table, ours | marked, moved, open_, changed, seen)

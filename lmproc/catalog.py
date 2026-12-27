@@ -154,6 +154,7 @@ UNDATED SERIES (never crash, never invent a date)
 from __future__ import annotations
 
 import contextlib
+import errno
 import filecmp
 import functools
 import hashlib
@@ -1873,13 +1874,20 @@ def as_shared(path: str, tmp: str) -> None:
             os.setxattr(tmp, "system.posix_acl_access", acl[:4] + b"".join(struct.pack("<HHI", tag, r, who) for (tag, who), r in sorted(entries.items())))
 
 
+def refused(err: OSError) -> bool:
+    """The folder takes or replaces no file: the rights, a disk that is only read, or a table that is a mount of its own (a container). Not a full disk."""
+    return isinstance(err, PermissionError) or err.errno in (errno.EROFS, errno.EBUSY)
+
+
 def look_whether_files_can_be_made(folder: str, why: str = "") -> None:
     """Before a run writes the list of the images or a copy of sessions.csv, which can only be made beside it: without them nothing else is written either."""
     trial = temporary_name(os.path.join(folder, IMAGES_FILE))
     try:
         with open(trial, "xb"):
             pass
-    except PermissionError as err:
+    except OSError as err:
+        if not refused(err):
+            raise
         raise SessionsTableError(f"{why}{folder}: because of Zeiss .lsm images, this run has to write files beside sessions.csv ({IMAGES_FILE}, a copy of the table; UPGRADING.md, "
                                  f"entry 100), and you may make no file in that folder ({err.strerror}). sessions.csv and the catalogue are as before: let a person run catalog "
                                  "who may make files there") from err
@@ -1928,8 +1936,31 @@ def write_sessions(table: pd.DataFrame, path: str) -> None:
         with written_whole(path) as tmp:
             table.to_csv(tmp, index=False)
             as_shared(path, tmp)
-    except PermissionError:
-        table.to_csv(path, index=False)
+    except OSError as err:
+        if not refused(err):
+            raise
+        in_its_place(table, path)
+
+
+def in_its_place(table: pd.DataFrame, path: str) -> None:
+    """Writes into the file that is there. When that fails, on a full disk for example, it gets its content of before again. The first line is written last: a file that is
+    cut all the same, because the run was killed at that moment, has no names of columns, and the next run says so."""
+    head, line_end, rows = table.to_csv(index=False).encode("utf-8").partition(b"\n")
+    before = b""
+    if os.path.exists(path):
+        with open(path, "rb") as fh:
+            before = fh.read()
+    try:
+        with open(path, "wb") as fh:
+            fh.write(b"#" * len(head) + line_end + rows)
+            fh.flush()
+            os.fsync(fh.fileno())                     # the rows are on the disk before the first line
+            fh.seek(0)
+            fh.write(head)
+    except BaseException:
+        with open(path, "wb") as fh:
+            fh.write(before)
+        raise
 
 
 def write_list(seen: pd.DataFrame, path: str, sess_path: str, table: pd.DataFrame | None = None) -> None:
@@ -1943,10 +1974,10 @@ def write_list(seen: pd.DataFrame, path: str, sess_path: str, table: pd.DataFram
             if table is not None:
                 write_sessions(table, sess_path)
             ready = True
-    except PermissionError:
-        if not ready:
+    except OSError as err:
+        if not ready or not refused(err):
             raise
-        seen.to_csv(path, index=False)                # a folder in which this user can replace no file of another one
+        in_its_place(seen, path)                      # a folder in which this user can replace no file of another one
 
 
 def some_rows(rows: dict, n: int = 10) -> str:
