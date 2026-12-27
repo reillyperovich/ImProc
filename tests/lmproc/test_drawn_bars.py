@@ -12,10 +12,11 @@ How, without a function or a number of lmproc
     Each made-up image holds a RULER: a bright rectangle whose length in micrometres is known, because the test chose the
     pixel size. Bar and ruler are found by their pixels in the finished picture; the bar is then
     (its pixels / the pixels of the ruler) x the length of the ruler long, and that has to be the number in its label. The
-    label is read by laying texts drawn here over the picture (find_label). What a table or a side file says of the bar is
-    compared last.
+    label is read by laying texts drawn here over the picture (find_label), and in the figures of analyse digit by digit, as an
+    eye reads it (read_label): there matplotlib shrinks the picture after the label was drawn. What a table or a side file says
+    of the bar is compared last.
     So a wrong pixel size, a factor of a reduction that was forgotten, a squeezed picture, a bar that is cut by the edge and a
-    rounded label all fail here (KNOWN_ISSUES 129, 130, 131, 149).
+    rounded label and a digit that lost a stroke all fail here (KNOWN_ISSUES 129, 130, 131, 149, 237).
 How to run (repository root; no Java, no network)
     python -m unittest discover -s tests/lmproc -p "test_drawn_bars.py" -v
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -122,9 +123,56 @@ def find_label(rgb, bar, size, reach=(4, None), more=""):
     return max(hits)[1] if hits else None
 
 
+def box_of(ink):
+    """The part of a picture that holds its ink (over half of the brightest), brought to 24 x 36 pixels."""
+    on = ink > ink.max() / 2
+    rows, cols = np.flatnonzero(on.any(1)), np.flatnonzero(on.any(0))
+    part = ink[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+    return np.asarray(Image.fromarray((part / part.max() * 255).astype(np.uint8)).resize((24, 36), Image.BOX if len(part) > 36 else Image.BILINEAR), float)
+
+
+def read_label(rgb, bar):
+    """The digits of the label above the bar (first column, last column + 1, first row) of a finished figure, read as an eye
+    reads them: the line of white letters above the bar is cut at its gaps, everything before the widest gap is the number, and
+    each digit is the one of 0 to 9 that it is most like. A 5 that lost its left stroke is read as a 3. "": no letters."""
+    x0, x1, y0 = bar
+    ink = rgb[:, max(0, (x0 + x1) // 2 - 55):x1 + 14].astype(float).mean(-1)          # not the page beside the panel
+    y1 = y0 - 1
+    while y1 > y0 - 14 and not (ink[y1 - 1] > 128).any():
+        y1 -= 1
+    y = y1
+    while y > 0 and (ink[y - 1] > 128).any():
+        y -= 1
+    letters = runs((ink[y:y1] > 128).any(0)) if y1 - y >= 5 else []
+    gaps = [b[0] - a[1] for a, b in zip(letters, letters[1:])]
+    said = ""
+    for a, b in letters[:gaps.index(max(gaps)) + 1] if gaps else []:
+        seen, like = box_of(ink[y:y1, a:b]), {}
+        for d in "0123456789":
+            want = box_of(drawn_text(d, 60, 1)[0] * 255)
+            if seen.std() > 0 and (b - a > (y1 - y) / 3 or d == "1"):
+                like[d] = np.corrcoef(want.ravel(), seen.ravel())[0, 1]
+        said += max(like, key=like.get) if like else "?"
+    return said
+
+
 def longest_run(mask):
     """Length of the longest run of True in any row of a mask."""
     return max((b - a for row in mask if row.any() for a, b in runs(row)), default=0)
+
+
+def place_of_bar(rgb):
+    """(first column, last column + 1, first row) of the white bar in the dark field of a finished figure: the longest white
+    run, up to 12 rows high, that is dark along its whole length above and below and at both ends."""
+    white, dark = rgb.min(-1) >= 235, rgb.max(-1) <= 60
+    best = None
+    for y in range(2, white.shape[0] - 14):
+        for a, b in runs(white[y]):
+            if b - a < 20 or a < 2 or b + 2 > white.shape[1] or not dark[y - 2:y, a:b].all(1).any() or not (dark[y, a - 2] and dark[y, b + 1]):
+                continue
+            if dark[y + 1:y + 14, a:b].all(1).any() and (best is None or b - a > best[1] - best[0]):
+                best = a, b, y
+    return best
 
 
 def is_ruler(rgb):
@@ -436,6 +484,55 @@ class TestAnalysedFigures(InAFolder):
                     self.assertEqual(len(got), 1, kind)
                     enlarged = got[0][1] / (n / f)                 # pixels of the picture for a pixel of the panel
                     self.right(label, *got[0], n * px, 2 / enlarged, f"{w} x {h}, {kind}")
+
+    def test_labels_of_flat_images_can_be_read(self):
+        """The figure shows a picture that is larger than its place without some of its rows and columns. The label has to be
+        there for the reader of the finished figure: 50 um must not look like 30 um (known issue 237)."""
+        for h, w, px, words in ((486, 1178, 0.33, "50"), (1024, 5118, 0.35, "200"), (1024, 5118, 0.65, "500"), (260, 1024, 0.35, "50"),
+                                (301, 9001, 0.1, None), (2000, 100, 0.1, None), (2048, 2048, 0.1, "20")):
+            with self.subTest(f"{w} x {h}, {px} um"):
+                a, _ = ruler_image(h, w)
+                r = row_of(self.d, f"f{h}x{w}_{px}", h=h, w=w)
+                write_ome(r["out_tif"], a[None], "CYX", px)
+                folder, _ = self.analysed(r)
+                stem = os.path.join(folder, f"{r['out_base']}__ch00_intensity")
+                with open(stem + ".json", encoding="utf8") as fh:
+                    said = json.load(fh)["display"]
+                if words is None:
+                    self.assertIn("too small for a bar", said["scale_bar_missing_reason"])
+                    continue
+                self.assertEqual(said["scale_bar"]["scale_bar_um"], float(words))
+                with Image.open(stem + ".png") as im:
+                    for kind, rgb in (("PNG", np.asarray(im.convert("RGB"))), ("PDF", pdf_images(stem + ".pdf")[0])):
+                        self.assertEqual(read_label(rgb, place_of_bar(rgb)), words, kind)
+
+    def test_words_of_a_panel_without_a_bar(self):
+        """"no scale bar" can be read in the finished figure: on a bright image, beside a narrow and below a flat one."""
+        for h, w, px in ((300, 300, None), (1, 512, 0.1), (20, 1024, None), (2000, 40, 0.1), (1500, 1, 0.1)):
+            with self.subTest(f"{w} x {h}"):
+                a = np.full((h, w), 250, np.uint16)
+                a[:h // 2 or 1, :w // 2 or 1] = 100
+                r = row_of(self.d, f"n{h}x{w}", h=h, w=w)
+                write_ome(r["out_tif"], a[None], "CYX", px)
+                folder, _ = self.analysed(r)
+                stem = os.path.join(folder, f"{r['out_base']}__ch00_intensity")
+                with Image.open(stem + ".png") as im:
+                    grey = np.asarray(im.convert("L"), float)
+                self.assertGreater(self.best_match(grey, "no scale bar"), 0.7)
+
+    @staticmethod
+    def best_match(grey, words, size=25):
+        """Largest correlation of the drawn words (6 points at 300 dpi = 25 pixels) with any place of the left part of a picture:
+        as black letters on the page, or as the dark line of 3 pixels round white letters on an image."""
+        from scipy.signal import fftconvolve
+        letters, both = drawn_text(words, size, 3)
+        field, one, best = grey[:, :max(700, letters.shape[1] + 1)] / 255, np.ones_like(both), 0.0
+        spread = fftconvolve(field ** 2, one, "valid") - fftconvolve(field, one, "valid") ** 2 / one.size
+        for ink in (letters, both - letters):
+            t = ink.mean() - ink                                       # dark ink
+            cross = fftconvolve(field, t[::-1, ::-1], "valid")
+            best = max(best, float((cross / np.sqrt(np.maximum(spread, 1.0) * (t ** 2).sum())).max()))
+        return best
 
     def maps(self, name, y_by_x=1, **lif):
         """{kind of figure: (label or None, note, [(pixels of the bar, pixels of the ruler)])} of the FLIM maps, PNG at 300 dpi."""

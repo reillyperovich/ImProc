@@ -173,6 +173,7 @@ def block_file(cfg: dict, repo: str | None = None) -> str:
 # figure style (figure-style rules: open frame, 3-size ladder, Type-42 fonts,
 # 300-dpi PNG + vector PDF, colour-blind-safe Okabe-Ito palette)
 # ---------------------------------------------------------------------------
+FIGURE_DPI = 300
 STYLE_RC = {
     "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
     "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "legend.fontsize": 7,
@@ -180,7 +181,7 @@ STYLE_RC = {
     "xtick.direction": "out", "ytick.direction": "out", "xtick.major.size": 3, "ytick.major.size": 3,
     "xtick.major.width": 0.6, "ytick.major.width": 0.6, "axes.spines.top": False,
     "axes.spines.right": False, "axes.grid": False, "legend.frameon": False,
-    "figure.dpi": 100, "savefig.dpi": 300, "axes.titleweight": "normal", "axes.titlelocation": "left",
+    "figure.dpi": 100, "savefig.dpi": FIGURE_DPI, "axes.titleweight": "normal", "axes.titlelocation": "left",
     "lines.linewidth": 1.2, "patch.linewidth": 0.6, "pdf.fonttype": 42, "ps.fonttype": 42,
     "image.interpolation": "nearest",
 }
@@ -223,7 +224,7 @@ def save_figure(fig, stem: str, title: str, description: str, versions: dict) ->
         else:
             md = {"Author": AUTHOR, "Title": title, "Description": description[:2000], "Software": sw,
                   "Source": ORCID_URL}
-        fig.savefig(p, metadata=md, dpi=300, bbox_inches="tight")
+        fig.savefig(p, metadata=md, dpi=FIGURE_DPI, bbox_inches="tight")
         (_prov.embed_pdf if ext == ".pdf" else _prov.embed_png)(p, "lmproc", "analyse")   # metadata only
         out.append(p)
     return out
@@ -1807,10 +1808,21 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
-def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None):
+def readable_label_px(shape, room) -> int:
+    """Height in pixels that the letters of a scale bar need in a picture of `shape` (rows, columns) that the figure shows in
+    a place of `room` (columns, rows). Matplotlib leaves out rows and columns of a picture that is larger than its place, and
+    with them whole strokes of small letters, so that "50" looks like "30" (known issue 237). 0: nothing is left out.
+    A stroke of DejaVu Sans is 1/12 of the height of its letters wide: 12 / scale keeps one column of each, and 6 pixels more
+    are for its soft edges (measured with every number that a label can have, at scales from 0.4 to 0.95)."""
+    scale = min(room[0] / shape[1], room[1] / shape[0])
+    return 0 if scale >= 1 else math.ceil(12 / scale + 6)
+
+
+def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None, room=None):
     """8-bit grey display of the channel projection with the SAME linear range
     as lmproc render (group: group_range, for a member of a display group),
-    block-averaged for the figure, calibrated scale bar."""
+    block-averaged for the figure, calibrated scale bar whose label can be read
+    in a place of `room` (columns, rows) pixels of the figure."""
     from . import render as rnd
     from . import scalebar as sbar
     rc = cfg.get("render", {})
@@ -1824,9 +1836,24 @@ def _display_panel(Pc, mip_full, pbin, ch, cfg, acfg, px, py, group=None):
     f2 = max(1, math.ceil(max(v.shape[:2]) / int(acfg.get("figure_panel_max_px", 1024))))
     v2 = block_mean(v, f2)
     arr = (np.clip(v2, 0, 1) * 255 + 0.5).astype(np.uint8)
+    least = readable_label_px(arr.shape, room) if room else 0
+    sb = sbar.settings(rc)
+    if least > sb["min_label_px"]:
+        rc = {**rc, "scale_bar": {**sb, "min_label_px": least}}
     arr, rec, why = sbar.bar_for(arr, px, py, binf * f2, rc)
     return arr, dict(how, display_bin_total=binf * f2, proj_bin=binf,
                      figure_bin=f2, scale_bar=rec, scale_bar_missing_reason=why, colours=PANEL_COLOURS)
+
+
+def _no_bar_words(fig, ax, words):
+    """The words in the lower left corner of an image panel, white with a dark line round the letters, so that they can be read
+    on a bright image. A panel that is too narrow for them has them at its left side, one that is too flat below it, in black."""
+    from matplotlib.patheffects import withStroke
+    box = ax.get_window_extent().transformed(fig.dpi_scale_trans.inverted())                                     # in inches
+    narrow, flat = box.width < 0.055 * len(words), box.height < 0.12
+    ax.annotate(words, (0.0, 0.0), xycoords="axes fraction", xytext=(-3 if narrow else 1.5, -3 if flat else 1.5), textcoords="offset points",
+                color="k" if narrow or flat else "w", fontsize=6, ha="right" if narrow else "left", va="top" if flat else "bottom",
+                path_effects=[] if narrow or flat else [withStroke(linewidth=1.5, foreground="k")])
 
 
 def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versions, common_side, sat, sat_rule,
@@ -1840,7 +1867,6 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
     icfg, ch = acfg["intensity"], chans[c]
     Pc = P[c] if (P is not None and c < P.shape[0]) else None
     group = group_range(row, acfg, chans, c, st.st)
-    arr, disp = _display_panel(Pc, mip, pbin, ch, cfg, acfg, st.px_x, st.px_y, group)
     range_txt = "" if not group else f"display range of group {group['display_group']}" if "lo" in group else "own display range, not that of its group"
     h = d["hist"]
     lo_e, hi_e, cnt, w = h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"])
@@ -1851,6 +1877,8 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
         fig = plt.figure(figsize=(7.4, 3.2))
         gs = fig.add_gridspec(1, 4, width_ratios=[1, 0.045, 0.62, 1.3], wspace=0.05)
         a0, acb, a1 = fig.add_subplot(gs[0]), fig.add_subplot(gs[1]), fig.add_subplot(gs[3])
+        place = a0.get_position().transformed(fig.transFigure).transformed(fig.dpi_scale_trans.inverted())       # in inches
+        arr, disp = _display_panel(Pc, mip, pbin, ch, cfg, acfg, st.px_x, st.px_y, group, (place.width * FIGURE_DPI, place.height * FIGURE_DPI))
         # a panel without a scale bar has one value per pixel: without these words matplotlib draws it in its own colours, stretched
         # to the lowest and highest value of the panel (known issue 139)
         a0.imshow(arr, interpolation="nearest", cmap=PANEL_COLOURS, vmin=0, vmax=255)
@@ -1870,8 +1898,7 @@ def _intensity_figure(row, st, c, chans, d, P, pbin, psrc, mip, cfg, acfg, versi
         acb.set_position([pos.x1 + 0.012, pos.y0, 0.018, pos.height])
         cb.set_ticks([disp["lo"], disp["hi"]])
         if disp["scale_bar_missing_reason"]:
-            a0.text(0.01, 0.01, "no scale bar" + ("" if st.px_x else ": uncalibrated"), transform=a0.transAxes, color="w",
-                    fontsize=6, va="bottom")
+            _no_bar_words(fig, a0, "no scale bar" + ("" if st.px_x else ": uncalibrated"))
         width = (hi_e - lo_e + 1) if w != "float" else (hi_e - lo_e)
         dens = cnt / width                         # voxels per grey value
         ybot = dens[dens > 0].min() * 0.5 if (dens > 0).any() else 0.1
