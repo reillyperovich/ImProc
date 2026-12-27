@@ -546,6 +546,16 @@ class TestCheckSourcesTool(PathCase):
         self.assertEqual((code, self.tmp in out, "d.lif" in out), (1, False, False), out)
         self.assertEqual(len(os.listdir(os.path.join(self.tmp, "o", "_superseded"))), 1)      # the earlier table
 
+    def test_the_table_is_never_written_beside_the_sources(self):
+        """Up to 1.4.0 it was, and a table of the user with that name was moved into a new folder _superseded there."""
+        whole, notes = self.put("src/deep/a.czi", czi()), self.put("src/deep/notes.csv", b"of the user")
+        for paths in ([os.path.join(self.tmp, "src")], [whole]):
+            code, out, err = self.run_tool(*paths, "--out", notes)
+            self.assertEqual((code, out, "nothing is ever written there" in err), (2, "", True), err)
+        self.assertEqual(sorted(os.listdir(os.path.dirname(whole))), ["a.czi", "notes.csv"])
+        with open(notes, "rb") as fh:
+            self.assertEqual(fh.read(), b"of the user")
+
     def test_a_vsi_without_pixels_is_named(self):
         for name in ("a", "b"):
             self.put(f"src/{name}.vsi", b"II*\0" + pixels(300))
