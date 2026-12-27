@@ -98,6 +98,8 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
     n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     n_ion = sum(1 for r in rows if r.get("pixel_size_x_nm") and split_basis(r)[1])
     decel = [r for r in rows if r["landing_energy_kv"]]
+    # Hitachi: "variable pressure" (SEmProc's word); Zeiss: the vendor's own words ("Variable Pressure", "High Vacuum")
+    gas = [r for r in rows if r["vacuum_mode"] and "high" not in r["vacuum_mode"].lower()]
     p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
          f"Accelerating voltage {num_range(rows, 'accelerating_voltage_kv', 'kV')}"
@@ -106,8 +108,7 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
          + f"; detector {cat_values(rows, 'detector')}"
          + (f"; second signal {cat_values(rows, 'detector_b')}" if any(r["detector_b"] for r in rows) else "")
          + f"; vacuum {cat_values(rows, 'vacuum_mode')}"
-         + (f" at a chamber pressure of {num_range([r for r in rows if r['chamber_pressure_pa']], 'chamber_pressure_pa', 'Pa')}"
-            if any(r["vacuum_mode"] == "variable pressure" for r in rows) else "")
+         + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}" if gas else "")
          + f"; probe current {num_range(rows, 'probe_current_a', 'nA', 1e9)}"
          + f"; dwell time {num_range(rows, 'dwell_time_ns', 'ns')}"
          + f"; line averaging {num_range(rows, 'line_averaging', '')}".rstrip()

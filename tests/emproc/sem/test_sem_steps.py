@@ -413,6 +413,21 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             m = read_csv(Path(d) / "w" / "catalog" / "micrographs.csv")[0]
             self.assertEqual((m["databar_present"], m["valid_rows"]), ("", str(synth.ROWS)))
 
+    def test_methods_text_gives_the_pressure_of_a_zeiss_micrograph(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            for i, (rel, mode, pa) in enumerate((("low/a.tif", "Variable Pressure", "60 Pa"),
+                                                 ("low/b.tif", "Variable Pressure", "80 Pa"),
+                                                 ("low/c.tif", "High Vacuum", "1.23e-04 Pa"),
+                                                 ("high/d.tif", "High Vacuum", "1.23e-04 Pa"))):
+                synth.write_zeiss(src / rel, frame=synth.content(seed=i),
+                                  tag=synth.czsem_bytes({"DP_VAC_MODE": mode, "AP_CHAMBER_PRESSURE": pa}))
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
+            high, low = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8").split("folder `low`")
+            self.assertIn("; vacuum High Vacuum, Variable Pressure at a chamber pressure of 60\u201380 Pa; probe", low)
+            self.assertIn("; vacuum High Vacuum; probe", high)                  # no pressure in high vacuum, as before
+
     def test_exclude_globs(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"
