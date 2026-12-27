@@ -1430,6 +1430,7 @@ RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of ano
                       "(known issue 166)")
 RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164); in a time series "
                     "the time between two time points, and in a line scan the size in Y, can be wrong, too (known issues 152 and 148)")
+RESUME_NEW_PART = "it was made without a file of its recording that is there now (known issues 162 and 240)"
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

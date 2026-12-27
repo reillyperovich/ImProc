@@ -78,13 +78,13 @@ def entries(f, directory: int):
         yield entry, axes, stored
 
 
-def read_heads(file) -> dict:
+def read_heads(file, blocks=True) -> dict:
     """What a .czi (its path, or its bytes) says of itself: {"part": its number in a recording of several files, "recording": the identifier of that
     recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
     each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
     it has, "stored": {(width, height, stored width, stored height)} of all tiles, "blocks": the number of blocks in this
     file, with the smaller copies, "others": the numbers of the other parts in which it names blocks, "stacked": whether a block holds several
-    planes}."""
+    planes}. blocks=False: without the list of the blocks, which can be long; this is enough for one_recording."""
     inside = isinstance(file, bytes)
     size = len(file) if inside else os.path.getsize(file)
     with io.BytesIO(file) if inside else open(file, "rb") as f:
@@ -100,7 +100,7 @@ def read_heads(file) -> dict:
             text = re.sub(r"<Dimensions>.*?</Dimensions>", "", image[1], flags=re.DOTALL) if image else ""
             out["sizes"] = dict(re.findall(r"<Size([A-Z])>(\d+)</Size", text))
             out["times"] = {k: v.strip() for k, v in reversed(re.findall(rf"<({'|'.join(TIMES)})>([^<]+)</", xml))}
-        for entry, axes, stored in entries(f, directory):
+        for entry, axes, stored in entries(f, directory) if blocks else ():
             its_part = struct.unpack_from("<i", entry, 14)[0]
             if its_part not in (0, part):                        # it is in another file of the recording, whose own list names it, too
                 out["others"].add(its_part)
@@ -219,6 +219,19 @@ def _passed_over(used: list) -> list:
             and NUMBER.search(n) and os.path.normcase(n) not in read and is_czi(os.path.join(folder, n))]
 
 
+def part_not_read(path: str, used: list) -> str:
+    """The name of a file beside a .czi that is one more part of its recording, by its name and by what it holds, or "". used: the files of which an earlier image was made.
+    Bio-Formats would read that file with them now: it was copied there since (known issues 162 and 240)."""
+    folder, name = os.path.split(os.path.abspath(path))
+    used, stem = [p for p in used if os.path.exists(p) and is_czi(p)], os.path.splitext(name)[0]
+    first = NUMBER.sub("", stem).rstrip() + ".czi"
+    try:
+        beside = [os.path.join(folder, first)] if first != name and os.path.exists(os.path.join(folder, first)) else []
+        return next((os.path.basename(p) for p in beside + _passed_over(used) if _another_part(p, _asked(used))), "") if used else ""
+    except (OSError, ValueError):
+        return ""                                                # one of them cannot be read
+
+
 def other_recording(path: str, used: list) -> str:
     """See the head of this module."""
     used = [p for p in used if is_czi(p)]
@@ -288,15 +301,21 @@ def moved_planes(heads: list) -> str:
                      "compared pixel by pixel, or export the images from ZEN") or ""
 
 
-def _what_is_missing(heads: list, first: str) -> tuple:
-    """missing_parts for the heads of the files of one recording; first: the name of the file that holds its part 0."""
+def _what_is_missing(heads: list, first: str, later: str, names=()) -> tuple:
+    """missing_parts for the heads of the files of one recording; first: the name of the file that holds its part 0, later: how those of the others begin,
+    names: of the files that are there."""
+    def called(k):                                               # a file can have another number in its name than in its head
+        name = f"{later}{k}).czi"
+        return f"part {k}" if name in names else name
+
     there = {h["part"] for h in heads}
     if 0 not in there:
         return f"it is part {min(there)} of a recording that was divided into several files, and the first of them, {first}, is not beside it", ""
-    gone = sorted(set().union(*(h["others"] for h in heads)) - there)
+    gone = set(itertools.islice((k for k in range(max(there)) if k not in there), 9))              # the first ones: a damaged head can name any number
+    gone = sorted(gone.union(*(h["others"] for h in heads)) - there)
     if gone:
-        return (f"the recording was divided into several files: blocks of its image are in part {', '.join(map(str, gone[:8]))}"
-                f"{', ...' if len(gone) > 8 else ''}, which is not beside it"), ""
+        return (f"the recording was divided into several files, and {'more than 8' if gone[8:] else len(gone)} of them {'are' if gone[1:] else 'is'} not there: "
+                f"{', '.join(map(called, gone[:8]))}{', ...' if gone[8:] else ''}"), ""
     short = []
     for axis, what in ("C", "channels"), ("Z", "Z positions"), ("T", "time points"), ("S", "scenes"):
         held = {dict(plane).get(axis.encode(), 0) for h in heads for plane in h["tiles"]}
@@ -309,13 +328,20 @@ def _what_is_missing(heads: list, first: str) -> tuple:
             numbers.setdefault(dict(plane).get(b"S", 0), {}).setdefault(plane, set()).update(its)
     tiles = set().union(*(its for planes in numbers.values() for its in planes.values()))
     stated = max(int(h["sizes"].get("M", 0)) for h in heads)     # of the scene that has the most
+    scenes = {s: set().union(*planes.values()) for s, planes in sorted(numbers.items())}
+    gaps = [(s, max(its) + 1, min(set(range(len(its))) - its) + 1) for s, its in scenes.items() if len(its) <= max(its) and len(its) < stated]
+    gap = gaps and "scene {} holds tile {}, but not tile {} (counted from 1)".format(gaps[0][0] + 1, *gaps[0][1:])
+    if gaps and len(heads) > 1:                                  # one file alone can be a tile that was exported by itself
+        return ("the recording was divided into several files, and one is not there: " + (gap if len(scenes) > 1 else
+                f"the {len(heads)} that are there hold {len(tiles)} of the {stated} tiles that their metadata state, and tile {gaps[0][2]} (counted from 1) "
+                "is in none of them")), ""
     if 0 < len(tiles) < stated:
-        if len(heads) > 1 and max(tiles) >= len(tiles):          # one file alone can be a tile that was exported by itself
-            return (f"the recording was divided into several files, and one is not there: the {len(heads)} that are there hold {len(tiles)} of the "
-                    f"{stated} tiles that their metadata state, and tile {min(set(range(len(tiles))) - tiles) + 1} (counted from 1) is in none of them"), ""
         short.append(f"{len(tiles)} of the {stated} tiles")
     look = [f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
-            f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped, or only a part of it was exported"] if short else []
+            f"({next(n for n in map(called, itertools.count(1)) if n.endswith('.czi'))}, ...), or the recording was stopped, or only a part of it was exported"] if short else []
+    if gaps and len(tiles) >= stated:                            # tiles that another scene has
+        look.append(f"the numbers of its tiles have a gap: {gap}. The image is black or cut off there. A file of the recording is missing, or only a part of it was "
+                    "exported")
     of_a_scene = [(planes, len(set().union(*planes.values()))) for planes in numbers.values()]
     fewer = [len(its) < most for planes, most in of_a_scene for its in planes.values()]
     if any(fewer):
@@ -333,6 +359,12 @@ def _what_is_missing(heads: list, first: str) -> tuple:
     return "", ". ".join(filter(None, look))
 
 
+@functools.lru_cache(maxsize=4096)
+def _head(path: str, size: int, changed: int) -> dict:
+    """read_heads without the list of the blocks. Kept, because each file of a folder looks at all the others (size, changed: see _asked)."""
+    return read_heads(path, blocks=False)
+
+
 def missing_parts(path: str) -> tuple:
     """(why the file is incomplete, what to look at) of a .czi, each "" when there is nothing to say (for lmproc.complete.check).
 
@@ -340,18 +372,25 @@ def missing_parts(path: str) -> tuple:
     by their names. It does not say that others are missing: their planes are left out, or black. A part names itself so in its head.
     The first file alone looks like a recording that was stopped, so its channels, Z positions and time points give only something to look
     at; and so do its scenes and tiles, and planes that the file does not have, as of a recording that was stopped within a stack (known issue
-    162). When files of the recording lie beside each other and a tile between those that they hold is in none of them, one is missing.
-    Not found: a missing tile of a scene that has fewer tiles than another, because the metadata state only the highest number. Files beside it
-    are read only when the file does not hold everything itself."""
+    162). When files of the recording lie beside each other, one is missing if a part number below the highest one is not there, or if a tile of a
+    scene is in none of them and a later one is (known issue 240). ZEN counts the tiles of each scene from 0. A scene with as many tiles as the metadata state
+    is whole, whatever their numbers are (a merged file, Zenodo 10724935).
+    Not found: files that held only tiles at the end of a scene, when another scene has all of them: the metadata state only the highest number of
+    tiles, and scenes can have fewer. Files beside it are read only when the file does not hold everything itself."""
     folder, name = os.path.split(os.path.abspath(path))
     stem = os.path.splitext(name)[0]
     first = stem[:stem.rindex("(")].rstrip() if NUMBER.search(stem) else stem
     try:
-        heads = [read_heads(path)]
-        if any(_what_is_missing(heads, first)):
-            beside = [read_heads(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if n != name and n.lower().endswith(".czi") and (
+        heads, beside = [read_heads(path)], []
+        sizes = [int(n) for axis, n in heads[0]["sizes"].items() if axis not in "XY"]
+        if sum(map(len, heads[0]["numbers"].values())) < math.prod(sizes) or any(_what_is_missing(heads, first, first)):
+            beside = [n for n in sorted(os.listdir(folder)) if n != name and n.lower().endswith(".czi") and (
                       os.path.splitext(n)[0] == first or n.startswith((first + "(", first + " (")) and NUMBER.search(n))]
-            heads += [h for h in beside if one_recording(heads[0], h)]
-        return _what_is_missing(heads, first + ".czi")
+            ours = [n for n in beside if one_recording(heads[0], _head(*_asked([os.path.join(folder, n)])[0]))]
+            heads += [read_heads(os.path.join(folder, n)) for n in ours]
+            if heads[0]["part"] == 0 and any(n.startswith((stem + "(", stem + " (")) for n in ours):
+                first = stem                                     # the first file can have a number itself: "Exp (1).czi", "Exp (1) (1).czi", "Exp (1) (2).czi"
+        later = first + ("(" if any(n.startswith(first + "(") for n in (name, *beside)) else " (")
+        return _what_is_missing(heads, first + ".czi", later, (name, *beside))
     except (OSError, ValueError, struct.error):
         return "", ""                                            # a damaged file beside it is named by other_recording

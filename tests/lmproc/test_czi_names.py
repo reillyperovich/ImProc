@@ -25,7 +25,8 @@ sys.path.insert(0, ROOT)
 from lmproc import complete                                             # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.convert import czi_of_other_files                           # noqa: E402
-from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, other_recording, read_heads      # noqa: E402
+from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, entries, other_recording, part_not_read, read_heads      # noqa: E402
+from lmproc.czi_tiles import numbered_otherwise                         # noqa: E402
 
 
 def segment(name: str, body: bytes) -> bytes:
@@ -221,7 +222,7 @@ class Names(unittest.TestCase):
             fh.write(struct.pack("<i", 1))
         outcome, why = found(whole)
         self.assertEqual(outcome, "incomplete")
-        self.assertIn("blocks of its image are in part 1, which is not beside it", why)
+        self.assertIn("the recording was divided into several files, and 1 of them is not there: Exp (1).czi", why)
 
     def test_tiles_of_one_recording_that_are_missing(self):
         """The files of Zenodo record 19047136 hold one tile each, all name themselves part 0 and each has an identifier of its own. Without one of
@@ -250,6 +251,79 @@ class Names(unittest.TestCase):
         put((), info)
         merged = self.put("merged.czi", [(picture(k), {"X": 30 * k, "M": k}) for k in (0, 1, 5, 7)], info="<Image><SizeM>2</SizeM></Image>")
         self.assertEqual(found(merged), ("complete", ""))                                 # more tiles than stated, numbered with gaps (10724935)
+
+    def test_a_part_between_those_that_are_there(self):
+        """Known issue 240. The first file alone holds every tile number and every scene that the metadata state, and the files are read as one image."""
+        info = "<Image><SizeC>1</SizeC><SizeS>2</SizeS><SizeM>4</SizeM></Image><Document><CreationDate>1</CreationDate></Document>"
+        tiles = [(picture(4 * s + m), {"S": s, "M": m, "X": 900 * s + 18 * (m % 2), "Y": 22 * (m // 2)}) for s in (0, 1) for m in range(4)]
+        def found(there, pieces, name="Exp ({}).czi", **own):
+            for n in os.listdir(self.tmp):
+                os.remove(os.path.join(self.tmp, n))
+            paths = [self.put(name.format(k) if k else "Exp.czi", pieces[k], info=info, **{a: f(k) for a, f in own.items()}) for k in there]
+            return {(r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]) for r in map(complete.check, paths)}
+        three, four = [tiles[:5], tiles[5:7], tiles[7:]], [tiles[:4], tiles[4:6], tiles[6:7], tiles[7:]]
+        numbered, own = {"part": lambda k: k}, {"recording": lambda k: bytes([k + 1])}
+        self.assertEqual(found(range(3), three, **numbered) | found(range(4), four, **own), {("complete", "")})
+        for name in "Exp ({}).czi", "Exp({}).czi":                                        # every file that is there names the one that is not
+            self.assertEqual(found((0, 2), three, name, **numbered), {
+                ("incomplete", f"the recording was divided into several files, and 1 of them is not there: {name.format(1)}")})
+        self.assertEqual(found((0, 3), four, **numbered), {
+            ("incomplete", "the recording was divided into several files, and 2 of them are not there: Exp (1).czi, Exp (2).czi")})
+        self.assertEqual(found((0, 1, 3), four, **own), {
+            ("incomplete", "the recording was divided into several files, and one is not there: scene 2 holds tile 4, but not tile 3 (counted from 1)")})
+        self.assertEqual(found((0, 1, 2), four, **own), {("complete", "")})               # not found: tiles at the end of a scene
+        [(outcome, why)] = found((0,), [tiles[:4] + tiles[5:]])                           # one file alone: a recording can be cut in ZEN
+        self.assertEqual(outcome, "complete")
+        self.assertIn("the numbers of its tiles have a gap: scene 2 holds tile 4, but not tile 1 (counted from 1)", why)
+        [(outcome, why)] = found((0,), [[(picture(1), {})]], part=lambda k: 2 ** 31 - 1)       # a damaged number is not counted up to
+        self.assertEqual(outcome, "incomplete")
+        self.assertEqual(found((0, 1), [tiles[:4], tiles[4:]], part=lambda k: k * (2 ** 31 - 1)), {("incomplete", "the recording was divided into several files, and "
+                         f"more than 8 of them are not there: part 1, {', '.join(f'Exp ({k}).czi' for k in range(2, 9))}, ...")})
+
+    def test_the_reason_names_no_file_that_is_there(self):
+        """The first file can have a number in its own name, and a file another number in its name than in its head."""
+        info, lost = "<Image><SizeC>4</SizeC></Image>", "the recording was divided into several files, and 1 of them is not there: "
+        def reasons(**parts):
+            paths = [self.put(name + ".czi", [(picture(k), {"C": k})], part=k, info=info) for name, k in parts.items()]
+            said = {r["reason"] if r["outcome"] == "incomplete" else r["warning"] for r in map(complete.check, paths)}
+            for p in paths:
+                os.remove(p)
+            return said
+        for name in "Exp (1)", "Exp (2)", "Exp(1)":
+            for gap in " ", "":
+                self.assertEqual(reasons(**{name: 0, f"{name}{gap}(2)": 2}), {f"{lost}{name}{gap}(1).czi"})
+        self.assertEqual(reasons(**{"Exp": 0, "Exp (1)": 2}), {lost + "part 1"})
+        self.assertIn("in another file of the same recording (Exp (2).czi, ...)", *reasons(**{"Exp (1)": 0}))
+
+    def test_only_the_lists_of_the_same_recording_are_read(self):
+        """The list of a whole slide has many thousand blocks, and a folder can hold many slides with a number in brackets."""
+        def lists():
+            with mock.patch("lmproc.czi_names.entries", side_effect=entries) as read:
+                self.assertEqual({(r["outcome"], r["warning"]) for r in (complete.check(os.path.join(self.tmp, n)) for n in os.listdir(self.tmp))}, {("complete", "")})
+            return read.call_count
+        info = "<Image><SizeS>2</SizeS><SizeM>2</SizeM></Image><Document><CreationDate>{}</CreationDate></Document>".format
+        uneven = [(picture(k), {"S": k // 2, "M": k % 2, "X": 900 * k}) for k in range(3)]               # the second scene has a tile fewer
+        for k in range(1, 7):
+            self.put(f"Slide ({k}).czi", uneven, info=info(k), recording=bytes([k]))
+        self.assertEqual(lists(), 6)
+        for k in range(1, 7):                                                             # a file that holds everything itself: nothing beside it is looked at
+            self.put(f"Slide ({k}).czi", [*uneven, (picture(4), {"S": 1, "M": 1, "X": 2700})], info=info(1), recording=bytes([k]))
+        self.assertEqual(lists(), 6)
+
+    def test_the_missing_part_is_the_first_reason_in_the_catalogue(self):
+        """The rules for planes that are not numbered from 0 and for scenes that are not there see the gap, too, and advise to export what is left."""
+        try:
+            from lmproc.bf import OtherRecording
+        except ImportError as e:
+            self.skipTest(str(e))
+        info = "<Image><SizeC>1</SizeC><SizeT>9</SizeT></Image>"
+        files = [self.put(n, [(picture(3 * k + t), {"T": 3 * k + t}) for t in range(3)], part=k, info=info) for k, n in ((0, "Exp.czi"), (2, "Exp (2).czi"))]
+        for p in files:
+            said, log = numbered_otherwise(p, files), []
+            self.assertIn("time points in the file are 0, 1, 2, 6, 7, 8", said)
+            missing = "the recording was divided into several files, and 1 of them is not there: Exp (1).czi"
+            self.assertTrue(why_not_opened(p, OtherRecording(said), log.append).startswith(f"the source file is incomplete: {missing}; "))
+            self.assertIn(missing, log[0])
 
     def test_scenes_and_single_tiles_that_are_missing(self):
         def warning(tiles, info=""):
@@ -370,6 +444,19 @@ class Names(unittest.TestCase):
         self.assertTrue(named(exp, exp + "x"))
         self.assertTrue(named(exp + "x"))
         self.assertFalse(named(exp))
+
+    def test_a_part_of_which_the_earlier_image_was_not_made(self):
+        parts = [self.put(n, [(picture(k), {"T": k})], part=k) for k, n in enumerate(("Exp.czi", "Exp (1).czi", "Exp (2).czi"))]
+        self.assertEqual([part_not_read(p, parts) for p in parts] + [part_not_read(parts[0], [])], [""] * 4)
+        self.assertEqual({part_not_read(p, parts[::2]) for p in parts[::2]}, {"Exp (1).czi"})
+        self.assertEqual(part_not_read(parts[0], [*parts[:2], os.path.join(self.tmp, "gone (4).czi")]), "Exp (2).czi")
+        self.assertEqual(part_not_read(parts[1], parts[1:2]), "Exp.czi")                  # the first file came back
+        self.put("Exp (1).czi", [(picture(1), {"T": 1})], recording=b"\2", info="<Document><CreationDate>2</CreationDate></Document>")
+        self.put("Exp.czi", [(picture(0), {})], info="<Document><CreationDate>1</CreationDate></Document>")
+        self.assertEqual([part_not_read(p, [p]) for p in parts[:2]], ["Exp (2).czi", ""])       # another recording is no part
+        os.remove(parts[2])
+        self.copy(parts[0], "Exp (1).czi")                                                # and no exact copy
+        self.assertEqual(part_not_read(parts[0], parts[:1]), "")
 
     def test_the_heads(self):
         p = self.put("a.czi", [(picture(1), {"C": 1, "T": (2, 2), "X": 5})], part=3, info="<Image><Dimensions><SizeX>9</SizeX></Dimensions><SizeX>20</SizeX>"

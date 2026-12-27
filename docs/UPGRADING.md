@@ -89,6 +89,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 146 | `lmproc.qc` `review-sheets`, `avg-thumbnails`, `avg-build`, `avg-summary` | [Scale bars of flat, narrow and uncalibrated images](#146-scale-bars-of-flat-narrow-and-uncalibrated-images) | 0 → 1 for `review-sheets` when an OME-TIFF states no pixel size, or another one than table 01 | | bar inside or below the picture, or "no scale bar" with a reason |
 | 147 | SEmProc `render` | [The scale bar does not cover the scale of the microscope](#147-the-scale-bar-does-not-cover-the-scale-of-the-microscope) | | new column `place` in `scale_bars.csv` | bar at the top right in such pictures |
 | 148 | LmProc `analyse` | [The label of the scale bar can be read in the figure](#148-the-label-of-the-scale-bar-can-be-read-in-the-figure) | | | larger letters on flat images; no bar where it does not fit |
+| 149 | LmProc `catalog`, `convert`, `verify` | [A divided `.czi` recording without one of its files](#149-a-divided-czi-recording-without-one-of-its-files) | 0 → 1 for such files; 0 → 2 with `python -m lmproc verify` | | such files have no output |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -411,7 +412,7 @@ exit code 1; nothing else is wrong. Correct dates and times of `.lsm` images tha
 **What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A later file without the first one (`Exp (1).czi` without `Exp.czi`) can be `unreadable` in `catalog_files.csv` instead, with the same reason and exit code 1. What an earlier version made of it then stays where it is, and a `WARNING` of `convert` names it (`were not compared with anything`): do not use it, and move it away as in entry 111. A `WARNING` for a `.czi` that holds fewer channels, Z positions, time points, scenes or tiles than its
 metadata state, for one in which some planes of a mosaic lack tiles that others have, and for one that was stopped within a stack, with the number of planes that were never recorded and are black.
 
-**What to do.** Copy all files of the recording into one folder, and run all steps again.
+**What to do.** Copy all files of the recording into one folder, and run all steps again. An image that was made without a file that is there now is made again (entry 149).
 
 ### 103. `python -m lmproc verify` looks at the source file first
 
@@ -892,6 +893,19 @@ panel where they do not fit into it. Bars, lengths and the figures of other imag
 
 **What to do.** Run `analyse` and `report` again, and use the new figures of these images. If you had changed `render.scale_bar.label_height_fraction` or `min_label_px`, run `--steps analyse --force`, because the record of an earlier version does not hold these
 settings. Without a new run, take the length from `scale_bar_um` in `analysis_index.csv`.
+
+### 149. A divided `.czi` recording without one of its files
+
+**What changed.** ZEN can divide a recording into `Exp.czi`, `Exp (1).czi`, `Exp (2).czi` and so on. A file that is missing between those that are there is now also found by the numbers of the parts, which each file states, and by the tiles of each scene (known issue 240). Bio-Formats
+says nothing about it, and the check of entry 102 counted the tiles of all scenes together, so that one scene could hide what another one lacked.
+
+**What you see.** Exit code 1 and `the recording was divided into several files, and 1 of them is not there: Exp (1).czi`. When the files do not state their numbers, the reason is, for example, `one is not there: scene 2 holds tile 4, but not tile 3 (counted from 1)`. The status is `REFUSED_INCOMPLETE_SOURCE`,
+and `convert` moves what an earlier version made of these files to `_superseded/`. Where Bio-Formats would also give black time points or a black scene, the files are `unreadable` in `catalog_files.csv`, with the same reason first; the earlier images then stay where they are, and a `WARNING` of `convert` names them
+(`were not compared with anything`). One file alone whose tiles have such a gap is converted with a `WARNING`, because a part of a recording can be exported; every run of `convert` says so, also for an image of an earlier version, which it does not make again.
+When the missing file is there again, `convert` makes the images that were made without it again, once: `NOT ACCEPTED AS DONE <image>: it was made without a file of its recording that is there now (known issues 162 and 240): Exp (1).czi`. The earlier image and its pictures go to `_superseded/`.
+
+**What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
+Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
 
 # From 1.3.1 to 1.4.0
 

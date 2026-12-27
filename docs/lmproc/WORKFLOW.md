@@ -483,14 +483,16 @@ itself, without Java and by reading a few small parts of it:
   the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that
   begin with a dot are left out).
 * A `.czi` can be one of several files of one recording: `Exp.czi`, `Exp (1).czi` and so on (since 1.4.1). A later file without the
-  first one beside it, and a file whose list of blocks names a part that is not there, are *incomplete*; so are the files of a mosaic
-  when a tile between theirs is in none of them. A file that holds fewer channels, Z positions, time points, scenes or tiles than its
+  first one beside it, a file whose list of blocks names a part that is not there, and files between whose part numbers one is missing are
+  *incomplete*, and the reason names the missing file, or its number when a file of that name is there; so are the files of a mosaic when a tile of a scene is in none of them and a later tile of
+  this scene is (known issue 240). One file alone with such a gap is converted with a `WARNING`. A file that holds fewer channels, Z positions, time points, scenes or tiles than its
   metadata state is converted with a `WARNING` and `source_check_note`: the others can be in a file that is missing, or the recording
   was stopped, or only a part of it was exported. So is a file without some of the planes that its channels, Z positions and time
   points make, or without some tiles of a plane, as when the recording was stopped within a stack: Bio-Formats gives black planes and
   black tiles for them. In every format, an image of which some planes hold nothing but zeros is named at the end of `convert` and in
-  `source_check_note` (since 1.4.1): they were never recorded, as in a `.lif` that was stopped, or nothing was seen there. Not found is a missing tile of a scene that has fewer tiles than another, because the metadata state only the
-  highest number of tiles.
+  `source_check_note` (since 1.4.1): they were never recorded, as in a `.lif` that was stopped, or nothing was seen there. Not found is a missing file, the last one or, when each
+  file has an identifier of its own, any other, that held only tiles at the end of a scene, when another scene has all its tiles: the metadata state only the highest number
+  of tiles, and a scene can have fewer. Count the files of a divided recording after you copied them. An image that was made without a file of its recording is made again when that file lies beside the others.
 * A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
   file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
   and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (since 1.4.0).

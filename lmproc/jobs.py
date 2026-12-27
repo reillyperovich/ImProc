@@ -34,7 +34,7 @@ from multiprocessing.connection import wait
 from improc import provenance as _prov
 
 from . import complete
-from .czi_names import MOVED
+from .czi_names import MOVED, part_not_read
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
 from .source_change import changed_since_catalog, other_image
@@ -180,7 +180,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
     from . import bf
     from . import convert as cv
     from .bf import Source
-    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NO_HASH,
+    from .convert import (RESUME_ADOPTED, RESUME_CHANGED, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_LATE_DATE, RESUME_NEW_PART, RESUME_NO_HASH,
                           RESUME_OTHER_NAMES, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE, RESUME_PROJECTION, RESUME_SOURCE_CHANGED,
                           convert_series, file_sha256, pixel_size_wrong, recorded_output_sha256,
                           recorded_second_decode, recorded_sources, resume_state,
@@ -272,7 +272,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         except OSError as e:
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
-        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES)):
+        if why.startswith((RESUME_PIXEL_SIZE, RESUME_IN_DOUBT, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_OTHER_NAMES, RESUME_NEW_PART)):
             move_pictures(r)                      # they show the fault; now, because the new conversion can fail or be stopped
 
     def cut_as_recorded(r, state, text):
@@ -304,6 +304,9 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 done, why = False, wrong
             elif wrong:
                 wrong_size_stays(r)
+            part = part_not_read(path, list(recorded_sources(r))) if done and path.lower().endswith(".czi") else ""
+            if part:
+                done, why = False, f"{RESUME_NEW_PART}: {part}"
             if done:
                 cut = cut_as_recorded(r, state, text)
                 if cut:
@@ -327,7 +330,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             if why.startswith((RESUME_CHANGED, RESUME_SOURCE_CHANGED, RESUME_OTHER_SERIES, RESUME_PIXEL_SIZE)):
                 not_accepted(r, why)
             elif why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
-                                  RESUME_LATE_DATE)):
+                                  RESUME_LATE_DATE, RESUME_NEW_PART)):
                 unproven.append((r, why))
                 if not why.startswith(RESUME_NO_HASH):        # its pictures show another projection, whatever the OME-TIFF is
                     before[id(r)] = ""

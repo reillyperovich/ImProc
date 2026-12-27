@@ -21,11 +21,12 @@ import unittest
 from unittest import mock
 
 import numpy as np
+import tifffile
 import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
-from lmproc import bf, cli, czi_planes, czi_tiles, verify_cli                           # noqa: E402
+from lmproc import bf, cli, complete, czi_planes, czi_tiles, verify_cli                           # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from test_czi_names import write_czi                                    # noqa: E402
 from test_cli_strict import filled                                      # noqa: E402
@@ -363,6 +364,45 @@ class Planes(unittest.TestCase):
             self.assertIn("2 image(s) that an earlier version converted were not compared with anything: their source file is there, but the catalogue", said[0])
             self.assertEqual((said[0].count("/bad__"), "good" in said[0]), (2, False), said[0])
 
+
+    def test_an_image_that_was_made_without_a_part_is_made_again(self):
+        """Known issues 162 and 240: the file that was missing was copied back, before the first run of this version or after it."""
+        times, info = [[(tile(t + 1), {"T": t}, 0) for t in (k, k + 1)] for k in (0, 2, 4)], "<Image><SizeS>{}</SizeS><SizeT>{}</SizeT><SizeM>{}</SizeM></Image>".format
+        tiles = [(tile(10 * s + m + 1), {"S": s, "M": m, "X": 5000 * s + 20 * m}, 0) for s in (0, 1) for m in range(3)]
+        for order in "before", "after":
+            home = os.path.join(self.tmp, order)
+            source, config = os.path.join(home, "src"), os.path.join(home, "pipeline.yaml")
+            for name, parts, xml in ("times", times, info(1, 6, 1)), ("tiles", [tiles[:4], tiles[4:5], tiles[5:]], info(2, 1, 3)):
+                os.makedirs(os.path.join(source, name))
+                for k, part in enumerate(parts):
+                    write_czi(os.path.join(source, name, f"{name} ({k}).czi" if k else f"{name}.czi"), part, part=k, info=xml)
+                os.rename(os.path.join(source, name, f"{name} (1).czi"), os.path.join(home, f"{name} (1).czi"))
+            cfg = filled(home)
+            cfg["sources"], cfg["tiff"]["threads"], cfg["undated"] = [source], 2, {"action": "convert"}
+            with open(config, "w", encoding="utf8") as fh:
+                yaml.safe_dump(cfg, fh)
+
+            def run():
+                """(exit code, how many images are not accepted, the values in the images: each file of a recording gives the same ones)"""
+                out, shown = io.StringIO(), set()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    code = cli.main(["--config", config, "--steps", "catalog,convert"])
+                for folder, _, names in os.walk(cfg["output_root"]):
+                    for name in names:
+                        if name.endswith(".ome.tif") and "_superseded" not in folder:
+                            shown.add(tuple(np.unique(tifffile.imread(os.path.join(folder, name))).tolist()))
+                again = [x for x in out.getvalue().splitlines() if "NOT ACCEPTED AS DONE" in x]
+                self.assertTrue(all("it was made without a file of its recording that is there now" in x and " (1).czi; converted again" in x for x in again), again)
+                return code, len(again), shown
+            with mock.patch.object(complete, "missing_parts", return_value=("", "")), without_the_earlier_rules(), mock.patch.object(
+                    czi_planes, "wrongly_read", return_value=""):                         # 1.4.0
+                self.assertEqual(run(), (0, 0, {(0, 1, 2, 5), (1, 2, 3), (0, 11, 13)}))
+            if order == "after":
+                self.assertEqual(run(), (1, 0, {(0, 1, 2, 5)}))                              # the tiles are refused; the time points are not in the catalogue
+            for name in "times", "tiles":
+                os.rename(os.path.join(home, f"{name} (1).czi"), os.path.join(source, name, f"{name} (1).czi"))
+            self.assertEqual(run(), (0, 6 if order == "before" else 2, {(1, 2, 3, 4, 5, 6), (1, 2, 3), (11, 12, 13)}))
+            self.assertEqual(run(), (0, 0, {(1, 2, 3, 4, 5, 6), (1, 2, 3), (11, 12, 13)}))                    # once
 
     def test_the_tables_say_that_a_channel_is_moved(self):
         """A channel that is drawn two pixels beside the other is no plain "ok": the log, the record, the table and the methods text say so."""
