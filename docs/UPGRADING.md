@@ -1046,7 +1046,7 @@ column `source_check` (`ends in zeros`) name the file, as for a recording in one
 **What to do.** Run all steps once with the source files in their place. Copy the file that the message names again from where it was first saved, and run them again. Do not use the earlier image. Without a whole copy, export what is left from ZEN.
 
 LmProc can convert a part of it: with `convert.on_incomplete_source: convert`, what is there is converted, the part of the damaged file is black or left out, and a `WARNING` says so. When the list of the blocks of that file is gone, as in most files that were cut short, `catalog` calls all files of the recording `unreadable`, and this setting has no effect.
-Then move the damaged file out of the folder, keep this setting, and run `--steps catalog,convert --force --match "<name>"` and the other steps. Note that a part is missing: the tables can call this image `complete`, and a `WARNING` names the gap only when the files state how many planes or tiles the whole recording has. (Without `--force` the image of an earlier version stays: up to 1.4.0 a recording with a file whose end was never filled was converted, with a black part and the status `ok`. For every image that 1.4.0 made of several files and called complete, the column `source_check` says `not checked` now, because that version looked at one of them only.)
+Then move the damaged file out of the folder, keep this setting, and run `--steps catalog,convert --force --match "<name>"` and the other steps. Note that a part is missing: the tables can call this image `complete`, and a `WARNING` names the gap only when the files state how many planes or tiles the whole recording has. (Without `--force` the image of an earlier version stays: up to 1.4.0 a recording with a file whose end was never filled was converted, with a black part and the status `ok`. For every image that 1.4.0 made of several files and called complete, the column `source_check` says `not checked` now, because that version looked at one of them only. It does so, too, when this version finds zeros at the end of one of these files: then the line `convert: LOOK AT ...` says it, and `source_checks.csv` has the file.)
 This helps when the damaged file is the last one, or when the parts are tiles of one mosaic. When the first or a middle file of a recording divided by its time points, Z planes, channels, scenes or angles is gone, the files that are left mostly stay `unreadable`. Where they are converted, a plane behind the gap can have the number of one that is gone, or each file
 gives an image of its own: do not use these images. When the damaged file is the first one (`Exp.czi`) of a mosaic, each of the others gives an image of its own, too, and the image of an earlier version can stay in its old folder: do not use it.
 
@@ -1059,7 +1059,7 @@ A run in which `catalog` finishes and names single pictures as failed goes on as
 
 **What you see.** `catalog did not finish`, with the reason above it, and `NOT RUN` in the last line. The exit code is 1, as before.
 
-**What to do.** Close the table and run the same steps again, with `catalog`. Do not run a later step alone after such a run: it takes the catalogue as it is. If a run of an earlier version ended with `catalog FAILED` and a `PermissionError`, do not use its pictures: run all steps again with this version.
+**What to do.** Close the table and run the same steps again, with `catalog`. Do not run a later step alone after such a run: it takes the catalogue as it is. If a run of an earlier version ended with `catalog FAILED` and a traceback, for example a `PermissionError` or `No space left on device`, do not use its pictures: run all steps again with this version.
 
 ### 158. A replaced source file is found also when `source_hashes.csv` cannot be written
 
@@ -1067,6 +1067,7 @@ A run in which `catalog` finishes and names single pictures as failed goes on as
 Now the files are compared all the same. With `convert.jobs` above 1, a good conversion is no longer counted as failed when the table cannot be written.
 
 **What you see.** A `WARNING` that `source_hashes.csv` cannot be written, and `NOT ACCEPTED AS DONE` for each image whose source file was replaced. It is converted again. In a run without `convert`, a `WARNING` names the image instead: `render` and `analyse` make no picture of it, and `report` gives it the status `RECORD_OF_ANOTHER_SOURCE` and ends with exit code 1, until `catalog` and `convert` have run.
+A replaced file that is there but cannot be read at that moment, for example because another program holds it open, is not compared: run all steps, with `catalog`, when it can be read again.
 
 **What to do.** If you ever replaced a source file under its name, run all steps once with this version and with the tables of the work folder closed. When `run.log` says `NOT ACCEPTED AS DONE`, do not use the earlier pictures of that image.
 
