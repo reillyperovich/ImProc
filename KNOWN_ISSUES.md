@@ -125,7 +125,8 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   with Bio-Formats' validator before writing, and does not verify a conversion whose OME-XML is not valid.
 - What the user sees: `tif/_failed/<base>.ome.tif` with status `FAILED_VERIFICATION`,
   `verification.ome_xml_schema_valid: false` and exit code 1. The pixels are written and both read-backs find every
-  plane unchanged; only the metadata is refused. Found in two public `.czi` files so far.
+  plane unchanged; only the metadata is refused. In a set of 66 public `.czi` files it happens in 26 (35 of 101 images,
+  27 of them from one data set).
 - Until fixed: the planes of such a file in `tif/_failed/` are verified, but its OME-XML is not valid OME, and software
   that validates it may refuse the file. For a valid file, convert with Bio-Formats 8.3.0 or later outside ImProc.
 

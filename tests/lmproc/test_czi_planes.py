@@ -209,7 +209,7 @@ class Planes(unittest.TestCase):
         no_library = sys.platform == "darwin" and platform.machine() == "arm64"            # Bio-Formats brings none for JPEG XR (KNOWN_ISSUES 235)
         for tiles, good in ((jpeg, True), ([a, b], True), ([jpeg[0], b], False), ([a, jpeg[1]], False)):
             placed = [(x, {"C": 0, "M": m, "X": 20 * m}, 0) for m, x in enumerate(tiles)]
-            if no_library and tiles != [a, b]:
+            if no_library and any(isinstance(x, Stored) for x in tiles):
                 with self.assertRaisesRegex(Exception, "ome.jxrlib"):                       # an error, and never a wrong picture
                     self.bio_formats(placed)
                 continue
