@@ -59,6 +59,9 @@ to 64.
 - The `WARNING` of a second decoder is written into `run.log` for a series that fails too, and `second_decoder_reason` holds the reason and
   the warning, where the warning was left out.
 - A package that is installed and cannot be loaded no longer ends `lmproc` before it starts: its version is recorded as `cannot be loaded`.
+- The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
+  the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
+  licence conditions.
 
 ### Fixed
 - LmProc `analyse`, FLIM: the phasor of every pixel works with phasorpy 0.8 and later too (known issue 113), so the pip extra `flim` no
