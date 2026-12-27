@@ -537,7 +537,7 @@ itself, without Java and by reading a few small parts of it:
   or just black pixels; nothing in the file tells the two apart. An `.nd2` that has no index although every chunk is
   whole is *not closed*: the recording program did not finish it, and the file does not say how many images it should
   have. Both are converted and their series get the status `ok`, with exit code 0. **Look at the last planes of these
-  series, or compare the file with the original.** They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
+  series, or compare the file with the original.** (Of a `.czi` that ZEN divided into several files, the damage is in the file that the `WARNING` names, and its planes or tiles can lie anywhere in the image.) They are named by a `WARNING` line, by a line `convert: LOOK AT ...`
   at the end of the step (on every run, also when they are already done), by `ends in zeros` or `not closed` in the
   column `source_check` of `conversion_log.csv`, by a count in `summary.json` and by a TODO in the methods text.
 * A `.czi` is refused, already by `catalog`, when Bio-Formats puts one of its blocks at another place than the file does, or leaves it out (since 1.4.1; known issues 110 and 174). The list of blocks is read without Bio-Formats and compared with the image, the plane

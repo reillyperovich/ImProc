@@ -47,7 +47,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 - `.ims`: a smaller copy whose number of pixels is not that of the full image halved has no exact size. It is `NOT COMPARED`, with this reason, when the size is within 5 %, and is refused otherwise. No public file has one.
 - LAS X analysis images (class `lasx_derived`, not converted by default) often state a length that is none, and most show a mismatch by a factor of 10 to 1,000.
 - With `convert.on_pixel_size_mismatch: ome`, which keeps the size of Bio-Formats, sizes that are no length stay, too: the height of the rows of a line scan, which are times, without a word; and the size of a Leica snapshot or
-  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that 1.4.0 kept with this setting stays as it is, also after a change to `refuse`; a `WARNING` names it, and `--force` makes it again
+  of an image with 72 dots per inch, with a bar and a `WARNING`. An image that 1.4.0 kept with this setting stays as it is, also after a change to `refuse`; a `WARNING` names it, and `--force` makes it again, or refuses it
   ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). The default, `refuse`, is not concerned.
 
 #### 159. Leica `.lif` tile scans with a tile width that is no multiple of 4 pixels, or in colour stored red first, are refused
@@ -575,7 +575,7 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     with black pixels at its end looks the same. This was seen with `.lif`, `.lsm` and `.czi`. When the image
     data at the end of a file end with 4096 or more zero bytes, the last lines of `convert`, the column `source_check` of
     `conversion_log.csv` (`ends in zeros`), `summary.json` and the methods text say so: look at the last planes of these
-    series, or compare the file with the original. Fewer zeros in the image data are not reported, also when more follow
+    series (of a `.czi` that ZEN divided into several files, at the planes or tiles of the file that the `WARNING` names, which can lie anywhere in the image), or compare the file with the original. Fewer zeros in the image data are not reported, also when more follow
     behind them;
   - a `.lsm` with compressed pixel data (LZW or Deflate) that is cut inside the last block of pixel data in the file is
     still converted with status `ok` and exit code 0, with no warning: the tables of the file give the place where
