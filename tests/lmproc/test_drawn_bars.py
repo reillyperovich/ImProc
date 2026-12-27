@@ -88,7 +88,8 @@ def drawn_text(text, size, line):
         im = Image.new("L", (math.ceil(x1 - x0), math.ceil(y1 - y0)))
         ImageDraw.Draw(im).text((-x0, -y0), text, font=font, fill=255, stroke_width=w, stroke_fill=255)
         out.append(np.asarray(im, float) / 255)
-    return out
+    ink = np.flatnonzero(out[1].any(0))                              # without the empty columns at both sides: a label may end at the edge
+    return [x[:, ink[0]:ink[-1] + 1] for x in out]
 
 
 NUMBERS = [f"{m * 10.0 ** n:.6f}".rstrip("0").rstrip(".") for n in range(-3, 5) for m in (1, 2, 2.5, 3, 5)]
@@ -291,7 +292,7 @@ class TestRenderedPng(InAFolder):
 
     def test_a_bar_that_holds_along_x_only_says_so(self):
         """Pixels that are not square: the ruler lies along X, so the bar is right, and "(X)" stands behind its unit."""
-        for y_by_x in (0.3, 1, 1.0005, 5):              # 1.0005: within render.scale_bar.anisotropy_tolerance
+        for y_by_x in (0.3, 1, 1.008, 5):               # 1.008: a height read with the bar is as right as the rounding of the bar
             for what, rgb, _, bars, missing, ruler_um, _ in self.pictures([(512, 512), (40, 512), (2500, 6000)], [0.1], y_by_x=y_by_x):
                 with self.subTest(what, y_by_x=y_by_x):
                     bar_px, ruler_px, bar = measure_png(rgb)

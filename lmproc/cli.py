@@ -88,6 +88,7 @@ from . import __version__
 from .bf import ends_after_ctrl_c
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
+from .scalebar import holds_along_x_only
 from .tables import earlier_table, read_sessions, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
@@ -940,7 +941,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
         log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
-        along_x = sorted({f"{x['out_folder']}/{x['base']}" for x in bars if x.get("anisotropic")})
+        along_x = sorted({f"{x['out_folder']}/{x['base']}" for x in bars if holds_along_x_only(x)})
         if along_x:
             log(f"WARNING render: the scale bar of {len(along_x)} image(s) holds along X only, because their pixels are not square; "
                 "its label has the words \"(X)\" where there is room. Both sizes are in scale_bars.csv: "

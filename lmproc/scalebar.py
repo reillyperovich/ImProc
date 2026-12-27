@@ -10,8 +10,9 @@ RULES (all parameters in config `render.scale_bar`)
                  factor `bin` (lmproc.convert.Projector). X is used because the
                  bar is horizontal; when X and Y differ by more than
                  `anisotropy_tolerance` (relative) the PNG is still barred with
-                 X, the label reads '5 um (X)' where that fits, and the
-                 anisotropy is recorded (scale_bars.csv, PNG text, run.log).
+                 X and the anisotropy is recorded (scale_bars.csv, PNG text).
+                 When they differ by more than 1 % (ALONG_X_ONLY), the label
+                 reads '5 um (X)' where that fits, and run.log has the name.
     no bar       when the pixel size is absent, not finite, <= 0 or outside
                  `plausible_um_per_px` (e.g. LAS X plot images stored with
                  10000 um 'pixels'), NO bar is drawn and the PNG is listed in
@@ -110,6 +111,15 @@ def calibration(px_x, px_y, bin_factor: int, sb: dict) -> tuple:
     rec["anisotropic"] = bool(y is not None and y > 0 and abs(x - y) / x > sb["anisotropy_tolerance"])
     rec["axis_used"] = "X"
     return x * int(bin_factor), rec, ""
+
+
+ALONG_X_ONLY = 0.01       # up to here a bar is as right along Y as the rounding to whole pixels makes it along X
+
+
+def holds_along_x_only(rec: dict) -> bool:
+    """True when X and Y of a record of `calibration` differ so much that the bar must not be used for heights."""
+    x, y = rec.get("physical_size_x_um"), rec.get("physical_size_y_um")
+    return bool(rec.get("anisotropic") and x and y and abs(y / x - 1) > ALONG_X_ONLY)
 
 
 def nice_length_um(width_px: int, um_per_px: float, sb: dict):
@@ -282,7 +292,7 @@ def bar_for(arr: np.ndarray, px_x, px_y, bin_factor: int, cfg_render: dict) -> t
     L = nice_length_um(w, upp, sb)
     if L is None:
         return arr, rec, f"no allowed bar length fits (width {w} px x {upp:.6g} um/px)"
-    out, g = burn(arr, L, upp, sb, rec["anisotropic"])
+    out, g = burn(arr, L, upp, sb, holds_along_x_only(rec))
     if "problem" in g:
         return arr, rec, g["problem"]
     rec.update(scale_bar_um=L, scale_bar_px=L / upp, scale_bar_px_drawn=g["length_px_drawn"],
