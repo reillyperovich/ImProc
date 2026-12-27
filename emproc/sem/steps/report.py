@@ -172,7 +172,8 @@ def methods_paragraph(rows: list[dict], done: dict[str, set]) -> str:
          + f"; detector {cat_values(rows, 'detector')}"
          + second_signal(rows)
          + f"; vacuum {cat_values(rows, 'vacuum_mode')}"
-         + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}" if gas else "")
+         + (f" at a chamber pressure of {num_range(gas, 'chamber_pressure_pa', 'Pa')}"
+            + (f" ({len(gas)} of {len(rows)} micrographs)" if len(gas) < len(rows) else "") if gas else "")
          + f"; probe current {num_range(rows, 'probe_current_a', 'nA', 1e9)}"
          + f"; dwell time {num_range(rows, 'dwell_time_ns', 'ns')}"
          + f"; line averaging {num_range(rows, 'line_averaging', '')}".rstrip()

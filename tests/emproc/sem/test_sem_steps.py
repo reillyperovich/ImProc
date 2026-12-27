@@ -571,7 +571,7 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             cfg = H.write_config(Path(d) / "c.yaml", [src], w)
             self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,report"])[0], 0)
             high, low = (w / "report" / "METHODS_sem.md").read_text(encoding="utf-8").split("folder `low`")
-            self.assertIn("; vacuum High Vacuum, Variable Pressure at a chamber pressure of 60\u201380 Pa; probe", low)
+            self.assertIn("; vacuum High Vacuum, Variable Pressure at a chamber pressure of 60\u201380 Pa (2 of 3 micrographs); probe", low)
             self.assertIn("; vacuum High Vacuum; probe", high)                  # no pressure in high vacuum, as before
 
     def test_exclude_globs(self):
