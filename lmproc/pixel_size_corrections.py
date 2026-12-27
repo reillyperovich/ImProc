@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 
+OTHER_PIXELS = "the image has another number of pixels"   # lmproc.catalog.ims_pixel_size says it, and the record of a failed conversion (lmproc.convert.record_error)
 SAME = 1e-9                                        # relative: two numbers that were stored as the same one
 
 

@@ -95,6 +95,21 @@ class Levels(unittest.TestCase):
         self.assertEqual(judge(put_right(infos, P.of_ims(infos, extent)), extent), ["XX=", "==="])
         self.assertAlmostEqual(infos[1]["physical_size_x_um"], 0.593047, 6)
 
+    def test_another_number_of_pixels_is_in_the_reason_when_the_planes_cannot_be_read(self):
+        """A public file: 514 pixels in Bio-Formats, 512 in the file. Reading the last rows fails before anything is compared."""
+        from lmproc.convert import record_error
+        image = info(0, (514, 514, 1), (0.1, 0.1, None))
+        size = cat.ims_pixel_size(image, {"x": 51.2, "y": 51.2, "pixels": {"x": 512, "y": 512}}, image)
+        folder = tempfile.mkdtemp(prefix="lmproc_test_")                       # rule: nothing is deleted
+        row = {"path": "a.ims", "series": 0, "out_base": "a", "out_tif": os.path.join(folder, "tif", "a.ome.tif"),
+               "enrich": json.dumps({"vendor_pixel_size": size})}
+        for enrich, expected in ((row["enrich"], "the image has another number of pixels in Bio-Formats: 514 in X, where the file states 512, 514 in Y, "
+                                                 "where the file states 512; HDF5: last requested 513 > max 511"),
+                                 ("{}", "HDF5: last requested 513 > max 511"), (None, "HDF5: last requested 513 > max 511")):
+            record_error({**row, "enrich": enrich}, "HDF5: last requested 513 > max 511", {}, "reading the planes")
+            with open(os.path.join(folder, "meta", "a.conversion.json"), encoding="utf8") as f:
+                self.assertEqual(json.load(f)["reason"], f"the conversion ended with an error (reading the planes): {expected}")
+
     def test_a_level_that_is_no_halving_is_not_called_confirmed(self):
         infos = [info(0, (1024, 1024, 10), (0.5, 0.5, 1.0)), info(1, (400, 400, 10), (1.28, 1.28, 1.0)), info(2, (400, 400, 10), (0.5, 0.5, 1.0))]
         self.assertEqual(judge(infos, {"um_per_unit": 1.0, "x": 512.0, "y": 512.0, "z": 10.0}), ["===", "??=", "XX="])

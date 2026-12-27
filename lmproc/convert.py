@@ -112,6 +112,7 @@ import numpy as np
 
 from .bf import Source, bf_version, start_jvm, stop_if_jvm_gone
 from .naming import lp
+from .pixel_size_corrections import OTHER_PIXELS
 from improc import provenance as _prov   # disclosed provenance record in metadata (docs/PROVENANCE.md)
 from improc.provenance import conversion_id, conversion_uuid, savez, source_names   # identical bytes between runs
 from improc.provenance import file_sha256_now, file_sha256_remembered, note_moved, note_absent, note_kept, written_whole   # one hash for both
@@ -551,6 +552,12 @@ def record_error(row: dict, error: str, versions: dict, step: str | None = None)
       file could not be opened, or the worker process stopped) and the file of that failure was moved aside: the record
       is what tells whose file it is (failed_path_1_3_0)."""
     status, rec = recorded_conversion(row)
+    try:                                                      # an .ims of which Bio-Formats gives another number of pixels can fail while it is read
+        found = ((json.loads(row.get("enrich") or "{}") or {}).get("vendor_pixel_size") or {}).get("source") or ""
+    except (TypeError, ValueError, AttributeError):
+        found = ""
+    if OTHER_PIXELS in found and OTHER_PIXELS not in error:
+        error = f"{found[found.index(OTHER_PIXELS):].split(';')[0]}; {error}"
     reason = f"the conversion ended with an error{f' ({step})' if step else ''}: {error}"
     if status == STATUS_FAILED_NOT_CONVERTED:
         first = rec.get("not_accepted") or (rec.get("reason") if "error" not in rec else None)

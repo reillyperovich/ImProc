@@ -166,7 +166,7 @@ from .lsm_pixel_size import lsm
 from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
-from .pixel_size_corrections import ims_full_size, ims_level_halvings
+from .pixel_size_corrections import OTHER_PIXELS, ims_full_size, ims_level_halvings
 from .source_change import stamp
 from .tables import read_sessions, save_table, with_folder_names
 from .verify import ims_extent, relative_difference, screen_resolution
@@ -936,7 +936,7 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
                 out["not_checked"][ax] = "this smaller copy does not have the pixels of the full image halved, so its size is known to about one pixel of its length"
     other = {ax: n for ax, n in (extent.get("pixels") or {}).items() if n != info[f"size_{ax}"] and f"{ax}_um" in out} if not level else {}
     if other:                                      # then the sizes differ for this reason: the length is that of the stated number of pixels
-        out["source"] += "; the image has another number of pixels in Bio-Formats: " + ", ".join(
+        out["source"] += f"; {OTHER_PIXELS} in Bio-Formats: " + ", ".join(
             f"{info[f'size_{ax}']} in {ax.upper()}, where the file states {n}" for ax, n in other.items())
     if extent.get("z_step") and "z_um" in out:
         out["source"] += "; Z: ResolutionZ in the settings of Andor Fusion"
