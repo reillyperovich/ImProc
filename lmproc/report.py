@@ -663,6 +663,13 @@ read from the LIF XML with liffile {v.get('liffile')}""" if of_lif else ""
     emission_text = """, and cellSens emission wavelengths, which
 Bio-Formats assigned with a one-channel offset when a transmitted-light
 channel was present, were re-assigned to the fluorescence channels""" if of_vsi else ""
+    # these formats state the clock of the microscope's computer, which is not converted to a time zone (catalog, step 1a)
+    clock = [format_name(x) for x in (".lsm", ".oib", ".oif") if x in (kinds or ())]
+    zone = f"in local time ({cfg['timezone']})"
+    day_text = zone if not clock else (f"({zone + ';' if len(kinds) > len(clock) else ''}\nfor {' and '.join(clock)} the day of the\n"
+                                       "clock of the microscope's computer, which the file states)").replace("(\n", "(")
+    lsm_text = """. The date and time of
+Zeiss .lsm images, which Bio-Formats gives 5 hours too late, were corrected""" if ".lsm" in (kinds or ()) else ""
     flim_text = """ FLIM-derived Leica channels (TauContrast, mean arrival
 time) were preserved in the OME-TIFFs but excluded from intensity merges.""" if of_lif else ""
     level = _version_text(s.get("zlib_levels_of_conversions") or {}, t.get("zlib_level", 6))
@@ -681,7 +688,7 @@ with lossless Deflate compression (zlib level {level}; imagecodecs
 altered. The vendor metadata returned by Bio-Formats were embedded as OME
 OriginalMetadata annotations and also saved as JSON. OME fields left empty by
 the reader (channel names, display colours, pixel size, acquisition date) were
-filled from the vendor metadata{emission_text}{lif_text}; every such
+filled from the vendor metadata{emission_text}{lif_text}{lsm_text}; every such
 change is listed per image. Losslessness was verified for every plane: the
 SHA-256 digest of each decoded source plane was compared with the digests of
 the same plane read back from the OME-TIFF by two independent readers
@@ -690,7 +697,7 @@ schema; files failing any check were quarantined. {_size_text(s)}"""
     filed = f"""No image was converted and verified (ImProc `lmproc` {v.get('lmproc')}, git {v.get('git_commit')}),
 so there is no conversion to describe.
 """ if not made else f"""Images were filed by
-acquisition date in local time ({cfg['timezone']}), organism and the
+acquisition date {day_text}, organism and the
 experiment description taken from the original folder names.
 """
     ranges = _range_text(s, r)

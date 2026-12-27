@@ -20,9 +20,10 @@ intervals. A plane of an .oif or .oib without a time of its own gets the number 
 An .oir has no time between time points in Bio-Formats, and gets none here.
 
 The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
-1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are put right when
-they differ by exactly that, so that a version of Bio-Formats without the fault stays as it is. The file does not say which clock it means; like the
-times of the other formats, it is taken as UTC.
+1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are replaced by the
+time in the file when they differ by exactly that, so that a version of Bio-Formats without the fault stays as it is. Bio-Formats also cuts off the
+fraction of a second, which makes 14.99999 of 15; here the time is rounded. Of a number that is no date, Bio-Formats makes one: that is left out. The file
+does not say which clock it means; lmproc.catalog takes it as the clock of the microscope's computer.
 
 An exposure time of a .czi is 1000 times too long in Bio-Formats 8.0.0, which gives a number in milliseconds as seconds. It is also taken from the
 settings of the experiment, which list the tracks that were switched off too, so that a channel can get the time of another one. The file records a time
@@ -109,15 +110,29 @@ def correct_times(src) -> dict:
 
 
 def correct_lsm_dates(src) -> dict:
-    """Corrects the date of every series of an .lsm when Bio-Formats gives one that is LSM_LATE after the time in the file."""
+    """Corrects the date of every series of an .lsm when Bio-Formats gives one that is LSM_LATE after the time in the file, and takes it away when the
+    number in the file is no date."""
     from ome.xml.model.primitives import Timestamp
 
     from .lsm_pixel_size import read_head
     try:
         days = read_head(str(src.path))["start"]
-        start = dt.datetime(1899, 12, 30) + dt.timedelta(days=days)
-    except Exception:                       # no such entry, or none that can be read: there is nothing to compare with
+    except Exception:                                                   # none that can be read: there is nothing to compare with
+        days = None
+    if days is None:
         return {}
+    try:
+        ms = round(days * 86400e3)
+        ms = round(ms, -3) if abs(ms - round(ms, -3)) <= 1 else ms      # the number of days is a little more or less than a whole second
+        start = dt.datetime(1899, 12, 30) + dt.timedelta(milliseconds=ms)
+    except (OverflowError, ValueError):
+        out = {}
+        for s in range(src.series_count):
+            was = src.meta.getImageAcquisitionDate(s)
+            if was is not None:
+                src.meta.setImageAcquisitionDate(None, s)
+                out[s] = {"Image.AcquisitionDate(left out)": f"{was.getValue()}: Sample0Time of the file is {days:g} days, which is no date"}
+        return out
     given = {}
     for s in range(src.series_count):
         date = src.meta.getImageAcquisitionDate(s)
@@ -128,8 +143,8 @@ def correct_lsm_dates(src) -> dict:
     if not any(abs(g - LSM_LATE - start) <= dt.timedelta(seconds=2) for g in given.values()):
         return {}
     out = {}
+    date = start.isoformat(timespec="milliseconds" if start.microsecond else "seconds")
     for s, was in given.items():
-        date = (was - LSM_LATE).isoformat(timespec="milliseconds" if was.microsecond else "seconds")
         src.meta.setImageAcquisitionDate(Timestamp(date), s)
         out[s] = {"Image.AcquisitionDate(corrected)": f"{was.isoformat()} -> {date}: Sample0Time of the file; Bio-Formats is 5 hours late"}
     return out

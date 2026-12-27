@@ -49,7 +49,8 @@ work_dir: '<output-root>/_pipeline'
 config_dir: '<folder for sessions.csv>'
 
 # Time zone of the site where the instruments run (IANA tz-database name, for example 'Etc/UTC').
-# Instruments store acquisition times in UTC; the acquisition date is taken in this zone.
+# Most formats store the acquisition time in UTC; the acquisition date is taken in this zone. Zeiss .lsm and Olympus .oif and
+# .oib store the clock of the microscope's computer, which is used as it is: for them this zone changes nothing.
 # Required: there is no default; the command line refuses the file while this placeholder is left.
 timezone: '<iana-time-zone>'
 

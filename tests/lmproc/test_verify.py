@@ -565,6 +565,8 @@ class VerifyStep(unittest.TestCase):
         self.assertEqual((code, same.pop("image name")), (0, "harmless: image_name"))
         self.assertEqual({v.split(";")[0] for v in same.values()}, {"pass"}, same)
         self.assertEqual(len(same), 5, same)
+        for time, outcome in (("11:59:59", "pass"), ("11:59:58", "FAIL")):              # one program cuts off the fraction of a second
+            self.assertTrue(facts(lambda x: x.replace("T12:00:00", "T" + time))[1]["acquisition date"].startswith(outcome), time)
         for change, fact in ((lambda x: x.replace('Color="-1"', 'Color="16711935"'), "channel colours"),
                              (lambda x: x.replace('"509"', '"610"'), "emission wavelengths (nm)"),
                              (lambda x: x.replace('"63.0"', '"40.0"'), "magnification of the objective"),

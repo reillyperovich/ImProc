@@ -17,6 +17,8 @@ DATE  (the acquisition day, in the lab's local time zone)
        converted from UTC to the configured zone (config `timezone`). The
        conversion matters: an image taken at 20:52 PST is stamped 04:52 UTC on
        the next day and would otherwise be filed under the wrong day.
+         Zeiss .lsm, Olympus .oif, .oib : the clock of the microscope's
+                         computer, used as it is (lmproc.catalog)
     2. Deconvolved derivatives (e.g. *_5ADVMLE.vsi) carry the time the
        deconvolution was RUN, not when the sample was imaged. They inherit
        the date of their raw parent (same stem without the suffix) when that

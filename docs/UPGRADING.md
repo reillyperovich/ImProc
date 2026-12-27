@@ -908,6 +908,7 @@ When the missing file is there again, `convert` makes the images that were made 
 
 **What to do.** Copy all files of the recording into one folder and run all steps again; it does not matter whether you copy them before or after the first run of this version. Do not use the earlier images: a part of a scene is black or cut off in them, or time points are black or missing. Where a `WARNING` still names an earlier image, delete it with its pictures.
 Count the files of a divided recording yourself, too: a missing file that held only tiles at the end of a scene is not found when another scene has all its tiles. This can be the last file or, when each file has an identifier of its own, another one.
+
 ### 150. Times of the planes of a `.czi` that are no times
 
 **What changed.** The planes of a `.czi` image have no `DeltaT` when the time that Bio-Formats gives for one of them is more than two days before the start of the recording or not a finite number, or when a time series has the same times at all time points (known issue 241).

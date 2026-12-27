@@ -93,17 +93,34 @@ class Lsm(unittest.TestCase):
             now = src.series_info(0)["acquisition_date"]
             self.assertEqual(now, "2030-01-05T20:30:00")
             self.assertIn("2030-01-06T01:30:00 -> 2030-01-05T20:30:00", src.times_corrected[0]["Image.AcquisitionDate(corrected)"])
-        for start in (None, 47488.0, float("nan"), 1e300):                    # no time in the file, another one, or none that is a date
+        for start in (None, 47488.0):                                         # no time in the file, or another one
             with mock.patch.object(lsm_pixel_size, "read_head", return_value={"start": start}), bf.Source(path) as src:
                 self.assertEqual(src.series_info(0)["acquisition_date"], "2030-01-06T01:30:00")
                 self.assertNotIn("Image.AcquisitionDate(corrected)", src.times_corrected.get(0, {}))
+
+        def date(number):
+            with open(path, "rb") as fh:
+                held = fh.read()
+            at = held.index(days[:12]) + 12
+            with open(path, "wb") as fh:
+                fh.write(held[:at] + struct.pack("<d", number) + held[at + 8:])
+            with bf.Source(path) as src:
+                return src.series_info(0)["acquisition_date"], "".join(src.times_corrected.get(0, {}))
+        day = 47488.0
+        for seconds, text in ((15 - 1e-6, "00:00:15"), (15 + 1e-6, "00:00:15"), (2.752, "00:00:02.752"), (86399.9999, "2030-01-06T00:00:00"), (0, "00:00:00")):
+            with self.subTest(seconds):                                       # Bio-Formats cuts off the fraction: 14 s, and the day before
+                self.assertEqual(date(day + seconds / 86400), (text if "T" in text else "2030-01-05T" + text, "Image.AcquisitionDate(corrected)"))
+        for number in (float("inf"), 1e10, 1.4e9, 3e6):                       # no date: Bio-Formats gives 292278924-08-15T12:12:55 for the first
+            with self.subTest(number):
+                self.assertEqual(date(number), (None, "Image.AcquisitionDate(left out)"))
+        self.assertEqual(date(float("nan"))[0], None)
 
         def late(was, ext=".lsm", now=now):
             return cv.lsm_date_was_late({"series_info": {"acquisition_date": was}}, {"path": "a" + ext, "acquisition_date": now})
         self.assertTrue(late("2030-01-06T01:30:00"))
         self.assertTrue(late("2030-01-06T01:30:00", ".LSM"))
-        for args in (("2030-01-05T20:30:00",), ("2030-01-06T02:30:00",), (None,), ("2030-01-06T01:30:00", ".czi"),
-                     ("2030-01-06T01:30:00", ".lsm", float("nan"))):
+        self.assertTrue(late("2030-01-06T01:30:00", ".lsm", float("nan")))      # the .lsm has no time of acquisition: any date is a wrong one
+        for args in ("2030-01-05T20:30:00",), ("2030-01-06T02:30:00",), (None,), ("2030-01-06T01:30:00", ".czi"):
             self.assertFalse(late(*args), args)
 
 

@@ -10,6 +10,7 @@ What is tested (offline, no Java: catalogue, conversion records and the tables o
       display_ranges.csv holds and not those of the configuration; with percentiles only, the sentence is as before;
     * without that table the text says that the ranges are not known, and gives none;
     * the scale bars are those of the tables of `render`, whatever the switch says now;
+    * the days of .lsm, .oif and .oib are those of the clock of the microscope's computer, not of a time zone;
     * series held without a date, and verified images without a complete analysis, are named;
     * figures of an earlier version, which the next `analyse` makes again, are not called failed;
     * no sentence about a conversion, about PNGs or about files of a format that there are not.
@@ -88,6 +89,18 @@ class MethodsText(unittest.TestCase):
         rows = self.archive(("a", "ok", 6, 1))
         write_record(rows[0], status="ok", output=rows[0]["out_tif"])
         self.assertIn("(zlib level not recorded; imagecodecs", self.text())
+
+    def test_the_days_of_formats_with_the_clock_of_the_computer(self):
+        """No time zone is used for them, so the text must not say so; and the correction of 5 hours is named (UPGRADING, entry 100)."""
+        self.archive(("a", "ok", 6, 1))
+        zone, clock = f"in local time ({self.cfg['timezone']})", "the day of the clock of the microscope's computer, which the file states"
+        self.assertIn(f"filed by acquisition date {zone}, organism", self.text())
+        for formats, text, late in (({".ims": 1, ".czi": 2}, zone, False), ({".lsm": 3}, f"(for Zeiss .lsm {clock})", True),
+                                    ({".oib": 3}, f"(for Evident/Olympus .oib {clock})", False),
+                                    ({".czi": 1, ".lsm": 1, ".oif": 1}, f"({zone}; for Zeiss .lsm and Evident/Olympus .oif {clock})", True)):
+            said = " ".join(rp.methods_text({**self.summary, "source_formats_of_series_converted_ok": formats}, self.cfg).split())
+            self.assertIn(f"filed by acquisition date {text}, organism", said)
+            self.assertEqual("time of Zeiss .lsm images, which Bio-Formats gives 5 hours too late, were corrected" in said, late, formats)
 
     def test_the_display_ranges_are_those_of_the_table(self):
         self.archive(("a", "ok", 6, 1))

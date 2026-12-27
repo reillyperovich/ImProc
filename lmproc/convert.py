@@ -788,17 +788,19 @@ def names_of_another_lif_image(record: dict, row: dict) -> bool:
 
 
 def lsm_date_was_late(record: dict, row: dict) -> bool:
-    """True when the record of an .lsm has a date of acquisition that is 5 hours after the one of the catalogue (lmproc.plane_times.LSM_LATE):
-    the OME-TIFF then holds the wrong one."""
+    """True when the record of an .lsm has a date of acquisition that is 5 hours after the one of the catalogue (lmproc.plane_times.LSM_LATE), or has
+    one and the catalogue has none, because the number in the .lsm is no date: the OME-TIFF then holds the wrong one."""
     from .plane_times import LSM_LATE
     if not str(row.get("path")).lower().endswith(".lsm"):
         return False
+    was, now = ("" if str(x) in ("None", "nan") else str(x or "").rstrip("Z") for x in ((record.get("series_info") or {}).get("acquisition_date"),
+                                                                                         row.get("acquisition_date")))
+    if not (was and now):
+        return bool(was)
     try:
-        was, now = (dt.datetime.fromisoformat(str(x).rstrip("Z")) for x in ((record.get("series_info") or {}).get("acquisition_date"),
-                                                                            row.get("acquisition_date")))
-    except ValueError:                            # one of them has no date
+        return abs(dt.datetime.fromisoformat(was) - dt.datetime.fromisoformat(now) - LSM_LATE) <= dt.timedelta(seconds=2)
+    except ValueError:
         return False
-    return abs(was - now - LSM_LATE) <= dt.timedelta(seconds=2)
 
 
 def czi_has_no_times(record: dict, row: dict) -> bool:
@@ -1443,8 +1445,9 @@ RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, w
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
-RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164); in a time series "
-                    "the time between two time points, and in a line scan the size in Y, can be wrong, too (known issues 152 and 148)")
+RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm, or one where the .lsm has none "
+                    "(known issue 164); in a time series the time between two time points, and in a line scan the size in Y, can be wrong, too (known "
+                    "issues 152 and 148)")
 RESUME_NEW_PART = "it was made without a file of its recording that is there now (known issues 162 and 240)"
 RESUME_NO_TIMES = ("version 1.4.0 or earlier gave its planes times (DeltaT) that are more than two days before the start, no number, or the same at all time points "
                    "(known issue 241)")

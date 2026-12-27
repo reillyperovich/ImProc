@@ -86,6 +86,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import datetime as dt
 import hashlib
@@ -377,6 +378,14 @@ def _second(date):
     return (t.astimezone(dt.timezone.utc) if t.tzinfo else t).replace(microsecond=0, tzinfo=None).isoformat()
 
 
+def _same_time(a, b) -> bool:
+    """To the second, and with one second more or less, because one program rounds the fraction of a second and another one cuts it off."""
+    a, b = _second(a), _second(b)
+    with contextlib.suppress(TypeError, ValueError):
+        return abs(dt.datetime.fromisoformat(a) - dt.datetime.fromisoformat(b)) <= dt.timedelta(seconds=1)
+    return a == b
+
+
 def description_rows(stated: dict, found: dict, ext: str) -> list:
     """One row per fact that the source or the file states. FAIL where both state it and it differs; the name of the image is a
     harmless class; wavelengths that Bio-Formats can give to other channels are not judged (KNOWN_ISSUES 101; for a .vsi
@@ -392,7 +401,7 @@ def description_rows(stated: dict, found: dict, ext: str) -> list:
         if all(x is None and y is None for x, y in pairs):
             continue
         both = [(x, y) for x, y in pairs if x is not None and y is not None]
-        same = all(_same_fact(_second(x), _second(y)) if key == "date" else _same_fact(x, y) for x, y in both)
+        same = all(_same_time(x, y) if key == "date" else _same_fact(x, y) for x, y in both)
         if key == "name" and both:
             outcome = "pass" if same else "harmless: image_name"
         elif not both:
