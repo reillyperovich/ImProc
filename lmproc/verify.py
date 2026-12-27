@@ -1001,12 +1001,15 @@ def nd2_layout(nd, info: dict, n_series: int | None = None) -> tuple:
     the Bio-Formats series (lmproc.bf.Source.series_info; "series" is its number). `n_series`: how many series Bio-Formats gives.
 
     Bio-Formats gives each XY position of a .nd2 as a series, so series k is position P = k of nd2 (a file
-    without positions holds series 0 only). A frame of nd2 holds every channel of one (T, P, Z), stored as
+    without positions holds series 0 only). Where the only difference is that Bio-Formats gives T time points of one position
+    as T series, series k is time point T = k, and the reason says so. A frame of nd2 holds every channel of one (T, P, Z), stored as
     (channels, Y, X, components); components is 3 for RGB. The planes pair:
       "planes"            Bio-Formats gives the same channels: its channel c is nd2 channel c; for RGB (one
                           channel of 3 components, Bio-Formats rgb_channel_count 3), the whole (Y, X, 3) plane;
       "samples_as_channels"  one RGB channel that Bio-Formats gives as three channels of one sample each (its
                           rgb_channel_count is 1): its channel c is component c of nd2.
+    Of a recording that was stopped before its end, only the outermost loop holds fewer steps than it states: the numbers of
+    the loops inside it must be those of Bio-Formats too.
     The sizes of Z, T, Y and X must be equal, every Z and T of the position must have one frame, and the loops
     must be T, P and Z only; several RGB channels in one file (which Bio-Formats may order otherwise) are not
     paired. Otherwise the reason says what differs and nothing is compared."""
@@ -1023,25 +1026,29 @@ def nd2_layout(nd, info: dict, n_series: int | None = None) -> tuple:
     other = sorted({k for d in loops for k, v in d.items() if k not in ND2_LOOP_AXES and int(v)})
     if other:
         return None, f"nd2 loop(s) {other} have no counterpart in the planes of one Bio-Formats series"
-    series = int(info.get("series", 0) or 0)
-    positions = sizes.get("P", 1)
-    whole = math.prod(sizes.get(ax, 1) for ax in ND2_LOOP_AXES) == int(getattr(attrs, "sequenceCount", None) or len(loops))
-    if whole and not getattr(nd, "is_legacy", False):          # not a recording that was stopped, whose loops state more than it holds
+    series, own = int(info.get("series", 0) or 0), "P"           # own: the loop of which each Bio-Formats series is one step
+    if not getattr(nd, "is_legacy", False):
         disagrees = nd2_disagrees(sizes, samples, height, width, info, n_series)
+        whole = math.prod(sizes.get(ax, 1) for ax in ND2_LOOP_AXES) == int(getattr(attrs, "sequenceCount", None) or len(loops))
+        if not whole:                              # stopped before its end: the outermost loop states more steps than were made, those inside it are complete
+            disagrees.pop(next((ax for ax in sizes if ax in ND2_LOOP_AXES), None), None)
+        elif disagrees == {"T": (1, sizes.get("T")), "P": (sizes.get("T"), 1)}:
+            own, disagrees = "T", {}               # each time point is a series of its own, and holds all of its planes
         if disagrees:
             return {"sizes": sizes, "disagrees": disagrees}, nd2_size_verdict(disagrees, f"{n_ch} channel(s) of {comps}" if n_ch > 1 and comps > 1 else "")
+    positions = sizes.get(own, 1)
     if comps not in (1, 3):
         return None, f"nd2 gives {comps} components per channel (only 1 and 3 are paired)"
     if series >= positions:
         return None, f"Bio-Formats series {series}, but nd2 gives {positions} position(s), so the planes are not paired"
     frames = {}
     for i, d in enumerate(loops):
-        if int(d.get("P", 0)) == series:
-            frames[(int(d.get("Z", 0)), int(d.get("T", 0)))] = i
+        if int(d.get(own, 0)) == series:
+            frames[(int(d.get("Z", 0)), 0 if own == "T" else int(d.get("T", 0)))] = i
     rgb = int(info.get("rgb_channel_count", 1) or 1)
     size_c = int(info["size_c"])
     want = {"Z": int(info["size_z"]), "T": int(info["size_t"]), "Y": int(info["size_y"]), "X": int(info["size_x"])}
-    got = {"Z": sizes.get("Z", 1), "T": sizes.get("T", 1), "Y": height, "X": width}
+    got = {"Z": sizes.get("Z", 1), "T": 1 if own == "T" else sizes.get("T", 1), "Y": height, "X": width}
     if comps == 3 and n_ch > 1:
         return None, f"nd2 gives {n_ch} channels of 3 components each, whose order in Bio-Formats is not known, so they are not paired"
     if rgb == comps and size_c // rgb == n_ch:
@@ -1054,8 +1061,9 @@ def nd2_layout(nd, info: dict, n_series: int | None = None) -> tuple:
         return None, (f"the planes of the two readers are not paired: Bio-Formats series {series} has sizes {want}, "
                       f"{size_c} channel(s) with {rgb} sample(s) each; nd2 gives sizes {sizes}, {n_ch} channel(s) "
                       f"with {comps} component(s) each and {len(frames)} frame(s) for this position")
+    note = (f"Bio-Formats gives each of the {positions} time points as an image of its own: this one is time point {series + 1}" if own == "T" else "")
     return {"position": series, "frames": frames, "mode": mode, "shape": (n_ch, height, width, comps),
-            "nd2_sizes": sizes}, ""
+            "nd2_sizes": sizes}, note
 
 
 ND2_WORDS = {"T": "time point(s)", "Z": "plane(s) in a stack", "P": "position(s)", "X": "pixel(s) in X", "Y": "pixel(s) in Y", "samples": "sample(s) per pixel"}
@@ -1187,7 +1195,7 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and nd2")
         if lost:
             return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, got_dtype, want_dtype, "nd2"))
-        return done(status="identical", passed=True, planes=n)
+        return done(status="identical", passed=True, planes=n, reason=why)         # why: time points as images
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
         return done(reason=f"nd2 cannot decode this series: {text}", exception=text)

@@ -680,8 +680,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
   `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
-- **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Two of 56 public files: one of 11 time points and 7
-  planes came as 7 images of 11 "planes", so that each stack and its projection mixed two time points; one of 4 colour channels came as 4 planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
+- **176.** Nikon `.nd2`, 1.2.0 to 1.4.0: wrong images with the status `ok`, when Bio-Formats 8.0.0 gives other numbers of planes, time points, positions or colour values than the file holds. Six of 467 public files: in four, a stack or a
+  time series mixes planes that do not belong together (11 time points of 7 planes came as 7 images of 11 "planes"; 2 and 3 positions of 31 planes as 3 images of 20 and 5 of 18; a recording that was stopped after 810 of 920 frames as time
+  series over all planes and positions). In two, 2 and 4 colour channels came as as many planes of stripes. The second decoder saw it and said `not compared`. Such an image is refused now
   (entry 113). `python -m lmproc verify` called an OME-TIFF with the same mixed stacks verified, whichever program wrote it; it refuses such a source now. 1.1.0 and earlier had no second decoder for `.nd2` and gave the same images.
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).

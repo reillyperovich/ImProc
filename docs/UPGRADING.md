@@ -465,7 +465,9 @@ at most two images. Otherwise it reads the first bytes as if the image were stor
 ### 113. An `.nd2` that Bio-Formats cuts otherwise than the file says is refused
 
 **What changed.** The numbers of planes, time points, positions, pixels and values per pixel that the library nd2 reads in an `.nd2` have to be those that Bio-Formats gives (known issue 176). Up to 1.4.0, an image with other numbers was
-recorded as `not compared` and passed. A recording that was stopped before its end, an `.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`.
+recorded as `not compared` and passed. A recording that was stopped before its end states more steps of its outermost loop than it holds, mostly time points: this number is left out, and those of the loops inside it are compared. An
+`.nd2` of the older kind (JPEG 2000) and a file that nd2 cannot open are still `not compared`. One kind of file is compared for the first time and stays `ok`: where Bio-Formats gives each time point of one position as an image of its own,
+each image is a whole time point, and the column `second_decoder_reason` of `conversion_log.csv` says which one.
 `python -m lmproc verify` compares the planes of a `.lif`, `.nd2` or `.ims` with those of the second decoder too. Before, it said `VERIFIED` for an OME-TIFF with the same mixed stacks.
 
 **What you see.** `FAILED_VERIFICATION` with `second decoder: the file holds 11 time point(s), 7 plane(s) in a stack, 1 position(s), and Bio-Formats gives 1, 11, 7` in `run.log`, the image in `tif/_failed/`, no pictures, and exit code 1. An image that an

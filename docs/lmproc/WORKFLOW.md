@@ -364,8 +364,10 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    reads each frame where the file's chunk map places it and steps along the rows by the row length that the file
    records (`widthBytes`); Bio-Formats 8.0.0 computes that padding instead, which is where known issue 25 comes
    from. When the file holds other numbers of planes, time points, positions, pixels or values per pixel than Bio-Formats gives, the
-   series fails (since 1.4.1, known issue 176). Recorded as `not compared`, with the reason: a recording that was stopped, so that its loops state more
-   than it holds; a loop other than T, position and Z; several RGB channels in one file, whose order in Bio-Formats is not
+   series fails (since 1.4.1, known issue 176). Of a recording that was stopped, the outermost loop states more steps than the file holds: it is left
+   out here, and the loops inside it are compared. When Bio-Formats gives T time points of one position as T series, series k is compared with time
+   point k, and the record says so. Recorded as `not compared`, with the reason: a recording that was stopped and has no such fault; a loop other than
+   T, position and Z; several RGB channels in one file, whose order in Bio-Formats is not
    known; and a file that nd2 cannot open or decode. When nd2 or h5py finds another data type in the file than Bio-Formats gives, the
    values are compared (`data_types` names both types), and the series fails when a value is another one, as a negative number that
    comes out as a large one (since 1.4.1, known issue 196). The record names the pairing

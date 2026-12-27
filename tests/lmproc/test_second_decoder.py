@@ -497,11 +497,6 @@ class SecondDecodeNd2(unittest.TestCase):
                 self.assertEqual((rec["status"], rec["passed"], rec["nd2_sizes"]["T"]), ("MISMATCH", False, 11))
                 self.assertIn("the file holds 11 time point(s), 7 plane(s) in a stack", rec["reason"])
                 self.assertIn("mix planes that do not belong together", rec["reason"])
-        # a recording that was stopped: its loops state more than it holds, and nothing is known
-        stopped = StandInNd2(frames, loops)
-        stopped.attributes.sequenceCount = 60
-        rec = V.second_decode_nd2("x.nd2", info, zct, ["0"] * 11, nd=stopped)
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         # positions that are missing altogether show only in the number of series
         frames, loops = nd2_frames(self.data, 3, 2)
         five = StandInNd2(np.concatenate([frames] * 5), [dict(d, P=p) for p in range(5) for d in loops])
@@ -513,6 +508,44 @@ class SecondDecodeNd2(unittest.TestCase):
         rec = V.second_decode_nd2("x.nd2", info, [(0, c, 0) for c in range(4)], ["0"] * 4, nd=StandInNd2(colours, [{}]), n_series=1)
         self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
         self.assertIn("12 sample(s) per pixel (4 channel(s) of 3), and Bio-Formats gives 4", rec["reason"])
+
+    def test_the_loops_inside_a_recording_that_was_stopped_are_compared(self):
+        """Known issue 176: a public file of 92 time points, 2 positions and 5 planes that was stopped after 810 of 920 frames. Bio-Formats 8.0.0
+        gives 2 series of 405 time points of one plane, which are frames 0, 2, 4 ... and 1, 3, 5 ...: planes of all Z and of both positions."""
+        frames = np.random.default_rng(19).integers(0, 4095, size=(16, 1, 4, 5, 1), dtype=np.uint16)
+        loops = [{"T": t, "P": p, "Z": z} for t in range(3) for p in range(2) for z in range(4)][:16]
+
+        def stopped():
+            nd = StandInNd2(frames, loops, sizes={"T": 3, "P": 2, "Z": 4, "C": 1, "Y": 4, "X": 5})
+            nd.attributes.sequenceCount = 16
+            return nd
+        info = dict(info_of(size_z=1, size_c=1, size_t=8, y=4, x=5), series=1)
+        bf = [sha(frames[1 + 2 * t, 0, ..., 0]) for t in range(8)]
+        rec = V.second_decode_nd2("x.nd2", info, [(0, 0, t) for t in range(8)], bf, nd=stopped(), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False), rec)
+        self.assertIn("the file holds 4 plane(s) in a stack, and Bio-Formats gives 1", rec["reason"])
+        # the numbers of planes and positions are those of the file, and only fewer time points: as before, not a fault
+        info = dict(info_of(size_z=4, size_c=1, size_t=2, y=4, x=5), series=0)
+        rec = V.second_decode_nd2("x.nd2", info, [(z, 0, t) for t in range(2) for z in range(4)], ["0"] * 8, nd=stopped(), n_series=2)
+        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None), rec)
+
+    def test_time_points_that_bioformats_gives_as_images_are_compared_and_named(self):
+        """A public file of 30 time points and 21 planes comes as 30 series of 21 planes. Each is one whole time point, so none is refused."""
+        data = np.random.default_rng(20).integers(0, 4095, size=(4, 3, 2, 6, 7), dtype=np.uint16)              # T Z C Y X
+        frames = np.stack([data[t, z][..., None] for t in range(4) for z in range(3)])
+        loops = [{"T": t, "P": 0, "Z": z} for t in range(4) for z in range(3)]
+        for series in range(4):
+            with self.subTest(series=series):
+                info, right = dict(self.info, series=series), [sha(data[series, z, c]) for z, c, _ in self.zct]
+                rec = V.second_decode_nd2("x.nd2", info, self.zct, right, nd=StandInNd2(frames, loops), n_series=4)
+                self.assertEqual((rec["status"], rec["planes"]), ("identical", 6), rec)
+                self.assertIn(f"each of the 4 time points as an image of its own: this one is time point {series + 1}", rec["reason"])
+                other = [sha(data[(series + 1) % 4, z, c]) for z, c, _ in self.zct]                              # the pixels decide, not the numbers
+                rec = V.second_decode_nd2("x.nd2", info, self.zct, other, nd=StandInNd2(frames, loops), n_series=4)
+                self.assertEqual((rec["status"], rec["n_mismatched"]), ("MISMATCH", 6), rec)
+        rec = V.second_decode_nd2("x.nd2", dict(self.info, series=0), self.zct, right, nd=StandInNd2(frames, loops), n_series=3)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))                                    # one time point is missing
+        self.assertIn("the file holds 4 time point(s), 1 position(s), and Bio-Formats gives 1, 3", rec["reason"])
 
     def test_earlier_conversions_of_such_files_are_known_from_their_record(self):
         """The words are those that 1.2.0 to 1.4.0 wrote into conversion.json, and this version writes neither of them."""
