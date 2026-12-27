@@ -83,7 +83,7 @@ conda activate lmproc
 python -m unittest discover -s tests/lmproc
 ```
 
-All commands are run from the repository root. The tests (1,647: 1,406 for the core package, 241 for `lmproc.qc`) use
+All commands are run from the repository root. The tests (1,657: 1,416 for the core package, 241 for `lmproc.qc`) use
 synthetic inputs that they generate themselves; no microscope data are needed. The Bio-Formats round-trip tests need
 Java and the Bio-Formats jar from the environment and are skipped without them. `lmproc/bf.py` finds both at
 fixed places in the conda environment whose Python runs (never in another environment); the environment variables
@@ -105,7 +105,8 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    python -m lmproc --config <your pipeline.yaml> --steps catalog
    ```
    Open `<config_dir>/sessions.csv`, fill in `organism_confirmed` (and `description_confirmed` where the proposal is
-   wrong) and run `catalog` again; confirmed rows are kept on every re-run. A spreadsheet program changes the form of
+   wrong) and run `catalog` again; confirmed rows are kept on every re-run (after an update from 1.4.0 or earlier, some
+   rows with Zeiss `.lsm` images have to be confirmed once more: [UPGRADING.md](../docs/UPGRADING.md), entry 100). A spreadsheet program changes the form of
    the dates when it saves the table: LmProc reads `11/18/2021` or `18.11.2021`, but `1/5/2030` can be two days, so
    the run stops, names the row and asks for `2030-01-05` (since 1.4.1).
    `organism_confirmed` takes the organism code of the session, which becomes the `<Org>` part of the output folder

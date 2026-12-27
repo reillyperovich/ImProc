@@ -429,7 +429,8 @@ A row whose images all stand in other rows now is removed from the table: its na
 **What to do.**
 1. Before you install this version, connect all your disks and run `--steps catalog` once more with the earlier version, because only the images of its last run are known with their names. Until the first run of this version is over, rename no folder, change no day in `sessions.csv`, add no rows for the right days, and keep
    `<work_dir>/catalog_series.csv`. Otherwise rows have to be confirmed again.
-2. Run `--steps catalog` with this version, with the same configuration (also the same `timezone`) and the same disks. Then make a copy of `lsm_names_up_to_1.4.0.csv`.
+2. Run `--steps catalog` with this version, with the same configuration (also the same `timezone`) and the same disks. It writes the list `lsm_names_up_to_1.4.0.csv` beside `sessions.csv` and, when names go to other rows, a copy of the table: when you may make no file in that folder, the run stops before it changes anything, and a person who may has to run it. Then make a
+   copy of the list.
 3. Look into `sessions.csv`. The rows to fill in have the `status` `TODO: organism not confirmed by owner`; the `WARNING` names ten of them at most, and only in the run that took their names out. Write `organism_confirmed` and `description_confirmed` before you convert. One row holds the names of one session and day. Images of the
    same day that need different names need session folders of their own. The name of such a folder holds no date, or the day that these images have now; with another day in it, the images can stay in the row of a folder that is named for their day. Move their files, run `catalog` again, look that each new folder has a row of its own,
    and write the names into the new rows.
@@ -1019,8 +1020,8 @@ are added later, write its organism into `organism_confirmed` (`Xx` when the fol
 
 **What changed.** `report` counts the PNGs of the images that are in the present catalogue. Before, those that an image had under an earlier folder or name were counted too, because their rows stay in the tables of `work_dir` (known issue 246).
 
-**What you see.** Smaller numbers of PNGs with and without a scale bar in `METHODS_batch_conversion.md` and in `summary.json`, and fewer rows in `scale_bars.csv`, `scale_bar_missing.csv`, `display_ranges.csv` and `png_skipped.csv` of `reports/`, when images had got another folder or name. The tables of the same
-name in `work_dir` keep every row.
+**What you see.** Smaller numbers of PNGs with and without a scale bar in `METHODS_batch_conversion.md` and in `summary.json`, and fewer rows in `scale_bars.csv`, `scale_bar_missing.csv`, `display_ranges.csv` and `png_skipped.csv` of `reports/`, when images had got another folder or name, or when their source files are not there in this run (a disk that is
+not connected). The tables of the same name in `work_dir` keep every row.
 
 **What to do.** When you took such a number from ImProc after images had got another folder, run all steps of this version once and take the number from the new `summary.json`. `--steps report` alone stops over an output of 1.4.0 or earlier (entry 122).
 
