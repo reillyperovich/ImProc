@@ -28,7 +28,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
 | 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
-| 86 | LmProc `qa_full_run`, `verify` | [`qa_full_run` and `verify` name what nothing confirmed](#86-qa_full_run-and-verify-name-what-nothing-confirmed) | 0 → 1 with `qa_full_run` when a PNG is gone; 0 → 1 with `verify` for an `.ims` without a calibration that 1.3.1 or earlier converted | | new keys in `qa_summary.json` |
+| 86 | LmProc `qa_full_run`, `verify` | [`qa_full_run` and `verify` name what nothing confirmed](#86-qa_full_run-and-verify-name-what-nothing-confirmed) | 0 → 1 with `qa_full_run` when a PNG is gone; 0 → 1 with `verify` for an `.ims` without a calibration that 1.4.0 or earlier converted with a size | | new keys in `qa_summary.json` |
 | 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing or the file is cut short, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-or-the-file-is-cut-short-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; `unreadable`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated; the right size in X where the file also holds a former calibration |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
@@ -41,7 +41,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 97 | LmProc `catalog`, `convert`, `verify` | [A cut photo of a slide in a `.czi` is refused](#97-a-cut-photo-of-a-slide-in-a-czi-is-refused) | 0 → 1 for a file with such a photo; 0 → 2 with `python -m lmproc verify`; no `TypeError` for a `.czi` with a small colour photo | | `REFUSED_CUT_PHOTO` for the photo; the scans of the file are converted as before |
 | 98 | LmProc `catalog`, `convert`, `verify` | [An `.ims` without a known pixel size gets none](#98-an-ims-without-a-known-pixel-size-gets-none) | | | no `PhysicalSize` and no scale bar |
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
-| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are those of the microscope's computer](#100-the-date-and-time-of-a-zeiss-lsm-are-those-of-the-microscopes-computer) | | another day, and so another folder, for images taken near midnight | other dates and times; `acq_utc` empty |
+| 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are those of the microscope's computer](#100-the-date-and-time-of-a-zeiss-lsm-are-those-of-the-microscopes-computer) | | another day, and so another folder, for images taken late in the day (in Tokyo after 10:00) or, west of New York, in its first hours | other dates and times; `acq_utc` empty |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 102 | LmProc `catalog`, `convert` | [Divided `.czi` recordings and `.nd2` files that are TIFF files inside](#102-divided-czi-recordings-and-nd2-files-that-are-tiff-files-inside) | 0 → 1 for such a file | | such a file has no output |
 | 103 | LmProc `verify` | [`python -m lmproc verify` looks at the source file first](#103-python--m-lmproc-verify-looks-at-the-source-file-first) | 0 → 2 for a source file that was cut short | | |
@@ -119,7 +119,7 @@ The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier
 ### 77. Scale bars lie wholly in the picture
 
 **What changed.** On flat, narrow or very small images, bar and label are drawn where they fit; without room (about 20 pixels high or 40 wide) there is no bar, and the reason is in `scale_bar_missing.csv` (known issue
-129). Labels have every digit (known issue 130). Contact sheets show images in their own shape. The bar stands in the lower right corner of the square panel there, so beside or below an image that is not square; its length is right. The bars of `lmproc.qc` need a pixel size on which table 01 and the OME-TIFF agree within 1 %; else the picture says
+129). Labels have every digit (known issue 130). Contact sheets show images in their own shape. The bar stands in the lower right corner of the square panel there, so beside or below an image that is not square, and on the image when it is square or nearly so; its length is right. The bars of `lmproc.qc` need a pixel size on which table 01 and the OME-TIFF agree within 1 %; else the picture says
 "no scale bar" (known issue 131). Every bar that was right has the same length as before. Where the pixels are not square, "(X)" stands behind the unit, because the bar holds along X only.
 
 **What you see.** Other PNGs and figures for such images. A `WARNING` of `render` names the images whose pixels are not square.
@@ -221,7 +221,7 @@ of 14; the picture is then darker than it could be.
 `pixel size X: NOT CONFIRMED` where only one reading gives the size (known issue 141), and `pixels of the source: NOT CONFIRMED` where only Bio-Formats read the pixels (every format but `.lif`, `.nd2` and `.ims`).
 
 **What you see.** `qa_full_run` ends with exit code 1 when a PNG that `render` listed is gone, and names it. It names converted images without any PNG and images whose size nothing confirmed; the exit code stays 0 for these. `qa_summary.json` has the new
-keys `pixel_size_x_check`, `pixel_size_x_not_confirmed`, `png_listed_and_not_there` and `converted_series_without_png`. `verify` says `NOT VERIFIED` for an `.ims` without a calibration whose OME-TIFF has the pixel size that Bio-Formats gives (as 1.3.1 or earlier wrote it); another size gets a line `NOT CHECKED`.
+keys `pixel_size_x_check`, `pixel_size_x_not_confirmed`, `png_listed_and_not_there` and `converted_series_without_png`. `verify` says `NOT VERIFIED` for an `.ims` without a calibration whose OME-TIFF has the pixel size that Bio-Formats gives (as 1.4.0 or earlier wrote it); another size gets a line `NOT CHECKED`.
 
 **What to do.** After an update from an earlier version, run all steps once before `qa_full_run`: the tables of an earlier version do not say what was compared. When a PNG is gone, run `--steps render`.
 
@@ -387,8 +387,9 @@ A tile scan or wavelength scan of an earlier version that is not in doubt stays 
 
 **What changed.** The time of acquisition is the one in the file, and the day is the one of this time. Before, the time was 5 hours later, and LmProc took it as UTC and converted it to your `timezone` for the day (known issue 164).
 
-**What you see.** Another `AcquisitionDate` in the OME-TIFF, 5 hours earlier. In the tables, `date_source` is `metadata(Zeiss Sample0Time, local)` and `acq_utc` is empty. Images taken near midnight can get another date and another output folder:
-those taken before about 3:00 in Vancouver, for example, now have the next day, and those taken after about 18:00 in Berlin the day before. Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
+**What you see.** Another `AcquisitionDate` in the OME-TIFF, 5 hours earlier. In the tables, `date_source` is `metadata(Zeiss Sample0Time, local)` and `acq_utc` is empty. Some images get another date and another output folder:
+those taken before 3:00 in Vancouver, for example, now have the next day, and those taken after 18:00 in Berlin, 13:30 in India, 10:00 in Tokyo or 9:00 in Sydney the day before (an hour earlier
+where summer time was in force). Earlier conversions are named in `run.log` (`NOT ACCEPTED AS DONE`) and made again. An
 image that belongs to another day now is converted into its new folder; a `WARNING` names the earlier folder and the new one, and the earlier files stay where they are.
 
 **What to do.** Run all steps over the earlier output folder. When the names of a session are confirmed in `sessions.csv` for the other day, its images are in a folder with `Xx` now, and a `WARNING` gives both days: copy `organism_confirmed` and

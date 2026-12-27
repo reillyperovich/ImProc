@@ -137,7 +137,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
   `analyse` and `report` did not run.
 - **LmProc: the date and time of every Zeiss `.lsm` were wrong** (known issue 164; UPGRADING, entry 100). Bio-Formats 8.0.0 converts the time of the file with an error of 5 hours, and LmProc took it as UTC, although it is the clock of the
-  microscope's computer. An image taken near midnight was filed under the day before or after; at which hours depends on the time zone. Also in all earlier releases.
+  microscope's computer. An image was filed under the next day when it was taken after 19:00 minus the offset of your
+  `timezone` from UTC: after 18:00 in Berlin (17:00 in summer), 13:30 in India, 10:00 in Tokyo, 9:00 in Sydney (8:00 in summer). West of New York, one taken in the first hours of a day was filed under
+  the day before: before 3:00 in Vancouver (2:00 in summer). Also in all earlier releases.
 - LmProc names every image of an earlier run that has another folder or name now, whichever version made it: after a change of the time zone or of a name in `sessions.csv`, for example, the earlier files stay beside the new ones.
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
 - **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
@@ -286,7 +288,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `python -m lmproc verify` names times of planes that differ, for each format, takes a 12-bit `.czi` that another program converted with the right number of bits as right, and refuses to compare a file with itself (UPGRADING, entry 142).
 - LmProc: an image that 1.3.1 or earlier made of an `.ims` whose unit is no length keeps no scale bar in micrometres: it is made again without one (known issue 158; UPGRADING, entry 98).
 - **LmProc: a `.vsi` that was itself cut short lost images without a word** (known issue 232; UPGRADING, entry 87). It is refused as incomplete. Also in all earlier releases.
-- **LmProc `catalog`: a whole `.vsi` was left out when a copy that was cut short lay beside it** (known issue 209; UPGRADING, entry 87), with exit code 0. The complete copy is converted now, and a cut `.vsi` alone is named, with exit code 1. Also in all earlier releases.
+- **LmProc `catalog`: a whole `.vsi` was left out when a copy that was cut short lay beside it** (known issue 209; UPGRADING, entry 87), with exit code 0, or 1 for the cut copy only. The complete copy is converted now, and a cut `.vsi` alone is named, with exit code 1. Also in all earlier releases.
 - LmProc: over the output of an earlier version, `convert` names the `.oif` and `.oib` images whose OME-TIFF still has the wrong time between two time points (known issue 152; UPGRADING, entry 92).
 - LmProc: an image of an earlier version whose pixel size a run of 1.4.1 has compared keeps that in its conversion record (`pixel_size_compared_later`), so it is not named as "not compared" when its source file is moved away later. A tile scan or
   wavelength scan of a `.lif` that an earlier version did not compare is named with the command that does it, and so is a row of `sessions.csv` that was confirmed for the later day of a Zeiss `.lsm` (UPGRADING, entries 99 and 100).
