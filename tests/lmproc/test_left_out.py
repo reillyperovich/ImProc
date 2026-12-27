@@ -134,6 +134,20 @@ class TestFiles(Case):
         self.catalog()
         self.assertEqual(self.said("microscope formats"), [])
 
+    def test_the_setting_that_leaves_out_oif_files(self):
+        """`olympus_oif.enabled: false` changed nothing for an .oif up to 1.4.0, and its companion files counted as exported TIFFs."""
+        for name in ("a.oif", "a.oif.files/s_C001.tif", "b.oib", "c.lif"):
+            self.file(self.src, "s1", *name.split("/"))
+        for on in (False, True):
+            with self.subTest(enabled=on):
+                given, res = self.catalog(olympus_oif={"enabled": on})
+                self.assertEqual(sorted(given), ["a.oif", "b.oib", "c.lif"] if on else ["b.oib", "c.lif"])
+                f = res["files"].set_index("name")
+                self.assertEqual(f.file_class["s_C001.tif"], "sidecar")
+                self.assertEqual(len(self.said("1 .oif file(s) were left out: olympus_oif.enabled is false")), 0 if on else 1)
+                if not on:
+                    self.assertEqual((f.file_class["a.oif"], f.reason["a.oif"]), ("other", "olympus_oif.enabled is false"))
+
     def test_an_nd2_without_its_end_is_not_given_to_bioformats(self):
         whole, data = nd2(3), nd2(3, closed=False)
         self.file(self.src, "whole.nd2", data=whole)

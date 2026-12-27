@@ -336,6 +336,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
 NOT_READ = "a microscope format that LmProc does not read"
+OIF_OFF = "olympus_oif.enabled is false"
 
 
 # ---------------------------------------------------------------------------
@@ -354,11 +355,11 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
     df["canonical_copy"], df["content_sha256"], df["duplicate_relation"] = "", "", ""
     for i, r in df.iterrows():
         stem = os.path.splitext(r["name"])[0]
-        comp = oif_companion_of(r.path) if oif_on else ""
+        comp = oif_companion_of(r.path)
         if comp:
             # FluoView companion folder: pixel planes (.tif) + .pty/.roi/.lut/.bmp
             df.at[i, "file_class"] = "sidecar"
-            df.at[i, "reason"] = f"FluoView companion file of {os.path.basename(comp)} (read via the .oif)"
+            df.at[i, "reason"] = f"FluoView companion file of {os.path.basename(comp)}" + (" (read via the .oif)" if oif_on else "")
         elif r.ext == ".vsi":
             pdir = vsi_pixel_dir(r.path)
             pb = dir_bytes(pdir) if os.path.isdir(pdir) else 0
@@ -368,7 +369,9 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
                 df.at[i, "file_class"], df.at[i, "reason"] = "header_only", "no .ets pixel folder"
             else:
                 df.at[i, "file_class"] = container_class(stem, r.ext, cfg)
-        elif r.ext == ".oif" and oif_on:
+        elif r.ext == ".oif" and not oif_on:      # up to 1.4.0 it was converted all the same
+            df.at[i, "reason"] = OIF_OFF
+        elif r.ext == ".oif":
             df.at[i, "payload_bytes"] = dd.payload_bytes(r.path, lifext)
             if not os.path.isdir(r.path + ".files"):
                 df.at[i, "file_class"], df.at[i, "reason"] = "header_only", "no .oif.files companion folder"
@@ -388,6 +391,8 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", "cellSens pixel file (read via its .vsi)"
         elif r.ext == ".lifext":
             df.at[i, "file_class"], df.at[i, "reason"] = "sidecar", f"LAS X extension file of {stem}.lif"
+    if (df.reason == OIF_OFF).any():
+        log(f"{(df.reason == OIF_OFF).sum()} .oif file(s) were left out: {OIF_OFF} (catalog_files.csv names them)")
     not_read = df[df.reason == NOT_READ].ext.value_counts()
     if len(not_read):
         log(f"WARNING: {not_read.sum()} file(s) of microscope formats that LmProc does not read were left out: "

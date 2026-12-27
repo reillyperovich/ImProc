@@ -246,7 +246,7 @@ lasx_derived:
   name_patterns: ['(?i)\s+separated(\s+\d+)?$']   # 'X separated', 'X separated 2'
   convert: false
 
-# Olympus FluoView .oif with its '<name>.oif.files' companion folder.
+# Olympus FluoView .oif with its '<name>.oif.files' companion folder. false: they are left out (.oib files are not).
 olympus_oif:
   enabled: true
 
