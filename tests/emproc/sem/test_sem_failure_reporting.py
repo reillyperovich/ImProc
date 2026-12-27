@@ -36,7 +36,7 @@ except ImportError:  # run as a script from this folder
 
 from emproc.sem import synthetic as synth  # noqa: E402  (in the package since 1.2.0; was tests/emproc/sem/synth.py)
 
-from emproc.sem import hitachi, zeiss  # noqa: E402
+from emproc.sem import hitachi, png, zeiss  # noqa: E402
 from emproc.sem.tables import read_csv  # noqa: E402
 
 
@@ -80,6 +80,30 @@ class TestNoMicrograph(unittest.TestCase):
             self.assertIn(f"no micrograph was found among the {files} file(s)", out)
             self.assertIn("no micrograph was found", (base / "work" / "report" / "summary.md").read_text(encoding="utf-8"))
             self.assertEqual([r["severity"] for r in read_csv(base / "work" / "catalog" / "errors.csv")], ["error"])
+
+
+class TestPictureCutShort(unittest.TestCase):
+    def test_it_does_not_stay_under_its_name(self):
+        """A full disk ends the writing of the second PNG. Up to 1.4.0 the part that was written stayed as <id>__frame.png."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_full_"))
+        synth.write_zeiss(base / "source" / "a.tif")
+        synth.write_zeiss(base / "source" / "b.tif", synth.content(seed=5))
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        whole, made = png.write_png, []
+
+        def write(path, img):
+            whole(path, img)
+            made.append(Path(path))
+            if len(made) == 2:
+                with open(path, "r+b") as fh:
+                    fh.truncate(100)
+                raise OSError(28, "No space left on device")
+
+        with mock.patch.object(png, "write_png", side_effect=write):
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert,render"])
+        self.assertEqual((code, len(made)), (1, 4), out + err)
+        self.assertEqual(sorted((base / "work" / "render" / "png").iterdir()), sorted(made[2:]))
+        self.assertEqual([r["status"] for r in read_csv(base / "work" / "render" / "display_ranges.csv")].count("failed"), 1)
 
 
 class TestUnreadableText(unittest.TestCase):

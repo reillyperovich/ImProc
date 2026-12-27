@@ -58,6 +58,7 @@ def run(cfg) -> int:
             continue
         rid = c["id"]
         row = {"id": rid, "status": "failed", "message": ""}
+        written = []
         try:
             if rid not in micro:
                 raise ValueError("the OME-TIFF is of an earlier run: catalog/micrographs.csv has no row for it. Run convert and "
@@ -87,10 +88,12 @@ def run(cfg) -> int:
                 facts["reason"] = ("the pixel size and a second value of the file disagree: no scale bar drawn "
                                    "(see catalog.on_calibration_mismatch)")
             pv, pf = png_dir / f"{rid}__valid.png", png_dir / f"{rid}__frame.png"
+            written.append(pv)
             png.write_png(pv, img)
             _prov.embed_png(pv, "sem", "render")     # one iTXt chunk (run keys unless --identical-bytes)
             note = ""
             if frame.dtype in (np.uint8, np.uint16):
+                written.append(pf)
                 png.write_png(pf, frame)
                 _prov.embed_png(pf, "sem", "render")
                 pf_rel = rel_to(pf, cfg.work_dir)
@@ -106,6 +109,8 @@ def run(cfg) -> int:
             msg = f"{type(err).__name__}: {err}"
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
+            for p in written:                          # a PNG that was cut short (full disk) does not stay under its name
+                p.unlink(missing_ok=True)
         disp.append(row)
     done = {r["id"] for r in disp if r["status"] == "ok"}
     warn_earlier_files(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
