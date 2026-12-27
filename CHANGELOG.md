@@ -33,6 +33,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now, with the reason. Also in all earlier releases.
 - **LmProc: images of a `.vsi` with a missing stack folder got the width, the height and the pixel size of another image.** Such a file is refused (known issue 146; UPGRADING, entry 87). Also in all earlier releases.
 - **LmProc: an `.nd2` image that was never calibrated got 1 µm per pixel and a scale bar** (known issue 147; UPGRADING, entry 88). Also in all earlier releases.
+- **LmProc: values below 0 were drawn as 0 in the PNGs and in the image panels of `analyse`**, and the recorded display range was wrong, in signed and floating-point images; one pixel without a number (NaN) made the PNG black and stopped
+  `analyse` (known issue 137; UPGRADING, entry 82). Also in all earlier releases. The OME-TIFFs and the measured numbers were right.
+- **LmProc: the PNG of a colour-camera image of 12, 14 or 16 bits was cut at the grey value 255**, so nearly all of it was white, with the status `ok` (known issue 138; UPGRADING, entry 83). Also in all earlier releases. The OME-TIFFs were
+  right.
+- LmProc `render`: `label_display_range: true` no longer ends with an error at a colour-camera image.
+- **LmProc `analyse`: the image panel of an intensity figure without a scale bar was in false colours under the title "linear greyscale"** (known issue 139; UPGRADING, entry 84). Also in all earlier releases.
+- **`improc verify` said OK after a table was changed, when the name of the image or of its folder contained `_log_`**, or ended in `_log` (known issue 140; UPGRADING, entry 85). In 1.2.0 to 1.4.0.
 - LmProc: the pictures, figures and the combined PDF of an earlier conversion are moved to `_superseded/` together with its OME-TIFF (known issue 150; UPGRADING, entry 91).
 - LmProc `render`: a snapshot in colour in a `.lif` gets its picture; the step ended with an error at it.
 - **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry

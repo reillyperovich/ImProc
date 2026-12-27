@@ -390,7 +390,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    a file that the second reader cannot read, and every other format. **Since 1.4.1 an image whose X was not compared is not passed over in silence**: `run.log` counts and names such images at the end of the step, with a
    `WARNING`, also those that an earlier version converted, and the columns `pixel_size_x_check` and `pixel_size_x_note` of `conversion_log.csv` and the text of every PNG say so. Images of exactly 1 µm per pixel in X and Y are named too, because
    programs also write this number when they know no size. An image of an earlier version whose size is not the one that the file states is not taken as done: it is converted again, or it gets
-   the status `WRONG_PIXEL_SIZE` when its source file is not there, and no later step uses it. On a
+   the status `WRONG_PIXEL_SIZE` when its source file is not there, in its record too, and no later step uses it. On a
    mismatch, `convert.on_pixel_size_mismatch` decides: `refuse` (default) leaves the result not verified (the pixels are
    still verified), `ome` keeps the Bio-Formats value, `vendor` writes the vendor value into the OME-XML over the
    Bio-Formats value (listed as `Pixels.PhysicalSize<X|Y|Z>(replaced on mismatch)` with the enriched fields) and the

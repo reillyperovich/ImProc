@@ -21,6 +21,10 @@ Corrections of pixel sizes and scale bars in LmProc. No setting was removed or r
 |---|---|---|---|---|---|
 | 76 | LmProc `catalog`, `convert`, `verify` | [Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label](#76-pixel-size-of-zeiss-czi-checked-right-for-palm-images-and-none-for-photos-of-the-label) | | | a smaller pixel size, and another scale bar, for PALM images; none for the photos of the label and the slide; `pixel_size_check` is `ok` where it was `not_checked` |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
+| 82 | LmProc `convert`, `render`, `analyse` | [Values below 0 and pixels without a number are drawn as they are](#82-values-below-0-and-pixels-without-a-number-are-drawn-as-they-are) | 1 when `render` runs alone over such images of an earlier version | | other PNGs and display ranges for signed and floating-point images with such values; column `not_finite_px` |
+| 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
+| 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
+| 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
 | 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
@@ -68,12 +72,48 @@ The pixel sizes and scale bars of all other `.czi` images that 1.4.0 and earlier
 - `NOT ACCEPTED AS DONE <image>: its pixel size is not the one that the file states: X 0.1 um, stated 0.01 um` for an image that is made again.
 - `conversion_log.csv` has the columns `pixel_size_x_check` (`confirmed`, `NOT COMPARED`, `no pixel size`, `replaced`, `MISMATCH` or `not recorded`) and `pixel_size_x_note` (by what, or why not); `scale_bars.csv` and
   `scale_bar_missing.csv` have the first of them, and each PNG has the text `PixelSize_check`.
-- An image with a wrong size whose source file is not there cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, no later step uses it, a `WARNING` names it, and the exit code is 1.
+- An image with a wrong size whose source file is not there cannot be made again. It gets the status `WRONG_PIXEL_SIZE`, also in its `meta/<base>.conversion.json` (with `status_before` and `status_reason`), no later step uses it, a `WARNING` names it, and the exit code is 1.
 - `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
 
 **What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
 look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image under `NOT COMPARED`, compare a scale bar with
 the software of the microscope. A program that reads the statuses in `conversion_log.csv` has to know `WRONG_PIXEL_SIZE`; it is not `ok`.
+
+### 82. Values below 0 and pixels without a number are drawn as they are
+
+**What changed.** The projection that `render` and the image panels of `analyse` are drawn from is the maximum of the planes. Up to 1.4.0 it started at 0, so every value below 0 became 0 (known issue 137). Pixels without a finite number are
+left out of the display range, the percentiles and the means; NaN is drawn black.
+
+**What you see.** For signed and floating-point images with such values: `NOT ACCEPTED AS DONE` in `run.log`, other PNGs, and other values of `lo` and `hi` in `display_ranges.csv`, which has the column `not_finite_px` when an image holds such
+pixels. `--steps render` alone ends with exit code 1 for them and moves the wrong PNG to `_superseded/`, because only `convert` can make the projection again.
+
+**What to do.** Run all steps over the earlier output folder, with the source files in their place. To find the images without a run: `pixel_type` is `int8`, `int16`, `int32`, `float` or `double` in `meta/<base>.conversion.json`. Do not use
+their earlier PNGs when the image has values below 0. All other images keep their files.
+
+### 83. Colour-camera images of more than 8 bits are drawn on their full range
+
+**What changed.** `__rgb.png` shows 0 to 2^bits − 1 as 0 to 255, one linear scale for red, green and blue. Up to 1.4.0 the values were cut at 255 (known issue 138). The PNGs of 8-bit images are the same.
+
+**What you see.** Another PNG for these images, and in `display_ranges.csv` a `hi` of 4095, 16383 or 65535 with `full range of N bits (colour camera)` in place of 255 with `native values (colour camera)`. A file can state 16 bits for a camera
+of 14; the picture is then darker than it could be.
+
+**What to do.** Run `render` again over the earlier output folder. In such a folder these images have the `range_source` `native values (colour camera)` and a high `saturated_fraction` in `display_ranges.csv`.
+
+### 84. Intensity figures without a scale bar have a grey image panel
+
+**What changed.** The panel is grey, on the display range that the colour bar beside it shows, as in the figures with a scale bar. Up to 1.4.0 it went from purple to yellow (known issue 139).
+
+**What you see.** `analyse` makes such figures of an earlier version again; the tables beside them keep their numbers. Until then the status of the analysis is `ANALYSIS_PANEL_IN_FALSE_COLOURS`.
+
+**What to do.** Run `analyse` and `report` over the earlier folder. Replace such figures where you have used them.
+
+### 85. `improc verify` counts tables with `_log_` in the name of the image or folder
+
+**What changed.** Only the logs of a run themselves are left out of the count, by their whole names (known issue 140).
+
+**What you see.** `CHANGED` and exit code 1 for a folder whose tables were changed, where 1.4.0 said `OK`.
+
+**What to do.** Run `python -m improc verify` again on folders with such names. Nothing has to be made again.
 
 ### 87. `.vsi`: refused when a stack folder is missing, and compared with the size in the file
 

@@ -604,6 +604,14 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   sizes are left out now (entry 78). `render` ended with an error at such a picture when it was in colour; it gets its PNG now.
 - **133.** Every format, in all earlier releases: a program that knows no pixel size often writes the resolution of a screen, 72 or 96 dots per inch, which is 352.8 or 264.6 µm per pixel. In a public
   `.ims` a picture of 1,024 pixels was 361 mm wide by it. Such a size is left out now, with the reason (entry 78).
+- **137.** Signed and floating-point images (background-subtracted, deconvolved, ratio and difference images), in all earlier releases: values below 0 were drawn as 0 in the PNGs and in the image panels of
+  `analyse`, and `display_ranges.csv` gave a wrong range, with the status `ok`. One pixel without a number (NaN) made the PNG black and stopped `analyse` for the image. The OME-TIFFs and the measured numbers were right. The pictures of a
+  camera or a detector hold no such values (entry 82).
+- **138.** Colour-camera images of more than 8 bits, in all earlier releases: `__rgb.png` was cut at the grey value 255 and nearly white, with the status `ok`; only the column `saturated_fraction` said so. The OME-TIFFs were right (entry 83).
+- **139.** `analyse`, in all earlier releases: in an intensity figure without a scale bar the image panel went from purple to yellow, on its own lowest and highest value, under the title "linear greyscale". The numbers
+  were right (entry 84).
+- **140.** `improc verify`, 1.2.0 to 1.4.0: the tables of an image, a session or a folder with `_log_` in the name (cells in log phase, for example), or with a name that ends in `_log`, were taken for logs of the run. A change in them was
+  listed as "expected to differ", and the result was `OK`. The manifests are right, so an older archive can be checked again with this version (entry 85).
 - **146.** Olympus `.vsi`, in all earlier releases: the pixels of a `.vsi` lie in the folder `_<name>_` beside it, one folder `stack<number>` for each image. When one of them is missing, for example after
   an incomplete copy, Bio-Formats 8.0.0 gives every later image the width, the height and the pixel size of another one, with the status `ok`: in a public slide scan without the folder of its
   overview, the 40x scan got 3.47 instead of 0.172 µm per pixel. The same holds for the small preview pictures in a `.vsi` that was copied without its folder, and for a unit other than µm. A `.vsi`

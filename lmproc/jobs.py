@@ -215,6 +215,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             where = f"could not be moved to _superseded/ ({e!r})"[:300]
         log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; converted again, the present file {where}")
 
+    def wrong_size_stays(r):
+        """An image with a wrong pixel size that cannot be made again, because its source file is not there, is named at the end of the
+        step (cli.py), and its record says it, too (convert.record_wrong_pixel_size)."""
+        wrong = pixel_size_wrong(r)
+        if wrong:
+            try:
+                cv.record_wrong_pixel_size(r, wrong)
+            except (OSError, ValueError) as e:
+                log(f"WARNING {r['out_folder']}/{r['out_base']}: {wrong}; that could not be written into its record: {e!r}"[:600])
+
     rows, refused = [], []                        # refused: (row, why there is no output to accept)
     unproven = []                                 # (row, why) of the outputs that nothing shows to be wrong: see below
     before = {id(r): recorded_output_sha256(r) for r in records}     # of the OME-TIFF from which the present pictures were made
@@ -229,8 +239,10 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
             wrong = pixel_size_wrong(r)
             if state == "changed":
                 done, why = False, text
-            elif wrong and (state == "same" or not recorded_sources(r)):      # without its source file it is only named (cli.py)
+            elif wrong and (state == "same" or not recorded_sources(r)):
                 done, why = False, wrong
+            elif wrong:
+                wrong_size_stays(r)
         if done and force and not refuse_suspect:
             rows.append(r)
             continue
@@ -309,6 +321,7 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         for r, why in unproven:
             log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it could not be converted again, the "
                 "present file and its record stay as they are")
+            wrong_size_stays(r)
         return
     # Nothing shows that an output of an earlier version without a SHA-256 is wrong, or one of which only the projection was
     # changed. It is moved aside only now that its source file could be opened, so that a folder whose source files are not

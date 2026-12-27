@@ -648,7 +648,8 @@ def recorded_conversion(row: dict) -> tuple:
                                     and png/ under the name shows the other image, so none of it may be used for this
                                     series, whatever its status is (KNOWN_ISSUES 58);
     (STATUS_WRONG_PIXEL_SIZE, {})   the record says "ok", and the file states another pixel size (pixel_size_wrong): an earlier version
-                                    did not compare it. No picture with a wrong scale bar is made or kept as right (KNOWN_ISSUES 128);
+                                    did not compare it; or `convert` wrote this status into the record, because it could not make the image
+                                    again (record_wrong_pixel_size). No picture with a wrong scale bar is made or kept as right (KNOWN_ISSUES 128);
     (STATUS_RECORD_UNREADABLE, {})  the record cannot be read."""
     path = lp(record_path(row))
     if not os.path.exists(path):
@@ -658,7 +659,7 @@ def recorded_conversion(row: dict) -> tuple:
             rec = json.load(fh)
         if names_another_series(row, rec):
             return STATUS_RECORD_OF_ANOTHER, {}
-        if rec.get("status") == "ok" and pixel_size_wrong(row, rec):
+        if rec.get("status") == STATUS_WRONG_PIXEL_SIZE or (rec.get("status") == "ok" and pixel_size_wrong(row, rec)):
             return STATUS_WRONG_PIXEL_SIZE, {}
         return rec.get("status"), rec
     except (OSError, ValueError, TypeError, AttributeError):
@@ -1225,14 +1226,14 @@ def resume_state(row: dict, output_root: str | None = None) -> tuple:
         if not _same_source(r.get("source"), row) or r.get("source_series") != int(row["series"]):
             # an "ok" record under this output name is the conversion of another series: the output is not the
             # image of this one, and the command line moves it aside before it converts (RESUME_OTHER_SERIES)
-            if r.get("status") == "ok":
+            if r.get("status") in ("ok", STATUS_WRONG_PIXEL_SIZE):
                 return False, (f"{RESUME_OTHER_SERIES}: it is the conversion of series {r.get('source_series')} of "
                                f"{r.get('source')}")
             return False, f"the record has status {r.get('status')!r} and belongs to a different source or series"
         if row.get("file_class") == "cs_projection" and "channel_name_inheritance" not in r:
             # converted before the CSMIP channel-name rule (lmproc/csmip.py)
             return False, "converted before the channel-name rule of cellSens projections"
-        if r.get("status") != "ok":
+        if r.get("status") not in ("ok", STATUS_WRONG_PIXEL_SIZE):         # the second: the caller asks pixel_size_wrong
             return False, f"the record has status {r.get('status')!r}"
         size = os.path.getsize(row["out_tif"])
         if size != r.get("output_bytes"):
@@ -1388,7 +1389,8 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
     An earlier version compared the size for fewer formats, or not at all, so an output with the status "ok" can have a wrong one. The
     size in the record of the conversion is compared with the second reading that `catalog` of this version put into the row, with the
     tolerance of the format (verify.check_pixel_size). Nothing is said where one of the two is missing, and where the user chose the
-    value of Bio-Formats for this conversion (convert.on_pixel_size_mismatch: ome)."""
+    value of Bio-Formats for this conversion (convert.on_pixel_size_mismatch: ome). A record that says itself that the size is wrong
+    (record_wrong_pixel_size) keeps saying it until the image is made again."""
     if rec is None:
         try:
             with open(lp(record_path(row)), encoding="utf8") as fh:
@@ -1396,14 +1398,33 @@ def pixel_size_wrong(row: dict, rec: dict | None = None) -> str:
         except (OSError, ValueError):
             return ""
     recorded = (rec.get("verification") or {}).get("pixel_size_check") or {}
-    check = written_size_now(row, rec)[1] if rec.get("status") == "ok" and recorded.get("policy") != "ome" else None
+    told = str(rec.get("status_reason") or RESUME_PIXEL_SIZE) if rec.get("status") == STATUS_WRONG_PIXEL_SIZE else ""
+    check = written_size_now(row, rec)[1] if (told or rec.get("status") == "ok") and recorded.get("policy") != "ome" else None
     if check is None:
-        return ""
+        return told
     # a size in Z that the file does not state is no reason to make an image of one plane again: nothing is measured with it
     planes = (rec.get("series_info") or {}).get("size_z") or 0
     wrong = [f"{ax.upper()} {a['bioformats_um']:.6g} um, " + (f"stated {a['vendor_um']:.6g} um" if a["outcome"] == "mismatch" else a["reason"])
              for ax, a in check["axes"].items() if a["outcome"] == "mismatch" or a["outcome"] == "no_length" and (ax != "z" or planes > 1)]
-    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else ""
+    return f"{RESUME_PIXEL_SIZE}: {', '.join(wrong)}" + (f" ({check['vendor_source']})" if check["vendor_source"] else "") if wrong else told
+
+
+def record_wrong_pixel_size(row: dict, why: str) -> None:
+    """Writes STATUS_WRONG_PIXEL_SIZE into the conversion record of an image that cannot be made again, because its source file is not there.
+    A person or a program that reads the record alone must not find "ok" beside a wrong size. The record as it was is moved to _superseded/;
+    nothing else in it changes ("status_before" and "status_reason" are added), and `convert` makes the image again when the source is back."""
+    path = record_path(row)
+    with open(lp(path), encoding="utf8") as fh:
+        rec = json.load(fh)
+    if rec.get("status") == STATUS_WRONG_PIXEL_SIZE:
+        return
+    new = {}
+    for k, v in rec.items():
+        new[k] = STATUS_WRONG_PIXEL_SIZE if k == "status" else v
+        if k == "status":
+            new.update(status_before=v, status_reason=why)
+    move_aside(path)
+    write_json_atomic(path, new, [], indent=1, default=str)
 
 
 def recorded_bar_size_check(row: dict) -> tuple | None:

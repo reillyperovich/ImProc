@@ -194,6 +194,33 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual((set(bars.physical_size_x_um), set(bars.pixel_size_x_check)), ({5.0}, {V.SIZE_REPLACED}))
         self.assertIn("already done 1", self.lmproc("convert", second_reading(5.0))[1])            # once only
 
+    def test_the_record_of_a_wrong_size_that_cannot_be_made_again_says_so(self):
+        """Without its source file the image stays, and a reader of its record alone must not find "ok" beside the wrong size."""
+        self.archive("away", policy="vendor")
+        self.lmproc("convert", {})
+
+        def record():
+            with open(cv.record_path(self.row), encoding="utf8") as fh:
+                return json.load(fh)
+        before = record()
+        away = self.src + ".away"
+        os.rename(self.src, away)
+        for run in (1, 2):                                                             # the second run finds the status in the record
+            code, log = self.lmproc("convert", second_reading(5.0) if run == 1 else {})
+            self.assertEqual(code, 1, log)
+            self.assertIn(f"(status {cv.STATUS_WRONG_PIXEL_SIZE}): {self.row['out_folder']}/{self.row['out_base']}. Put the source files back", log)
+            after = record()
+            self.assertEqual((after["status"], after["status_before"]), (cv.STATUS_WRONG_PIXEL_SIZE, "ok"))
+            self.assertIn("X 0.5 um, stated 5 um", after["status_reason"])
+            self.assertEqual({k: v for k, v in after.items() if not k.startswith("status")}, {k: v for k, v in before.items() if k != "status"})
+            self.assertEqual(cv.recorded_conversion(self.row), (cv.STATUS_WRONG_PIXEL_SIZE, {}))
+        aside = os.path.join(os.path.dirname(cv.record_path(self.row)), "_superseded")
+        self.assertEqual(len([f for d in os.walk(aside) for f in d[2] if f.endswith(".conversion.json")]), 1)
+        os.rename(away, self.src)
+        code, log = self.lmproc("convert", second_reading(5.0))
+        self.assertEqual((code, record()["status"]), (0, "ok"), log)
+        self.assertTrue(V._same_size(self.written(), 5.0))
+
     def test_an_equal_size_of_an_earlier_version_is_confirmed_and_not_made_again(self):
         self.archive("equal")
         self.lmproc("convert", {})
