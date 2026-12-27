@@ -132,7 +132,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `.lif`, `.oif` with its `<name>.oif.files` folder, `.oib`, `.oir`, `.czi`, `.nd2`), `deconvolved` (stem ends with one
    of `deconvolved_suffixes`), `cs_projection` (cellSens projection saved as its own `.vsi`, stem matching
    `cs_projection.suffix_regex`), `header_only` (`.vsi` whose `.ets` pixel folder is absent or holds only the
-   thumbnail; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
+   thumbnail and is complete; `.oif` without its folder `.oif.files`), `duplicate`, `derived_tif` (`.tif`/`.tiff` exported or edited
    by a person; classified by extension only), `unreadable` (Bio-Formats could not open it, or reads
    another `.czi` with it or instead of it because of the names, or one tile only of a `.czi` mosaic, or would give black planes because
    the planes of the `.czi` are not numbered from 0, or gives black, cut, moved or exchanged images of a `.czi`, since 1.4.1; message recorded, behind
@@ -151,7 +151,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
    * A cellSens `.vsi` is a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
-     converted when a copy with pixels exists (`converted_copy`).
+     converted when a copy with pixels exists (`converted_copy`). A `.vsi` with its folder that is incomplete and gives the thumbnail only is
+     `unreadable`, with exit code 1 (since 1.4.1).
 2. **Duplicates by content** (`dedupe.py`). Backup copies can sit under the same root as the originals, so names and
    relative paths cannot reveal them. Rules, in order: (a) content key = SHA-256 over the sorted list of (relative path,
    size, SHA-256) of every pixel-bearing file of a container (`.vsi` + every `.ets`; `.oif` + its companion folder;
@@ -162,8 +163,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    planes in another container (`decoded_series`). A LAS X image that has a possible copy in another
    `.lif` and whose memory block, or that of the copy, cannot be hashed is not compared: it is kept, and
    `duplicate_check` in `catalog_series.csv` and a row `duplicate-check-not-done (kept)` in `<work_dir>/duplicates.csv`
-   say why (since 1.4.0). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: a
-   `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
+   say why (since 1.4.0). So it is with tile 2 to N of a LAS X tile scan: only tile 1 is compared. Canonical copy: one that is
+   complete before one that was cut short (since 1.4.1, known issue 239), then a `duplicates.prefer` path, then `rank_patterns`, then a name not matching `deprioritize_name_patterns`, then a path
    without a `backup_patterns` component, then the shortest path, then source-root order. Hashes are cached in
    `<work_dir>/content_hashes.csv` (key: path, bytes, mtime_ns); `hash_seed_manifest` can pre-fill the cache.
 3. **Series.** Every candidate is opened with Bio-Formats (one series per pyramid; the smaller resolution levels of an

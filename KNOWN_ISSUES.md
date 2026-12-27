@@ -947,6 +947,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   they can be read now. After an update `analyse` makes these figures again. An image over 1,024 pixels long with fewer rows than the factor of the panel had an empty panel, and a FLIM image of that shape no figures (entry 148).
 - **238.** `lmproc.qc review-sheets`, in all earlier releases: when a new draw has fewer images than an earlier one, the last sheets of the earlier draw stay in `review/sheets/` or `review/sheets2/`, and nothing said so. Their codes mean other images,
   and those of 1.4.0 can show a wrong scale bar. The step names them now (entry 146); delete them before the scoring.
+- **239.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
+  one, Bio-Formats gave its small overview only, and no image of the whole file was converted, with exit code 0. A cut `.vsi` alone, beside other files, was left out in the same way. In `catalog_files.csv` such a file has the class `header_only` and the reason
+  "only cellSens thumbnail readable". Now a complete copy goes before an incomplete one, for images that are compared one by one, too; when the file that was chosen gives no image, the next copy takes its place; and a cut `.vsi` of which only the overview can be read is
+  `unreadable`, with exit code 1 (entry 87). Shown with a file made for the test.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same
@@ -1372,8 +1376,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   exit code 0. `catalog_series.csv` holds the full paths of the images, and only `catalog` writes them anew. So `--steps render` in the copy
   wrote the PNGs of the original again, and `improc verify` there said CHANGED. In an archive that was moved, `--combine` made nothing and said
   `no-inputs`. Now such a run stops before it does anything, with exit code 1 (UPGRADING, entry 47). For 1.3.1 and earlier: run all steps, or
-  `catalog` first, in an archive that was copied or moved. `report` alone is not stopped, in no version, and its tables describe the images
-  of the original, or none when it is gone: here too, run `catalog` first.
+  `catalog` first, in an archive that was copied or moved. `report` alone was not stopped up to 1.4.0, and its tables describe the images
+  of the original, or none when it is gone; since 1.4.1 it stops, too (known issue 222).
 - **125.** `lmproc.qc flim-flags`, two faults of the comparison with the published lifetimes, in every version up to 1.3.1. (1) **When untreated
   FLIM images were taken with two objectives, and with the same detector, band and laser line, the step `reference` could use the baseline of the
   other objective for a treated image.** The unmixing fraction, the residual and the flag (`lifetime consistent with fluorophore` or

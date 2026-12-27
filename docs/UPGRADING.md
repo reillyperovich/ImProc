@@ -29,7 +29,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
 | 85 | all | [`improc verify` counts tables with `_log_` in the name of the image or folder](#85-improc-verify-counts-tables-with-_log_-in-the-name-of-the-image-or-folder) | 1 where a changed table was passed over | | |
 | 86 | LmProc `qa_full_run`, `verify` | [`qa_full_run` and `verify` name what nothing confirmed](#86-qa_full_run-and-verify-name-what-nothing-confirmed) | 0 → 1 with `qa_full_run` when a PNG is gone; 0 → 1 with `verify` for an `.ims` without a calibration that 1.3.1 or earlier converted | | new keys in `qa_summary.json` |
-| 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing or the file is cut short, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-or-the-file-is-cut-short-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; no pixel size for small previews |
+| 87 | LmProc `catalog`, `convert` | [`.vsi`: refused when a stack folder is missing or the file is cut short, and compared with the size in the file](#87-vsi-refused-when-a-stack-folder-is-missing-or-the-file-is-cut-short-and-compared-with-the-size-in-the-file) | 1 for such a file | | `REFUSED_INCOMPLETE_SOURCE`; `unreadable`; no pixel size for small previews |
 | 88 | LmProc `catalog`, `convert`, `verify` | [`.nd2`: compared, and no size for an image that is not calibrated](#88-nd2-compared-and-no-size-for-an-image-that-is-not-calibrated) | | | no `PhysicalSize` and no scale bar for an image that is not calibrated; the right size in X where the file also holds a former calibration |
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 | 90 | LmProc `analyse` | [Scale bars of FLIM maps](#90-scale-bars-of-flim-maps) | | | FLIM figures with a bar are made again |
@@ -232,6 +232,9 @@ width, the height and the pixel size of others (known issue 146). Now the list i
 one that the list states for the image, with its unit. A small preview, for which the file states no size, gets none. An `.ets` file that holds an image of another width and height than the `.vsi` names for its folder,
 for example from another recording with the same name, gets no pixel size. Where only the number of tiles shows it, and for one image alone, the size stays with a WARNING that it was not compared.
 A `.vsi` that was itself cut short, while its folders are whole, is refused too, when it names a place behind its own end: Bio-Formats then gives the images that it read until there, and the others were missing without a word (known issue 232).
+When a copy that was cut short lies in the sources beside the whole file, the whole one is converted, whichever path is shorter; the reason in `catalog_files.csv` ends with `canonical rule: this copy is incomplete; pixel files identical, header file differs` (known
+issue 239). A cut `.vsi` alone, of which only the overview can be read, has the class `unreadable` and no longer `header_only`: `the source file is incomplete: ...; only its overview picture can be read`. When a file with the same pixel files as another one gives no
+image, the other one is converted, with the reason `taken in place of ...`.
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1, and the names of the missing folders. A complete file is converted as before.
 
@@ -846,7 +849,7 @@ In all other studies `consolidate` and `avg-summary` are enough, if you want the
 
 **What changed.** A recording that was stopped can hold planes that were never recorded; they are black in every program (known issue 231). `convert` finds them by the SHA-256 of each plane, which it has always kept.
 
-**What you see.** `WARNING convert: in <n> image(s) some planes hold nothing but zeros: ...` at the end of `convert`, and in the column `source_check_note` of `conversion_log.csv`, for example, `3 of the 63 planes hold nothing but zeros (Z 21 C 1 T 1, ...)`. Images
+**What you see.** `WARNING convert: in <n> image(s) some planes hold nothing but zeros: ...` at the end of `convert`, and in the column `source_check_note` of `conversion_log.csv`, for example, `3 of the 63 planes hold nothing but zeros (Z 21 C 1 T 1, ...)`. For an `.ims`, planes without any data in the file are in the column `second_decoder_reason`. Images
 that an earlier version converted get both from their records, without a new conversion. Pixels, records, statuses and exit codes are as before.
 
 **What to do.** Leave planes that were never recorded out of measurements over Z, time or channels. Zeros can also be real, as in a channel without a signal or at the dark end of a computed stack; they are values then.

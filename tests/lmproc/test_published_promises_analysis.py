@@ -285,6 +285,10 @@ class TestPulseFrequency(FolderCase):
             got = F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)
         self.assertEqual(left, [np.inf])
         np.testing.assert_allclose(got["tau1_ns"], F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)["tau1_ns"], rtol=1e-4)
+        # a curve that is no number: a pulse late in a decay of several periods, with a short lifetime (seen on Windows, with a wrong period)
+        with mock.patch.object(scipy.optimize, "minimize", lambda fun, v0, **k: left.append(fun(np.array([-99.0, 1e9 * t[-1], v0[2]]))) or real(fun, v0, **k)):
+            F.fit_decay(y, t, step, t[-1] / 9, 1, fc)
+        self.assertEqual(set(left[1:]), {np.inf})
         with mock.patch.object(scipy.optimize, "minimize", lambda fun, v0, **k: scipy.optimize.OptimizeResult(x=v0 * np.nan, fun=np.nan)):
             with self.assertRaisesRegex(ValueError, "no finite value from any start"):
                 F.fit_decay(y, t, step, 1 / tp.FREQ, 1, fc)

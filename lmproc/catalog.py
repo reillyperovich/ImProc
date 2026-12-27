@@ -150,6 +150,7 @@ UNDATED SERIES (never crash, never invent a date)
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import math
@@ -162,6 +163,7 @@ import pandas as pd
 
 from improc.provenance import note_kept
 from . import channels as ch
+from . import complete
 from . import constructs as cons
 from . import dedupe as dd
 from . import naming as nm
@@ -342,6 +344,7 @@ def container_class(stem: str, ext: str, cfg: dict) -> str:
 
 
 PIXEL_CLASSES = ("raw", "deconvolved", "cs_projection", "header_only")
+SAME_PIXELS = "same-pixels-different-header"      # duplicate_relation
 NOT_READ = "a microscope format that LmProc does not read"
 OIF_OFF = "olympus_oif.enabled is false"
 
@@ -431,7 +434,7 @@ def classify_files(df: pd.DataFrame, cfg: dict, cache_csv: str | None = None, lo
         df.at[j, "reason"] = (f"same PIXEL files as {r.canonical} ({df.at[j, 'file_class']}, "
                               f"{r.payload_bytes} B of pixel files; canonical rule: {r.rule})")
         df.at[j, "file_class"] = "duplicate"
-        df.at[j, "duplicate_relation"] = "same-pixels-different-header"
+        df.at[j, "duplicate_relation"] = SAME_PIXELS
         df.at[j, "canonical_copy"], df.at[j, "content_sha256"] = r.canonical, "pixels:" + r.pixel_sha256
     # --- (b) same file position, different content ----------------------------
     # Key = (session, path below the session folder): the same file seen in two
@@ -491,7 +494,6 @@ def duplicates_csv(files: pd.DataFrame) -> pd.DataFrame:
 def why_not_opened(path: str, error: Exception, log) -> str:
     """The reason for a file that Bio-Formats could not open: when the file itself shows that it is incomplete, or can be
     (lmproc/complete.py), that comes first, with a line in the log; then the message of Bio-Formats."""
-    from . import complete
     from .bf import OtherRecording
     from .jobs import check_source
     said = str(error) if isinstance(error, (OtherRecording, UnfilledFile)) else ""        # what is wrong and what to do: not cut
@@ -527,6 +529,27 @@ def named_when_slow(path: str, log, seconds: float = 60):
             t.cancel()
 
 
+def containers_to_open(files: pd.DataFrame, cfg: dict, log=print):
+    """(index, row) of every container of `files` to open. When one gives no image, and copies with the same pixel files and another header
+    were left out for it (dedupe.find_pixel_duplicates), the first of these copies follows in its place: its images would be missing otherwise,
+    although the file is whole (known issue 239)."""
+    todo = list(files[files.file_class.isin(PIXEL_CLASSES)].iterrows())
+    for i, r in todo:                                      # the list grows
+        yield i, r
+        copies = files[(files.canonical_copy == r.path) & (files.duplicate_relation == SAME_PIXELS)] \
+            if files.at[i, "file_class"] in ("unreadable", "header_only") else files.iloc[:0]
+        if len(copies):
+            other = dd.canonical_order(list(zip(copies.path, copies.root_priority)), cfg.get("duplicates") or {}, dd.is_incomplete)[0][0]
+            for j in copies.index:
+                files.at[j, "canonical_copy"], files.at[j, "reason"] = other, files.at[j, "reason"].replace(r.path, other, 1)
+            j = copies.index[copies.path == other][0]
+            files.at[j, "file_class"] = container_class(os.path.splitext(files.at[j, "name"])[0], files.at[j, "ext"], cfg)
+            files.at[j, "canonical_copy"], files.at[j, "duplicate_relation"] = "", ""
+            files.at[j, "reason"] = f"taken in place of {r.path}, which has the same pixel files and gives no image"
+            log(f"  {other}: {files.at[j, 'reason']}")
+            todo.append((j, files.loc[j]))
+
+
 class UnfilledFile(Exception):
     """An .nd2 whose end was never filled: it is not given to Bio-Formats."""
 
@@ -535,7 +558,6 @@ def refuse_unfilled_nd2(path: str, ext: str, cfg: dict) -> None:
     """Raise for an .nd2 that is incomplete and ends in zeros, as a copy leaves it that was stopped: Bio-Formats 8.0.0 can read such
     a file for ever (ND2Reader.iterateIn). It is then `unreadable` with the reason of lmproc/complete.py, as convert refuses it.
     With convert.on_incomplete_source: convert it is opened all the same."""
-    from . import complete
     if ext != ".nd2" or (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") != "refuse":
         return
     found = complete.check(path)
@@ -1218,7 +1240,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
     lif["skey"] = [f"{u}|{n}|{x}x{y}x{z}x{c_}x{t}|{p}|{a}" for u, n, x, y, z, c_, t, p, a in zip(
         lif.lif_uuid.fillna(""), lif["name"].fillna(""), lif.size_x, lif.size_y, lif.size_z, lif.size_c,
         lif.size_t, lif.pixel_type, lif.acquisition_date.fillna(""))]
-    prio = dict(zip(files.path, files.root_priority))
+    prio, cut = dict(zip(files.path, files.root_priority)), functools.lru_cache(None)(dd.is_incomplete)
     n_hashed = 0
     for key, g in lif.groupby("skey"):
         if g.path.nunique() < 2:
@@ -1239,7 +1261,7 @@ def lif_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: dict, 
                 s.at[i, "duplicate_check"] = f"not done (kept): the pixel block cannot be hashed: {e!r}"[:300]
         for i, hsh in hashes.items():
             s.at[i, "series_pixel_sha256"] = hsh
-        order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc)
+        order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc, cut)
         canon_path = order[0][0]
         canon = [i for i in g.index if g.at[i, "path"] == canon_path]
         if not canon or canon[0] not in hashes:
@@ -1370,7 +1392,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
     cand["skey"] = [f"{f}|{a}|{n}|{x}x{y}x{z}x{c_}x{t}|{p}" for f, a, n, x, y, z, c_, t, p in zip(
         cand.file_class, cand.acquisition_date.astype(str), cand["name"].fillna(""), cand.size_x, cand.size_y,
         cand.size_z, cand.size_c, cand.size_t, cand.pixel_type)]
-    prio = dict(zip(files.path, files.root_priority))
+    prio, cut = dict(zip(files.path, files.root_priority)), functools.lru_cache(None)(dd.is_incomplete)
     groups = [g for _, g in cand.groupby("skey") if g.path.nunique() > 1]
     todo = [(i, r.path, int(r.series)) for g in groups for i, r in g.iterrows()]
     log(f"  decoded series dedupe: {len(groups)} candidate groups, {len(todo)} series to decode "
@@ -1414,7 +1436,7 @@ def decoded_series_duplicates(series: pd.DataFrame, files: pd.DataFrame, cfg: di
         hashes = {i: all_h[i] for i in g.index if i in all_h}
         for i, hsh in hashes.items():
             s.at[i, "series_pixel_sha256"] = "decoded:" + hsh
-        order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc)
+        order = dd.canonical_order(sorted({(p, prio.get(p, 0)) for p in g.path}), dc, cut)
         canon_path = order[0][0]
         ci = [i for i in g.index if g.at[i, "path"] == canon_path and i in hashes]
         if not ci:
@@ -1485,10 +1507,10 @@ def build_catalog(cfg: dict, log=print) -> dict:
     files = classify_files(walked, cfg, cache_csv=hashes if usable else None, log=log)
     if usable and os.path.exists(hashes):          # it gets a row only for a file that no earlier run hashed
         note_kept(hashes)
-    todo = files[files.file_class.isin(PIXEL_CLASSES)]
+    n_todo = files.file_class.isin(PIXEL_CLASSES).sum()
     srows = []
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
-    for n, (i, r) in enumerate(todo.iterrows(), 1):
+    for n, (i, r) in enumerate(containers_to_open(files, cfg, log), 1):
         try:
             seen = stamp(r.path)                  # before it is opened, so that a change from here on is found (lmproc/source_change.py)
             with named_when_slow(r.path, log):
@@ -1502,6 +1524,14 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 # e.g. 1 KB LAS X project stubs with no image element
                 files.at[i, "file_class"] = "unreadable"
                 files.at[i, "reason"] = f"no image series in the container ({r.bytes} B; {facts.get('reader', '')})"
+                continue
+            if facts.get("only_thumbnails") and r.payload_bytes > r.bytes and dd.is_incomplete(r.path):
+                # a .vsi with its folder of pixel files, of which Bio-Formats gives nothing but the small overview
+                files.at[i, "file_class"] = "unreadable"
+                files.at[i, "reason"] = f"the source file is incomplete: {complete.check(r.path)['reason']}; only its overview picture can be read"
+                log(f"INCOMPLETE {r.path}: {complete.check(r.path)['reason']}. Only its overview picture can be read. Copy the file again from "
+                    "where it was first saved")
+                n_unreadable += 1
                 continue
             if facts.get("only_thumbnails"):
                 files.at[i, "file_class"] = "header_only"
@@ -1540,7 +1570,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
                 files.at[i, "reason"] = why_not_opened(r.path, e, log)
                 n_unreadable += 1
         if n % 25 == 0:
-            log(f"  probed {n}/{len(todo)}")
+            log(f"  probed {n}/{max(n, n_todo)}")
     series = pd.DataFrame(srows)
     series = lif_series_duplicates(series, files, cfg, log=log)
     series = decoded_series_duplicates(series, files, cfg, log=log)

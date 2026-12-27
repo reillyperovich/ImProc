@@ -260,8 +260,8 @@ undated:
 
 # --- duplicate detection by CONTENT (lmproc/dedupe.py) -------------------------------------------
 # SHA-256 of every pixel-bearing file (.vsi + all .ets, or .lif); only containers whose size
-# collides are hashed. Canonical copy: `prefer` prefixes, then rank_patterns, then
-# deprioritize_name_patterns, then non-backup path, then shortest path.
+# collides are hashed. Canonical copy: one that is not cut short, then `prefer` prefixes, then
+# rank_patterns, then deprioritize_name_patterns, then non-backup path, then shortest path.
 duplicates:
   by_content: true
   by_pixels: true              # same pixel files, different header (.ets / .oif planes)

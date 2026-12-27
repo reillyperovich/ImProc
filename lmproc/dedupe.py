@@ -42,6 +42,8 @@ Passes (lmproc.catalog.classify_files / build_catalog):
     raw integrity manifest path,size,mtime_ns,sha256) pre-fills the cache.
 
     Canonical copy of each duplicate group (the one converted):
+        0. a copy that is complete (lmproc/complete.py) wins over one that was cut
+           short: that one is refused (since 1.4.1, known issue 239)
         1. a path listed in `duplicates.prefer` (path prefix, components) wins
         1b. `duplicates.rank_patterns` (list of {name, regex}): the first regex
            that matches the path ('/' separators) gives its rank; lower rank
@@ -315,10 +317,24 @@ def rank_of(path: str, rank_patterns: list) -> tuple:
     return len(rank_patterns or []), ""
 
 
-def canonical_order(paths_prio: list, dcfg: dict) -> list:
+CUT_COPY = "this copy is incomplete"               # rule_text of canonical_order
+
+
+def is_incomplete(path: str) -> bool:
+    """True when the file itself shows that a part of it is missing (lmproc/complete.py): `convert` then refuses it."""
+    from . import complete
+    try:
+        return complete.check(path)["outcome"] == complete.INCOMPLETE
+    except OSError:
+        return False
+
+
+def canonical_order(paths_prio: list, dcfg: dict, incomplete=None) -> list:
     """Sort [(path, root_priority)] so that element 0 is the canonical copy.
     Returns [(path, rule_text)] in that order; rule_text names the FIRST
-    criterion that separates the canonical copy from the runner-up."""
+    criterion that separates the canonical copy from the runner-up.
+    incomplete: is_incomplete, for copies whose files are not the same byte for byte: a copy that was cut short is refused, so the images of
+    the whole one were not converted at all when it stood behind (known issue 239)."""
     prefer = [p for p in (dcfg.get("prefer") or []) if p]
     pats = [re.compile(x) for x in (dcfg.get("backup_patterns") or [])]
     ranks = dcfg.get("rank_patterns") or []
@@ -332,9 +348,10 @@ def canonical_order(paths_prio: list, dcfg: dict) -> list:
         p, prio = pp
         pref = 0 if any(is_under(p, x) for x in prefer) else 1
         low = 1 if any(rx.search(os.path.basename(p)) for rx in depri) else 0
-        return (pref, rank_of(p, ranks)[0], low, 1 if is_backup(p) else 0, len(p), prio, p.lower())
+        return (1 if p in cut else 0, pref, rank_of(p, ranks)[0], low, 1 if is_backup(p) else 0, len(p), prio, p.lower())
+    cut = {p for p, _ in paths_prio if incomplete(p)} if incomplete and len(paths_prio) > 1 else set()
     ordered = sorted(paths_prio, key=key)
-    names = ["duplicates.prefer", "rank", "deprioritize_name_patterns (processing-output name)",
+    names = [CUT_COPY, "duplicates.prefer", "rank", "deprioritize_name_patterns (processing-output name)",
              "non-backup path preferred", "shortest path", "source-root order", "path text"]
     k0 = key(ordered[0])
 
@@ -437,7 +454,7 @@ def find_pixel_duplicates(df: pd.DataFrame, classes: set, dcfg: dict, cache_csv:
     for k, ps in by_key.items():
         if len(ps) < 2:
             continue
-        order = canonical_order([(p, prio.get(p, 0)) for p in ps], dcfg)
+        order = canonical_order([(p, prio.get(p, 0)) for p in ps], dcfg, is_incomplete)
         canon = order[0][0]
         for p, rule in order[1:]:
             rows.append(dict(path=p, canonical=canon, pixel_sha256=k, payload_bytes=int(sizes[p]),

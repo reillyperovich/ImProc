@@ -104,6 +104,10 @@ class TestPlanesOfZeros(unittest.TestCase):
             self.assertTrue(all(n in line for n in names[:20]) and not any(n in line for n in names[20:]))
             self.assertIn(", and 3 more. Look which of the two it is: leave planes that were never recorded out of measurements", line)
             self.assertEqual(convert.black_plane_lines(rows[23:]), [])
+            for said in ({"verification": {"second_decoder": {"planes_not_recorded": 2}}}, {"source_check": {"warning": czi_names.NEVER_RECORDED}}):
+                core.write_record(rows[23], **record([2, 3], **said))                                  # it is named in this line all the same
+                self.assertIn("in 24 image(s)", convert.black_plane_lines(rows)[0])
+            core.write_record(rows[23], **record([]), output_bytes=1, uncompressed_bytes=2)
             core.write_record(rows[0], **{**record([2, 3]), "status": "FAILED_VERIFICATION"})      # one that failed has no output to look at
             self.assertIn("in 22 image(s)", convert.black_plane_lines(rows)[0])
             core.write_record(rows[0], **record([2, 3]), output_bytes=1, uncompressed_bytes=2)

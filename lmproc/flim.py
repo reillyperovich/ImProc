@@ -1138,7 +1138,10 @@ def fit_decay(counts, t_center_s, step_s, period_s, n_exp, fc, satellite=None, l
         taus = np.exp(v[:n_exp]); t0, sg = v[n_exp], math.exp(v[n_exp + 1])
         ti = math.exp(v[n_exp + 2]) if emg else None
         r, t1 = (math.exp(v[js]), v[js + 1]) if satellite is not None else (0.0, None)
-        B = model.basis(taus, t0, sg, r, t1, tau_irf=ti)
+        with np.errstate(over="ignore", invalid="ignore"):
+            B = model.basis(taus, t0, sg, r, t1, tau_irf=ti)
+        if not np.isfinite(B).all():                # a decay that is several pulse periods long, and a short lifetime: no curve
+            return math.inf, None
         c, f = _poisson_nnls(B, yy)
         return f, c
 

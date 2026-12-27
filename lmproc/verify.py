@@ -1697,6 +1697,12 @@ def _sha256_of_zeros(n: int) -> str:
     return digest.hexdigest()
 
 
+def never_recorded(record: dict) -> bool:
+    """True when the record of a converted image says already that some of its planes were never recorded (an .ims, a .czi: known issue 162)."""
+    second = (record.get("verification") or {}).get("second_decoder") or {}
+    return bool(second.get("planes_not_recorded")) or NEVER_RECORDED in str((record.get("source_check") or {}).get("warning"))
+
+
 def planes_of_zeros(record: dict) -> str:
     """How many planes of a converted image hold nothing but zeros while others hold a picture, in words, or "" (since 1.4.1; known issue 231).
     record: that of its conversion.
@@ -1704,10 +1710,9 @@ def planes_of_zeros(record: dict) -> str:
     A recording that was stopped keeps its full size in a Leica .lif, and every reader gives zeros for the planes that were never recorded, so no
     comparison of two readers finds them. The SHA-256 of each plane shows it, also in the records of earlier versions. Zeros can be real, too: a dark
     end of a computed stack, a channel without any signal. So this is something to look at, and no fault. "" when all planes are so, and when the
-    record says already that planes were never recorded (an .ims, a .czi: known issue 162)."""
+    record says it already (never_recorded)."""
     info, hashes, zct = record.get("series_info") or {}, record.get("plane_sha256") or [], record.get("plane_zct") or []
-    second = (record.get("verification") or {}).get("second_decoder") or {}
-    if len(hashes) < 2 or second.get("planes_not_recorded") or NEVER_RECORDED in str((record.get("source_check") or {}).get("warning")):
+    if len(hashes) < 2 or never_recorded(record):
         return ""
     try:
         size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
