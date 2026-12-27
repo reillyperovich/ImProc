@@ -314,6 +314,33 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             self.assertEqual(H.run_cli(["--config", cfg, "--steps", "convert,render,analyse"])[0], 0)    # convert makes it again
             self.assertEqual({r["status"] for r in read_csv(w / "render" / "display_ranges.csv")}, {"ok"})
 
+    def test_text_that_is_no_key_of_its_own_is_kept(self):
+        """The second line of a user text, a repeated key and a line without '=' were in reader_notes.csv only."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "z.tif", tag=synth.czsem_bytes({"SV_USER_TEXT": "mouse 5\r\ntreated with B = 2"}))
+            pair = synth.write_hitachi(src, "h")
+            synth.write_sidecar(pair["sidecar"], synth.sidecar_text("h.tif", {"Comment": "first"})
+                                + "Comment=second\r\nImageName=other.tif\r\nPixelSize=99\r\na lone line\r\n")
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 0)
+            micro = {m["relpath"]: m for m in read_csv(w / "catalog" / "micrographs.csv")}
+            self.assertEqual((micro["z.tif"]["user_text"], micro["h.tif"]["user_text"]), ("mouse 5", "first"))
+            self.assertEqual(micro["h.tif"]["pixel_size_x_nm"], "12.5")
+            meta = read_csv(w / "catalog" / "metadata_long.csv")
+            n = 2 + len(synth.HITACHI_KEYS)
+            kept = {m["key"].split(" (line ")[0]: m["value"] for m in meta if " (line " in m["key"]}
+            self.assertEqual(kept, {"sv_user_text": "treated with B = 2", "Comment": "second", "ImageName": "other.tif",
+                                    "PixelSize": "a lone line"})
+            self.assertEqual([m["value"] for m in meta if m["key"] == f"PixelSize (line {n + 2})"], ["99"])
+            self.assertFalse([r for r in read_csv(w / "catalog" / "reader_notes.csv") if "(line " in r["note"]])
+            for c in read_csv(w / "convert" / "conversion.csv"):
+                with tifffile.TiffFile(w / c["out_file"]) as t:
+                    xml = t.ome_metadata
+                self.assertEqual(c["n_map_entries"], c["n_vendor_keys"])
+                for value in (["treated with B = 2"] if c["id"].startswith("zeiss") else ["second", "a lone line"]):
+                    self.assertIn(f">{value}</M>", xml)
+
     def test_twin_keys_differ_not_paired(self):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / "src"

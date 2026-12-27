@@ -17,7 +17,8 @@ Purpose
       * the text is split into lines; each line is split at its FIRST '=' only, so a value may
         itself contain '=' (e.g. Condition=Vacc=10.0kV Mag=x500 ...);
       * "[...]" lines open a section; empty lines are skipped; other lines without '=' and
-        repeated keys are reported as anomalies (the first occurrence is used).
+        repeated keys are reported as anomalies (the first occurrence is used). Their text is kept
+        under a name of its own, "<key> (line <number>)", with the key before a line without '='.
 
     Documented units used by emproc.sem.fields (anything else -> unit_unknown):
       PixelSize nm (number only); MicronMarker nm (length of the on-screen scale bar);
@@ -100,7 +101,7 @@ def parse_sidecar_text(text: str) -> tuple[list[dict], list[str]]:
     """Line-by-line parser (split at the first '='); returns (entries, anomalies)."""
     entries: list[dict] = []
     anomalies: list[str] = []
-    section = ""
+    section = key = ""
     seen: set[tuple[str, str]] = set()
     for lineno, line in enumerate(text.splitlines(), start=1):
         s = line.strip().lstrip("\ufeff")
@@ -111,11 +112,13 @@ def parse_sidecar_text(text: str) -> tuple[list[dict], list[str]]:
             continue
         if "=" not in s:
             anomalies.append(f"line {lineno}: no '=' in {s[:60]!r}")
+            entries.append({"section": section, "key": f"{key} (line {lineno})".strip(), "raw": s, "order": len(entries)})
             continue
         key, raw = s.split("=", 1)
         key, raw = key.strip(), raw.strip()
         if (section, key) in seen:
             anomalies.append(f"line {lineno}: key {key} repeated (the first occurrence is used)")
+            entries.append({"section": section, "key": f"{key} (line {lineno})", "raw": raw, "order": len(entries)})
             continue
         seen.add((section, key))
         entries.append({"section": section, "key": key, "raw": raw, "order": len(entries)})

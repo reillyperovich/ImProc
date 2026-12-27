@@ -88,6 +88,9 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 - Hitachi (`emproc/sem/hitachi.py`): encoding from the BOM (UTF-16 / UTF-8), else UTF-16-LE if
   every other byte is NUL, else UTF-8 then cp1252, restricted to `catalog.sidecar_encodings`.
   Parsed **line by line, split at the first `=`** (values may contain `=`, e.g. `Condition`).
+- Both: text that is no key of its own (the second line of a SmartSEM user text, a Hitachi line without `=`, the second
+  value of a repeated Hitachi key) is kept in `metadata_long.csv` and in the OME-TIFF as `<key> (line <number>)`, with
+  the number of the line in the tag or sidecar, and noted in `reader_notes.csv` (since 1.4.1). The core fields do not use it.
 
 **Normalised core fields** (`micrographs.csv`, then the extra columns `serial_raw, pixel_sha256,
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
