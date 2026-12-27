@@ -55,6 +55,12 @@ def wrongly_read(reader, paths: list) -> str:
             return ""
         what = compare(*_once(listed, given, *more))
         if what and not all(map(_repeated, files.values())):
+            from .complete import INCOMPLETE, check
+            if all(check(p)["outcome"] == INCOMPLETE for p in files.values()):          # each names the damage of the others, and `convert` asks one of them
+                # cut short: `convert` refuses it, or converts it with on_incomplete_source: convert. But not when the blocks that are left are read wrongly, too
+                there = {b[:2] for b in given}
+                what = compare(*_once({k: v for k, v in listed.items() if k in there}, given, *more), cut=True)
+                return what and f"Bio-Formats reads this file wrongly, and not only because it is incomplete: {what}"
             return ("the file is damaged, or a program changed a part of it only: its list of blocks and the blocks themselves do not say the same. Copy it "
                     "again from where it was recorded, or open it in ZEN and look at each image")
     except (OSError, ValueError, struct.error, AttributeError):
@@ -138,8 +144,8 @@ def _hidden(czi, name: str):
         raise AttributeError(name) from e
 
 
-def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, known: bool) -> str:
-    """What is wrong, or "". listed: {(file, place): blocks_in}; the others: places()."""
+def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, known: bool, cut: bool = False) -> str:
+    """What is wrong, or "". listed: {(file, place): blocks_in}; cut: only those that are left of a file that was cut short; the others: places()."""
     def where(axes):                                                 # the plane of a block: all but its place in X and Y and its number in a mosaic
         return tuple(sorted((a, v[0]) for a, v in axes.items() if a not in "XYM" and v[0]))
     full = {k: where(axes) for k, (small, axes, *_) in listed.items() if not small}
@@ -155,6 +161,9 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
         if _line_scan(full, several, given, core, stitched, rows):
             return ""
         return "blocks of the file hold several planes each, and Bio-Formats does not show them all: planes are black or incomplete"
+    times = {dict(w).get("T", 0) for w in full.values()} if cut else set()
+    if times != set(range(len(times))):
+        return "time points are gone, and it gives others their numbers"
     images, at, types = {}, {}, {}                    # {(image, plane): [GIVEN]}; {image: the plane of its first block}; {image: {type of pixels}}
     for b in given:
         if b.level == 0 and (b.file, b.place) in full:
@@ -185,6 +194,9 @@ def compare(listed: dict, given: list, core: list, stitched: bool, rows: int, kn
         return wrong
     scenes, i = {}, 0
     while i < len(core) and core[i] is not None:
+        if i not in at and cut:                                  # all blocks of this scene or acquisition are gone: its image is black, and `check` says why
+            i += core[i][3]
+            continue
         if i not in at:
             return "it gives an image for a scene that the file does not hold (a file of the recording can be missing)"
         scenes.setdefault(tuple((a, k) for a, k in sorted(at[i].items()) if a in "BV"), []).append(at[i].get("S", 0))

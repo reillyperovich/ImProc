@@ -31,13 +31,14 @@ A part whose number an exact copy has taken is found by its name in the folder, 
 Not seen: two files that hold nothing but smaller copies are compared by time and size alone; and beside an exact copy the times of the
 planes can change places when the blocks of a time series do not state them.
 
-missing_parts(path) tells lmproc.complete whether files of a recording that ZEN divided are not there (since 1.4.1).
+missing_parts(path) tells lmproc.complete whether files of a recording that ZEN divided are not there, and which others are (since 1.4.1).
 
 Format: segments ZISRAWFILE, ZISRAWDIRECTORY and ZISRAWMETADATA as in lmproc/complete.py; an entry of the directory is 32 bytes and 20
 bytes for each axis (name, start, size, a number, stored size). Only the heads are read, no pixels, except to find copies.
 """
 from __future__ import annotations
 
+import contextlib
 import filecmp
 import functools
 import io
@@ -427,8 +428,20 @@ def _head(path: str, size: int, changed: int) -> dict:
     return read_heads(path, blocks=False)
 
 
-def missing_parts(path: str) -> tuple:
-    """(why the file is incomplete, what to look at) of a .czi, each "" when there is nothing to say (for lmproc.complete.check).
+def _read_with(head: dict, files: list) -> list:
+    """Those of `files`, which belong to a .czi with this head by their names, that Bio-Formats fills one image from, because their heads do not say that they are
+    another recording. One that cannot be read is left out: other_recording names it."""
+    found = []
+    for p in files:
+        with contextlib.suppress(OSError, ValueError, struct.error):
+            if one_recording(head, _head(*_asked([p])[0])) is not False:
+                found.append(p)
+    return found
+
+
+def missing_parts(path: str, others: list | None = None) -> tuple:
+    """(why the file is incomplete, what to look at) of a .czi, each "" when there is nothing to say (for lmproc.complete.check). others: a list that gets the
+    paths of the other files from which Bio-Formats fills the image of this one. What such a file lacks is black in it, without an error.
 
     ZEN can divide a recording into several files, "Exp.czi" (part 0), "Exp (1).czi" (part 1) ... Bio-Formats reads the parts that it finds
     by their names. It does not say that others are missing: their planes are left out, or black. A part names itself so in its head.
@@ -438,16 +451,24 @@ def missing_parts(path: str) -> tuple:
     scene is in none of them and a later one is (known issue 240). ZEN counts the tiles of each scene from 0. A scene with as many tiles as the metadata state
     is whole, whatever their numbers are (a merged file, Zenodo 10724935). Tiles that are numbered on from scene to scene have no gap; none of 805 public files is so.
     Not found: files that held only tiles at the end of a scene, when another scene has all of them: the metadata state only the highest number of
-    tiles, and scenes can have fewer. Files beside it are read only when the file does not hold everything itself."""
+    tiles, and scenes can have fewer. The lists of blocks of the files beside it are read only when the file does not hold everything itself."""
     folder, name = os.path.split(os.path.abspath(path))
     stem = os.path.splitext(name)[0]
     first = stem[:stem.rindex("(")].rstrip() if NUMBER.search(stem) else stem
     try:
         heads, beside = [read_heads(path)], []
         sizes = [int(n) for axis, n in heads[0]["sizes"].items() if axis not in "XY"]
-        if sum(map(len, heads[0]["numbers"].values())) < math.prod(sizes) or any(_what_is_missing(heads, first, first)):
-            beside = [n for n in sorted(os.listdir(folder)) if n != name and n.lower().endswith(".czi") and (
-                      os.path.splitext(n)[0] == first or n.startswith((first + "(", first + " (")) and NUMBER.search(n))]
+        short = sum(map(len, heads[0]["numbers"].values())) < math.prod(sizes) or any(_what_is_missing(heads, first, first))
+        # Bio-Formats reads the files whose names begin like this one, or like the first one when that is there: the name up to the last " (", or up to the last "(" in a name
+        # without " (", when the name ends with ")" ("Exp (1) 63x.czi" is read alone)
+        end = stem.rfind(" (") if " (" in stem else stem.rfind("(")
+        begin = stem[:end] if stem.endswith(")") and end > 0 and os.path.exists(os.path.join(folder, stem[:end] + ".czi")) else stem
+        if short or begin != stem or any(os.path.exists(os.path.join(folder, f"{begin}{gap}({k}).czi")) for gap in (" ", "") for k in (1, 2)):
+            beside = [n for n in sorted(os.listdir(folder)) if n != name and (os.path.splitext(n)[0] == first and n.lower().endswith(".czi") or n.startswith(
+                      (first + "(", first + " (")) and NUMBER.search(n) and is_czi(os.path.join(folder, n)))]
+            if others is not None:
+                others += _read_with(heads[0], [os.path.join(folder, n) for n in beside if os.path.splitext(n)[0] == begin or n.startswith((begin + "(", begin + " ("))])
+        if short:
             ours = [n for n in beside if one_recording(heads[0], _head(*_asked([os.path.join(folder, n)])[0]))]
             # an exact copy is no part of the recording
             heads += [h for h in (read_heads(os.path.join(folder, n)) for n in ours) if h != heads[0]]

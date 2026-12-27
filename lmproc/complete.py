@@ -18,7 +18,8 @@ What is checked
                 inside its last compressed strip is NOT found;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
                 subblock in the directory, and the lengths of those that stand last in the file; since 1.4.1 also whether
-                the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts);
+                the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts), and
+                the same check of each of them: Bio-Formats fills one image from all, so the worst result stands for each file;
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
                 chain of chunks from the first byte to the index or to the last byte; an .nd2 that is a TIFF file as .lsm;
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
@@ -66,6 +67,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import struct
@@ -468,6 +470,13 @@ def check_open(f, size: int, ext: str) -> dict:
     return rec
 
 
+@functools.lru_cache(maxsize=4096)
+def _check_part(path: str, size: int, changed: int) -> dict:
+    """check_open for one file of a divided .czi. Kept, because each file of the recording asks for all the others."""
+    with open(path, "rb") as f:
+        return check_open(f, size, ".czi")
+
+
 def pixel_files(path: str, not_listed: list) -> list:
     """The .tif files in the folder <name>.oif.files of an .oif; and the .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
     letters and at any depth (as lmproc.dedupe takes them); [] for every other file. A folder that is a link is looked
@@ -541,9 +550,20 @@ def check(path: str) -> dict:
         worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     fault = stacks_fault(path) if worst["outcome"] != INCOMPLETE else ""
     if path.lower().endswith(".czi") and worst["outcome"] not in (INCOMPLETE, NOT_CHECKED):
-        fault, text = missing_parts(path)
-        if text:
-            worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
+        others, said = [], []                                    # the other files of a recording that ZEN divided into several
+        fault, text = missing_parts(path, others)
+        for p in others if not fault else ():
+            try:
+                found = _check_part(p, os.path.getsize(p), os.stat(p).st_mtime_ns)
+            except OSError:
+                continue                                         # opening the recording names it (lmproc.czi_names.other_recording)
+            if found["outcome"] == INCOMPLETE:
+                fault = f"{os.path.basename(p)}, another file of the same recording, is incomplete: {found['reason']}"
+                break
+            if found["outcome"] in TO_LOOK_AT:
+                said.append(f"{os.path.basename(p)}, another file of the same recording: {found['warning']}")
+                worst["outcome"] = found["outcome"] if worst["outcome"] == COMPLETE else worst["outcome"]
+        worst["warning"] = ". ".join(filter(None, [worst["warning"], *said, text]))
     if fault:
         worst.update(outcome=INCOMPLETE, reason=fault, file=path)
     return worst

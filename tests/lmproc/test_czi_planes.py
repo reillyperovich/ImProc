@@ -165,6 +165,77 @@ class Planes(unittest.TestCase):
         with bf.Source(path) as src:
             self.assertEqual(src.series_count, 2)
 
+    def test_a_file_that_was_cut_short_behind_its_list(self):
+        """Its list names blocks that are not there any more. `convert` says what is missing: it refuses the file, or converts what is there when the setting asks for it, as up to
+        1.4.0. The same for another file of a recording that ZEN divided."""
+        cfg, config = filled(self.tmp), os.path.join(self.tmp, "pipeline.yaml")
+        source = os.path.join(self.tmp, "src")
+        cfg["sources"], cfg["tiff"]["threads"], cfg["undated"] = [source], 2, {"action": "convert"}
+
+        def run(setting):
+            cfg["convert"] = dict(cfg.get("convert") or {}, on_incomplete_source=setting)
+            with open(config, "w", encoding="utf8") as fh:
+                yaml.safe_dump(cfg, fh)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = cli.main(["--config", config, "--steps", "catalog,convert"])
+            found = [os.path.join(d, n) for d, _, names in os.walk(cfg["output_root"]) for n in names]
+            with open(next(n for n in found if n.endswith(".conversion.json") and "_superseded" not in n), encoding="utf8") as fh:
+                return code, json.load(fh)["status"], [n for n in found if n.endswith(".ome.tif")], out.getvalue()
+        planes = [[(tile(100 * (t + 1)), {"T": t}, 0) for t in range(k, k + 3)] for k in (0, 3)]
+        for parts in ([planes[0]], planes):
+            with self.subTest(files=len(parts)):
+                shutil.rmtree(cfg["output_root"], ignore_errors=True)
+                shutil.rmtree(source, ignore_errors=True)
+                os.makedirs(source)
+                files = [os.path.join(source, f"Exp ({k}).czi" if k else "Exp.czi") for k in range(len(parts))]
+                for k, tiles in enumerate(parts):
+                    write_czi(files[k], tiles, info="<Image><AcquisitionDateAndTime>2026-01-02T03:04:05Z</AcquisitionDateAndTime></Image>", part=k, front=1)
+                with open(files[-1], "rb") as f:
+                    data = f.read()
+                first, second = [k for k in range(len(data)) if data.startswith(b"ZISRAWSUBBLOCK", k)][:2]
+                os.truncate(files[-1], second - 200)                                                # the first block has lost its end, and the other two are gone
+                with bf.Source(files[0]) as src:                                                    # nothing is said here: `convert` does
+                    self.assertEqual(src.series_count, 1)
+                self.assertEqual({complete.check(p)["outcome"] for p in files}, {"incomplete"})
+                code, status, images, log = run("convert")
+                self.assertEqual((code, status, len(images)), (0, "ok", 1), log)
+                self.assertRegex(log, "WARNING.* incomplete")
+                code, status, images, log = run("refuse")
+                self.assertEqual((code, status, ["_superseded" in n for n in images]), (1, "REFUSED_INCOMPLETE_SOURCE", [True]), log)
+
+    def test_a_file_that_was_cut_short_and_what_convert_says(self):
+        """The images of a second acquisition can all be gone: that is no other fault of the file. But time points in another place are one. And `convert` asks the first file only,
+        which does not look for others when it holds all that it states and has neither a number 1 nor 2 beside it: blocks that are gone from such a file are named here."""
+        def cut(path, block):
+            with open(path, "rb") as fh:
+                data = fh.read()
+            os.truncate(path, [k for k in range(len(data)) if data.startswith(b"ZISRAWSUBBLOCK", k)][block] + 700)
+            return path
+        path = os.path.join(self.tmp, "Rec.czi")
+        write_czi(path, [(tile(4 * b + 2 * t + m + 1), {"B": b, "T": t, "M": m, "X": 20 * m}, 0) for b in (0, 1) for t in (0, 1) for m in (0, 1)], front=1)
+        with bf.Source(path) as src:
+            self.assertEqual(src.series_count, 4)                        # one for each acquisition and time point
+        cut(path, 4)
+        self.assertEqual(complete.check(path)["outcome"], "incomplete")
+        with bf.Source(path) as src:
+            self.assertEqual(src.series_count, 4)
+        path = os.path.join(self.tmp, "Time.czi")
+        write_czi(path, [(tile(k + 1), {"T": t}, 0) for k, t in enumerate((0, 1, 3, 2))], front=1)       # the block of time point 2 stands last in the file
+        cut(path, 3)
+        with bf.Source(path) as src:
+            self.assertEqual(src.series_count, 1)                        # its head is there: a black part, and no other place
+        os.truncate(path, os.path.getsize(path) - 1200)
+        with self.assertRaisesRegex(bf.OtherRecording, "not only because it is incomplete: time points are gone, and it gives others their numbers"):
+            bf.Source(path)
+        files = [os.path.join(self.tmp, n) for n in ("Exp.czi", "Exp (3).czi", "Exp (4).czi")]
+        for f, k in zip(files, (0, 3, 4)):
+            write_czi(f, [(tile(10 * k + m + 1), {"M": 3 * k + m, "X": 20 * (3 * k + m)}, 0) for m in range(3)], info="<Image><SizeM>3</SizeM></Image>", part=k, front=1)
+        cut(files[2], 1)
+        self.assertEqual([complete.check(f)["outcome"] for f in files], ["complete", "incomplete", "incomplete"])
+        with self.assertRaisesRegex(bf.OtherRecording, "the file is damaged"), without_the_earlier_rules():
+            bf.Source(files[0])
+
     def test_the_path_of_the_file_is_looked_up_once(self):
         """On a network drive this takes time, and a file can have 100,000 blocks."""
         path, _ = self.bio_formats(square(*[(k + 1, 20, 24, 20 * k, 0) for k in range(9)]))
@@ -176,6 +247,13 @@ class Planes(unittest.TestCase):
         self.wrong(scenes([20] * 2, [20] * 2, smaller=True, numbers=(1, 2)), [[{200: 480, 201: 480}], [{100: 480, 101: 480}]], "names and places")
         self.wrong(scenes([20] * 2, [20] * 2, smaller=True, numbers=(0, 2)), [[{100: 480, 101: 480}], [{0: 240}], [{200: 480, 201: 480}]],
                    r"an image for a scene that the file does not hold \(a file of the recording can be missing\)")
+        path = os.path.join(self.tmp, "cut.czi")                         # its list stands before the blocks, and the last two are gone: the scenes that are left are exchanged, too
+        write_czi(path, scenes([20], [20], [20], [20], numbers=(1, 2, 3, 4)), front=1)
+        with open(path, "rb") as fh:
+            os.truncate(path, fh.read().rindex(b"ZISRAWSUBBLOCK") - 200)
+        self.assertEqual(complete.check(path)["outcome"], "incomplete")
+        with self.assertRaisesRegex(bf.OtherRecording, "wrongly, and not only because it is incomplete: .*each other's names and places"), without_the_earlier_rules():
+            bf.Source(path)
 
     def test_time_points(self):
         for numbers in ((0, 1, 2), (0, 1, 3), (3,)):

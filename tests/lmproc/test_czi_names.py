@@ -38,12 +38,12 @@ def segment(name: str, body: bytes) -> bytes:
     return name.encode().ljust(16, b"\0") + struct.pack("<qq", room, len(body)) + body.ljust(room, b"\0")
 
 
-def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml=""):
+def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml="", front=0):
     """tiles: [(array of uint16, or (Y, X, 3) of uint8 for blue, green and red, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
     part, recording: see read_heads; notes: the metadata (XML) of each tile; xml: all the
-    metadata of the file, in place of info and before. The stored size of a tile is that of its array; its attribute `way`, if any, is the number of the way in
+    metadata of the file, in place of info and before; front: the list of the blocks and the metadata stand before the blocks, as in some files of ZEN (Zenodo 17252016). The stored size of a tile is that of its array; its attribute `way`, if any, is the number of the way in
     which the pixels are stored (compression)."""
-    out, entries = bytearray(32 + 512), []
+    out, entries = bytearray(32 + 512 + front), []
     for (a, at, *smaller), note in itertools.zip_longest(tiles, notes, fillvalue=""):
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
@@ -53,11 +53,14 @@ def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=()
         data = a.astype("<u2" if a.ndim == 2 else "u1").tobytes()
         out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", len(note), 0, len(data)) + entry).ljust(256, b"\0") + note.encode() + data)
         entries.append(entry)
-    directory = len(out)
-    out += segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
-    metadata = len(out)
-    xml = (xml or f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>").encode()
-    out += segment("ZISRAWMETADATA", struct.pack("<ii", len(xml), 0).ljust(256, b"\0") + xml)
+    blocks = segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
+    text = (xml or f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>").encode()
+    lists = blocks + segment("ZISRAWMETADATA", struct.pack("<ii", len(text), 0).ljust(256, b"\0") + text)
+    if front not in (0, len(lists)):
+        return write_czi(path, tiles, info, part, recording, before, notes, xml, len(lists))     # now it is known where the blocks begin
+    directory = 32 + 512 if front else len(out)
+    metadata = directory + len(blocks)
+    out[directory: directory + front] = lists
     head = struct.pack("<iiii", 1, 0, 0, 0) + (recording * 16)[:16] + b"\2" * 16 + struct.pack("<iqqiq", part, directory, metadata, 0, 0)
     out[: 32 + 512] = segment("ZISRAWFILE", head.ljust(512, b"\0"))
     with open(path, "wb") as fh:
@@ -265,6 +268,43 @@ class Names(unittest.TestCase):
         put((), info)
         merged = self.put("merged.czi", [(picture(k), {"X": 30 * k, "M": k}) for k in (0, 1, 5, 7)], info="<Image><SizeM>2</SizeM></Image>")
         self.assertEqual(found(merged), ("complete", ""))                                 # more tiles than stated, numbered with gaps (10724935)
+
+    def test_a_part_that_was_cut_short_behind_its_list(self):
+        """The list of the blocks can stand before the pixels. Then every file of the recording can be opened when one of them was cut short, or has zeros at its
+        end, and Bio-Formats fills what is not there with zeros, in the image of the first file."""
+        def found(path):
+            r = complete.check(path)
+            return r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]
+        when, count = "<Document><CreationDate>1</CreationDate></Document>", "<Image><SizeM>{}</SizeM></Image>".format
+        for info, numbers in ((count(4) + when, True), (count(1) + when, True), (count(1), True), ("", False)):     # what the heads say of the other files
+            for k in range(4):
+                files = [self.put("Exp.czi" if i == 0 else f"Exp ({i}).czi", [(picture(i, (90, 90)), {"X": 80 * i, "M": i})], info=info,
+                                  part=i if numbers else 0, recording=b"\1" if numbers else bytes([i + 1]), front=1) for i in range(4)]
+                self.assertEqual([found(p) for p in files], [("complete", "")] * 4)
+                self.assertEqual({other_recording(p, files) for p in files}, {""})
+                cut, name = files[k], os.path.basename(files[k])
+                size = os.path.getsize(cut)
+                os.truncate(cut, size - 9000)
+                self.dated(cut)
+                self.assertEqual({other_recording(p, files) for p in files}, {""})        # nothing in the lists says it
+                for p in files:
+                    outcome, why = found(p)
+                    self.assertEqual(outcome, "incomplete", (info, name))
+                    self.assertRegex(why, f"a subblock with pixel data ends at byte [0-9,]+, the file has {size - 9000:,} bytes$")
+                    self.assertEqual(f"{name}, another file of the same recording, is incomplete: " in why, p != cut)
+                os.truncate(cut, size)
+                self.dated(cut)
+                for p in files:
+                    outcome, why = found(p)
+                    self.assertEqual(outcome, "ends in zeros")
+                    self.assertIn("the last 9,0", why)
+                    self.assertEqual(f"{name}, another file of the same recording: " in why, p != cut)
+        for p in files:
+            os.remove(p)
+        info = "<Document><CreationDate>{}</CreationDate></Document>".format
+        exp, other = (self.put(n, [(picture(1, (90, 90)), {})], info=info(n), recording=n.encode(), front=1) for n in ("Exp.czi", "Exp (1).czi"))
+        os.truncate(other, os.path.getsize(other) - 9000)                                 # another recording: Exp.czi is whole
+        self.assertEqual([found(exp)[0], found(other)[0]], ["complete", "incomplete"])
 
     def test_a_part_between_those_that_are_there(self):
         """Known issue 240. The first file alone holds every tile number and every scene that the metadata state, and the files are read as one image."""
@@ -558,6 +598,29 @@ class Names(unittest.TestCase):
         os.remove(parts[2])
         self.copy(parts[0], "Exp (1).czi")                                                # and no exact copy
         self.assertEqual(part_not_read(parts[0], parts[:1]), "")
+
+    def test_a_damaged_file_that_is_not_read_with_this_one(self):
+        """Without "Exp.czi", Bio-Formats reads "Exp (1).czi" and "Exp (2).czi" each alone: Windows gives such names when several files are renamed at once."""
+        from lmproc import complete
+        whole = self.put("Exp (1).czi", [(picture(1), {})], info="<Document><CreationDate>1</CreationDate></Document>")
+        other = self.put("Exp (2).czi", [(picture(2), {})], info="<Document><CreationDate>2</CreationDate></Document>")
+        with open(other, "r+b") as fh:
+            fh.truncate(os.path.getsize(other) // 2)
+        self.assertEqual([complete.check(p)["outcome"] for p in (whole, other)], ["complete", "incomplete"])
+        shutil.copy(whole, os.path.join(self.tmp, "Exp (3).czi"))
+        self.assertEqual(complete.check(whole)["outcome"], "complete")
+        # with more words after the brackets each is read alone, also beside the first name
+        for k, n in enumerate(("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")):
+            self.put(n, [(picture(k), {})], info=f"<Document><CreationDate>{k}</CreationDate></Document>", recording=bytes([k + 1]))
+        cut = os.path.join(self.tmp, "Leaf (2) 63x.czi")
+        os.truncate(cut, os.path.getsize(cut) // 2)
+        self.assertEqual([complete.check(os.path.join(self.tmp, n))["outcome"] for n in ("Leaf.czi", "Leaf (1) 63x.czi", "Leaf (2) 63x.czi")],
+                         ["complete", "complete", "incomplete"])
+        for name in ("Slide (63x).czi", "Slide (63x)(1).czi"):                       # Bio-Formats would read the second one together with Slide.czi, which is not there
+            self.put(name, [(picture(3), {})], info="<Document><CreationDate>3</CreationDate></Document>")
+        cut = os.path.join(self.tmp, "Slide (63x).czi")
+        os.truncate(cut, os.path.getsize(cut) // 2)
+        self.assertEqual(complete.check(os.path.join(self.tmp, "Slide (63x)(1).czi"))["outcome"], "complete")
 
     def test_the_heads(self):
         p = self.put("a.czi", [(picture(1), {"C": 1, "T": (2, 2), "X": 5})], part=3, info="<Image><Dimensions><SizeX>9</SizeX></Dimensions><SizeX>20</SizeX>"
