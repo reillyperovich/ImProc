@@ -34,7 +34,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 89 | LmProc `catalog`, `convert`, `verify` | [Pixel size of `.lsm`, `.oif`, `.oib` and `.oir`: checked, and none for an axis that is no length](#89-pixel-size-of-lsm-oif-oib-and-oir-checked-and-none-for-an-axis-that-is-no-length) | | | `pixel_size_check` is `ok` where it was `not_checked`; no `PhysicalSizeY` for a line scan, no `PhysicalSizeZ` for one plane of an `.lsm`, `.oif` or `.oib` |
 | 90 | LmProc `analyse` | [Scale bars of FLIM maps](#90-scale-bars-of-flim-maps) | | | FLIM figures with a bar are made again |
 | 91 | LmProc `convert` | [`convert` moves the pictures of an earlier conversion away](#91-convert-moves-the-pictures-of-an-earlier-conversion-away) | | | PNGs, figures, tables and the combined PDF of an earlier conversion are in `_superseded/` |
-| 92 | LmProc `convert`, `verify` | [Time between the time points of `.lsm`, `.oif` and `.oib`](#92-time-between-the-time-points-of-lsm-oif-and-oib) | | | another `TimeIncrement` in the OME-TIFF of a time series, and none for an image of one time point; `verify` fails for a time series that an earlier version converted |
+| 92 | LmProc `convert`, `verify` | [Time between the time points of `.lsm`, `.oif` and `.oib`](#92-time-between-the-time-points-of-lsm-oif-and-oib) | | | another `TimeIncrement` in the OME-TIFF of a time series, and none for an image of one time point; `verify` fails for a time series of an earlier version whose interval is another one than this version gives |
 | 93 | LmProc `analyse` | [Several FLIM images in one series](#93-several-flim-images-in-one-series) | | `<base>__<name of the FLIM image>__flim_...` for such a series | complete figures and tables |
 | 95 | LmProc `catalog`, `convert`, `verify` | [`.ims` of Andor Fusion: the distance between the planes is the step](#95-ims-of-andor-fusion-the-distance-between-the-planes-is-the-step) | | | a larger `PhysicalSizeZ` for these stacks; X, Y and scale bars as before |
 | 96 | LmProc `catalog`, `convert`, `verify` | [Smaller resolution levels of an `.ims`: 2, 4, 8 and so on times the size of the full image](#96-smaller-resolution-levels-of-an-ims-2-4-8-and-so-on-times-the-size-of-the-full-image) | | | a pixel size up to 1.5 % smaller in X and Y for a smaller level |
@@ -310,9 +310,10 @@ that passed (known issue 152). It is now the mean time between the time points, 
 - In an `.oif` or `.oib`, planes without a time of their own (images of the reference scan) had the times 0 s, 1 s, 2 s and so on (`DeltaT`). They have none now.
 
 **What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are converted again, because of their date (entry 100); one whose file states no date is not. The `.oif` and `.oib` images of an earlier
-version stay as they are: `convert` names those with a wrong interval in a `WARNING`, also when their source files are not there. These have a `WARNING` of their own, because the new catalogue does not hold them. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
-The time of each plane (`DeltaT`) was right, except in the images of the reference scan above, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes: an image of the reference scan has one time point. For an image with one time point
-`verify` does not fail, because Bio-Formats writes the same numbers; lines below the result name the time between time points (`NOT CHECKED`) and the first of the plane times that the source does not state.
+version stay as they are: `convert` names those with a wrong interval in a `WARNING`, also when their source files are not there. These have a `WARNING` of their own, because the new catalogue does not hold them. `python -m lmproc verify` fails for a time series of these formats whose interval is another one than this version gives (`time_increment_s`). Where this version gives none (time points that are not at equal intervals, or planes without times), a line
+`NOT CHECKED` below the result gives the interval in the file, and the exit code does not depend on it.
+The time of each plane (`DeltaT`) was right, except in the images of the reference scan above, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes: an image of the reference scan has one time point. For an image with one time point the time between time points does
+not make `verify` fail either; lines below the result name it (`NOT CHECKED`) and the first of the plane times that the source does not state. (An `.lsm` of an earlier version fails because of its date, entry 100.)
 
 **What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](lsm|oif|oib)$" --force`, then the other steps. Without the source files, take the interval
 of a time series from the times of its planes (`DeltaT`) in the same OME-TIFF; an image with one time point has none. Speeds, rates and
@@ -946,15 +947,15 @@ value in all rows of a channel, in `<base>__t_profile.csv` shows it. `NaN` stand
 "over time" and gave the last divided by the first as bleaching ratio. This holds also when the file has time points besides the phases, because the two are mixed on one axis.
 
 **What you see.** The first `analyse` over an earlier folder makes the figures of these images again without `<base>__t_profile.*`, says why in `run.log`, and moves the earlier files to `_superseded/`; until then the status of their analysis is `ANALYSIS_DRAWN_OTHERWISE`. A row in
-`analysis_skipped.csv` gives the reason. When the source file is not in its place any more after `catalog` of 1.4.1 has run, the number of phases is taken from the metadata that `convert` saved. The OME-TIFF, the PNGs (with `Tmax` in the name) and the other tables are the same as before.
+`analysis_skipped.csv` gives the reason. When the source file is not in its place any more after `catalog` of 1.4.1 has run, the number of phases is taken from the metadata that `convert` saved. The OME-TIFF, the PNGs (with `Tmax` in the name) and the numbers in `<base>__intensity_stats.csv` are the same as before; the histogram in
+`<base>__chNN_intensity.csv` can have other bins (entry 118).
 
 **What to do.** Run `analyse` and `report` again. Do not use time profiles and bleaching ratios of such images. An image whose source file is not there now is not in the new catalogue: it keeps its earlier `<base>__t_profile.*` files, and no message says so.
 `Information|Image|SizeH` above 1 in `meta/<base>.original_metadata.json` shows it, unless `Information|Image|SizeT` is the number of its time points. For a time course of a `.czi` with phases, export the calculated image from ZEN and convert that.
 
 ### 154. A table of the images that have another folder or name now
 
-**What changed.** A `WARNING` names the images of an earlier run that have another folder or name now. Two reasons were not given before: the source file or its folder was renamed or moved, or other files were put into the folder of the source files, or taken out of it. The name of the output folder is made of
-what the names of the files have in common, so it can change with them, and the images are then converted again into the new folder (known issue 245). `run.log` names 20 images at most; all of them are in the new table `earlier_images.csv` in `work_dir`.
+**What changed.** A `WARNING` names the images of an earlier run that have another folder or name now. Two reasons were not given before: the source file or its folder was renamed or moved, or other files were put into the folder of the source files, or taken out of it. The name of the output folder is made of what the names of the files have in common and the organism that they give, so it can change with them, and the images are then converted again into the new folder (known issue 245). `run.log` names 20 images at most; the new table `earlier_images.csv` in `work_dir` has no such limit.
 
 **What you see.** One row for each image: `earlier_image` and `image_now`, both as folder and name; `image_now_status`, which is `ok` when the new image is there, and otherwise says why it is not, in the words of `conversion_log.csv` (`NOT_RUN`: not
 converted yet); and `earlier_folder_can_be_deleted`. This is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the present catalogue puts no image into it. It is `False` for a
@@ -963,13 +964,15 @@ or table of ImProc that you changed and saved under its own name is not noticed,
 - Only the same recording counts as the same image: the two conversion records hold the same SHA-256 of the source files or of the planes. An image of another recording whose source file has the same name, `Image0001.oib` of another day for
   example, is not in the table once the new image is there. Before that, nothing shows which of the two it is: it is in the table, with `False`.
 - An image whose source file, or the folder of it, was renamed or moved is in the table once its new image is there: the SHA-256 of the source files shows that it is the same one.
+- Not named and not in the table is an earlier image when the source file was saved again since, and the image has another number in it, or the file was renamed or moved as well (a `.lif` from which
+  the first image was taken out, for example): an OME-TIFF in a folder `tif/` of `output_root` that is not in the column `out_tif` of `catalog_series.csv` is one of an earlier run.
 - `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. When the table is open in a spreadsheet program on Windows,
   `convert` does nothing, says so (`STOPPED: earlier_images.csv`) and ends with exit code 1: close it, and run again. After `catalog` alone
   no folder has `True`. When there is no such image any more, there is no table.
 
 **What to do.** Look at the new images. Then delete the files of each `earlier_image` whose `image_now_status` is `ok` in its folder: `tif/<name>.ome.tif`, the files of this name in `meta/`, and those that begin with `<name>__` in `png/`, `analysis/` and
 `analysis_ALL/`, but not those of another image in the folder whose longer name begins in the same way (`a__s00_Series_1__ch00_grey.png` belongs to the image `a__s00_Series_1`, not to `a`), and not your own files. Delete a whole folder only where the last column says `True`. Keep every other earlier image. `improc verify` then names the deleted files as `MISSING`. To keep the folder of a session when files
-are added later, write its description into `description_confirmed` in `sessions.csv`.
+are added later, write its organism into `organism_confirmed` (`Xx` when the folder has `Xx`) and its description into `description_confirmed` in `sessions.csv`.
 
 # From 1.3.1 to 1.4.0
 
