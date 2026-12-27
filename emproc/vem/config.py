@@ -351,10 +351,10 @@ class Config:
         if me is None:                                      # the step says why the session cannot be read
             return
         replaced = not self.table_suffix and folder.name != "session_read"          # the tables have no tag in their names
-        rows = [r for r in self._tag_rows(folder.name) if r["tag"].casefold() != self.session_tag.casefold()
+        by = "command line" if self.table_suffix else "configuration"       # a tag can have a row of each: they stand for other tables
+        rows = [r for r in self._tag_rows(folder.name) if (r["tag"].casefold(), r.get("given_by")) != (self.session_tag.casefold(), by)
                 and not (replaced and r.get("given_by") == "configuration")]
-        rows.append(dict(tag=self.session_tag, source_session=Path(self.session_path).name,
-                         given_by="command line" if self.table_suffix else "configuration", **me))
+        rows.append(dict(tag=self.session_tag, source_session=Path(self.session_path).name, given_by=by, **me))
         text = io.StringIO()
         out = csv.DictWriter(text, TAG_COLUMNS, extrasaction="ignore", lineterminator="\n")
         out.writeheader()

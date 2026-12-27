@@ -25,6 +25,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import io
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -754,6 +755,27 @@ class ConfigurationAndNames(Base):
                 notes = [x for x in text.getvalue().splitlines() if x.startswith("NOTE: session.path names another session")]
                 self.assertEqual([("in session_index/" in x, f"({replaced}.ORSSession)" in x) for x in notes], [(True, True)] if replaced else [])
                 self.assertEqual(before not in (b"", tables.read_bytes()), bool(replaced))
+
+    def test_a_run_from_the_configuration_does_not_free_the_tag_of_a_session_given_by_hand(self):
+        """The row of the configuration took the place of the row of --session with the same tag, and the next session.path removed it: another
+        session of that name then replaced the tables `..._friday.csv` without a word."""
+        path = self.dir / "pipeline.yaml"
+        for folder in ("a", "b"):
+            (self.dir / folder).mkdir()
+        one, two = (self.session(n, multis=[("seg", labels(), {1: "cell", 2: n})]) for n in ("monday", "sunday"))
+        first, second = (shutil.move(self.session("friday", multis=[("seg", labels(), {1: "cell", 2: n})]), self.dir / n / "friday.ORSSession") for n in ("a", "b"))
+        tables, kept = self.work / "session_index" / "session_index_classes_friday.csv", None
+        for configured, extra, code in ((one, [], 0), (one, ["--session", first], 0), (first, [], 0), (two, [], 0), (two, ["--session", second], 2),
+                                        (two, ["--session", first], 0)):
+            with self.subTest(configured=configured, extra=extra):
+                path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": str(configured)}, "session_index": {}}))
+                text = io.StringIO()
+                with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+                    self.assertEqual(cli.main(["--config", str(path), "--steps", "session-index", *map(str, extra)]), code, text.getvalue())
+                if tables.is_file():
+                    kept = kept or tables.read_bytes()
+                    self.assertEqual(tables.read_bytes(), kept)
+        self.assertTrue(kept)
 
     def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
         lab, more = labels(), labels()
