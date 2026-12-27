@@ -932,7 +932,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
         for why, names in _jobs.not_decoded_twice([r for path, records in files for r in records
                                                  if not (path.lower().endswith(".ims") and ims_not_compared(r))]).items():     # those have a line of their own
-            log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder could not compare them "
+            log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder did not compare them "
                 f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
                 + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
         lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])

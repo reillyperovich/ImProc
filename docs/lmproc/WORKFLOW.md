@@ -397,7 +397,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
    Since 1.4.1 each run of `convert` also names, in a `WARNING` for each reason, the images of a `.lif`, `.nd2` or `.ims` that the
-   second decoder could not compare, those of earlier runs included: their pixels rest on Bio-Formats alone. The exit code does
+   second decoder did not compare, those of earlier runs included: their pixels rest on Bio-Formats alone. The exit code does
    not change, and no line comes for images converted with the second decode switched off.
    Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
    Bio-Formats passed both read-backs, because Bio-Formats both decoded the source and was one of the two readers. Since
