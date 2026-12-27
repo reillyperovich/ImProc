@@ -67,6 +67,9 @@ def metadata_xml(f, at: int, size: int) -> str:
 
 def entries(f, directory: int):
     """(the first 32 bytes, {axis: (start, size)}, {axis: stored size}) of each block in the list at this byte of an open .czi."""
+    f.seek(directory)
+    if f.read(16).rstrip(b"\0") != b"ZISRAWDIRECTORY":      # zeros in place of the end of a file would look like a file without blocks
+        raise ValueError("the list of its blocks is not where the file names it")
     f.seek(directory + 32)
     count = struct.unpack("<i", f.read(4))[0]
     f.seek(directory + 32 + 128)

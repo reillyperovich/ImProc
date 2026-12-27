@@ -252,6 +252,16 @@ class Names(unittest.TestCase):
                 outcome, why = found(p)
                 self.assertEqual(outcome, "complete", there)
                 self.assertIn(f"the file holds {len(there)} of the 4 tiles that its metadata state", why)
+        for k in range(4):                                                                # a copy that stopped: the end of one file, the last too, is zeros
+            files = put(range(4))
+            with open(files[k], "r+b") as fh:
+                data = fh.read()
+                at = data.index(b"ZISRAWDIRECTORY")
+                fh.seek(at)
+                fh.write(bytes(len(data) - at))
+            self.assertEqual(found(files[k])[0], "incomplete")
+            for p in files:
+                self.assertIn(f"one of them is damaged or could not be read ({os.path.basename(files[k])}: ", other_recording(p, files))
         put((), info)
         merged = self.put("merged.czi", [(picture(k), {"X": 30 * k, "M": k}) for k in (0, 1, 5, 7)], info="<Image><SizeM>2</SizeM></Image>")
         self.assertEqual(found(merged), ("complete", ""))                                 # more tiles than stated, numbered with gaps (10724935)
