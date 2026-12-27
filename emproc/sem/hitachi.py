@@ -82,16 +82,16 @@ def sniff_sidecar(path: str | os.PathLike, encodings=SUPPORTED_ENCODINGS) -> boo
     """True if the first non-empty line of the file is [SemImageFile] (reads at most 256 bytes).
 
     A file that cannot be opened raises OSError: "unreadable" is not "not a sidecar", so the
-    caller reports it (emproc.sem.steps.catalog writes a warning to errors.csv)."""
+    caller reports it (emproc.sem.steps.catalog writes a warning to errors.csv). The signature is plain ASCII, so
+    text after it that cannot be decoded (256 bytes can end within a character) does not matter here, and neither does
+    `encodings`: a sidecar in an encoding that is not allowed is a sidecar, and read_sidecar gives the reason."""
     with open(path, "rb") as fh:
         head = fh.read(SNIFF_BYTES)
-    if head[:2] in (b"\xff\xfe", b"\xfe\xff") or (len(head) >= 4 and head[1:64:2].count(0) >= len(head[1:64:2]) * 0.9):
-        head = head[: len(head) // 2 * 2]          # do not cut a UTF-16 code unit in half
-    try:
-        _enc, text = detect_encoding(head, encodings)
-    except SidecarError:
-        return False
-    for line in text.splitlines():
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        enc = "utf-16"
+    else:
+        enc = "utf-16-le" if len(head) >= 4 and head[1:64:2].count(0) >= len(head[1:64:2]) * 0.9 else "utf-8-sig"
+    for line in head.decode(enc, errors="replace").splitlines():
         if line.strip():
             return line.strip() == SIGNATURE
     return False

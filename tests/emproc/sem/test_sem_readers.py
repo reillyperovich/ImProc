@@ -257,6 +257,20 @@ class TestHitachi(unittest.TestCase):
         self.assertTrue(any("no '='" in a for a in sc["anomalies"]))
         self.assertTrue(any("not in the sidecar's folder" in a for a in sc["anomalies"]))
 
+    def test_sidecar_is_recognised_whatever_follows_the_first_line(self):
+        for n in range(3):                       # byte 256 falls on each byte of a three-byte character in turn
+            text = synth.sidecar_text("x.tif", {"SampleName": "s" * n, "Directory": "\u3042\u3044\u3046" * 20})
+            for enc in ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"):
+                data = b"\xfe\xff" + text.encode(enc) if enc == "utf-16-be" else text.encode(enc)
+                p = self.dir / "s.txt"
+                p.write_bytes(data)
+                self.assertTrue(hitachi.sniff_sidecar(p), (enc, n))
+                self.assertEqual(hitachi.entry_map(hitachi.read_sidecar(p)["entries"])["SampleName"], "s" * n)
+        # an encoding that is not allowed: recognised, and read_sidecar says why it is not read
+        self.assertTrue(hitachi.sniff_sidecar(p, encodings=["utf-8"]))
+        with self.assertRaisesRegex(hitachi.SidecarError, "not allowed by catalog.sidecar_encodings"):
+            hitachi.read_sidecar(p, encodings=["utf-8"])
+
     def test_not_a_sidecar(self):
         p = self.dir / "plain.txt"
         p.write_text("hello\n", encoding="utf-8")
