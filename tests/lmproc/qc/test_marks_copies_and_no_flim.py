@@ -286,6 +286,24 @@ class TestLifetimeTablesWithoutValues(unittest.TestCase):
             f = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#")
             self.assertEqual(f.flim_flag.tolist(), ["not assessable"])
             self.assertIn("no stored decay", f.flag_reason[0])
+        flags = os.path.join(self.out, "flim_flags.csv")
+        filled, t04 = Path(flags).read_bytes(), os.path.join(self.qc, schema.T04)
+        rc, txt = run("flim-flags", "flags", "--qc", self.qc, "--out-dir", self.out)       # without the configuration, which sets the rules of the references
+        self.assertEqual((rc, "flim.rng_seed" in txt, Path(flags).read_bytes()), (2, True, filled), txt)
+        t = pd.read_csv(t04, dtype=str)                                # the column was emptied by mistake: the lifetimes of the earlier run stay
+        t.assign(flim="n").to_csv(t04, index=False)
+        rc, txt = run("flim-flags", "flags", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual((rc, Path(flags).read_bytes()), (1, filled), txt)
+        self.assertIn("table 04 has no row with flim = y now", txt)
+        os.remove(flags)                                               # one of the others is enough, also when a spreadsheet program wrote it
+        others = {p: p.read_bytes() for p in Path(self.out).glob("flim_*.csv")}
+        rc, txt = run("flim-flags", "flags", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual((rc, "flim_evidence_per_channel.csv" in txt, os.path.exists(flags), {p: p.read_bytes() for p in others}), (1, True, False, others), txt)
+        for p in others:
+            os.remove(p)
+        Path(flags).write_bytes("item_id\nBl\u00e4tter\n".encode("cp1252"))
+        rc, txt = run("flim-flags", "flags", "--qc", self.qc, "--out-dir", self.out, "--config", self.cfg)
+        self.assertEqual((rc, "(flim_flags.csv)" in txt), (1, True), txt)
 
 
 class TestTextsOfTheLifetimeTables(unittest.TestCase):

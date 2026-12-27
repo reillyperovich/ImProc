@@ -104,7 +104,8 @@ uninformative.
   marked in `comparison_strength`; a flag is provisional when the class of its shift changes under the alternative
   settings (`sensitivity`). The comparison with the published lifetime is made with the reported setting only.
 * **No FLIM image.** When no row of table 04 has `flim` = y, flim-flags writes its tables without rows and says so. The step can also be left
-  out: consolidate then writes these tables (since 1.4.1).
+  out: consolidate then writes these tables. Tables that hold the lifetimes of an earlier run are not replaced by empty ones: the step says so and
+  ends with exit code 1 (since 1.4.1).
 * **Instrument.** Written for the Leica Stellaris 8 DIVE (HyD NDD 1-3, fixed 1045-nm line and tunable line).
 
 ## 5. Blinded visual review (review-select, review-sheets)

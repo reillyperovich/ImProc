@@ -594,6 +594,14 @@ LINE_COLUMNS = ["item_id", "flim_channel", "detector", "band", "intensity_channe
                 "model", "usable", "minor_pulse", "caveat"]                                    # flim_pulse_resolved_per_line.csv
 
 
+def has_rows(path) -> bool:
+    """Whether a table is there and holds more than its first line."""
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        return sum(1 for line in fh if line.strip() and not line.startswith("#")) > 1
+
+
 def write_empty_tables(out_dir, keep=False) -> list:
     """The tables of a study without a FLIM image: the columns that the later steps read, and no row. keep: a table that is there stays.
     Returns the names of the tables that were written."""
@@ -2111,11 +2119,16 @@ def main(argv=None):
     from lmproc.qc.guards import refuse_inside_repository
     refuse_inside_repository({"--out-dir": a.out_dir})
     cfg = load_config(a.config)
-    if a.step in ("all", "baseline", "shift", "reference", "sensitivity"):
+    if a.step in ("all", "baseline", "shift", "reference", "flags", "sensitivity"):
         require(cfg, "flim.rng_seed")
     configure(cfg)
     os.makedirs(a.out_dir, exist_ok=True)
     if os.path.exists(os.path.join(a.qc_dir, "04_control_assignment.csv")) and not len(load_phase1(a.qc_dir)[2]):      # since 1.4.1; before, a traceback (KeyError)
+        filled = [n for n in sorted(os.listdir(a.out_dir)) if n.startswith("flim_") and n.endswith(".csv") and has_rows(os.path.join(a.out_dir, n))]
+        if filled:
+            print(f"flim-flags: table 04 has no row with flim = y now, and {a.out_dir} holds the lifetimes of an earlier run ({', '.join(filled)}). Nothing was changed. "
+                  "Correct the column flim of table 04, or move the earlier tables away", file=sys.stderr)
+            return 1
         n = len(write_empty_tables(a.out_dir))
         log(f"flim-flags: no FLIM image in table 04 (no row with flim = y), so there is no lifetime to compute. {n} tables without rows written to {a.out_dir}")
         return 0

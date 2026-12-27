@@ -247,13 +247,25 @@ class TestAveragedDocuments(unittest.TestCase):
         p = os.path.join(qc, "04_control_assignment.csv")
         t = pd.read_csv(p, dtype=dict(expected_channels=str))
         t.loc[t.item_id == "N0", "assessability"] = "not assessable: out of focus"
+        t.loc[t.item_id == "Z2", ["assessability", "tif_path"]] = ["not converted: no OME-TIFF", None]       # it has no value: the others can be compared all the same
+        coded = os.path.join(self.out, "2000-01-01__SpinSR-SD__with-an-empty-frame-1a2b3c4d__analysis_AVG.pdf")
+        Path(coded).write_bytes(b"of a run in which two groups had this name")
+        self.addCleanup(os.remove, coded)
         t.to_csv(p, index=False)
-        for step in ("intensity-flags", "intensity-report", "consolidate"):
-            rc, out, err = run(step, "--qc", qc, *(("--config", self.cfg) if step != "consolidate" else ()))
+        for step, *more in (("intensity-metrics", "--workers", "2"), ("intensity-flags", "--config", self.cfg), ("intensity-report", "--config", self.cfg), ("consolidate",)):
+            rc, out, err = run(step, "--qc", qc, *more)
             self.assertEqual(rc, 0, out + err)
-        with mock.patch.object(B, "all_groups", lambda: groups().query("label in ('dye (+)', 'DYE')")):
+        with mock.patch.object(B, "all_groups", lambda: groups().query("label in ('dye (+)', 'DYE', 'with an empty frame')")):
             rc, out, err = run("avg-build", "--qc", qc, "--root", self.root, "--config", self.cfg)
         self.assertEqual(rc, 0, out + err)
+        r = pd.read_csv(os.path.join(qc, "averages", "avg_build_log.csv")).set_index("label").loc["with an empty frame"]
+        self.assertEqual((r.status, int(r.n_images), str(r.absolute_ok)), ("ok", 1, "True"))
+        said, = [x for x in out.splitlines() if "ends in a code of eight characters" in x]
+        self.assertEqual(said.split("beside each: ")[1], os.path.relpath(coded, self.root))
+        session, name = os.path.basename(os.path.dirname(self.out)), os.path.basename(coded)[:-4]
+        for of_a_group, named in ((name.upper(), 0), ("another", 1)):       # "with an empty frame 1a2b3c4d" can be a treatment of its own
+            with mock.patch.object(B, "all_groups", lambda: pd.DataFrame(dict(session_folder=[session], file=[of_a_group]))):
+                self.assertEqual(len(B.with_a_code(session, name.replace("-1a2b3c4d", "").replace("with", "WITH"))), named)
         said, = [x for x in out.splitlines() if "groups without an assessable image now" in x]
         named = said.split("beside each: ")[1].split("; ")             # also under the name without the code, which 1.4.0 gave it
         self.assertEqual([os.path.basename(x) for x in named], [os.path.basename(self.log.pdf[self.log.label == "dye (+)"].iloc[0]), os.path.basename(self.old)])

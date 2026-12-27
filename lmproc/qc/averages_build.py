@@ -330,6 +330,13 @@ def say_no_bar():
     """One line that names the images without a scale bar, and why."""
     if NO_BAR: print(f"{len(NO_BAR)} image(s) have no scale bar in these documents: " + "; ".join(f"{i}: {why}" for i, why in NO_BAR.items()))
 
+def with_a_code(session, plain) -> list:
+    """The documents of an earlier run that have the name `plain` and a code, also in other capitals, and that are of no group now ("dye 20300118"
+    is a group of its own: its document has no code)."""
+    d = os.path.join(ROOT, session, "analysis_AVG"); coded = re.compile(re.escape(plain.removesuffix("__analysis_AVG")) + "-[0-9a-f]{8}__analysis_AVG[.]pdf", re.I)
+    a = all_groups(); now = {f.lower() + ".pdf" for f in a.file[a.session_folder == session]}
+    return [os.path.join(session, "analysis_AVG", f) for f in (sorted(os.listdir(d)) if os.path.isdir(d) else []) if coded.fullmatch(f) and f.lower() not in now]
+
 def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None):
     """One document (PDF and CSV). acq_date, organism and file (the name without its ending) as all_groups() gives them; acq_date
     and organism can be left out when the images of the group have one date and one organism."""
@@ -347,7 +354,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     if positive: g = g[g.item_role == "positive control"]
     elif not is_ref: g = g[g.item_role == "treated"]
     from lmproc.qc.schema import marked_not_assessable           # the same rule as in the flags; an empty frame is no value either (since 1.4.1)
-    g = g[~g.assessability.astype(str).str.startswith("not assessable") & g.assessability.map(marked_not_assessable).isna()]
+    g = g[~g.assessability.astype(str).str.contains("^not assessable|not converted") & g.assessability.map(marked_not_assessable).isna()]
     if acq_date is not None: g = g[g.doc_date == acq_date]
     if organism is not None: g = g[g.doc_organism == organism]
     if g.empty: return None
@@ -356,6 +363,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
     title = f"{label} | {date} | {org} | {family}"
     outdir = os.path.join(ROOT, session, "analysis_AVG"); os.makedirs(outdir, exist_ok=True)
     plain = f"{date}__{slug(family)}__{slug(label)}__analysis_AVG"; base = os.path.join(outdir, file or plain)
+    own_name = file == plain                                    # without a code: `plain` is another thing further down
     if file and file != plain and os.path.exists(os.path.join(outdir, plain + ".pdf")): LEFT.append(os.path.join(session, "analysis_AVG", plain + ".pdf"))
     was = plain.replace("date-not-recorded", "nan", 1)          # the name that 1.4.0 gave to a document without a date
     if was != plain and os.path.exists(os.path.join(outdir, was + ".pdf")): LEFT_UNDATED.append(os.path.join(session, "analysis_AVG", was + ".pdf"))
@@ -778,6 +786,7 @@ def build(session, family, label, is_ref=False, acq_date=None, organism=None, fi
         save(pdf, fig); plt.close(fig)
     _prov.embed_pdf(base + ".pdf", "lmproc", "qc.avg-build")   # incremental update, pages untouched
     out = pd.DataFrame(rows); out["credit"] = CREDIT; out.to_csv(base + ".csv", index=False)
+    if own_name: LEFT_CODED.extend(with_a_code(session, file))      # only now: the new document is there
     return dict(pdf=base + ".pdf", csv=base + ".csv", n=len(g), pages=page, refs=len(refs), absolute_ok=absolute_ok, flim=int(len(D.pl[D.pl.item_id.isin(items)]) > 0))
 
 def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
@@ -796,6 +805,7 @@ def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
     return out
 
 LEFT = []                # documents of an earlier run whose name now belongs to several groups
+LEFT_CODED = []          # documents of an earlier run with a code in the name, which the group does not have any more
 LEFT_SKIPPED = []        # documents of an earlier run of groups that have no assessable image now
 LEFT_UNDATED = []        # documents of 1.4.0 or earlier of images without a date (nan__...); they are called date-not-recorded__... now
 UNEQUAL = []             # items of which verify_against_flags() found another value than the flag was computed from
@@ -853,6 +863,7 @@ def run_all(log_path=None):
             if r is None:
                 row.update(status="skipped: no assessable independent image")
                 plain = f"{q.acq_date}__{slug(q.ch_family)}__{slug(q.label)}__analysis_AVG"      # its name now, without the code, and in 1.4.0 without a date
+                if q.file == plain: LEFT_SKIPPED.extend(with_a_code(q.session_folder, plain))
                 for name in dict.fromkeys((q.file, plain, plain.replace("date-not-recorded", "nan", 1))):
                     was = os.path.join(q.session_folder, "analysis_AVG", name + ".pdf")
                     if os.path.exists(os.path.join(ROOT, was)): LEFT_SKIPPED.append(was)
@@ -901,12 +912,14 @@ def main(argv=None) -> int:
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
-    LEFT.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); NO_BAR.clear()
+    LEFT.clear(); LEFT_CODED.clear(); LEFT_UNDATED.clear(); LEFT_SKIPPED.clear(); NO_BAR.clear()
     if a.group:
         for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
             LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
     L = None if a.group else run_all()
     if LEFT: print("NOTE: documents of an earlier run whose name belongs to several groups (the new ones have a code in the name). Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT)))
+    if LEFT_CODED: print("NOTE: documents whose name ends in a code of eight characters, and that are of no group of these tables: of an earlier run in which several groups had the same name, or of a "
+                         "treatment whose own name ends like that. Look at the title on their first page, and delete those of the earlier run and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_CODED)))
     if LEFT_UNDATED: print("NOTE: documents of 1.4.0 or earlier whose name begins with nan__ (now date-not-recorded__). Their numbers and scale bars can be wrong ones. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_UNDATED)))
     if LEFT_SKIPPED: print("NOTE: documents of an earlier run of groups without an assessable image now. Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT_SKIPPED)))
     say_no_bar()
