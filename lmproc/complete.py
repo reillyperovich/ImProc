@@ -31,7 +31,8 @@ What is checked
                 of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
                 Bio-Formats then gives images the size and the pixel size of others, without an error.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
-       .nd2 whose chunks are all whole but that has no index is "not closed": the recording program did not finish it
+       .nd2 whose chunks are all whole but that has no index is "not closed", as long as the chunk with the width, the
+       height and the channels of its images (ImageAttributesLV) is there: the recording program did not finish it
        (tried: Bio-Formats gave every image of such a file), and nothing in it says whether images are missing.
     2. The bytes at the end of the file, for every format: a long run of zeros (ZERO_RUN bytes or more) is what a copy
        leaves that reserved the whole size and then stopped. The outcome is then "ends in zeros", with a warning,
@@ -313,8 +314,10 @@ def nd2_chain(f, size: int) -> tuple:
     """Follow the chunks of an .nd2 from the first one: int32 0x0ABECEDA, int32 length of the name, int64 length of the
     data, name, data; the next chunk follows at once or at the next multiple of 4096. Return the number of images and
     the position at which the index (chunk map) ends, 0 without an index. Incomplete: the file ends inside a chunk,
-    there is none where the next should begin, or the index does not end with its signature and its own position."""
-    at, n, images = 0, 0, 0
+    there is none where the next should begin, or the index does not end with its signature and its own position; also
+    when there is no index and no chunk ImageAttributesLV (ImageAttributes in older files): it holds the width, the height
+    and the channels of the images and can stand behind them, and without it Bio-Formats gives images of another shape."""
+    at, n, images, described = 0, 0, 0, False
     while at < size:
         b = _read(f, at, min(48, size - at), size, f"chunk {n + 1}")
         if b[:4] != b"\xda\xce\xbe\x0a" and at % 4096 and (len(b) == 48 or not any(b)):
@@ -336,10 +339,14 @@ def nd2_chain(f, size: int) -> tuple:
                 raise Incomplete("the index of the file (chunk map) is damaged")
             return images, at
         images += b[16:].startswith(b"ImageDataSeq|")
+        described = described or b[16:].startswith(b"ImageAttributes")
         if n > MOST_CHUNKS:
             raise Unknown(f"no index (chunk map), and more than {MOST_CHUNKS:,} chunks")
     if not images:
         raise Incomplete("the file ends before its first image")
+    if not described:
+        raise Incomplete("the file ends before its index (chunk map), and the chunk with the width, the height and the channels of "
+                         "its images (ImageAttributesLV) is missing")
     return images, 0
 
 

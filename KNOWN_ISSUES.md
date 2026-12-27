@@ -533,7 +533,9 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     filled with zeros from 50 % or 95 % on were refused;
   - an `.nd2` that the recording program did not finish has no index, so the file does not say how many images it
     should have. It is refused when it ends inside a chunk, or when zeros begin where a chunk should begin and reach
-    the next multiple of 4096 bytes. It is converted with status `ok` and exit code 0, and marked `not closed` with a
+    the next multiple of 4096 bytes; since 1.4.1 also when the block with the width, the height and the channels of its
+    images is missing, which can stand behind the images: earlier versions wrote images of another shape, with status
+    `ok` and the mark `not closed` (one public file, cut at 16 of 3,627 places). It is converted with status `ok` and exit code 0, and marked `not closed` with a
     `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;

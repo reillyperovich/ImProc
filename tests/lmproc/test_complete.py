@@ -85,12 +85,16 @@ def nd2_chunk(name: bytes, data: bytes, room=48) -> bytes:
     return struct.pack("<IIq", 0x0ABECEDA, room, len(data)) + name.ljust(room, b"\0") + data
 
 
-def nd2(images=2, closed=True) -> bytes:
+def nd2(images=2, closed=True, behind=False) -> bytes:
     """An .nd2 file: a first chunk and one chunk per image, each at a multiple of 4096 or straight after the one
-    before; then the chunk map, whose data end with its signature and its position."""
+    before; then the chunk map, whose data end with its signature and its position. The chunk with the width, height and
+    channels of the images stands before them, or behind them (behind=True): both are found in real files."""
     out = nd2_chunk(b"ND2 FILE SIGNATURE CHUNK NAME01!", pixels(64), 32)
+    size = nd2_chunk(b"ImageAttributesLV!", pixels(40))
+    out += b"" if behind else size
     for i in range(images):
         out += b"\0" * (-len(out) % 4096 if i % 2 == 0 else 0) + nd2_chunk(b"ImageDataSeq|%d!" % i, pixels(700))
+    out += size if behind else b""
     if closed:
         end = b"ND2 CHUNK MAP SIGNATURE 0000001!" + struct.pack("<q", len(out))
         out += nd2_chunk(b"ND2 FILEMAP SIGNATURE NAME 0001!", pixels(96) + end, 32)
@@ -147,7 +151,7 @@ def look(data: bytes, ext: str) -> dict:
     return co.check_open(io.BytesIO(data), len(data), ext)
 
 
-WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()),
+WHOLE = {"lif": (".lif", lif()), "old lif": (".lif", lif(old=True)), "czi": (".czi", czi()), "nd2": (".nd2", nd2()), "nd2, size behind the images": (".nd2", nd2(behind=True)),
          "ets": (".ets", ets()), "lsm": (".lsm", lsm()), "ims": (".ims", ims()), "old ims": (".ims", ims(0)),
          "oir": (".oir", oir()), "nd2, a TIFF": (".nd2", lsm()), "nd2, a big-endian TIFF": (".nd2", lsm(order=">"))}
 
@@ -270,7 +274,7 @@ class TestDamagedFiles(unittest.TestCase):
         self.assertIn(r["outcome"], co.TO_LOOK_AT)
         r = look(data[:-30], ".nd2")
         self.assertEqual((r["outcome"], r["missing_bytes"]), ("incomplete", 30), r)
-        self.assertIn("ImageDataSeq|2 (chunk 4) ends at byte", r["reason"])
+        self.assertIn("ImageDataSeq|2 (chunk 5) ends at byte", r["reason"])
         r = look(data[:4096] + b"\0" * 5000, ".nd2")                          # full size, not filled
         self.assertEqual(r["outcome"], "incomplete", r)
         self.assertIn("no chunk stands at byte 4,096", r["reason"])
@@ -280,6 +284,19 @@ class TestDamagedFiles(unittest.TestCase):
             self.assertEqual(look(data, ".nd2")["outcome"], "not checked")
         for name, n in ((b"ImageDataSeq|9!", 5000), (b"ImageDataSeq|9!", 9000)):   # whole chunks, the last one black
             self.assertEqual(look(data + nd2_chunk(name, b"\0" * n), ".nd2")["outcome"], "ends in zeros")
+
+    def test_an_nd2_cut_behind_its_images(self):
+        """The chunk with the width, height and channels of the images can stand behind them. A copy that stopped before it
+        is refused: without it Bio-Formats gave one image of 3840 x 3840 in the place of three channels of 1920 x 2560."""
+        whole = nd2(3, behind=True)
+        self.assertEqual(look(whole, ".nd2")["outcome"], "complete")
+        size, index = whole.index(b"ImageAttributesLV!") - 16, whole.index(b"ND2 FILEMAP") - 16
+        for at in (size, size - 700 - 64):                                    # behind the last image, and before it
+            r = look(whole[:at], ".nd2")
+            self.assertEqual(r["outcome"], "incomplete", (at, r))
+            self.assertIn("ImageAttributesLV) is missing", r["reason"])
+        r = look(whole[:index], ".nd2")                                       # only the index is missing: no image is
+        self.assertEqual(r["outcome"], "not closed", r)
 
     def test_an_nd2_whose_unfilled_end_is_short(self):
         """A limit: zeros from the end of a whole chunk to the end of the file, less than up to the next multiple of
