@@ -28,7 +28,7 @@ Outputs (<work_dir>/versions/)
                           format, read_from
     versions_errors.csv   one row per root or folder that could not be walked: path, error
                           (the OS message); written on every run, empty when nothing failed. Since 1.4.1
-                          also a link to a folder, which is not followed, and a session file that cannot
+                          also a link to a folder outside the roots, which is not followed, and a session file that cannot
                           be read (a link whose target is gone); a WARNING gives their number
 Notes
     "modified" is the file-system time and can be the time of a copy, not of the last save.
@@ -46,6 +46,7 @@ import os
 import pandas as pd
 
 from emproc.vem.caifz import describe_magic
+from emproc.vem.steps.inventory import left_out_link, printable
 
 HISTORY_COLUMNS = ["name", "GiB", "modified", "copies", "copies_outside_backup", "only_in_backup",
                    "in_corrupt_folder", "magic", "format", "read_from"]
@@ -75,7 +76,8 @@ def run(cfg) -> int:
     backup = cfg.get("versions", "backup_marker")
     damaged = cfg.get("versions", "damaged_marker")
     rows, errors, bad_roots = [], [], []
-    for root in cfg.require("versions", "roots"):
+    roots = cfg.require("versions", "roots")
+    for root in roots:
         if not os.path.isdir(root):
             errors.append((root, "root is not a readable directory"))
             bad_roots.append(root)
@@ -87,12 +89,15 @@ def run(cfg) -> int:
                 bad_roots.append(root)
         for dirpath, dirs, files in os.walk(root, onerror=on_error):
             for name in dirs:                               # up to 1.4.0 such a folder was passed over without a word
-                if os.path.islink(os.path.join(dirpath, name)):
+                if left_out_link(os.path.join(dirpath, name), roots):
                     errors.append((os.path.join(dirpath, name), "link to a folder: not followed; name the folder itself in "
                                                                 "versions.roots"))
             for name in files:
                 if name.lower().endswith(".orssession") and key in name.lower():
                     full = os.path.join(dirpath, name)
+                    if printable(full) != full:             # up to 1.4.0 one such name stopped the step
+                        errors.append((full, "the name is not UTF-8 text, so no table can hold it: rename it"))
+                        continue
                     try:
                         st = os.stat(full)
                     except OSError as e:                    # a link whose target is gone ended the step up to 1.4.0
@@ -114,7 +119,7 @@ def run(cfg) -> int:
     hist = pd.DataFrame(out_rows, columns=HISTORY_COLUMNS).sort_values(["modified", "name"]).reset_index(drop=True)
     out = cfg.out_dir("versions")
     hist.to_csv(out / "session_history.csv", index=False)
-    pd.DataFrame(errors, columns=["path", "error"]).to_csv(out / "versions_errors.csv", index=False)
+    pd.DataFrame([(printable(p), printable(e)) for p, e in errors], columns=["path", "error"]).to_csv(out / "versions_errors.csv", index=False)
     print(f"session files {len(files)}; distinct versions {len(hist)}; only in backup folders {int(hist.only_in_backup.sum())}")
     print("magic / format counts:", hist.groupby(["magic", "format"]).size().to_dict())
     if len(hist):

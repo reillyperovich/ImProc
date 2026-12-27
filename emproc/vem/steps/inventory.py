@@ -10,7 +10,7 @@ Purpose
     and byte size). File contents are not read and nothing is modified.
     A configured root that is not a readable directory, an unreadable folder or an unreadable file
     is a failure: it is listed in inventory_errors.csv and the step returns 1, because the
-    inventory is then incomplete. So is a link to a folder, which is not followed (since 1.4.1).
+    inventory is then incomplete. So is a link to a folder outside the roots, which is not followed (since 1.4.1).
 
 Inputs (configuration section `inventory`)
     roots      list of folders to walk (read-only)
@@ -36,6 +36,16 @@ def printable(path) -> str:
     return str(path).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def left_out_link(path, roots) -> bool:
+    """True for a link to a folder that no root holds: os.walk does not follow links, so its files are in no table. A link to
+    a folder inside one of the roots leaves nothing out: that folder is walked at its own place."""
+    if not os.path.islink(path):
+        return False
+    target = os.path.normcase(os.path.realpath(path))
+    return not any(target == r or target.startswith(r.rstrip(os.sep) + os.sep)
+                   for r in (os.path.normcase(os.path.realpath(root)) for root in roots))
+
+
 INVENTORY_COLUMNS = ["root", "reldir", "name", "ext", "bytes", "modified"]
 
 
@@ -43,14 +53,15 @@ def run(cfg) -> int:
     """Walk the roots and write the three inventory tables. Returns 1 if anything could not be read, else 0."""
     out = cfg.out_dir("inventory")
     rows, errors = [], []
-    for root in cfg.require("inventory", "roots"):
+    roots = cfg.require("inventory", "roots")
+    for root in roots:
         if not os.path.isdir(root):
             errors.append((root, "root is not a readable directory"))
             continue
         # onerror collects unreadable folders; os.walk would otherwise hide them.
         for dirpath, _dirs, files in os.walk(root, onerror=lambda e: errors.append((str(e.filename), str(e)))):
             for name in _dirs:                          # up to 1.4.0 such a folder was in neither table
-                if os.path.islink(os.path.join(dirpath, name)):
+                if left_out_link(os.path.join(dirpath, name), roots):
                     errors.append((os.path.join(dirpath, name), "link to a folder: not followed; name the folder itself in "
                                                                 "inventory.roots"))
             for name in files:

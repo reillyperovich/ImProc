@@ -58,7 +58,7 @@ are printed (measured values).
 - **`inventory`**: walks the source folders; one row per readable file (folder, name, size, modification time), one row
   per folder or file that could not be read, and a flag for copies that share name and size. Unreadable folders are
   recorded, never silently skipped, and a root, folder or file that cannot be read makes the step fail (exit code 1):
-  the inventory is then incomplete. A link to a folder is not followed; since 1.4.1 it is listed in
+  the inventory is then incomplete. A link to a folder is not followed; since 1.4.1 one that leads out of the roots is listed in
   `inventory_errors.csv` like an unreadable folder: name the folder itself in `inventory.roots`. So is a file whose name is
   not UTF-8 text.
 - **`mrc`**: reads the fixed header of every MRC volume listed by `inventory`: dimensions, mode, voxel size, and whether
@@ -166,7 +166,7 @@ a grid is refused where it stores its run limits a second time, because the layo
   `uncertain` (earlier `yes`): it can be interpolated and its neighbour erased afterwards.
 - **`versions`**: lists the distinct saved versions of a session found under the source folders (same name and size = one
   version), where the copies are, and the container magic and format number in each header.
-  Since 1.4.1 a link to a folder, which is not followed, and a session file that cannot be read are listed in
+  Since 1.4.1 a link to a folder outside the roots, which is not followed, and a session file that cannot be read are listed in
   `versions_errors.csv`, with a `WARNING`; the exit code does not change.
 - **`mesh`**: measures a binary STL surface exported from Dragonfly (closed or not, enclosed volume, area, bounding box)
   and compares it with the decoded voxels of one label. Agreement confirms voxel count, voxel size and grid origin. It

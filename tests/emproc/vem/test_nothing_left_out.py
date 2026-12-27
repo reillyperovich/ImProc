@@ -377,6 +377,10 @@ class TracedTruezInventory(Base):
         code, text = self.step("inventory", roots=[str(src)])
         self.assertEqual(code, 1, text)
         self.assertEqual(self.table("inventory/inventory.csv").name.tolist(), ["a.txt"])
+        os.rename(os.fsencode(str(src)) + b"/K\xf6rper.tif", os.fsencode(str(src)) + b"/K\xf6rper.ORSSession")
+        code, text = self.step("versions", roots=[str(src)], name_contains="k")
+        self.assertIn("WARNING: 1 folder(s) or file(s) below the roots were not read", text)
+        self.assertIn("K\\udcf6rper.ORSSession", self.table("versions/versions_errors.csv").path[0])
         self.assertIn("K\\udcf6rper.tif", self.table("inventory/inventory_errors.csv").path[0])
 
     def test_truez_margin_larger_than_the_valid_region(self):
@@ -403,6 +407,26 @@ class TracedTruezInventory(Base):
         errors = self.table("inventory/inventory_errors.csv")
         self.assertEqual(len(errors), 1)
         self.assertIn("link to a folder: not followed", errors.to_string())
+
+    def test_a_link_to_a_folder_of_a_root_leaves_nothing_out(self):
+        """The folder is walked at its own place; so is one that was named in roots, as the message says."""
+        src, disk = self.dir / "src", self.dir / "disk2"
+        (src / "run_5").mkdir(parents=True)
+        disk.mkdir()
+        (src / "run_5" / "a.ORSSession").write_bytes(b"CAIFZ\0\0\x001619")
+        (disk / "b.ORSSession").write_bytes(b"CAIFZ\0\0\x001619")
+        try:
+            os.symlink(src / "run_5", src / "latest", target_is_directory=True)
+            os.symlink(disk, src / "linked", target_is_directory=True)
+        except OSError:
+            self.skipTest("this system does not allow links to folders")
+        for name, more in (("inventory", {}), ("versions", {"name_contains": "s"})):
+            for roots, left_out in (([src], ["linked"]), ([src, disk], []), ([src, src / "linked"], [])):
+                with self.subTest(step=name, roots=len(roots)):
+                    code, _text = self.step(name, roots=[str(r) for r in roots], **more)
+                    errors = self.table(f"{name}/{name}_errors.csv")
+                    self.assertEqual([Path(p).name for p in errors.path], left_out)
+                    self.assertEqual(code, 1 if left_out and name == "inventory" else 0)
 
     def test_versions_names_links_that_it_does_not_follow(self):
         src, disk = self.dir / "src", self.dir / "disk2"
