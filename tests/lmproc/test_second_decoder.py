@@ -204,6 +204,7 @@ class SecondDecodeLif(unittest.TestCase):
         self.assertIn("colour", doubt("MYXS", rgb_channel_count=3))
         self.assertIn("one after the other", doubt("ZMYX", size_z=3))
         self.assertIn("wavelength", doubt("ZλYX", size_z=3))
+        self.assertIn("wavelength", doubt("λZTYX", size_z=3))                          # a time series at each Z position
         self.assertEqual([doubt("MZCYX"), doubt("λZYX", size_z=3), doubt("λCYX"), doubt("MCYX", "identical", size_x=510),
                           doubt("MCYX", words=" have no counterpart", size_x=510), V.lif_not_compared_and_in_doubt({})], [""] * 6)
 

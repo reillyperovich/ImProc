@@ -833,7 +833,7 @@ def lif_not_compared_and_in_doubt(record: dict) -> str:
         if dims[0] != "M":
             return "a tile scan whose tiles were not recorded one after the other"
     waves = [d for d in dims if d in "λΛ"]
-    if waves and "Z" in dims and dims.index(waves[0]) > dims.index("Z"):
+    if waves and "Z" in dims and max(dims.index(d) for d in dims if d in "TλΛ") > dims.index("Z"):
         return "a wavelength scan at several Z positions"
     return ""
 
