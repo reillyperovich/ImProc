@@ -262,6 +262,34 @@ class CrossCheck(unittest.TestCase):
         sha = compared[compared.field == "voxel_sha256"].set_index("file")
         self.assertEqual(sha.loc["le_mode0.mrc", "improc"], mrc.array_sha256(volume(0)))
 
+    def test_a_size_that_is_no_size_is_no_difference(self):
+        """A header with -10 Angstrom per voxel (a public file has it): the size is left empty and named; the second reader gives the
+        stored -1 nm. Both read the same header, so the step must not say that they differ. A real size against none does differ."""
+        def with_x(cell_x: float) -> bytes:
+            data = bytearray(mrc_bytes(0))
+            struct.pack_into("<f", data, 40, cell_x)
+            return bytes(data)
+
+        nx = SHAPE[2]
+        with mock.patch.object(mrc, "second_reader", return_value=StandInReader()):
+            code, console, hd = run_mrc_step(self.dir, {"minus.mrc": with_x(-10.0 * nx), "zero.mrc": with_x(0.0)}, crosscheck=True)
+        self.assertEqual(code, 0, console)
+        self.assertTrue(hd.voxel_x_nm.isna().all())
+        self.assertIn("no voxel size stored for X", hd.voxel_size_note["minus.mrc"])
+        cc = self.table()
+        self.assertEqual(set(cc.result), {"agree"}, cc.to_string())
+        self.assertEqual(float(cc[(cc.file == "minus.mrc") & (cc.field == "voxel_x_nm")].second_reader.iloc[0]), -1.0)
+
+        class OtherSize(StandInReader):
+            def mmap(self, *args, **kwargs):
+                opened = super().mmap(*args, **kwargs)
+                opened.enter_result.voxel_size.x = 10.0
+                return opened
+        path = self.dir / "one.mrc"
+        path.write_bytes(with_x(0.0))
+        rows = {r["field"]: r["result"] for r in mrc.crosscheck_mrc(path, OtherSize())}
+        self.assertEqual(rows["voxel_x_nm"], "DIFFER")
+
     def test_differing_reader_fails_the_step(self):
         for alter, field in (("nz", "nz"), ("voxel", "voxel_sha256")):
             with self.subTest(alter=alter):

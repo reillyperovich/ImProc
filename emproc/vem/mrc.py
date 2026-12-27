@@ -335,7 +335,7 @@ def crosscheck_mrc(path: str | os.PathLike, reader) -> list[dict]:
     for field, mine in ours.items():
         other = theirs[field]
         if field.startswith("voxel_") and field.endswith("_nm"):
-            both_missing = not math.isfinite(mine) and (not math.isfinite(other) or other == 0)
+            both_missing = not math.isfinite(mine) and (not math.isfinite(other) or other <= 0)     # 0 or below is no size: left empty here
             same = both_missing or (math.isfinite(other) and math.isclose(mine, other, rel_tol=1e-6, abs_tol=1e-5))
         else:
             same = mine == other
