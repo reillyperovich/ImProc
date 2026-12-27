@@ -191,7 +191,10 @@ class TestTypedWords(Base):
         self.cell(schema.T04, "IT-05", "assessability", "not assessable: out of focus")
         self.cell(schema.T04, "IT-04", "assessability", "out of focus")
         said, = [x for x in self.steps("validate").splitlines() if "assessability:" in x]
-        self.assertRegex(said, "^WARNING .*1 item.*used like assessable ones: IT-04 .'out of focus'")
+        self.assertRegex(said, "^WARNING .*1 item.*used by intensity-flags; flim-flags gives them no lifetime flag .*: IT-04 .'out of focus'")
+        self.cell(schema.T04, "IT-05", "assessability", "Not assessable: out of focus")       # refused: not named as used
+        said = [x for x in self.steps("validate", rc=1).splitlines() if "assessability" in x]
+        self.assertEqual([x.split()[0] for x in said if "IT-05" in x], ["ERROR"], said)
 
     def test_texts_that_have_a_meaning_of_their_own_are_taken(self):
         self.cell(schema.T03, "IT-05", "em_class", "Transmitted")

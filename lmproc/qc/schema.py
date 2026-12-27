@@ -563,10 +563,11 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                 out.append(("ERROR", T04, f"expected_channels name a channel that is not a fluorescence channel in {T03} for {len(dark)} item(s): {_examples(dark)}"))
         if "assessability" in t04 and _read_by(T04, "assessability", steps):      # any text is allowed there, so a reason without the words is named
             t = t04["assessability"].dropna().astype(str)
-            t = t[(t != "assessable") & ~t.map(lambda s: any(w in s for w in NOT_USABLE))]
+            t = t[~t.map(lambda s: _plain(s) == "assessable" or any(_plain(w) in _plain(s) for w in NOT_USABLE))]      # one that is refused has its ERROR
             if len(t):
-                out.append(("WARNING", T04, f"assessability: {len(t)} item(s) with another text than 'assessable' or 'not assessable: <reason>' are used like "
-                                            f"assessable ones: {_examples([f'{t04.item_id[n]} ({s!r})' for n, s in t.items()])}"))
+                out.append(("WARNING", T04, f"assessability: {len(t)} item(s) with another text than 'assessable' or 'not assessable: <reason>' are used by "
+                                            "intensity-flags; flim-flags gives them no lifetime flag and leaves them out of the baselines, and review-select "
+                                            f"draws none of them as a reference: {_examples([f'{t04.item_id[n]} ({s!r})' for n, s in t.items()])}"))
         if "tif_path" in t04 and "intensity-metrics" in steps and "assessability" in t04:
             conv = t04[~t04["assessability"].astype(str).str.contains("not converted")]
             miss = conv[~conv["tif_path"].map(lambda p: isinstance(p, str) and os.path.exists(p))]
