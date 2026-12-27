@@ -44,6 +44,8 @@ Writes
                                  (NOT_CONVERTED = no conversion record, the series was not run;
                                  RECORD_OF_ANOTHER_SOURCE = the record under the name is that of another source
                                  file or series; UNREADABLE), analysis status (NOT_ANALYSED; UNREADABLE;
+                                 ANALYSIS_HISTOGRAM_OF_UNEQUAL_BINS = 1.4.0 or earlier drew the histograms of a colour-camera
+                                 image as counts of bins of unequal width: run the step analyse;
                                  ANALYSIS_OF_ANOTHER_CONVERSION = the figures show an earlier image;
                                  ANALYSIS_OF_A_CHANGED_FILE = 1.3.1 or earlier can have made them of an OME-TIFF that
                                  was changed: convert has made it again since, or

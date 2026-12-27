@@ -265,6 +265,35 @@ class TestIntensity(unittest.TestCase):
         self.assertEqual(st.n_pixels.tolist(), [1200, 1200, 1200])
         self.assertAlmostEqual(st[st.name == "G"]["mean"].iloc[0], float(d[..., 1].mean()))
 
+    def test_rgb_of_more_than_8_bits(self):
+        """Above 1024 grey values the bins grow in width with the grey value: the curve gives pixels per grey value, not the width of the
+        bins. Figures of an earlier version without this are made again; those of an 8-bit image are right and stay."""
+        from unittest import mock
+        import matplotlib.axes
+        rng = np.random.default_rng(0)
+        for base, dtype, top in (("wide", np.uint16, 16384), ("narrow", np.uint8, 256)):
+            with self.subTest(base=base), mock.patch.object(matplotlib.axes.Axes, "step", autospec=True,
+                                                            side_effect=matplotlib.axes.Axes.step) as step:
+                r = row_for(self.tmp, base, "raw/img.czi", chans=[dict(index=0, name="RGB", role="RGB", colour=None)])
+                write_ome(r["out_tif"], rng.integers(0, top, (300, 400, 3)).astype(dtype), "YXS", photometric="rgb",
+                          PhysicalSizeX=1.0, PhysicalSizeY=1.0)
+                an.analyse_series(r, self.cfg, VERSIONS, self.acfg)
+                stem = os.path.join(an.analysis_dir(r, self.acfg), base + "__rgb_histogram")
+                table = pd.read_csv(stem + ".csv")
+                self.assertEqual(table["count"].sum(), 3 * 300 * 400)
+                x, y = step.call_args_list[0].args[1:3]
+                np.testing.assert_allclose(y, table[table["sample"] == "R"]["drawn"])
+                self.assertAlmostEqual(y[x > 0.9 * top].mean() / y[(x > 0.03 * top) & (x < 0.1 * top)].mean(), 1, delta=0.15)
+                with open(stem + ".json", encoding="utf8") as fh:
+                    side = json.load(fh)
+                self.assertEqual(side.pop("histogram_binning")["R"], "log-spaced bins" if base == "wide" else "one bin per value")
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], "ok")
+                with open(stem + ".json", "w", encoding="utf8") as fh:             # as 1.4.0 wrote it
+                    json.dump(side, fh)
+                self.assertEqual(an.analysis_status(r, self.acfg)[0], an.STATUS_UNEQUAL_BINS if base == "wide" else "ok")
+                self.assertEqual(an.already_analysed(r, self.acfg), base == "narrow")
+        self.assertIn("unequal width", an.why_again(row_for(self.tmp, "wide", "raw/img.czi"), self.acfg))
+
 
 def lif_xml():
     """Minimal LAS X-like image element: Trans PMT, HyD S 2 (internal band),

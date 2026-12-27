@@ -866,6 +866,7 @@ STATUS_OF_AN_EARLIER_READING = "ANALYSIS_OF_AN_EARLIER_READING"
 STATUS_IN_FALSE_COLOURS = "ANALYSIS_PANEL_IN_FALSE_COLOURS"
 STATUS_FILES_MISSING = "ANALYSIS_FILES_MISSING"
 STATUS_UNREADABLE = "UNREADABLE"
+STATUS_UNEQUAL_BINS = "ANALYSIS_HISTOGRAM_OF_UNEQUAL_BINS"       # of_unequal_bins
 
 
 def _same_size(a, b) -> bool:
@@ -956,6 +957,19 @@ def scale_bar_of(folder: str, figure: str):
         return None
 
 
+def of_unequal_bins(row: dict, acfg: dict) -> bool:
+    """Whether 1.4.0 or earlier drew the R, G and B histograms of this colour-camera image as the plain counts of bins that grow
+    in width with the grey value: the curves then rise with the bins. Their side file does not name the bins; those of an
+    image with one bin per grey value are right."""
+    stem = os.path.join(analysis_dir(row, acfg), f"{row['out_base']}__")
+    for path in glob.glob(glob.escape(stem) + "rgb_histogram*.json"):
+        if "histogram_binning" not in side_file(*os.path.split(path)):
+            table = _table_of(row, acfg, path[len(stem):-len(".json")])
+            if table is not None and "bin_hi" in table and (table["bin_hi"] > table["bin_lo"]).any():
+                return True
+    return False
+
+
 def analysis_record(row: dict, acfg: dict) -> dict:
     """The content of <base>__analysis.json. A record of 1.3.1 or before does not hold the pixel size (inputs:
     pixel_size_um): it is taken from the side file of the first figure that gives it, X, Y and Z."""
@@ -995,6 +1009,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
             return STATUS_OF_ANOTHER_CONVERSION, rec, ""
         if status == "ok" and can_show_a_changed_file(row, rec):
             return STATUS_OF_A_CHANGED_FILE, rec, ""
+        if status == "ok" and of_unequal_bins(row, acfg) and inputs_can_be_read(row, acfg):
+            return STATUS_UNEQUAL_BINS, rec, ""
         if status == "ok" and of_an_earlier_reading(row, acfg, rec) and inputs_can_be_read(row, acfg):
             return STATUS_OF_AN_EARLIER_READING, rec, ""     # else its tables stay, and KEPT_WHY is said
         if status == "ok" and in_false_colours(row, acfg) and inputs_can_be_read(row, acfg):
@@ -1022,6 +1038,8 @@ def why_again(row: dict, acfg: dict) -> str:
         return "its .lif was changed since (laser lines, lifetimes and maps of LAS X are read from it)"
     return {STATUS_OF_ANOTHER_CONVERSION: "the planes, the pixel size or a channel name of its figures are not those of its "
                                           "conversion",
+            STATUS_UNEQUAL_BINS: "version 1.4.0 or earlier drew the histograms of this colour-camera image as counts of bins of "
+                                 "unequal width",
             STATUS_OF_A_CHANGED_FILE: f"its figures can be those of a changed OME-TIFF that {since} since (version 1.3.1 or "
                                       "earlier)",
             STATUS_OF_AN_EARLIER_READING: "version 1.3.1 or earlier did not read the bits or the laser lines that its "
@@ -1828,7 +1846,7 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
     import matplotlib.pyplot as plt
     import pandas as pd
     icfg = acfg["intensity"]
-    idx, srows, rows = [], [], []
+    idx, srows, rows, bins = [], [], [], {}
     names = ["R", "G", "B"]
     cols = {"R": "#D55E00", "G": "#009E73", "B": "#0072B2"}
     for c, d in per_ch.items():
@@ -1838,12 +1856,17 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
         stem = os.path.join(out_dir, f"{base}__rgb_histogram" + (f"_c{c}" if len(per_ch) > 1 else ""))
         with style():
             fig, ax = plt.subplots(figsize=(3.6, 2.6))
+            lowest = 1.0
             for s, h in enumerate(hs):
                 lo_e, hi_e, cnt, w = h.plot_bins(icfg["histogram_max_bins"], icfg["float_bins"])
                 nm_ = names[s] if s < 3 else f"S{s}"
-                ax.step((lo_e + hi_e) / 2, cnt, where="mid", color=cols.get(nm_, NEUTRAL), lw=0.9, label=nm_)
-                for a_, b_, n_ in zip(lo_e, hi_e, cnt):
-                    rows.append(dict(sample=nm_, bin_lo=a_, bin_hi=b_, count=int(n_)))
+                # integer bins can grow in width with the grey value: the count of a bin alone would show its width
+                drawn = cnt / ((hi_e - lo_e + 1) if w != "float" else 1)
+                bins[nm_] = {"linear": "one bin per value", "log": "log-spaced bins", "float": "equal bins"}[w]
+                ax.step((lo_e + hi_e) / 2, drawn, where="mid", color=cols.get(nm_, NEUTRAL), lw=0.9, label=nm_)
+                lowest = min([lowest, *drawn[drawn > 0]])
+                for a_, b_, n_, y_ in zip(lo_e, hi_e, cnt, drawn):
+                    rows.append(dict(sample=nm_, bin_lo=a_, bin_hi=b_, count=int(n_), drawn=y_))
                 s_ = h.stats(icfg["table_percentiles"])
                 r = dict(series=base, channel=f"{c}:{nm_}", name=nm_, role="RGB", population="all_voxels",
                          n_pixels=s_["n"], min=s_["min"], max=s_["max"], mean=s_["mean"], median=s_["median"],
@@ -1855,16 +1878,17 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
             if sat is not None:
                 ax.axvline(sat, color=NEUTRAL, ls="--", lw=0.8, label=f"saturation {sat:g}")
             ax.set_yscale("log")
-            ax.set_ylim(bottom=0.8)
-            ax.set_xlabel(f"Pixel value (raw, {st.dtype} per colour sample)")
-            ax.set_ylabel("Pixels per bin")
+            ax.set_ylim(bottom=0.8 * lowest)
+            log_bins = "log-spaced bins" in bins.values()
+            ax.set_xlabel(f"Pixel value (raw, {st.dtype} per colour sample{'; log-spaced bins' if log_bins else ''})")
+            ax.set_ylabel("Pixels per grey value" if log_bins else "Pixels per bin")
             ax.set_title(f"Colour-camera histograms, n = {hs[0].n} pixels per sample", loc="left")
             ax.legend(fontsize=6)
             files = save_figure(fig, stem, f"{base} RGB histograms",
                                 f"{base}: histograms of the R, G and B samples (native values).", versions)
             plt.close(fig)
         csvp = write_csv(pd.DataFrame(rows), stem + ".csv")
-        write_json(dict(common_side, figure=files, csv=csvp, kind="rgb_histogram"), stem + ".json")
+        write_json(dict(common_side, figure=files, csv=csvp, kind="rgb_histogram", histogram_binning=bins), stem + ".json")
         idx.append(dict(series=base, file=files[1], kind="rgb_histogram", channel=c, scale_bar_um="",
                         notes="histograms only (owner rule for RGB brightfield); no image panel"))
     return {"index": idx, "stats": srows}
