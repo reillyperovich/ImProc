@@ -337,6 +337,8 @@ class TestConfiguration(unittest.TestCase):
                             ("flim: {reference_rules: {dye: {mode: dirct, exact: x}}}", "dye.mode"),
                             ("flim: {reference_rules: {dye: {mode: direct}}}", "dye.exact"),
                             ("flim: {reference_rules: {dye: {mode: substitute, exact: x}}}", "dye.prefix"),
+                            ("flim: {reference_rules: {dye: {mode: [direct], exact: x}}}", "dye.mode"),
+                            ("flim: {reference_rules: {dye: {mode: substitute, prefix: 488}}}", "dye.prefix"),
                             ("flim: {reference_rules: {dye: }}", "dye"),
                             ("flim: {reference_rules: {dye: {mode: none, context_prefix: x}}}", "dye.context_name")):
             with self.assertRaises(ConfigError, msg=text) as e:

@@ -138,8 +138,11 @@ def _check_rules(rules: dict) -> None:
         unknown = [str(k) for k in rule if k not in RULE_KEYS]
         if unknown:
             raise ConfigError(f"unknown key '{at}.{unknown[0]}' (known: {', '.join(RULE_KEYS)})")
-        if rule.get("mode") not in RULE_NEEDS:
+        if str(rule.get("mode")) not in RULE_NEEDS:
             raise ConfigError(f"'{at}.mode' is '{rule.get('mode')}' (known: {', '.join(RULE_NEEDS)})")
+        number = [k for k in ("exact", "prefix", "context_prefix") if rule.get(k) is not None and not isinstance(rule[k], str)]
+        if number:                               # compared with a column of texts: 488 is not '488' there
+            raise ConfigError(f"'{at}.{number[0]}' must be a text: write it in quotes")
         needs = RULE_NEEDS[rule["mode"]] + (("context_name",) if rule.get("context_prefix") else ())
         missing = [k for k in needs if rule.get(k) in (None, "")]
         if missing:
