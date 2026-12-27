@@ -309,11 +309,12 @@ that passed (known issue 152). It is now the mean time between the time points, 
 - In an `.oif` or `.oib`, planes without a time of their own (images of the reference scan) had the times 0 s, 1 s, 2 s and so on (`DeltaT`). They have none now.
 
 **What you see.** A row in `reports/metadata_corrections.csv` for each image that is converted. The `.lsm` images of an earlier version are converted again, because of their date (entry 100); one whose file states no date is not. The `.oif` and `.oib` images of an earlier
-version stay as they are: `convert` names those with a wrong interval in a `WARNING`. Images whose source files are not there are named only while the catalogue still holds them: run `--steps convert` alone, before `catalog`; after a `catalog`, copy the earlier catalogue back first (entry 122). `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
+version stay as they are: `convert` names those with a wrong interval in a `WARNING`, also when their source files are not there. These have a `WARNING` of their own, because the new catalogue does not hold them. `python -m lmproc verify` fails for a time series of these formats that an earlier version converted (`time_increment_s`).
 The time of each plane (`DeltaT`) was right, except in the images of the reference scan above, and `analyse` takes it for `t_profile.csv`, so no table or figure of a time course changes: an image of the reference scan has one time point. For an image with one time point
 `verify` does not fail, because Bio-Formats writes the same numbers; lines below the result name the time between time points (`NOT CHECKED`) and the first of the plane times that the source does not state.
 
-**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](lsm|oif|oib)$" --force`, then the other steps. Speeds, rates and
+**What to do.** If you read the interval of such a time series from the OME-TIFF in another program, take it from this version: run `--steps catalog,convert --match "[.](lsm|oif|oib)$" --force`, then the other steps. Without the source files, take the interval
+of a time series from the times of its planes (`DeltaT`) in the same OME-TIFF; an image with one time point has none. Speeds, rates and
 time axes that were calculated from the interval of an earlier OME-TIFF are off by the factor above.
 
 ### 93. Several FLIM images in one series

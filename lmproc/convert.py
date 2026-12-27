@@ -1636,13 +1636,14 @@ COMPARED_LATER = "pixel_size_compared_later"      # key of the conversion record
 
 
 def outside_the_catalogue(output_root: str, rows: list) -> tuple:
-    """(not_compared, wrong, moved, unread): names of converted images that lie in the output folders and that the present catalogue does not hold as a
+    """(not_compared, wrong, moved, unread, interval): names of converted images that lie in the output folders and that the present catalogue does not hold as a
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
     `moved`: the catalogue holds the same image under another name, "earlier name -> name now", whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now); `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
-    read, for example). rows: the whole catalogue."""
+    read, for example); `interval`: .oif and .oib images of an earlier version, but not those of `moved`, with another time between their time points than
+    their planes give (KNOWN_ISSUES 152), which their OME-TIFF alone shows. rows: the whole catalogue."""
     def place(path, series):
         return re.split(r"[\\/]", str(path))[-1].lower(), int(series)
     now = {}
@@ -1651,7 +1652,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
             now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
     with_images = {path_key(str(r.get("path"))) for r in rows}
-    old, wrong, moved, unread, end = [], [], [], [], ".conversion.json"
+    old, wrong, moved, unread, interval, end = [], [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
         meta = os.path.join(output_root, folder, "meta")
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
@@ -1676,12 +1677,15 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                     unread.append(f"{folder}/{base}")
                 else:
                     old.append(f"{folder}/{base}")
-    return old, wrong, moved, unread
+            if status == "ok" and early and not same and str(rec.get("source")).lower().endswith((".oif", ".oib")) and another_interval_in(tif, rec):
+                interval.append(f"{folder}/{base}")
+    return old, wrong, moved, unread, interval
 
 
 def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
     """(lines of run.log, number of images with a wrong size) for outside_the_catalogue. Up to 20 images are named; of more, the folders
-    are, each with the number of its images, so that the list is complete."""
+    are, each with the number of its images, so that the list is complete. Those of `interval` are all named, as at the end of `convert`: beside right ones in
+    the same folder nothing else would show which they are."""
     def names(of):
         if len(of) <= 20:
             return ", ".join(of)
@@ -1690,7 +1694,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
             per[x.split("/", 1)[0]] = per.get(x.split("/", 1)[0], 0) + 1
         return "in the folders " + ", ".join(f"{k} ({n})" for k, n in per.items())
 
-    old, wrong, moved, unread = outside_the_catalogue(output_root, rows)
+    old, wrong, moved, unread, interval = outside_the_catalogue(output_root, rows)
     why = ("the catalogue does not hold them, because their source file is not in the folders of 'sources' or cannot be read, or they have another "
            "name or folder now")
     lines = []
@@ -1707,6 +1711,11 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
                      "there, but the catalogue has no image of it. This Bio-Formats cannot read it, or a setting leaves it out: see the columns file_class and "
                      "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
                      f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
+    if interval:                                  # those that the catalogue holds are named at the end of `convert` (other_times_in_file)
+        lines.append(f"WARNING convert: the time between two time points (TimeIncrement) in {len(interval)} .oif or .oib image(s) of an earlier version is not "
+                     f"the time that passed, or there is one although the image has one time point (known issue 152). They are not converted again: {why}. "
+                     "Put the source files back and run --steps catalog,convert --match \"[.](oif|oib)$\" --force, or take the interval of a time series from "
+                     f"the times of its planes (DeltaT) in the same OME-TIFF (UPGRADING.md, entry 92): {', '.join(interval)}")
     if moved:
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
                      "their place, their source file, a name in sessions.csv or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
@@ -1776,6 +1785,18 @@ def lif_other_names_shown(row: dict) -> bool:
         return False
 
 
+def another_interval_in(tif: str, info: dict) -> bool:
+    """Whether the OME-TIFF of an .oif or .oib gives another time between its time points than the times of its planes (KNOWN_ISSUES 152). No source
+    file is needed. info: the conversion record or, without its series_info, the catalogue row, for the number of time points."""
+    import tifffile
+    from .plane_times import another_interval
+    try:
+        with tifffile.TiffFile(lp(tif)) as tf:
+            return another_interval(tf.ome_metadata or "<OME/>", int((info.get("series_info") or info).get("size_t") or 1))
+    except (OSError, SyntaxError, TypeError, ValueError):
+        return False
+
+
 def other_times_in_file(row: dict) -> bool:
     """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
     wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
@@ -1783,14 +1804,10 @@ def other_times_in_file(row: dict) -> bool:
     its time points than the times of its own planes give (KNOWN_ISSUES 152); no source file is needed for that."""
     import struct
     import tifffile
-    from .plane_times import another_interval, czi_exposures, oir_times, same, times_in
+    from .plane_times import czi_exposures, oir_times, same, times_in
     status, rec = recorded_conversion(row)
     if str(row["path"]).lower().endswith((".oif", ".oib")):
-        try:
-            with tifffile.TiffFile(lp(row["out_tif"])) as tf:
-                return status == "ok" and another_interval(tf.ome_metadata or "<OME/>", int((rec.get("series_info") or row).get("size_t") or 1))
-        except (OSError, SyntaxError, TypeError, ValueError):
-            return False
+        return status == "ok" and another_interval_in(row["out_tif"], rec if rec.get("series_info") else row)
     czi = str(row["path"]).lower().endswith(".czi")
     files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
     n = int((rec.get("series_info") or row).get("size_t") or 0)

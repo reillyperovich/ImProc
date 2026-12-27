@@ -225,7 +225,7 @@ def another_interval(xml: str, n: int) -> bool:
     unit = None if pixels is None or pixels.get("TimeIncrement") is None else _S_PER_UNIT.get(pixels.get("TimeIncrementUnit", "s"))
     if not unit:
         return False
-    planes = times_in(xml)
+    planes = times_in(xml) if n > 1 else {}                          # the planes of a stack are not needed
     step = interval([planes.get((0, 0, t)) for t in range(n)])[0]
     return step is None or abs(step - float(pixels.get("TimeIncrement")) * unit) > 1e-5 * step
 

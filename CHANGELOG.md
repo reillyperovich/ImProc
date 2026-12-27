@@ -291,7 +291,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc: an image that 1.3.1 or earlier made of an `.ims` whose unit is no length keeps no scale bar in micrometres: it is made again without one (known issue 158; UPGRADING, entry 98).
 - **LmProc: a `.vsi` that was itself cut short lost images without a word** (known issue 232; UPGRADING, entry 87). It is refused as incomplete. Also in all earlier releases.
 - **LmProc `catalog`: a whole `.vsi` was left out when a copy that was cut short lay beside it** (known issue 209; UPGRADING, entry 87), with exit code 0, or 1 for the cut copy only. The complete copy is converted now, and a cut `.vsi` alone is named, with exit code 1. Also in all earlier releases.
-- LmProc: over the output of an earlier version, `convert` names the `.oif` and `.oib` images whose OME-TIFF still has the wrong time between two time points (known issue 152; UPGRADING, entry 92).
+- LmProc: over the output of an earlier version, `convert` names the `.oif` and `.oib` images whose OME-TIFF still has the wrong time between two time points (known issue 152; UPGRADING, entry 92), also those whose
+  source files are gone, so that the new catalogue does not hold them.
 - LmProc: an image of an earlier version whose pixel size a run of 1.4.1 has compared keeps that in its conversion record (`pixel_size_compared_later`), so it is not named as "not compared" when its source file is moved away later. A tile scan or
   wavelength scan of a `.lif` that an earlier version did not compare is named with the command that does it, and so is a row of `sessions.csv` that was confirmed for the later day of a Zeiss `.lsm` (UPGRADING, entries 99 and 100).
 - **`lmproc.qc avg-build`: two treatments with similar names no longer share one document**, and images of different sampling dates or organisms are no longer averaged together (known issue 223; UPGRADING, entry 143). Also in all earlier releases.
