@@ -304,6 +304,12 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         # the image of this series, or not the file that was verified, must not stay with its "ok" record when the
         # new conversion does not pass (KNOWN_ISSUES 59)
         done, why = resume_state(r, cfg.get("output_root"))
+        if not done and why.startswith((RESUME_NO_HASH, RESUME_PROJECTION, RESUME_COLOUR_CHANNELS, RESUME_CUT_AT_ZERO, RESUME_IN_DOUBT, RESUME_OTHER_NAMES,
+                                        RESUME_LATE_DATE, RESUME_NO_TIMES)):
+            wrong = pixel_size_wrong(r)                          # resume_state gives one reason only; a wrong size is named beside it
+            if wrong:
+                state, text = source_state(r, known, digest)     # when the file was replaced since, the size was compared with that of another image
+                why = f"{why}; {text if state == 'changed' else wrong}"
         if done:
             state, text = source_state(r, known, digest)
             wrong = pixel_size_wrong(r)

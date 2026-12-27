@@ -247,6 +247,21 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(code, 0, log)
         self.assertIn(f"WARNING convert: 1 image(s) have {V.ONE_UM}, before you use a scale bar: {self.row['out_folder']}/{self.row['out_base']}", log)
 
+    def test_a_wrong_size_is_named_beside_another_reason(self):
+        """UPGRADING, entry 78: a person looks for these words, and measures again in the images that they name."""
+        for stated, text in ((5.0, f"; {cv.RESUME_PIXEL_SIZE}: X 0.5 um, stated 5 um"), (0.5, "")):
+            self.archive(f"late, {stated}", policy="vendor")
+            self.assertEqual(self.lmproc("convert", {})[0], 0)
+            with mock.patch.object(cv, "lsm_date_was_late", return_value=True):
+                code, log = self.lmproc("convert", second_reading(stated))
+            line = next(x for x in log.splitlines() if "NOT ACCEPTED AS DONE" in x)
+            self.assertEqual((code, cv.RESUME_LATE_DATE + text in line, cv.RESUME_PIXEL_SIZE in line), (0, True, bool(text)), log)
+        with open(self.src, "ab") as fh:                                 # another file: the size of the image that was there may be right
+            fh.write(b"0")
+        with mock.patch.object(cv, "lsm_date_was_late", return_value=True):
+            line = next(x for x in self.lmproc("convert", second_reading(5.0))[1].splitlines() if "NOT ACCEPTED AS DONE" in x)
+        self.assertEqual((f"{cv.RESUME_LATE_DATE}; {cv.RESUME_SOURCE_CHANGED}" in line, cv.RESUME_PIXEL_SIZE in line), (True, False), line)
+
     def test_a_wrong_size_of_an_earlier_version_is_made_again(self):
         self.archive("again", policy="vendor")
         self.assertEqual(self.lmproc("convert,render", {})[0], 0)                      # as an earlier version: nothing compared
