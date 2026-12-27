@@ -68,8 +68,13 @@ the default in force; the children of `exclude_reasons`, `code_commits`, `naming
 `naming.organism_names` are data and are not checked; the group names under `render.display_groups` are free and
 each group is checked by its own rules, section 3.3), an output folder inside the repository or inside a source
 folder, an `analysis.combined_dir` that is not a plain folder name, a configuration
-file that is not valid YAML, an invalid `--match` / `--match-base` regular expression, a negative `--limit`, a
-`--jobs` or `convert.jobs` below 1
+file that is not valid YAML or not a text in UTF-8, an invalid `--match` / `--match-base` regular expression, a negative `--limit`, a
+`--jobs` or `convert.jobs` below 1, and, since 1.4.1 (`lmproc/config_values.py`): a misspelt key inside `constructs.windows`, its rules
+or `duplicates.rank_patterns`; a value of another type than the template has (a text in place of a list, for example); a word that no step
+knows (`undated.action: Hold`); a `timezone` that is not in the tz database; a file in `analysis_config` that is not there, has no
+heading `analysis:` or has an unknown key; and FLIM settings that would have no effect (`phasor.harmonic` other than 1, or a `flim:` that is
+not below `analysis:`). `analyse` does not make finished figures again when a setting has changed (`--force` does), but it names them in
+`run.log`, with the settings that differ
 (`--limit 0`, like no `--limit`, means no limit), and a run that cannot start (`run.log` not writable, the JVM
 does not start). A series that fails to convert, render or analyse does not stop the run; it is reported in
 `run.log`, `conversion_log.csv` and `analysis_skipped.csv`, and the run then ends with exit code 1 (counts per step
@@ -140,6 +145,9 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
      be written into a source folder"). Folder names (`exclude_dir_names`) match case-insensitively on every
      platform; paths (`exclude_paths`, `exclude_files`) are case-insensitive on Windows only.
    * Folders that cannot be listed are recorded in `access_denied.csv` and `run.log`; they are not treated as absent.
+     Since 1.4.1 the same holds for a link to a folder outside the sources, which is not followed: name its target under `sources`, or
+     the link under `exclude_paths`. Where `output_root` holds a source folder, the folders below that source are left out,
+     `run.log` says so and the exit code is 1. A path in `exclude_paths` or `exclude_files` that does not exist gets a WARNING line.
    * A cellSens `.vsi` is a header and a thumbnail; the image is in the `.ets` files of the folder `_<stem>_`. A `.vsi`
      copied without that folder is `header_only` and listed in `missing_pixel_data.csv`, with the copy that was
      converted when a copy with pixels exists (`converted_copy`).
@@ -229,6 +237,8 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `undated.inherit_container_date` is true, that date; (3) otherwise `action = hold:NODATE` (not converted), listed
    with status `NODATE`. With `undated.action: convert` such a series is converted into a `NODATE_` folder instead
    and is still listed with status `NODATE`; only dated images take part in the `FOLDER_DATE_MISMATCH` check.
+   Since 1.4.1 every run names the undated series that it does not convert in a `NOT CONVERTED` line of `run.log`; the exit code does not count them,
+   because `undated.action: hold` asks for it.
    Bio-Formats 8.0.0 gives no date for an `.ims` of Imaris 5.5 (HDF5), so a folder of such files needs this setting.
 6. **Output folder names** `YYYY_MM_DD_<Org>_<description>`. The organism code is proposed from path tokens with the
    vocabulary of `naming.organisms` (`Mx` = tokens of more than one code, `Xx` = none) and confirmed by a person in
@@ -247,6 +257,10 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    `organism_confirmed` carry `status = TODO: organism not confirmed by owner` in `sessions.csv`,
    `sessions_status.csv`, `worked_up_images.csv` (`naming_status`) and `run.log`. Confirmed rows are kept on every
    re-run, also when their folder is absent from the current catalogue (`in_current_catalogue = False`).
+   Since 1.4.1 a table that a spreadsheet program has saved is read too: with semicolons or tabs between the cells, and with
+   dates in another form when they can be only one day (`run.log` lists them). A date that can be two days (`1/5/2030`) or none, two
+   confirmed rows for one session and date that differ, and a table that is not UTF-8 stop the run with exit code 1 before any file
+   is read; the message names the rows.
 7. **Sample annotation** (`constructs.py`, section `constructs`). A text label per series (`construct`,
    `construct_source`, `construct_window`, `construct_fp_channel`) from dated windows over the acquisition date (start
    inclusive, end exclusive, `null` = open) and path rules inside a window, most specific level first: image name in a
@@ -375,6 +389,9 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    an `.ims` that another release of Bio-Formats than 8.0.0 read: it fails, unless the second decode is switched off; `run.log`
    counts these apart ("convert: second decode of the N series ok or already done: compared and equal A, not compared B"),
    and so do `summary.json` (`second_decode_of_series_converted_ok`) and `conversion_log.csv` (column `second_decoder`).
+   Since 1.4.1 each run of `convert` also names, in a `WARNING` for each reason, the images of a `.lif`, `.nd2` or `.ims` that the
+   second decoder could not compare, those of earlier runs included: their pixels rest on Bio-Formats alone. The exit code does
+   not change, and no line comes for images converted with the second decode switched off.
    Before this, the decode of the source was checked only by the separate tool `crosscheck_lif`, and a decoding fault of
    Bio-Formats passed both read-backs, because Bio-Formats both decoded the source and was one of the two readers. Since
    after 1.1.0: (f) the **check of the pixel size against the vendor metadata** (`pixel_size_check`): the X and Y pixel
@@ -925,7 +942,11 @@ SHA-256 before and after the run is recorded and must be equal.
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. For a confocal `.lif` the
    channel names are those of the setting in the file (section 3.2, step 1; since 1.4.0); where the setting does not confirm those of
-   Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Excitation wavelengths are never compared. The vendor
+   Bio-Formats, or Bio-Formats gives none, they are not compared, and a line below the result says so. Since 1.4.1 also the colour and the emission wavelength of each channel, the magnification of the
+   objective and the acquisition date are compared, when both the source and the file state them; one that differs fails, and one that only the file or
+   only the source states is listed as not compared. Up to 1.4.0 they were not looked at, although this section said that any other difference
+   fails (known issue 184). Excitation wavelengths are never compared, nor emission wavelengths of a `.vsi`, because Bio-Formats can give them to
+   other channels than the file does; one that differs is listed with both values, and a line below the result names it. The vendor
    values that `convert` fills in where Bio-Formats has none are not used by this step. Since 1.4.0 the pixel size of an
    `.ims` is compared with the length that the file states, as in section 3.2, step 3 (f), and where Bio-Formats gives
    another size, the stated one is expected (`expected.pixel_size_check` in the record; needs h5py); since 1.4.1 this holds for every format with a second reading. A file that has a size where the source states none, or where the
@@ -969,10 +990,11 @@ SHA-256 before and after the run is recorded and must be equal.
    | `rgb_sample_layout` | RGB samples stored planar instead of interleaved: compared after reordering to interleaved |
    | `bigtiff` | 64-bit offsets instead of classic TIFF: a property of the container |
    | `significant_bits_unstated` | no `SignificantBits` attribute in the file while the source uses every bit of the pixel type: the attribute is optional in the OME schema (2016-06) and a value equal to the width of the type adds nothing to the pixel type; a smaller source value that the file leaves out still fails |
+   | `image_name` | the name of the image is given by the program that writes the file (tifffile writes `Image0`): it changes no pixel and no other fact |
    | `sub_resolutions` | reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record says so |
 
    The list began with five classes (compression, tiling, strip layout, plane order on disk,
-   creator); the other four were added, each with the reason above, for the layouts of step 2 and for files that
+   creator); the other five were added, each with the reason above, for the layouts of step 2 and for files that
    leave out an optional attribute.
 
 Writes into `--out`, which must lie outside the repository and outside the folder of the source (else exit code 2,

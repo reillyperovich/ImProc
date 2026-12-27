@@ -138,6 +138,18 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
     block file named in cfg['analysis_config'] is never replaced by it."""
     import yaml
     a = dict(DEFAULTS)
+    p = block_file(cfg, repo)
+    if os.path.exists(p) or cfg.get("analysis_config"):      # a file that was named and is gone is an error, not the defaults
+        with open(p, encoding="utf8") as fh:
+            a = _deep_merge(a, (yaml.safe_load(fh) or {}).get("analysis") or {})
+        a["_block_file"] = p
+    if cfg.get("work_dir"):                       # the table of `convert`, for inputs_can_be_read
+        a["_source_hashes"] = os.path.join(cfg["work_dir"], "source_hashes.csv")
+    return _deep_merge(a, cfg.get("analysis") or {})
+
+
+def block_file(cfg: dict, repo: str | None = None) -> str:
+    """The path of the block file that settings() reads; it need not exist."""
     repo = repo or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     p = cfg.get("analysis_config") or BLOCK_FILE
     if not os.path.isabs(p):
@@ -151,13 +163,7 @@ def settings(cfg: dict, repo: str | None = None) -> dict:
             q = _rs.candidates(BLOCK_FILE.replace(os.sep, "/"))[1]
             if os.path.exists(q):
                 p = q
-    if os.path.exists(p):
-        with open(p, encoding="utf8") as fh:
-            a = _deep_merge(a, (yaml.safe_load(fh) or {}).get("analysis") or {})
-        a["_block_file"] = p
-    if cfg.get("work_dir"):                       # the table of `convert`, for inputs_can_be_read
-        a["_source_hashes"] = os.path.join(cfg["work_dir"], "source_hashes.csv")
-    return _deep_merge(a, cfg.get("analysis") or {})
+    return p
 
 
 # ---------------------------------------------------------------------------
@@ -1065,17 +1071,19 @@ def shown_settings(cfg: dict) -> dict:
     return {**{k: rc.get(k) for k in ("fl_percentiles", "tl_percentiles")}, "scale_bar": scalebar.settings(rc)}
 
 
-def other_settings(record: dict, cfg: dict, acfg: dict) -> list:
+def other_settings(record: dict, cfg: dict, acfg: dict, row: dict | None = None) -> list:
     """The settings that have another value now than when the figures of <base>__analysis.json (`record`) were made (KNOWN_ISSUES 122).
     Only what both hold is compared: a setting that an earlier version did not have, or did not record, shows nothing. FLIM settings
-    count for an image with FLIM figures, those of the image panels for one with panels."""
+    count for an image with FLIM figures, those of the image panels for one with panels. With `row` (the row of the catalogue) the FLIM
+    settings are those that <base>__flim_summary.json holds, which were used; the record repeats what the configuration said, and up to
+    1.4.0 a flim block without fit, phasor and lasx left the default values in force (KNOWN_ISSUES 183)."""
     from . import flim
 
     def flat(d, name):
         return {k: v for key, x in d.items() for k, v in flat(x, f"{name}.{key}").items()} if isinstance(d, dict) else {name: d}
 
-    def values(analysis, shown):
-        fc = flim.settings(analysis.get("flim") or {})
+    def values(analysis, shown, used=None):
+        fc = _deep_merge(flim.settings({}), used) if isinstance(used, dict) else flim.settings(analysis.get("flim") or {})
         fc["ptu"]["search_dirs"] = bool(fc["ptu"]["search_dirs"])          # the exports can have been moved with the archive
         return flat(json.loads(json.dumps({"analysis": {**analysis, "flim": fc}, "render": shown}, default=str)), "")
     index = record.get("index") or []
@@ -1083,7 +1091,8 @@ def other_settings(record: dict, cfg: dict, acfg: dict) -> list:
     if "scale_bar" not in shown and index:                                 # 1.4.0: only whether the panels have a bar
         off = any("scale bars disabled" in str(x.get("notes")) for x in index)
         shown["scale_bar"] = {"enabled": not off} if off or any(x.get("scale_bar_um") for x in index) else {}
-    was = values(record.get("analysis_config") or {}, shown)
+    used = side_file(analysis_dir(row, acfg), f"{row['out_base']}__flim_summary.png").get("flim_config") if row and file_type(row) == ".lif" else None
+    was = values(record.get("analysis_config") or {}, shown, used)
     now = values({k: v for k, v in acfg.items() if not k.startswith("_")}, shown_settings(cfg))
     made = listed_outputs(record) or []
     unused = tuple(start for start, used in ((".analysis.flim.", any("__flim_" in f for f in made)),

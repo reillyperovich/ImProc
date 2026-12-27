@@ -343,6 +343,8 @@ HARMLESS_CLASSES = {
                                  "pixel type: the attribute is optional in the OME schema (2016-06) and a value "
                                  "equal to the width of the type says nothing the pixel type does not; a smaller "
                                  "source value that the file leaves out still fails",
+    "image_name": "the name of the image is given by the program that writes the file (tifffile writes Image0): it changes no "
+                  "pixel and no other fact",
     "sub_resolutions": "reduced-resolution copies in SubIFDs: only the full resolution is compared, and the record "
                        "says so",
 }

@@ -176,6 +176,8 @@ def load_config(path: str | None) -> dict:
             data = yaml.safe_load(fh) or {}
         except yaml.YAMLError as e:
             raise ConfigError(f"configuration file is not valid YAML: {path}: {e}") from e
+        except UnicodeDecodeError as e:
+            raise ConfigError(f"configuration file is not a text in UTF-8: {path}: {e}; save it with the encoding UTF-8") from e
     if not isinstance(data, dict):
         raise ConfigError(f"configuration file must hold a mapping of sections: {path}")
     from lmproc.cli import placeholders

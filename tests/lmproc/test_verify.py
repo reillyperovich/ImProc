@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import re
 import sys
 import tempfile
 import unittest
@@ -519,6 +520,49 @@ class VerifyStep(unittest.TestCase):
         code, rec, rows = self.run_verify(f, source=src)
         self.assertEqual(code, 1)
         self.assertIn("channel names", [r["fact"] for r in self.failed(rows)])
+
+    def test_colours_wavelengths_magnification_and_date(self):
+        """KNOWN_ISSUES 184: up to 1.4.0 a file with exchanged colours, another emission wavelength, magnification or date was VERIFIED
+        without a row about it."""
+        def full(xml):
+            xml = xml.replace("<Image ", '<Instrument ID="Instrument:0"><Objective ID="Objective:0:0" NominalMagnification="63.0"/>'
+                              '</Instrument><Image ', 1)
+            xml = re.sub(r"(<Image [^>]*>)", r"\1<AcquisitionDate>2030-01-05T12:00:00</AcquisitionDate>", xml, count=1)
+            xml = xml.replace("<Pixels ", '<InstrumentRef ID="Instrument:0"/><ObjectiveSettings ID="Objective:0:0"/><Pixels ', 1)
+            xml = xml.replace('Name="DIC"', 'Name="DIC" Color="-1"')
+            return xml.replace('Name="GFP"', 'Name="GFP" Color="16711935" EmissionWavelength="509" EmissionWavelengthUnit="nm" '
+                                             'ExcitationWavelength="488" ExcitationWavelengthUnit="nm"')
+        source = rewrite_description(write_copy(self.copy_path("full"), self.data), full)
+
+        def facts(change):
+            f = rewrite_description(source, change)
+            code, _, rows = self.run_verify(f, source=source)
+            return code, {r["fact"]: r["outcome"] for r in rows if r["reader"] == "OME-XML"}
+        code, same = facts(lambda x: x.replace('Name="Image0"', 'Name="another"').replace("2030-01-05T12:00:00", "2030-01-05T12:00:00.250")
+                           .replace('"509"', '"0.509"').replace('EmissionWavelengthUnit="nm"', 'EmissionWavelengthUnit="µm"'))
+        self.assertEqual((code, same.pop("image name")), (0, "harmless: image_name"))
+        self.assertEqual({v.split(";")[0] for v in same.values()}, {"pass"}, same)
+        self.assertEqual(len(same), 5, same)
+        for change, fact in ((lambda x: x.replace('Color="-1"', 'Color="16711935"'), "channel colours"),
+                             (lambda x: x.replace('"509"', '"610"'), "emission wavelengths (nm)"),
+                             (lambda x: x.replace('"63.0"', '"40.0"'), "magnification of the objective"),
+                             (lambda x: x.replace("2030-01-05T12", "2030-01-05T17"), "acquisition date")):
+            code, got = facts(change)
+            self.assertEqual((code, [k for k, v in got.items() if v.startswith("FAIL")]), (1, [fact]), got)
+        code, got = facts(lambda x: x.replace('"488"', '"561"'))
+        self.assertEqual(code, 0)
+        self.assertTrue(got["excitation wavelengths (nm)"].startswith("not compared: differs"), got)
+        code, got = facts(lambda x: re.sub(r' (Color|EmissionWavelength|EmissionWavelengthUnit)="[^"]*"', "", x))
+        self.assertEqual((code, got["channel colours"], got["emission wavelengths (nm)"]),
+                         (0, "not compared: the file states none", "not compared: the file states none"))
+
+    def test_the_emission_wavelengths_of_a_vsi_are_listed_and_not_judged(self):
+        from lmproc import verify_cli
+        none = dict(colour=[None], emission_nm=[None], excitation_nm=[None], magnification=None, name=None, date=None)
+        rows = {ext: verify_cli.description_rows(dict(none, emission_nm=[670.0]), dict(none, emission_nm=[610.0]), ext)[0]["outcome"]
+                for ext in (".vsi", ".czi")}
+        self.assertTrue(rows[".vsi"].startswith("not compared: differs"))
+        self.assertEqual(rows[".czi"], "FAIL")
 
     def test_an_earlier_record_is_moved_aside_not_overwritten(self):
         f = write_copy(self.copy_path("twice"), self.data)

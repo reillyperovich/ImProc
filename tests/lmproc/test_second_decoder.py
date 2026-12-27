@@ -694,6 +694,28 @@ class ConvertRunsTheSecondDecoder(unittest.TestCase):
             with self.assertRaises(OSError):                      # switched on, the image is found by these names
                 self.convert("on_no_id", self.data, uid=None)
 
+    def test_images_that_were_not_compared_are_named(self):
+        """KNOWN_ISSUES 184: only their number was said; an image that rests on Bio-Formats alone could not be told from the others."""
+        from lmproc import jobs
+        rows = []
+        for base, kw in (("n_equal", {}), ("n_not", {"uid": None}), ("n_off", {"cfg": dict(self.cfg, second_decoder={"enabled": False})}),
+                         ("n_other", {"ext": ".tif"}), ("n_old", {})):
+            with mock.patch("lmproc.convert.lif_series_occurrence", return_value=(0, 2)):
+                rep = self.convert(base, self.data, **kw)
+            self.assertEqual(rep["status"], "ok", rep)
+            row = series_row(os.path.join(self.tmp, "out", base), base=base)
+            row.update(path=self.src_path, ext=kw.get("ext", ".lif"))
+            rows.append(row)
+        old = os.path.join(os.path.dirname(os.path.dirname(rows[-1]["out_tif"])), "meta", "n_old.conversion.json")
+        with open(old, encoding="utf8") as fh:
+            rec = json.load(fh)
+        del rec["verification"]["second_decoder"]                 # a record of a release without the second decode
+        with open(old, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        found = jobs.not_decoded_twice(rows)
+        self.assertEqual([[n.split("/")[-1] for n in names] for names in found.values()], [["n_not"], ["n_old"]], found)
+        self.assertTrue(list(found)[0].startswith("liffile"), found)
+
     def test_a_disagreement_ends_the_run_with_exit_code_1(self):
         import yaml
         from lmproc import channels as ch

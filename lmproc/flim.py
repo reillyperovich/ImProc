@@ -164,9 +164,10 @@ DEFAULTS = {
 
 def settings(cfg: dict | None) -> dict:
     """Merge cfg['flim'] (or cfg itself when it is already the flim block)
-    over DEFAULTS, one level deep for the sub-blocks."""
+    over DEFAULTS, one level deep for the sub-blocks. (Up to 1.4.0 a block
+    without fit, phasor and lasx was not read, KNOWN_ISSUES 183.)"""
     cfg = cfg or {}
-    blk = cfg.get("flim", cfg if ("fit" in cfg or "phasor" in cfg or "lasx" in cfg) else {})
+    blk = cfg.get("flim", cfg if any(k in DEFAULTS for k in cfg) else {})
     out = copy.deepcopy(DEFAULTS)
     for k, v in (blk or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
@@ -1329,7 +1330,7 @@ def fit_all_models(counts, t_center_s, step_s, period_s, fc, lasx_irf=None) -> d
     y = np.asarray(counts, float); t_ns = np.asarray(t_center_s) * 1e9
     sat = detect_satellite(y, t_ns, fc)
     sat_opts = {"off": [None], "on": [None, sat or {"t_ns": float(t_ns[int(np.argmax(y))] + 8.0), "rel_height": 0.01}],
-                "auto": [None] + ([sat] if sat else [])}[fc["satellite"]]
+                "auto": [None] + ([sat] if sat else [])}[{True: "on", False: "off"}.get(fc["satellite"], fc["satellite"])]      # YAML: on is true
     jobs = [(y, t_center_s, step_s, period_s, n, fc, so, lasx_irf, irf)
             for irf in fc["irf_models"] for so in sat_opts for n in fc["models"]]
     nw = max(1, min(int(fc.get("n_workers", 1)), len(jobs), os.cpu_count() or 1))
@@ -2152,6 +2153,8 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
     """
     import liffile
     fc = settings(cfg)
+    if fc["phasor"]["harmonic"] != 1:             # no function below takes another one, and LAS X stores maps of the first
+        raise ValueError(f"phasor.harmonic is {fc['phasor']['harmonic']!r}: only the first harmonic is computed")
     render_cfg = (cfg or {}).get("render", {}) or {}
     plt = _style(fc)
     lif = _open_lif(lif_path)

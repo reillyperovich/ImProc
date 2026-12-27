@@ -147,6 +147,7 @@ import json
 import math
 import os
 import re
+import threading
 from collections import defaultdict
 
 import pandas as pd
@@ -198,6 +199,19 @@ def split_session(rel: str, containers=()) -> tuple:
 TIF_EXT = {".tif", ".tiff"}
 
 
+def link_target(path: str) -> str:
+    """The folder that a symbolic link or a Windows junction leads to, '' for a folder that is no link."""
+    is_link = os.path.islink(path) or getattr(os.path, "isjunction", lambda p: False)(path)      # isjunction: Python 3.12
+    return os.path.realpath(path) if is_link else ""
+
+
+def is_companion(folder: str, files: list) -> bool:
+    """Whether `folder` holds the pixel files of a .vsi or .oif that lies beside it."""
+    names = {f.lower() for f in files}
+    return folder[:1] == folder[-1:] == "_" and folder[1:-1].lower() + ".vsi" in names or \
+        folder.lower().endswith(OIF_COMPANION) and folder[:-len(".files")].lower() in names
+
+
 # ---------------------------------------------------------------------------
 def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_match: str = "components",
                  denied: list | None = None, excluded: list | None = None,
@@ -208,7 +222,9 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
     `exclude`, or a component named in `exclude_dir_names`) are pruned and
     appended to `excluded`. Directories that cannot be listed (ACL 'Access is
     denied', vanished, ...) are appended to `denied` with the OS error - they
-    are reported, never silently treated as absent.
+    are reported, never silently treated as absent. So is a link to a folder,
+    which os.walk does not follow (since 1.4.1); one whose target the scan
+    reaches or excludes anyway goes to `excluded`.
     """
     rows = []
     denied = [] if denied is None else denied
@@ -228,9 +244,17 @@ def walk_sources(roots: list[str], exclude=(), exclude_dir_names=(), exclude_mat
         for dp, dn, fn in os.walk(root, onerror=onerr):
             keep = []
             for d in dn:
-                why = excl(os.path.join(dp, d))
+                why, target = excl(os.path.join(dp, d)), link_target(os.path.join(dp, d))
                 if why:
                     excluded.append(dict(path=os.path.join(dp, d), rule=why))
+                elif target and is_companion(d, fn):  # read with its .vsi or .oif, through the link
+                    pass
+                elif target and any(dd.is_under(target, os.path.realpath(x)) for x in (*roots, *exclude) if x):
+                    excluded.append(dict(path=os.path.join(dp, d), rule=f"link:{target}"))
+                elif target:
+                    denied.append(dict(path=os.path.join(dp, d), winerror=None, errno=None,
+                                       error=f"a link to {target}, which is not followed: add that folder to 'sources', or this path to "
+                                             "'exclude_paths'"))
                 else:
                     keep.append(d)
             dn[:] = keep                      # prune excluded trees (output_root lies inside a source)
@@ -441,18 +465,53 @@ def why_not_opened(path: str, error: Exception, log) -> str:
     from . import complete
     from .bf import OtherRecording
     from .jobs import check_source
-    said = str(error) if isinstance(error, OtherRecording) else ""        # what is wrong and what to do: not cut
+    said = str(error) if isinstance(error, (OtherRecording, UnfilledFile)) else ""        # what is wrong and what to do: not cut
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
         why = f"the source file is incomplete: {found['reason']}"
-        log(f"INCOMPLETE {path}: {found['reason']}. Bio-Formats cannot open it. Copy the file again from where it was first "
-            "saved")
+        log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}. "
+            "Copy the file again from where it was first saved")
     elif found["outcome"] in complete.TO_LOOK_AT:
         why = f"the source file may be incomplete: {found['warning']}"
         log(f"WARNING {path}: Bio-Formats cannot open it, and {found['warning']}")
     else:
         return said or repr(error)[:300]
-    return f"{why}; Bio-Formats: {said or repr(error)[:200]}"
+    return f"{why}; {said}" if isinstance(error, UnfilledFile) else f"{why}; Bio-Formats: {said or repr(error)[:200]}"
+
+
+@contextlib.contextmanager
+def named_when_slow(path: str, log, seconds: float = 60):
+    """A line in the log when Bio-Formats is still busy with this file after `seconds`, and again after ten times that: it can
+    read a damaged file for ever, and without the line nothing says which one it is (KNOWN_ISSUES 184). It is not ended: a large
+    file can take as long, and Java has no safe way to stop a reader."""
+    def say(after):
+        log(f"still reading {path} after {after / 60:g} minute(s). A large file can take long. If it never ends, the file is damaged: stop "
+            "the run with Ctrl+C, copy the file again, or name it under exclude_files")
+    timers = [threading.Timer(s, say, (s,)) for s in (seconds, 10 * seconds)]
+    for t in timers:
+        t.daemon = True
+        t.start()
+    try:
+        yield
+    finally:
+        for t in timers:
+            t.cancel()
+
+
+class UnfilledFile(Exception):
+    """An .nd2 whose end was never filled: it is not given to Bio-Formats."""
+
+
+def refuse_unfilled_nd2(path: str, ext: str, cfg: dict) -> None:
+    """Raise for an .nd2 that is incomplete and ends in zeros, as a copy leaves it that was stopped: Bio-Formats 8.0.0 can read such
+    a file for ever (ND2Reader.iterateIn). It is then `unreadable` with the reason of lmproc/complete.py, as convert refuses it.
+    With convert.on_incomplete_source: convert it is opened all the same."""
+    from . import complete
+    if ext != ".nd2" or (cfg.get("convert") or {}).get("on_incomplete_source", "refuse") != "refuse":
+        return
+    found = complete.check(path)
+    if found["outcome"] == complete.INCOMPLETE and found["zero_bytes_at_end"] >= complete.ZERO_RUN:
+        raise UnfilledFile("the file was not given to Bio-Formats, which can read an .nd2 without its end for ever")
 
 
 def missing_pixel_table(files: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -1374,6 +1433,12 @@ def build_catalog(cfg: dict, log=print) -> dict:
                           exclude_files=cfg.get("exclude_files") or [])
     save_table(pd.DataFrame(denied, columns=["path", "error", "winerror", "errno"]), os.path.join(wd, "access_denied.csv"))
     save_table(excluded_table(excluded, cfg), os.path.join(wd, "excluded_paths.csv"))
+    left_out = sources_inside_the_output(cfg, excluded, log)
+    if cfg.get("exclude_match", "components") == "components":          # with 'prefix' the text need not be a whole path
+        for key in ("exclude_paths", "exclude_files"):
+            gone = [p for p in cfg.get(key) or [] if p and not os.path.lexists(p)]
+            if gone:
+                log(f"WARNING: {key} names what is not there, so it excludes nothing (misspelt?): " + ", ".join(gone))
     if denied:
         log(f"WARNING: {len(denied)} folder(s) could not be read (listed in access_denied.csv):")
         for d in denied:
@@ -1389,7 +1454,9 @@ def build_catalog(cfg: dict, log=print) -> dict:
     for n, (i, r) in enumerate(todo.iterrows(), 1):
         try:
             seen = stamp(r.path)                  # before it is opened, so that a change from here on is found (lmproc/source_change.py)
-            rows, facts = probe_file(r, cfg)
+            with named_when_slow(r.path, log):
+                refuse_unfilled_nd2(r.path, r.ext, cfg)
+                rows, facts = probe_file(r, cfg)
             for k_, v in facts.items():
                 files.at[i, k_] = v
             if facts.get("reason"):
@@ -1472,7 +1539,21 @@ def build_catalog(cfg: dict, log=print) -> dict:
     # n_unreadable and the denied folders are failures of the step (lmproc.cli counts them in the exit code).
     # Not counted, because they are documented outcomes of a readable file: a container with no image series
     # (empty LAS X project stub) and a .vsi or .oif header without its folder of pixel files (header_only).
-    return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable)
+    return dict(files=files, series=series, denied=denied, excluded=excluded, n_unreadable=n_unreadable, n_left_out=left_out)
+
+
+def sources_inside_the_output(cfg: dict, excluded: list, log=print) -> int:
+    """The number of folders of a source that were left out because output_root holds the source folder: the scan never enters
+    output_root. Said in the log and counted in the exit code (up to 1.4.0 only excluded_paths.csv had them, KNOWN_ISSUES 184)."""
+    out, n = cfg["output_root"], 0
+    for src in cfg["sources"]:
+        left = [e["path"] for e in excluded if e["rule"].endswith(":" + out) and dd.is_under(e["path"], src)] if dd.is_under(src, out) else []
+        if left:
+            log(f"catalog FAILED: the source folder {src} lies inside output_root ({out}), which is never searched. {len(left)} folder(s) "
+                "of the source were left out with all their images: " + ", ".join(left[:10])
+                + (f" and {len(left) - 10} more" if len(left) > 10 else "") + ". Choose an output_root that does not hold a source folder")
+        n += len(left)
+    return n
 
 
 def construct_label(r, cfg) -> tuple:

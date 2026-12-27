@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""sessions.csv after a spreadsheet program has saved it (KNOWN_ISSUES 184): what a person confirmed is used although the date
+has another form or semicolons part the cells; a date that can be two days, two contradicting rows and a table that is not
+UTF-8 stop the run with a message that names the rows, before any file is read. Synthetic values only; no Java.
+
+    python -m unittest discover -s tests/lmproc -p test_sessions_table.py -v      (repository root)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import pandas as pd
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, REPO)
+sys.path.insert(0, HERE)
+from lmproc import catalog as cat  # noqa: E402
+from lmproc import cli, tables  # noqa: E402
+from test_catalog_rules import base_cfg, series_row  # noqa: E402
+
+
+class TestDateOfACell(unittest.TestCase):
+    def test_forms_with_one_reading(self):
+        for text in ("2030-01-18", "2030-1-18", "2030/01/18", "2030.01.18", "20300118", "1/18/2030", "18/01/2030", "18.1.2030",
+                     "18-01-2030", "18-Jan-2030", "18 January 2030", "2030-01-18 00:00:00", " 2030-01-18 "):
+            self.assertEqual(tables.date_of_a_cell(text), ("2030-01-18", ["2030-01-18"]), text)
+        self.assertEqual(tables.date_of_a_cell("5/5/2030")[0], "2030-05-05")
+        self.assertEqual([tables.date_of_a_cell(x)[0] for x in ("nodate", "NODATE", "")], ["NODATE", "NODATE", ""])
+
+    def test_two_readings_and_none(self):
+        self.assertEqual(tables.date_of_a_cell("1/5/2030"), (None, ["2030-01-05", "2030-05-01"]))
+        for text in ("1/5/30", "2030-13-01", "45296", "2030", "spring"):
+            self.assertEqual(tables.date_of_a_cell(text), (None, []), text)
+
+
+class TestSessionsTable(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.cfg = base_cfg(t.name)
+        self.path = os.path.join(t.name, "sessions.csv")
+        self.rows = pd.DataFrame([series_row(path="R/day1/a.lsm", rel="day1/a.lsm", session="day1", stem="a", ext=".lsm",
+                                             acquisition_date="2021-11-18T20:00:00")])
+
+    def catalogue(self):
+        folder = cat.assign_dates_and_names(self.rows, self.cfg, all_sessions=["day1"]).out_folder[0]
+        return folder, pd.read_csv(self.path, dtype=str, keep_default_na=False)
+
+    def confirmed(self, date, **how):
+        self.catalogue()
+        t = pd.read_csv(self.path, dtype=str, keep_default_na=False)
+        t["date"], t["organism_confirmed"], t["description_confirmed"] = date, "Ab", "root_tips"
+        t.to_csv(self.path, index=False, **how)
+        return t
+
+    def test_the_confirmed_row_is_used(self):
+        for date, how in (("2021-11-18", {}), ("11/18/2021", {}), ("18.11.2021", {"sep": ";"}), ("11/18/2021", {"sep": "\t"}),
+                          ("2021/11/18", {"encoding": "utf-8-sig"})):
+            with self.subTest(date=date, **how):
+                self.confirmed(date, **how)
+                for _ in range(2):
+                    folder, t = self.catalogue()
+                    self.assertEqual(folder, "2021_11_18_Ab_root_tips")
+                    self.assertEqual((t.date.tolist(), t.status.tolist()), (["2021-11-18"], ["CONFIRMED"]))
+                os.remove(self.path)
+
+    def test_the_second_row_that_an_earlier_version_added_gives_way(self):
+        t = self.confirmed("11/18/2021")
+        t["in_current_catalogue"] = "False"
+        second = t.assign(date="2021-11-18", organism_confirmed="", description_confirmed="", status="TODO: organism not confirmed by owner")
+        for both in ([second, t], [t, second]):
+            pd.concat(both).to_csv(self.path, index=False)
+            folder, now = self.catalogue()
+            self.assertEqual((folder, len(now), now.organism_confirmed[0]), ("2021_11_18_Ab_root_tips", 1, "Ab"))
+        pd.concat([second.assign(organism_confirmed="Cd"), t]).to_csv(self.path, index=False)
+        with self.assertRaisesRegex(tables.SessionsTableError, r"2 different confirmed rows for the session day1 on 2021-11-18 \(lines 2, 3\)"):
+            tables.read_sessions(self.path)
+
+    def test_what_cannot_be_read_is_named(self):
+        self.confirmed("1/5/2030")
+        with self.assertRaisesRegex(tables.SessionsTableError, r"line 2 \(session day1\): '1/5/2030' can be 2030-01-05 or 2030-05-01"):
+            tables.read_sessions(self.path)
+        with open(self.path, "wb") as fh:
+            fh.write("session,date,description_confirmed\nday1,2021-11-18,caf\u00e9\n".encode("cp1252"))
+        with self.assertRaisesRegex(tables.SessionsTableError, "CSV UTF-8"):
+            tables.read_sessions(self.path)
+        for text in ("", "session,day\nday1,2021-11-18\n"):
+            with open(self.path, "w", encoding="utf8") as fh:
+                fh.write(text)
+            with self.assertRaisesRegex(tables.SessionsTableError, "columns session and date"):
+                tables.read_sessions(self.path)
+
+    def run_main(self):
+        cfg = dict(self.cfg, sources=[os.path.join(self.cfg["config_dir"], "src")], output_root=os.path.join(self.cfg["config_dir"], "out"))
+        config = os.path.join(self.cfg["config_dir"], "pipeline.yaml")
+        with open(config, "w", encoding="utf8") as fh:
+            yaml.safe_dump(cfg, fh)
+        out = io.StringIO()
+        with mock.patch("lmproc.bf.start_jvm"), mock.patch.object(cli, "collect_versions", return_value={"lmproc": "x"}), \
+                mock.patch("lmproc.catalog.build_catalog", side_effect=RuntimeError("catalog began")) as began, contextlib.redirect_stdout(out):
+            try:
+                code = cli.main(["--config", config, "--steps", "catalog,convert"])
+            except RuntimeError:
+                code = None
+        return code, began.called, out.getvalue()
+
+    def test_the_run_stops_before_a_file_is_read(self):
+        self.confirmed("1/5/2030")
+        code, began, said = self.run_main()
+        self.assertEqual((code, began), (1, False))
+        self.assertIn("STOPPED: ", said)
+        self.assertIn("'1/5/2030' can be 2030-01-05 or 2030-05-01", said)
+        self.assertNotIn("Traceback", said)
+
+    def test_the_run_says_what_it_read(self):
+        self.confirmed("11/18/2021")
+        code, began, said = self.run_main()
+        self.assertTrue(began)
+        self.assertIn("11/18/2021 is 2021-11-18 (day1)", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

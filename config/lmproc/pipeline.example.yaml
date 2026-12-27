@@ -69,7 +69,7 @@ deconvolved_suffixes: ['_5ADVMLE', '_deconvo', '_deconv', '_decon', '_CI', '_ADV
 jvm_heap: '1g'
 
 tiff:
-  compression: 'zlib'   # lossless (Deflate). Never JPEG.
+  compression: 'zlib'   # lossless (Deflate), the only value. Never JPEG.
   zlib_level: 6         # 1 (fast) .. 9 (small); lossless at every level
   threads: 8            # parallel Deflate encoding of strips/tiles
   tile: 512             # tiled when a plane is larger than tile_above px
@@ -283,7 +283,8 @@ missing_pixel_note: ''
 
 # --- analysis (STEP 'analyse') -------------------------------------------------------------------
 # Block file with every analysis parameter; null = config/lmproc/blocks/analysis.yaml of the
-# repository. Keys given under `analysis:` below override the block file (deep merge); FLIM
+# repository. Write the whole path of your own file; it holds the heading `analysis:` and its keys. A file that
+# is not there or has an unknown key is refused. Keys given under `analysis:` below override it (deep merge); FLIM
 # parameters go under analysis.flim (template: config/lmproc/blocks/flim.yaml).
 analysis_config: null
 analysis:

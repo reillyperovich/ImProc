@@ -113,7 +113,11 @@ def main(argv=None):
         print(f"crosscheck_lif: --out ({a.out}) is inside the code repository; choose a file outside it",
               file=sys.stderr)
         return 2
-    cat = pd.read_csv(a.catalog, low_memory=False)
+    try:
+        cat = pd.read_csv(a.catalog, low_memory=False)
+    except (OSError, ValueError) as e:                   # not there, or no table (ParserError and UnicodeDecodeError are ValueErrors)
+        print(f"crosscheck_lif: cannot read {a.catalog}: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
     lifs = cat[(cat.ext == ".lif") & (cat.action == "convert")] if {"ext", "action"} <= set(cat.columns) \
         else cat.iloc[0:0]
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

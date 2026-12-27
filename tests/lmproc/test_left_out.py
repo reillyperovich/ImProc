@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""What `catalog` leaves out is named in run.log (KNOWN_ISSUES 184): folders of a source inside output_root, links to folders,
+excluded paths that do not exist, undated images, an .nd2 whose end was never filled, and a file that Bio-Formats does not
+come back from. No Java and no microscope file.
+
+    python -m unittest discover -s tests/lmproc -p test_left_out.py -v      (repository root)
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import os
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
+from lmproc import catalog as cat  # noqa: E402
+from lmproc import cli  # noqa: E402
+from test_catalog_rules import base_cfg  # noqa: E402
+from test_complete import nd2  # noqa: E402
+from test_core_failure_reporting import VERSIONS, converted_row, ns, write_catalog  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.tmp = os.path.realpath(t.name)
+        self.src = os.path.join(self.tmp, "p", "raw")
+        self.cfg = dict(base_cfg(self.tmp), sources=[self.src], output_root=os.path.join(self.tmp, "out"))
+        self.logs = []
+
+    def file(self, *path, data=None):
+        p = os.path.join(*path)
+        data = p.encode("utf8") if data is None else data           # no two files alike
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        return p
+
+    def log(self, *x):
+        self.logs.append(" ".join(map(str, x)))
+
+    def link(self, target, path):
+        try:
+            os.symlink(target, path, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this system lets the user make no link")
+
+    def catalog(self, **cfg):
+        """build_catalog with Bio-Formats failing at every file; (files that it was given, result)."""
+        given = []
+
+        def probe(r, _):
+            given.append(r["name"])
+            raise RuntimeError("java.io.EOFException")
+        self.logs.clear()
+        with mock.patch.object(cat, "start_jvm"), mock.patch.object(cat, "probe_file", side_effect=probe):
+            return given, cat.build_catalog(dict(self.cfg, **cfg), log=self.log)
+
+    def said(self, *words):
+        return [x for x in self.logs if all(w in x for w in words)]
+
+
+class TestFolders(Case):
+    def test_a_source_inside_output_root(self):
+        self.file(self.src, "loose.lif")
+        self.file(self.src, "s1", "a.lif")
+        given, res = self.catalog(output_root=os.path.join(self.tmp, "p"))
+        self.assertEqual((given, res["n_left_out"]), (["loose.lif"], 1))
+        self.assertEqual(len(self.said("catalog FAILED", "lies inside output_root", os.path.join(self.src, "s1"))), 1)
+        given, res = self.catalog()                          # output_root elsewhere: nothing is left out
+        self.assertEqual((sorted(given), res["n_left_out"], self.said("output_root")), (["a.lif", "loose.lif"], 0, []))
+        with mock.patch("lmproc.catalog.build_catalog", return_value=dict(res, n_left_out=1, n_unreadable=0)):
+            self.assertEqual(cli.run_steps(ns(), self.cfg, self.cfg["work_dir"], ["catalog"], VERSIONS, self.log)["catalog"], 1)
+
+    def test_a_link_to_a_folder(self):
+        self.file(self.src, "s1", "a.lif")
+        self.file(self.tmp, "disk2", "b.lif")
+        self.link(os.path.join(self.tmp, "disk2"), os.path.join(self.src, "s2"))
+        given, res = self.catalog()
+        self.assertEqual((given, len(res["denied"])), (["a.lif"], 1))
+        self.assertEqual(len(self.said("denied: " + os.path.join(self.src, "s2"), "a link to " + os.path.join(self.tmp, "disk2"))), 1)
+        self.assertIn("a link to", pd.read_csv(os.path.join(self.cfg["work_dir"], "access_denied.csv")).error[0])
+        # its target is a source, or the link is excluded: nothing is missing
+        given, res = self.catalog(sources=[self.src, os.path.join(self.tmp, "disk2")])
+        self.assertEqual((sorted(given), res["denied"]), (["a.lif", "b.lif"], []))
+        self.assertTrue(res["excluded"][0]["rule"].startswith("link:"))
+        self.assertEqual(self.catalog(exclude_paths=[os.path.join(self.src, "s2")])[1]["denied"], [])
+
+    def test_a_linked_folder_of_pixel_files_is_read_with_its_vsi(self):
+        self.file(self.src, "s1", "slide.vsi")
+        self.file(self.tmp, "disk2", "stack1", "frame_t.ets")
+        self.link(os.path.join(self.tmp, "disk2"), os.path.join(self.src, "s1", "_slide_"))
+        self.assertEqual(self.catalog()[1]["denied"], [])
+
+    def test_an_excluded_path_that_is_not_there(self):
+        self.file(self.src, "_temp", "a.lif")
+        self.catalog(exclude_paths=[os.path.join(self.src, "_tmp")])
+        self.assertEqual(len(self.said("WARNING: exclude_paths names what is not there", "_tmp")), 1)
+        self.catalog(exclude_paths=[os.path.join(self.src, "_temp")])
+        self.assertEqual(self.said("not there"), [])
+
+
+class TestFiles(Case):
+    def test_an_nd2_without_its_end_is_not_given_to_bioformats(self):
+        whole, data = nd2(3), nd2(3, closed=False)
+        self.file(self.src, "whole.nd2", data=whole)
+        self.file(self.src, "unfilled.nd2", data=data + b"\0" * (-len(data) % 4096 + 8192))
+        given, res = self.catalog()
+        self.assertEqual(given, ["whole.nd2"])
+        f = res["files"].set_index("name").loc["unfilled.nd2"]
+        self.assertEqual((f.file_class, res["n_unreadable"]), ("unreadable", 2))
+        self.assertRegex(f.reason, "^the source file is incomplete: .+ was not given to Bio-Formats")
+        self.assertEqual(len(self.said("INCOMPLETE", "unfilled.nd2", "Copy the file again")), 1)
+        given, _ = self.catalog(convert={"on_incomplete_source": "convert"})       # the person asked for it
+        self.assertEqual(sorted(given), ["unfilled.nd2", "whole.nd2"])
+
+    def test_a_file_that_keeps_bioformats_busy_is_named(self):
+        with cat.named_when_slow("slow.nd2", self.log, seconds=0.02):
+            until = time.time() + 5
+            while not self.logs and time.time() < until:
+                time.sleep(0.01)
+        self.assertIn("still reading slow.nd2", self.logs[0])
+        self.logs.clear()
+        with cat.named_when_slow("quick.nd2", self.log, seconds=0.05):
+            pass
+        time.sleep(0.15)
+        self.assertEqual(self.logs, [])
+
+
+class TestUndatedImages(Case):
+    def test_every_run_names_them_and_the_exit_code_does_not_count_them(self):
+        wd = self.cfg["work_dir"]
+        done = converted_row(self.cfg["output_root"])
+        write_catalog(wd, [done, dict(done, action="hold:NODATE", path="R/undated.lif", series=3, name="img 4", out_folder="", out_base="",
+                                      out_tif="")])
+        for match, n in ((None, 1), ("undated", 1), ("other", 0)):
+            self.logs.clear()
+            failed = cli.run_steps(ns(match=match), self.cfg, wd, [], VERSIONS, self.log)
+            self.assertEqual(len(self.said("NOT CONVERTED: 1 series have no acquisition date", "R/undated.lif [3: img 4]")), n, self.logs)
+            self.assertEqual(sum(failed.values()), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

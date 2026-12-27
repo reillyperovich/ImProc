@@ -1,5 +1,6 @@
-# FLIM analysis block (lmproc/flim.py). Merge into a run config under the key
-# `flim:` (or pass this block's content as cfg['flim']). Every parameter that
+# FLIM analysis block (lmproc/flim.py). In a run config these keys stand under
+# `analysis:` (analysis: {flim: {...}}); a `flim:` at the top level of a run
+# config is refused, because no step reads it. Every parameter that
 # changes a FLIM output is here; lmproc/flim.py DEFAULTS are identical and are
 # used only for keys missing from an older config (tests/lmproc/test_flim.py checks
 # that this file and DEFAULTS agree). The values used are written into every
@@ -115,7 +116,7 @@ flim:
     # when chi2_red > 1, else = SE). Not configurable.
 
   phasor:
-    harmonic: 1                      # at the laser repetition frequency (80 MHz)
+    harmonic: 1                      # at the laser repetition frequency (80 MHz); the only value: another one is refused
     median_size: 3                   # phasorpy phasor_filter_median, size x size
     median_repeat: 1
     min_photons_per_pixel: 20        # after filtering (phasorpy phasor_threshold mean_min)

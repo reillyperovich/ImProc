@@ -518,6 +518,25 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         pictures_moved()
 
 
+def not_decoded_twice(rows: list) -> dict:
+    """{why: ["<out_folder>/<out_base>", ...]} for the converted series of a .lif, .nd2 or .ims of which the second decoder compared
+    no plane (since 1.4.1; up to 1.4.0 only their number was said, KNOWN_ISSUES 184): their pixels rest on Bio-Formats alone. Not
+    those for which the configuration switched it off. From the conversion records, so also those of earlier runs."""
+    from .convert import recorded_conversion
+    from .verify import SECOND_DECODERS
+    out = {}
+    for r in rows:
+        status, rec = recorded_conversion(r)
+        second = ((rec.get("verification") or {}).get("second_decoder") or {}) if status == "ok" else {}
+        ext = str(r.get("ext") or os.path.splitext(str(r["path"]))[1]).lower()
+        if status != "ok" or ext not in SECOND_DECODERS or second.get("status", "not compared") != "not compared":
+            continue
+        why = str(second.get("reason") or "") if second.get("decoder") else "an earlier release converted them without a second decoder"
+        if "second_decoder.enabled: false" not in str(second.get("reason")):
+            out.setdefault((f"{second['decoder']}: {why}" if second.get("decoder") else why)[:300], []).append(f"{r['out_folder']}/{r['out_base']}")
+    return out
+
+
 def file_blockers(files: list) -> list:
     """For each source file (path, records) the indices of the EARLIER files that must be finished before it
     starts, so that it finds on disk what a run with one job would find.

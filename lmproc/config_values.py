@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""The check of the values in a run configuration (since 1.4.1), for lmproc.cli.check_config: what is found here refuses the
+configuration with exit code 2, before anything starts.
+
+Up to 1.4.0 only the names of the keys were compared with the template. A value of the wrong type, or a word that no step
+knows, was taken without a message and did something else than it said: `action: Hold` converted the undated images,
+`sources: /data` was read letter by letter, a misspelt `start` in a dated window labelled the images of another period
+(KNOWN_ISSUES 183).
+
+    value_problems(cfg, allowed)   the problems, one sentence each, naming the key; [] when there is none
+                                   allowed: the tree of lmproc.cli.allowed_keys, which holds the default of every key
+    type_problems(cfg, allowed)    types, words and lists only, for the file that analysis_config names
+
+    types   where the default is a mapping, a list, true/false, a number or a text, the value must be one too. An empty
+            value (null) stays allowed where the steps take it as the default
+    words   WORDS: the values that the steps know. A word in another case is refused and not guessed, as for
+            convert.on_pixel_size_mismatch
+    lists   the entries of constructs.windows, their rules and duplicates.rank_patterns: their keys (the template has
+            empty lists there, so that it cannot name them), dates and regular expressions
+
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+COLOURS = ("green", "red", "magenta", "blue", "cyan", "yellow", "grey")      # display colours of lmproc.channels
+# The values that the steps know. Several keys have one: nothing else is made, whatever the word says.
+WORDS = {
+    "undated.action": ("hold", "convert"),
+    "exclude_match": ("components", "prefix"),
+    "duplicates.same_rel_path": ("flag", "legacy"),
+    "tiff.compression": ("zlib",),
+    "render.time_mode": ("first_and_max", "first"),
+    "render.scale_bar.position": ("bottom-right", "bottom-left"),
+    "analysis.intensity.projection": ("z_and_t", "z_t0"),
+    **{f"analysis.intensity.background.{c}.method": ("mip_percentile", "constant")
+       for c in ("camera", "photon_counting", "integrating", "unknown")},
+    "analysis.flim.fit.source": ("auto", "ptu", "lasx_stored_decay"),
+    "analysis.flim.fit.satellite": ("auto", "on", "off"),
+    "analysis.flim.fit.estimator": ("poisson_mle",),
+    "analysis.flim.fit.criterion": ("aic", "bic", "aicc"),
+    "analysis.flim.fit.headline_default": ("tau_amp", "tau_int"),
+    "analysis.flim.fit.z_mode": ("sum_all_z", "per_z"),
+    "analysis.flim.phasor.calibration": ("fitted_gaussian_irf",),
+    "analysis.flim.phasor.harmonic": (1,),
+}
+LIST_WORDS = {
+    "include_classes": ("raw", "deconvolved", "cs_projection"),
+    "analysis.flim.fit.irf_models": ("gaussian", "emg"),
+}
+# lists of texts for which the template has an empty list or no other example
+TEXT_LISTS = ("sources", "exclude_paths", "exclude_dir_names", "exclude_files", "session_containers", "duplicates.prefer",
+              "duplicates.deprioritize_name_patterns", "constructs.primary_label_prefixes", "analysis.flim.ptu.search_dirs")
+EMPTY_ITEMS_COUNT = ("sources", "deconvolved_suffixes", "session_containers", "duplicates.backup_patterns",
+                     "duplicates.deprioritize_name_patterns", "lasx_derived.name_patterns")     # '' would match every name
+PATTERN_LISTS = ("session_containers", "duplicates.backup_patterns", "duplicates.deprioritize_name_patterns",
+                 "lasx_derived.name_patterns")
+RANGES = ("render.fl_percentiles", "render.tl_percentiles", "analysis.flim.display.tau_percentiles",
+          "render.scale_bar.plausible_um_per_px", "analysis.spectral.axis_nm")                  # [low, high]
+REQUIRED = ("sources", "timezone", "deconvolved_suffixes")          # no step has a default for them
+NOT_EMPTY = ("tiff", "render")                                      # sections that the steps read without a default
+WINDOW_KEYS = ("name", "start", "end", "label", "fp_channel", "rules", "no_match_label", "no_match_fp_channel")
+RULE_KEYS = ("match", "label", "fp_channel")
+RANK_KEYS = ("name", "regex")
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _words(words) -> str:
+    return ", ".join(str(w) for w in words)
+
+
+def _bad_regex(v) -> str:
+    try:
+        re.compile(v)
+    except (re.error, TypeError) as e:
+        return str(e)
+    return ""
+
+
+def _is_word(v, words, key: str) -> bool:
+    if key == "analysis.flim.fit.satellite" and isinstance(v, bool):         # YAML reads on and off as true and false
+        return True
+    if key == "analysis.flim.fit.criterion" and isinstance(v, str):          # lmproc.flim takes it in any case
+        v = v.lower()
+    return not isinstance(v, bool) and v in words
+
+
+def _list_problems(key: str, v: list, default: list) -> list:
+    out = []
+    if key in LIST_WORDS:
+        bad = [x for x in v if x not in LIST_WORDS[key]]
+        return [f"'{key}' holds {bad[0]!r}; valid values: {_words(LIST_WORDS[key])}"] if bad else []
+    if key in TEXT_LISTS or (default and all(isinstance(x, str) for x in default)):
+        for i, x in enumerate(v):
+            if x is None or x == "":
+                if key in EMPTY_ITEMS_COUNT:
+                    out.append(f"'{key}[{i}]' is empty")
+            elif not isinstance(x, str):
+                out.append(f"'{key}[{i}]' is {x!r}; it must be a text (write it in quotes)")
+            elif key in PATTERN_LISTS and _bad_regex(x):
+                out.append(f"'{key}[{i}]' ({x!r}) is not a valid regular expression: {_bad_regex(x)}")
+    elif default and all(_number(x) for x in default):
+        bad = [x for x in v if not _number(x)]
+        if bad:
+            out.append(f"'{key}' holds {bad[0]!r}, which is not a number")
+        elif key in RANGES and not (len(v) == 2 and v[0] < v[1]):
+            out.append(f"'{key}' is {v!r}; it must be two numbers, the lower one first")
+        elif key in ("render.fl_percentiles", "render.tl_percentiles") and not (0 <= v[0] and v[1] <= 100):
+            out.append(f"'{key}' is {v!r}; percentiles lie between 0 and 100")
+    return out
+
+
+def type_problems(cfg: dict, allowed: dict, where: str = "") -> list:
+    """Types, words and lists of every key that the template (or the analysis and FLIM blocks) has."""
+    out = []
+    for k, v in cfg.items():
+        key = f"{where}.{k}" if where else str(k)
+        if k not in allowed:                      # refused by unknown_keys
+            continue
+        default = allowed[k]
+        if v is None and key == "render.time_mode":                      # empty: the default
+            continue
+        if key in WORDS and not isinstance(v, (dict, list)):
+            if not _is_word(v, WORDS[key], key):
+                only = "the only value that has an effect is" if len(WORDS[key]) == 1 else "valid values:"
+                out.append(f"'{key}' is {v!r}; {only} {_words(WORDS[key])}")
+        elif isinstance(default, dict):
+            if isinstance(v, dict):
+                out += type_problems(v, default, key)
+            elif v is not None:
+                out.append(f"'{key}' is {v!r}; it must be a section with keys of its own (key: value)")
+            elif key in NOT_EMPTY or key.startswith("analysis.") and key != "analysis.flim":
+                out.append(f"'{key}' is empty; leave the key out, or give its keys")
+        elif isinstance(default, list):
+            if isinstance(v, list):
+                out += _list_problems(key, v, default)
+            elif v is not None or key in ("sources", "deconvolved_suffixes"):
+                out.append(f"'{key}' is {v!r}; it must be a list, also for one entry: [{v!r}]" if v is not None else
+                           f"'{key}' is empty; it must be a list ([] for none)")
+        elif isinstance(default, bool):
+            if not isinstance(v, bool):
+                out.append(f"'{key}' is {v!r}; it must be true or false (without quotes)")
+        elif _number(default):
+            if v is not None and not _number(v):
+                hint = " (write 1.0e-9 and not 1e-9, which YAML reads as a text)" if isinstance(v, str) and "e" in v.lower() else ""
+                out.append(f"'{key}' is {v!r}; it must be a number, without quotes{hint}")
+        elif isinstance(default, str) or key in ("analysis_config", "analysis.output_root"):
+            if v is not None and not isinstance(v, str):
+                out.append(f"'{key}' is {v!r}; it must be a text (write it in quotes)")
+    return out
+
+
+def _entry(key: str, x, keys) -> list:
+    if not isinstance(x, dict):
+        return [f"'{key}' is {x!r}; it must have the keys {_words(keys)}"]
+    return [f"'{key}.{k}' is not a known key (misspelt? valid keys: {_words(keys)})" for k in x if k not in keys]
+
+
+def _colour(key: str, x: dict, name: str) -> list:
+    v = x.get(name)
+    return [] if v in (None, "") or v in COLOURS else [f"'{key}.{name}' is {v!r}; valid values: {_words(COLOURS)}, or '' for none"]
+
+
+def window_problems(windows) -> list:
+    """constructs.windows (lmproc/constructs.py): every entry, its dates and its rules."""
+    out = []
+    for i, w in enumerate(windows if isinstance(windows, list) else []):
+        key = f"constructs.windows[{i}]"
+        out += _entry(key, w, WINDOW_KEYS)
+        if not isinstance(w, dict):
+            continue
+        ends = {}
+        for name in ("start", "end"):
+            v = w.get(name)
+            if v in (None, "", "null"):
+                continue
+            try:                                  # read as lmproc.constructs reads it, which cannot use a date with a time
+                if isinstance(v, dt.datetime):
+                    raise ValueError(v)
+                ends[name] = v if isinstance(v, dt.date) else dt.date.fromisoformat(str(v)[:10])
+            except ValueError:
+                out.append(f"'{key}.{name}' is {str(v)!r}; it must be a date of the form '2030-01-05', or null")
+        if len(ends) == 2 and not ends["start"] < ends["end"]:
+            out.append(f"'{key}' ends ({ends['end']}) before it starts ({ends['start']}); the end is the first day after the window")
+        out += _colour(key, w, "fp_channel") + _colour(key, w, "no_match_fp_channel")
+        rules = w.get("rules")
+        if rules is not None and not isinstance(rules, list):
+            out.append(f"'{key}.rules' must be a list of rules")
+            continue
+        for j, r in enumerate(rules or []):
+            rkey = f"{key}.rules[{j}]"
+            out += _entry(rkey, r, RULE_KEYS)
+            if not isinstance(r, dict):
+                continue
+            if not isinstance(r.get("match"), str) or _bad_regex(r["match"]):
+                out.append(f"'{rkey}.match' is {r.get('match')!r}; it must be a regular expression")
+            if not isinstance(r.get("label"), str):
+                out.append(f"'{rkey}.label' is {r.get('label')!r}; it must be a text")
+            out += _colour(rkey, r, "fp_channel")
+    return out
+
+
+def rank_problems(patterns) -> list:
+    """duplicates.rank_patterns: {name, regex}, or the regular expression alone."""
+    out = []
+    for i, x in enumerate(patterns if isinstance(patterns, list) else []):
+        key = f"duplicates.rank_patterns[{i}]"
+        if isinstance(x, str):
+            x = {"regex": x}
+        out += _entry(key, x, RANK_KEYS)
+        if isinstance(x, dict) and (not isinstance(x.get("regex"), str) or _bad_regex(x["regex"])):
+            out.append(f"'{key}.regex' is {x.get('regex')!r}; it must be a regular expression")
+    return out
+
+
+def value_problems(cfg: dict, allowed: dict) -> list:
+    def sub(section, key):
+        return cfg[section].get(key) if isinstance(cfg.get(section), dict) else None
+    out = type_problems(cfg, allowed)
+    out += [f"'{k}' is missing" for k in REQUIRED if k not in cfg]
+    if cfg.get("sources") == []:
+        out.append("'sources' is an empty list; name at least one source folder")
+    tz = cfg.get("timezone")
+    if "timezone" in cfg and not (isinstance(tz, str) and tz.strip().startswith("<")):       # a placeholder: named already
+        from zoneinfo import ZoneInfo
+        try:
+            ZoneInfo(tz)
+        except Exception:                         # TypeError, ValueError, ZoneInfoNotFoundError, IsADirectoryError
+            out.append(f"'timezone' is {tz!r}, which is not a name of the tz database (for example 'Etc/UTC' or 'Etc/GMT+8')")
+    rx = sub("cs_projection", "suffix_regex")
+    if isinstance(rx, str) and _bad_regex(rx):
+        out.append(f"'cs_projection.suffix_regex' ({rx!r}) is not a valid regular expression: {_bad_regex(rx)}")
+    organisms = sub("naming", "organisms")
+    if isinstance(organisms, dict):
+        out += [f"'naming.organisms.{k}' is {v!r}; it must be a list, also for one word: [{v!r}]" for k, v in organisms.items()
+                if v is not None and not isinstance(v, list)]
+    out += window_problems(sub("constructs", "windows")) + rank_problems(sub("duplicates", "rank_patterns"))
+    if cfg.get("flim"):                           # read by no step: `analyse` takes the FLIM settings under analysis.flim
+        out.append("'flim' has no effect at this place; put it under 'analysis' (analysis: {flim: {...}})")
+    return out

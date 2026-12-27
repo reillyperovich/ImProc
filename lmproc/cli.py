@@ -89,7 +89,7 @@ from .bf import ends_after_ctrl_c
 from .combine import ALL_SUFFIX
 from .naming import MAX_OUTPUT_PATH, OutputPathTooLong, SeriesOfRows, lp
 from .scalebar import holds_along_x_only
-from .tables import earlier_table, read_sessions, save_table, set_aside_changed
+from .tables import SessionsTableError, earlier_table, read_sessions, save_table, set_aside_changed
 from improc import provenance as _prov   # disclosed provenance record manifest (docs/PROVENANCE.md)
 
 
@@ -373,6 +373,12 @@ def main(argv=None):
             logf.close()
             write_manifests()
             return 1
+        except SessionsTableError as e:               # a table that a person writes: the message says what to put right
+            log(f"STOPPED: {e}")
+            log("exit code 1: nothing was catalogued or converted; see the line above")
+            logf.close()
+            write_manifests()
+            return 1
         except Exception:
             import traceback
             log("FATAL: run stopped by an exception; traceback follows\n" + traceback.format_exc().rstrip())
@@ -481,7 +487,8 @@ def plain_folder_name(name) -> bool:
 
 def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
     """Refuse unfilled placeholders, unknown (misspelt) keys, output folders inside the repository or inside a
-    source folder, and an analysis.combined_dir that is not a plain folder name.
+    source folder, an analysis.combined_dir that is not a plain folder name, values that no step can use (lmproc/config_values.py)
+    and a faulty file in analysis_config.
     Returns cfg unchanged; raises ConfigError with every problem listed."""
     if not isinstance(cfg, dict):
         raise ConfigError(f"{where}: not a YAML mapping")
@@ -503,9 +510,13 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
         policy = (cfg.get("convert") or {}).get(key, default) if isinstance(cfg.get("convert") or {}, dict) else None
         if policy not in ("refuse", "convert"):
             problems.append(f"'convert.{key}' is {policy!r}; valid values: refuse, convert")
+    from .config_values import value_problems
+    problems += value_problems(cfg, allowed_keys(repo))
+    block, block_problems = analysis_block(cfg, repo)
+    problems += block_problems
+    ana = {**block, **{k: v for k, v in cfg["analysis"].items() if v is not None}} if isinstance(cfg.get("analysis"), dict) else block
     outs = [("work_dir", cfg.get("work_dir")), ("output_root", cfg.get("output_root")),
-            ("config_dir", cfg.get("config_dir")),
-            ("analysis.output_root", (cfg.get("analysis") or {}).get("output_root"))]
+            ("config_dir", cfg.get("config_dir")), ("analysis.output_root", ana.get("output_root"))]
     for key, val in outs:
         if isinstance(val, str) and val.strip() and not _PLACEHOLDER.match(val.strip()) and _inside(val, repo):
             problems.append(f"'{key}' ({val}) is inside the code repository; choose a folder outside it")
@@ -521,24 +532,48 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
                                 "into a source folder")
                 break
     if isinstance(cfg.get("render"), dict):
-        from .render import TIME_MODES, check_display_groups
-        mode = cfg["render"].get("time_mode") or TIME_MODES[0]
-        if mode not in TIME_MODES:
-            problems.append(f"'render.time_mode' is {mode!r}; valid values: {', '.join(TIME_MODES)}")
+        from .render import check_display_groups
         problems += check_display_groups(cfg["render"].get("display_groups"))
-        for key in ("fl_percentiles", "tl_percentiles"):
-            v = cfg["render"].get(key)
-            if key in cfg["render"] and not (
-                    isinstance(v, (list, tuple)) and len(v) == 2
-                    and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v) and 0 <= v[0] < v[1] <= 100):
-                problems.append(f"'render.{key}' is {v!r}; it must be [lo, hi], two percentiles with 0 <= lo < hi <= 100")
-    cdir = (cfg.get("analysis") or {}).get("combined_dir") if isinstance(cfg.get("analysis"), dict) else None
+    cdir = ana.get("combined_dir")
     if cdir is not None and not plain_folder_name(cdir):
         problems.append(f"'analysis.combined_dir' ({cdir!r}) must be a plain folder name (no path separator, "
                         "not absolute, not '.' or '..')")
     if problems:
         raise ConfigError(f"{where}: " + "; ".join(problems))
     return cfg
+
+
+def analysis_block(cfg: dict, repo: str) -> tuple:
+    """(the section 'analysis' of the file that analysis_config names, the problems of that file). Up to 1.4.0 nothing looked at
+    this file: with a wrong path, a misspelt key or without the heading 'analysis:' the default parameters were in force and
+    no message said so (KNOWN_ISSUES 183)."""
+    from .analysis import block_file
+    from .config_values import type_problems
+    name = cfg.get("analysis_config")
+    if not name or not isinstance(name, str) or _PLACEHOLDER.match(name.strip()):        # another type: value_problems
+        return {}, []
+    path = block_file(cfg, repo)
+    where = f"'analysis_config' ({path})"
+    if not os.path.isfile(path):
+        return {}, [f"{where}: there is no such file" + ("" if os.path.isabs(name) else
+                                                        "; a relative path is looked for in the folder of the program, so write the whole path")]
+    try:
+        with open(path, encoding="utf8") as fh:
+            block = yaml.safe_load(fh)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        return {}, [f"{where}: {_why_not_read(e)}"]
+    if not isinstance(block, dict) or not isinstance(block.get("analysis"), dict):
+        return {}, [f"{where}: it needs the heading 'analysis:', with the parameters below it"]
+    allowed = {"analysis": allowed_keys(repo)["analysis"]}
+    problems = [f"'{k}' still holds a template placeholder" for k in placeholders(block)]
+    problems += [f"'{k}' is not a known key of this file (misspelt, or not below its heading?)" for k in unknown_keys(block, allowed)]
+    return block["analysis"], [f"{where}: {p}" for p in problems + type_problems(block, allowed)]
+
+
+def _why_not_read(e: Exception) -> str:
+    if isinstance(e, UnicodeDecodeError):
+        return "not a text in UTF-8; save the file with the encoding UTF-8 (in an editor: Save as, Encoding)"
+    return ("not valid YAML: " if isinstance(e, yaml.YAMLError) else "") + " ".join(str(e).split())
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -617,8 +652,8 @@ def load_config(path: str, repo: str) -> dict:
     with open(path, encoding="utf8") as fh:
         try:
             cfg = yaml.safe_load(fh)
-        except yaml.YAMLError as e:
-            raise ConfigError(f"{path}: not valid YAML: {' '.join(str(e).split())}") from None
+        except (yaml.YAMLError, UnicodeDecodeError) as e:
+            raise ConfigError(f"{path}: {_why_not_read(e)}") from None
     if isinstance(cfg, dict) and isinstance(cfg.get("config_dir"), str) and cfg["config_dir"].strip() \
             and not _PLACEHOLDER.match(cfg["config_dir"].strip()) and not os.path.isabs(cfg["config_dir"]):
         cfg["config_dir"] = os.path.join(os.path.dirname(os.path.abspath(path)), cfg["config_dir"])
@@ -668,6 +703,14 @@ def run_steps(a, cfg, wd, steps, versions, log):
     catalogue_of_an_earlier_version (the same) without catalog when 1.4.0 or before wrote the catalogue."""
     failed = {}
 
+    if {"catalog", "report"} & set(steps):        # before any file is read: what a person confirmed there has to be usable
+        sessions_csv = os.path.join(cfg["config_dir"], "sessions.csv")
+        read_as = read_sessions(sessions_csv).attrs["read_as"] if os.path.isfile(sessions_csv) else []
+        if read_as:
+            log(f"sessions.csv: {len(read_as)} date(s) are not of the form YYYY-MM-DD and were read: " + ", ".join(read_as[:10])
+                + (f" and {len(read_as) - 10} more" if len(read_as) > 10 else "") + ("" if "catalog" not in steps else
+                                                                                     "; catalog writes them in that form again"))
+
     if "catalog" in steps:
         from .catalog import build_catalog
         res = build_catalog(cfg, log=log)
@@ -682,7 +725,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_unr or n_den:
             log(f"catalog FAILED: {n_unr} vendor file(s) could not be read (catalog_files.csv, file_class "
                 f"unreadable) and {n_den} source folder(s) could not be read (access_denied.csv)")
-        failed["catalog"] = n_unr + n_den
+        failed["catalog"] = n_unr + n_den + int(res.get("n_left_out", 0))
         if not n_series:
             log("catalog FAILED: no image series was found in the sources, so there is nothing to convert. "
                 + (f"None of the {n_files} file(s) found could be read as an image: see the columns file_class "
@@ -722,6 +765,13 @@ def run_steps(a, cfg, wd, steps, versions, log):
             "can be deleted then. A shorter analysis.output_root changes the place of the figures only: the converted "
             "images stay where they are and in use")
         failed["path_too_long"] = len(held)
+    undated = series[series.action == "hold:NODATE"]
+    undated = undated if undated.empty or getattr(a, "match_base", None) else select_todo(undated, a.match, None)      # they have no output name
+    if len(undated):                              # said in every run too; no failure, because undated.action asks for it
+        names = [f"{r['path']} [{r['series']}: {r['name']}]" for r in undated.to_dict("records")]
+        log(f"NOT CONVERTED: {len(undated)} series have no acquisition date and are held (folder_date_issues.csv, status NODATE). Set "
+            "undated.action: convert to convert them into NODATE_ folders: " + ", ".join(names[:10])
+            + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
     alone = "catalog" not in steps and set(steps) & {"convert", "render", "analyse", "analyze"}
@@ -874,6 +924,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         log(f"convert: ok {n_ok}{after_retry}, failed {n_fail}, already done {n_skip}, {time.time() - t0:.0f}s")
         # "ok" and "already done" include series with no independent second decode; they are counted here
         log(f"convert: second decode of the {len(second)} series ok or already done: {second_decode_counts(second)}")
+        for why, names in _jobs.not_decoded_twice([r for path, records in files for r in records
+                                                 if not (path.lower().endswith(".ims") and ims_not_compared(r))]).items():     # those have a line of their own
+            log(f"WARNING convert: {len(names)} image(s) were decoded by Bio-Formats alone, because the second decoder could not compare them "
+                f"({why}). Nothing shows that they are wrong, and nothing but Bio-Formats shows that they are right: " + ", ".join(names[:20])
+                + (f" and {len(names) - 20} more" if len(names) > 20 else ""))
         lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
         for line in lines:
             log(line)
@@ -1268,7 +1323,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
                 try:
-                    otherwise[f"{r['out_folder']}/{base}"] = an.other_settings(rec, cfg, acfg)
+                    otherwise[f"{r['out_folder']}/{base}"] = an.other_settings(rec, cfg, acfg, r)
                 except (ValueError, TypeError, AttributeError, KeyError):         # a record of another form shows nothing
                     pass
                 if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY

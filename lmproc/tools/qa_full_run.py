@@ -175,13 +175,20 @@ def main(argv=None):
         print(f"qa_full_run: {e}", file=sys.stderr)
         return 2
     # the selection of the main command: the same checks (exit code 2) and the same rows
-    from lmproc.cli import ConfigError, _inside, check_selection, select_todo
+    from lmproc.cli import ConfigError, _inside, _why_not_read, check_selection, select_todo
     try:
         check_selection(a)
     except ConfigError as e:
         print(f"qa_full_run: {e}", file=sys.stderr)
         return 2
-    cfg = yaml.safe_load(open(a.config, encoding="utf8"))
+    try:                                                 # refused, not a Python error (since 1.4.1, KNOWN_ISSUES 183)
+        with open(a.config, encoding="utf8") as fh:
+            cfg = yaml.safe_load(fh)
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("work_dir"), str):
+            raise ConfigError("it has no work_dir")
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ConfigError) as e:
+        print(f"qa_full_run: cannot use the configuration {a.config}: {_why_not_read(e)}", file=sys.stderr)
+        return 2
     wd = cfg["work_dir"]
     if _inside(wd, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))):
         print(f"qa_full_run: work_dir ({wd}) is inside the code repository; nothing is written there",

@@ -329,7 +329,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `fit.headline_default` | `tau_amp` | headline lifetime when no component is sub-bin |
 | `fit.mask_min_photons_per_pixel` | `20` | raw per-pixel source: photons per pixel and z-plane needed to enter the summed decay |
 | `fit.z_mode` | `sum_all_z` | raw per-pixel source: sum_all_z or per_z |
-| `phasor.harmonic` | `1` | harmonic of the laser repetition frequency |
+| `phasor.harmonic` | `1` | harmonic of the laser repetition frequency; 1 is the only value, another one is refused (up to 1.4.0 it was accepted and had no effect) |
 | `phasor.median_size` | `3` | median filter size (pixels, square) |
 | `phasor.median_repeat` | `1` | median filter repetitions |
 | `phasor.min_photons_per_pixel` | `20` | photon threshold after filtering |
@@ -337,7 +337,7 @@ that are not set keep these values. Sub-blocks are merged one level deep.
 | `phasor.calibration` | `fitted_gaussian_irf` | calibration by the phasor of the fitted IRF of the selected fit (no reference dye) |
 | `phasor.frame_check_tol` | `0.01` | tolerance of the LAS X phasor frame check (phasor distance) |
 | `phasor.hist_bins` | `256` | bins per axis of the 2-D phasor histogram |
-| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports. Set `fit.source` too: a `flim` block with none of `fit`, `phasor` and `lasx` is not read |
+| `ptu.search_dirs` | `[]` | folders searched read-only for PTU exports (up to 1.4.0 a `flim` block with none of `fit`, `phasor` and `lasx` was not read) |
 | `ptu.name_pattern` | `{image_path_safe}.ptu` | PTU file name pattern ({image_path_safe}, {lif_stem}) |
 
 ## References

@@ -105,7 +105,9 @@ repository root in that case (`set PYTHONPATH=%CD%` in `cmd`, `$env:PYTHONPATH =
    python -m lmproc --config <your pipeline.yaml> --steps catalog
    ```
    Open `<config_dir>/sessions.csv`, fill in `organism_confirmed` (and `description_confirmed` where the proposal is
-   wrong) and run `catalog` again; confirmed rows are kept on every re-run.
+   wrong) and run `catalog` again; confirmed rows are kept on every re-run. A spreadsheet program changes the form of
+   the dates when it saves the table: LmProc reads `11/18/2021` or `18.11.2021`, but `1/5/2030` can be two days, so
+   the run stops, names the row and asks for `2030-01-05` (since 1.4.1).
    `organism_confirmed` takes the organism code of the session, which becomes the `<Org>` part of the output folder
    name `YYYY_MM_DD_<Org>_<description>`: two letters, the first a capital, such as a code of `naming.organisms`
    in your configuration (`Ab`, for example), `Xx` for no organism or an unknown one, or `Mx` for more than one.

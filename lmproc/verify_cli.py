@@ -12,7 +12,8 @@ PURPOSE
     on its own output (lmproc/verify.py): the source series is decoded with Bio-Formats and every plane hashed
     (SHA-256, C order); the file is read back with tifffile and with Bio-Formats; each plane, the plane count, the
     data type and sizes, the channel names, the pixel sizes, the dimension order, significant bits, time increment
-    and units are compared; the OME-XML of the file is validated against the OME schema. The file that is checked
+    and units, and, since 1.4.1, the colour and the emission wavelength of each channel, the magnification of the
+    objective and the acquisition date are compared; the OME-XML of the file is validated against the OME schema. The file that is checked
     is opened read-only: it is never written to, renamed or moved, and its SHA-256 before and after the run is
     recorded.
 
@@ -48,11 +49,15 @@ REFERENCE
     are not compared, and a line says so. DeltaT of an .oir time series and ExposureTime of a .czi are compared with the times
     that the file itself records (lmproc/plane_times.py; KNOWN_ISSUES 93, 104, 105): another time fails, and so does one that
     Bio-Formats gives and the file does not prove.
+    A colour, an emission wavelength, a magnification or a date is compared when both the source and the file state it; one
+    that the file leaves out is listed as not compared. The excitation wavelengths, and the emission wavelengths of a .vsi, are
+    listed but not judged, because Bio-Formats can give them to other channels; a line names those that differ.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
     order on disk when every plane is found by its Z, C and T index, creator string, RGB sample layout, BigTIFF,
-    a SignificantBits attribute left out while the source uses every bit of the pixel type, sub-resolutions).
+    a SignificantBits attribute left out while the source uses every bit of the pixel type, the name of the image,
+    sub-resolutions).
     Anything else that differs fails.
 
 LAYOUTS THAT `convert` NEVER WRITES
@@ -291,6 +296,133 @@ def layout_rows(layout: dict) -> list:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# what the OME-XML says of the channels, the objective and the image (since 1.4.1, KNOWN_ISSUES 184)
+# ---------------------------------------------------------------------------------------------------------------
+NM_PER_UNIT = {"nm": 1.0, "µm": 1e3, "μm": 1e3, "um": 1e3, "mm": 1e6, "m": 1e9, "Å": 0.1, "pm": 1e-3}
+
+
+def _colour(rgba) -> str:
+    """An OME colour (red, green, blue and opacity in one signed number) as #RRGGBB: the opacity is not compared."""
+    return "#" + f"{int(rgba) & 0xFFFFFFFF:08X}"[:6]
+
+
+def description_of_the_source(src, s: int) -> dict:
+    """{fact: value or None} of series `s` as lmproc.bf holds it: for each channel colour, emission_nm and excitation_nm (lists),
+    magnification, name, date."""
+    from ome.units import UNITS
+    m, n = src.meta, int(src.meta.getChannelCount(s))
+
+    def each(get, value):
+        out = []
+        for c in range(n):
+            v = get(s, c)
+            out.append(None if v is None else value(v))
+        return out
+
+    def nm_(v):
+        x = v.value(UNITS.NANOMETER)
+        return None if x is None else float(x.doubleValue())
+    settings = m.getRoot().getImage(s).getObjectiveSettings()      # the getter of its ID raises where there is none
+    magnification, lens = None, None if settings is None else settings.getID()
+    for i in range(m.getInstrumentCount() if lens is not None else 0):
+        for j in range(m.getObjectiveCount(i)):
+            if str(m.getObjectiveID(i, j)) == str(lens) and m.getObjectiveNominalMagnification(i, j) is not None:
+                magnification = float(m.getObjectiveNominalMagnification(i, j).doubleValue())
+    name, date = m.getImageName(s), m.getImageAcquisitionDate(s)
+    return {"colour": each(m.getChannelColor, lambda v: _colour(int(v.getValue().intValue()))),
+            "emission_nm": each(m.getChannelEmissionWavelength, nm_), "excitation_nm": each(m.getChannelExcitationWavelength, nm_),
+            "magnification": magnification, "name": None if name is None else str(name),
+            "date": None if date is None else str(date.getValue())}
+
+
+def description_of_the_file(xml: str) -> dict:
+    """The same facts of the first image of an OME-XML text, as it is written there: an attribute that is left out is None."""
+    import xml.etree.ElementTree as ET
+
+    def tag(e):
+        return e.tag.rsplit("}", 1)[-1]
+    root = ET.fromstring(xml)
+    image = next(e for e in root.iter() if tag(e) == "Image")
+    channels = [e for p in image if tag(p) == "Pixels" for e in p if tag(e) == "Channel"]
+
+    def waves(what):
+        found = [(c.get(what), NM_PER_UNIT.get(c.get(what + "Unit", "nm"))) for c in channels]
+        return [None if v is None or unit is None else float(v) * unit for v, unit in found]
+    lens = next((e.get("ID") for e in image if tag(e) == "ObjectiveSettings"), None)
+    power = next((e.get("NominalMagnification") for e in root.iter() if tag(e) == "Objective" and lens and e.get("ID") == lens), None)
+    return {"colour": [None if c.get("Color") is None else _colour(c.get("Color")) for c in channels],
+            "emission_nm": waves("EmissionWavelength"), "excitation_nm": waves("ExcitationWavelength"),
+            "magnification": None if power is None else float(power), "name": image.get("Name"),
+            "date": next(((e.text or "").strip() or None for e in image if tag(e) == "AcquisitionDate"), None)}
+
+
+def _same_fact(a, b) -> bool:
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= 1e-6 * max(abs(a), abs(b))
+    return a == b
+
+
+def _second(date):
+    """A date and time to the second, in UTC when it has a zone; the text itself when it is none."""
+    try:
+        t = dt.datetime.fromisoformat(str(date).replace("Z", "+00:00"))
+    except ValueError:
+        return date
+    return (t.astimezone(dt.timezone.utc) if t.tzinfo else t).replace(microsecond=0, tzinfo=None).isoformat()
+
+
+def description_rows(stated: dict, found: dict, ext: str) -> list:
+    """One row per fact that the source or the file states. FAIL where both state it and it differs; the name of the image is a
+    harmless class; wavelengths that Bio-Formats can give to other channels are not judged (KNOWN_ISSUES 101; for a .vsi
+    lmproc.convert.enrich_metadata)."""
+    wrong = "Bio-Formats can give the wavelengths of a source to other channels"
+    not_judged = {"excitation_nm": wrong, **({"emission_nm": wrong} if ext.lower() == ".vsi" else {})}
+    labels = {"colour": "channel colours", "emission_nm": "emission wavelengths (nm)", "excitation_nm": "excitation wavelengths (nm)",
+              "magnification": "magnification of the objective", "name": "image name", "date": "acquisition date"}
+    rows = []
+    for key, label in labels.items():
+        a, b = stated[key], found[key]
+        pairs = list(zip(a, b)) if isinstance(a, list) else [(a, b)]
+        if all(x is None and y is None for x, y in pairs):
+            continue
+        both = [(x, y) for x, y in pairs if x is not None and y is not None]
+        same = all(_same_fact(_second(x), _second(y)) if key == "date" else _same_fact(x, y) for x, y in both)
+        if key == "name" and both:
+            outcome = "pass" if same else "harmless: image_name"
+        elif not both:
+            outcome = f"not compared: the {'source' if all(x is None for x, _ in pairs) else 'file'} states none"
+        elif key in not_judged:
+            outcome = "pass" if same else f"not compared: differs, but {not_judged[key]}"
+        else:
+            outcome = ("pass" if same else "FAIL") + ("" if len(both) == len(pairs) else "; only the channels for which both state one")
+        rows.append(dict(reader="OME-XML", fact=label, source_value=_fmt(a), file_value=_fmt(b), outcome=outcome))
+    return rows
+
+
+def _describe(src, series: int) -> tuple:
+    """(description_of_the_source, ""), or ({}, why it could not be read): said in the table, never an error of the step."""
+    try:
+        return description_of_the_source(src, series), ""
+    except Exception as err:
+        return {}, f"{type(err).__name__}: {err}"[:200]
+
+
+def _rows_of_the_description(stated: tuple, ome_tiff: str, source: str) -> list:
+    import tifffile
+    facts, error = stated
+    try:
+        with tifffile.TiffFile(ome_tiff) as tf:
+            xml = tf.ome_metadata
+        if facts and xml:
+            return description_rows(facts, description_of_the_file(xml), os.path.splitext(source)[1])
+        error = error or "the file carries no OME-XML"
+    except Exception as err:
+        error = f"{type(err).__name__}: {err}"[:200]
+    return [dict(reader="OME-XML", fact="channel colours, wavelengths, magnification, date", source_value="", file_value="",
+                 outcome=f"not compared: {error}")]
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # the step
 # ---------------------------------------------------------------------------------------------------------------
 def check_out_folder(out: str, source: str, repo: str) -> None:
@@ -425,6 +557,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
         times = other_times(ome_tiff, src, series)
         lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
+        described = _describe(src, series)
     names = list(info["ome_channel_names"])
     no_name = "the source has no name for them"
     if lif.get("reason"):
@@ -479,6 +612,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
                for field, plane, right, found in times]
             + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
+            + _rows_of_the_description(described, ome_tiff, source)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",
                     file_value=_fmt(schema.get("valid")), outcome="pass" if schema.get("valid") is True else
                     "FAIL" + (": " + schema["error"] if schema.get("error") else ""))]
@@ -620,6 +754,9 @@ def main(argv=None) -> int:
         gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
         for text in sorted(gaps):
             print(f"  channel names: {text}")
+        for r in rec["rows"]:                              # not what the file leaves out: nothing in it is unchecked then
+            if r["reader"] == "OME-XML" and r["outcome"].startswith("not compared") and "the file states none" not in r["outcome"]:
+                print(f"  {r['fact']}: {r['outcome']}" + (f"; source {r['source_value'] or 'none'} file {r['file_value']}" if r["file_value"] else ""))
         stated = {r["fact"].split(" (um)")[0] for r in rec["rows"] if r["reader"] == "source"}
         for r in rec["rows"]:                              # a size that somebody put in, or that no reader of the source gives
             axis = r["fact"].split(" (um)")[0]
