@@ -1722,6 +1722,9 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
         consistency = read_csv(real_path)
         ref_source = str(consistency["reference_table"].dropna().iloc[0]) if "reference_table" in consistency.columns and consistency["reference_table"].notna().any() else "flim_fluorophore_consistency.csv (existing)"
     copies = copied_references(ca, flim)
+    counted = copies & set(ev.loc[ev["is_baseline_reference"].map(_b), "item_id"])        # tables of 1.4.0 or earlier, or marked as a copy since
+    if counted:
+        log(f"[flags] WARNING: the baselines in this folder still count {len(counted)} cop(ies) of a reference (for example {min(counted)}): run flim-flags all")
     any_ref = consistency is not None and len(consistency) > 0
     before = compared_before(consistency, sh, flim) if any_ref else set()
     if any_ref and from_file:
@@ -1762,7 +1765,8 @@ def step_flags(qc_dir, out_dir, consistency=None, tag="", ref_source=None):
                                   f"{len(l)} detector x excitation-line values outside the 95 % region of its own subgroup")
                      if len(l) else "member of the autofluorescence baseline; no leave-one-out value (subgroup too small or values not usable)")
             if it["item_id"] in copies:
-                r["flag_reason"] = "not used in the autofluorescence baseline: a copy of another reference, or derived from it (parent_item)"
+                r["flag_reason"] = ("still counted in the autofluorescence baseline of these tables (run flim-flags all)" if it["item_id"] in counted else
+                                    "not used in the autofluorescence baseline") + ": a copy of another reference, or derived from it (parent_item)"
             _fill_fluo(r, "not applicable (reference image)")
             rows.append(r); continue
         r["flim_role"] = "treated" if exp else "treatment unresolved"

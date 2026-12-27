@@ -506,7 +506,11 @@ class TestTheReferenceOfAnEarlierFit(unittest.TestCase):
     def test_a_copy_of_a_reference_is_no_further_reference(self):
         """KNOWN_ISSUES 181: two copies among five references made n = 5, a narrower limit and another flag."""
         self.tau.update({"R-0": 1.00, "R-1": 1.03, "R-2": 1.06, "R-3": 1.00, "R-4": 1.03, "F-01": 1.13})
+        self.flags("all")
         self.copy_of("R-3", "R-0"); self.copy_of("R-4", "R-1")
+        self.assertIn("WARNING: the baselines in this folder still count 2 cop(ies) of a reference (for example R-3)", self.flags("flags")[1])
+        t = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#").set_index("item_id")
+        self.assertIn("still counted in the autofluorescence baseline", t.flag_reason["R-3"])
         self.assertEqual(self.flags("all")[0], {"F-01": lifetime.FLAG_NOT_DISTINGUISHABLE})
         self.assertEqual(self.columns.baseline_n.iloc[0], 3)
         t = pd.read_csv(os.path.join(self.out, "flim_flags.csv"), comment="#").set_index("item_id")
