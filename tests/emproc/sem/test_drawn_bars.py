@@ -11,9 +11,11 @@ Purpose
     to within half a pixel (a bar has a whole number of pixels). The pixel size of the OME-TIFF must also be the one
     that was written into the synthetic source file. It covers Zeiss and Hitachi files, several frame sizes, sizes
     from 0.05 nm to 40 um per pixel, 8 and 16 bit, an information bar, and PNGs that were reduced.
+    Some microscopes draw their own scale into the image, without a bar behind it. The box of ImProc must leave every
+    pixel of it as it is, and every other picture must have its bar at the bottom right.
 What is not taken from the program
     Nothing of emproc.sem.png, of the tables or of the configuration gives an expected value. The bar is the white
-    rectangle in a black box at the bottom right. The label is read with the table GLYPHS of this file, which was made
+    rectangle in a black box. The label is read with the table GLYPHS of this file, which was made
     by eye from finished pictures. The reduction is the number of source columns over the number of PNG columns.
 Inputs
     synthetic files written by emproc/sem/synthetic.py with the values of CASES
@@ -131,6 +133,10 @@ CASES = {
     "z_0.05_nm": zeiss(1024, 768, 0.05), "z_40_um": zeiss(1024, 768, 40000.0), "z_1025_columns": zeiss(1025, 769, 7.443),
     "h_1280": hitachi(1280, 960, 15000), "h_2560": hitachi(2560, 1920, 90000), "h_640": hitachi(640, 480, 2500),
     "h_5120": hitachi(5120, 3840, 300), "h_1280_upright": hitachi(960, 1280, 20000),
+    # the scale of the microscope is part of the image: first column and distance of its eleven strokes (fractions of the columns)
+    "h_1280_legend": hitachi(1280, 960, 1200, legend=dict()), "h_1280_legend_tall": hitachi(1280, 960, 9000, legend=dict(places=(0.585, 0.0395), tall=True)),
+    "h_2560_legend": hitachi(2560, 1920, 25, legend=dict(places=(0.624, 0.0355))), "h_2560_legend_bright": hitachi(2560, 1920, 400, legend=dict(places=(0.5822, 0.0394)), bright=True),
+    "h_1280_legend_16_bit": hitachi(1280, 960, 1500, legend=dict(), dtype=np.uint16), "h_640_legend": hitachi(640, 480, 700, legend=dict()),
 }
 
 
@@ -139,11 +145,17 @@ class BarsInFinishedPictures(unittest.TestCase):
     def setUpClass(cls):
         cls.base = Path(tempfile.mkdtemp(prefix="semproc_test_"))              # rule: nothing is deleted
         cls.src = cls.base / "source"
+        cls.legends = {}                                                       # name -> frame, first row of the legend
         for i, (name, (vendor, cols, rows, _nm, header, kw)) in enumerate(CASES.items()):
             dtype = kw.get("dtype", np.uint8)
             frame = synth.content(rows=rows, cols=cols, seed=i, dtype=dtype)
             if kw.get("zone"):
                 frame = synth.add_smartsem_zone(frame, rows - kw["zone"] - 12, kw["zone"])
+            if kw.get("bright"):                                               # full white on three strokes and beside them
+                frame[int(0.9 * rows):, int(0.75 * cols):int(0.84 * cols)] = np.iinfo(dtype).max
+            if "legend" in kw:
+                frame, row, _col = synth.add_hitachi_legend(frame, **kw["legend"])
+                cls.legends[name] = frame, row
             if vendor == "zeiss":
                 synth.write_zeiss(cls.src / f"{name}.tif", frame=frame, **header)
             else:
@@ -160,6 +172,7 @@ class BarsInFinishedPictures(unittest.TestCase):
         ids = {Path(r["file"]).stem: r["id"] for r in read_csv(self.base / work / "catalog" / "micrographs.csv")}
         self.assertEqual(set(ids), set(CASES))
         worst, reductions = 0.0, set()
+        places = {r["id"]: r["place"] for r in read_csv(self.base / work / "render" / "scale_bars.csv")}
         for name, (_vendor, cols, _rows, nm, _header, _kw) in CASES.items():
             with self.subTest(picture=name, render=render):
                 x_nm, y_nm = ome_size_nm(self.base / work / "convert" / "tif" / f"{ids[name]}.ome.tif")
@@ -178,9 +191,22 @@ class BarsInFinishedPictures(unittest.TestCase):
                 self.assertLessEqual(abs(measured - expected), 0.5 + 1e-6,
                                      f"{label} is {expected:.2f} pixels, the bar in the picture has {measured}")
                 self.assertGreater(measured, 0.05 * a.shape[1])
+                high = bar[2] < a.shape[0] / 2
+                self.assertEqual(high, name in self.legends, "place of the bar")
+                self.assertEqual(places[ids[name]], "top right" if high else "bottom right")
+                if high:
+                    frame, row = self.legends[name]
+                    self.assert_same_from(a, frame, row, reduction)
                 worst = max(worst, abs(measured - expected))
                 reductions.add(reduction)
         return worst, reductions
+
+    def assert_same_from(self, a, frame, row, k):
+        """The PNG `a` from the first row of the legend down is the source frame, averaged over k x k pixels."""
+        rows, cols = (n // k for n in frame.shape)                             # whole blocks only
+        whole = frame[:rows * k, :cols * k].reshape(rows, k, cols, k).mean(axis=(1, 3))
+        self.assertEqual(int(np.abs(a[row // k:rows, :cols] - np.floor(whole + 0.5)[row // k:]).max()), 0,
+                         "the scale of the microscope is covered or changed")
 
     def test_default_settings(self):
         _worst, reductions = self.measure_all("default")

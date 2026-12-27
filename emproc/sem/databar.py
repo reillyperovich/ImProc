@@ -59,10 +59,21 @@ Algorithm (all thresholds fixed here, documented in docs/emproc/sem/WORKFLOW.md,
         EDGE_ROWS rows above has < EDGE_MAX_FRACTION pixels equal to the band value) and a step
         of mean or standard deviation >= EDGE_STEP x grey range; the lowest block wins.
     MIN_ROWS = max(8, 2 % of the rows); a single black last scan line never qualifies.
+    tick_bar (since 1.4.1) is no bar of the three kinds: some Hitachi models draw their legend straight into the image,
+    without a bar behind it. Its scale is eleven upright strokes at equal distances, at full white, at the lower right.
+    These rows are image and stay valid; the place is only used so that ImProc does not draw its own scale bar over them.
+      * in the lowest TICK_SEARCH of the rows, in bands of rows / TICK_ROWS rows: a stroke = columns that are white
+        (>= frame max - TICK_MARGIN x grey range) in all rows of the band, at most cols / TICK_WIDTH wide;
+      * two strokes of one width, TICK_SPAN of the columns apart, with white at all nine places between them and with a
+        stroke of the same width at TICK_MIN or more of the eleven places (over a saturated image a stroke has no edge).
+        A place may be off by cols / TICK_OFF, because some models round it to four pixels. Less than half of the columns
+        from the first to the last stroke is white;
+      * the most strokes win, then the longer distance.
 Inputs
     2-D numpy array (one frame, any integer dtype)
 Outputs
     detect(frame) -> dict(present, kind, first_row, band_last_row, rows, valid_rows, band_value, reason)
+    tick_bar(region) -> (first_row, first_col) of the legend, which reaches to the lower right corner; None without one
 Parameters
     the constants below (method "row_stats_v2")
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -99,6 +110,12 @@ TEXT_MIN = 0.002
 EDGE_ROWS = 3
 EDGE_MAX_FRACTION = 0.35
 EDGE_STEP = 0.10
+# tick_bar
+TICK_SEARCH = 0.25
+TICK_ROWS, TICK_WIDTH, TICK_OFF = 120, 150, 600
+TICK_MARGIN = 0.01
+TICK_SPAN = (0.12, 0.90)
+TICK_MIN = 8
 
 
 def row_modes(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -309,3 +326,37 @@ def detect(frame: np.ndarray) -> dict:
     return {"present": False, "kind": "", "first_row": None, "band_last_row": None, "rows": 0, "valid_rows": H,
             "band_value": None,
             "reason": "no qualifying bar" + (f" ({'; '.join(notes[:12])})" if notes else "")}
+
+
+def tick_bar(region: np.ndarray) -> tuple[int, int] | None:
+    """(first row, first column) of the legend with eleven tick marks that a microscope drew into the image (see module
+    header), or None. The legend reaches from there to the lower right corner."""
+    h, w = region.shape
+    hi, lo = float(region.max()), float(region.min())
+    band = max(4, h // TICK_ROWS)
+    start = int(h * (1 - TICK_SEARCH))
+    if hi <= lo or h - start < 3 * band:
+        return None
+    white = region[start:] >= hi - TICK_MARGIN * (hi - lo)
+    off = max(1, w // TICK_OFF)
+    best = None
+    for y in range(0, h - start - band + 1, max(1, band // 2)):
+        c = white[y:y + band].all(axis=0)
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], c.astype(np.int8), [0]])))
+        first, wide = edges[::2], edges[1::2] - edges[::2]
+        for v in np.unique(wide[wide <= max(3, w // TICK_WIDTH)]):
+            x = first[(wide >= v) & (wide <= v + 1)]                   # strokes of one width, or one column more
+            if len(x) < TICK_MIN:
+                continue
+            a, b = np.triu_indices(len(x), 1)
+            far = (x[b] - x[a] >= TICK_SPAN[0] * w) & (x[b] - x[a] <= TICK_SPAN[1] * w)
+            a, b = x[a][far], x[b][far]
+            at = a[:, None] + (b - a)[:, None] * np.arange(11) / 10.0  # the eleven places of every pair of strokes
+            i = np.clip(np.searchsorted(x, at), 1, len(x) - 1)
+            n = (np.minimum(np.abs(at - x[i - 1]), np.abs(at - x[i])) <= off).sum(axis=1)
+            for j in np.flatnonzero(n >= TICK_MIN):
+                score = (int(n[j]), int(b[j] - a[j]))
+                places = [c[max(0, int(q) - off):int(q) + off + 1].any() for q in np.rint(at[j])]
+                if all(places) and c[a[j]:b[j]].mean() < 0.5 and (best is None or score > best[0]):
+                    best = score, max(0, start + y - band), int(a[j])
+    return best and best[1:]

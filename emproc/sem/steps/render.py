@@ -9,7 +9,9 @@ Purpose
                            keeps its values and bit depth, with no display stretch (since 1.2.0);
                            block-mean reduced by an integer factor if the longer side exceeds
                            render.max_px (means rounded half up), with a 1-2-5 scale bar computed from
-                           the vendor pixel size (none if the pixel size is missing; that is recorded).
+                           the vendor pixel size (none if the pixel size is missing; that is recorded). The bar
+                           is at the bottom right, or at the top right where the microscope drew its own scale
+                           into the image and the box would cover it (since 1.4.1; column place of scale_bars.csv);
                            Only a frame of another dtype (float, for example) is mapped linearly to 8 bits
                            between the 0.1 and 99.9 percentiles of those rows (numpy 'linear' percentile,
                            recorded); display_ranges.csv says which mapping each PNG has;
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from emproc.sem import png
+from emproc.sem import databar, png
 from improc import provenance as _prov   # provenance record in the PNGs (docs/PROVENANCE.md)
 from emproc.sem.steps._common import Errors, catalogue_row, need_table, read_converted, rel_to, same_size, warn_earlier_files
 from emproc.sem.tables import num, write_csv
@@ -39,7 +41,7 @@ DISPLAY_COLUMNS = ["id", "valid_rows", "cols", "dtype", "mapping", "p_low", "p_h
                    "downsample", "png_valid", "png_frame", "status", "message"]
 BAR_COLUMNS = ["id", "pixel_size_nm", "downsample", "display_pixel_size_nm", "field_width_display_um",
                "bar_length_nm", "bar_label", "bar_px", "bar_fraction", "bar_drawn_length_nm", "bar_rel_error",
-               "in_range", "drawn", "reason", "calibration_check"]
+               "in_range", "drawn", "place", "reason", "calibration_check"]
 
 
 def run(cfg) -> int:
@@ -78,7 +80,8 @@ def run(cfg) -> int:
                 raise ValueError(f"the pixel size of catalog/micrographs.csv ({m['pixel_size_x_nm'] or 'none'} nm) is "
                                  f"not the one of the OME-TIFF ({c.get('physical_size_x_um') or 'none'} um): run convert "
                                  "and render again")
-            img, facts = png.render_valid(region, lo, hi, px_nm, cfg.get("render", "max_px"), fr, series)
+            img, facts = png.render_valid(region, lo, hi, px_nm, cfg.get("render", "max_px"), fr, series,
+                                          databar.tick_bar(region) if px_nm else None)
             if m.get("calibration_decision") == "refused_sidecars":
                 facts["reason"] = "the sidecars of the copies of this image state different sizes: no scale bar drawn"
             elif m.get("calibration_decision") == "refused_mismatch":

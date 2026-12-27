@@ -380,8 +380,13 @@ by the smallest integer factor that brings the longer side to ≤ `max_px`;
 scale bar = largest `s × 10^k` (s from `series`) not above `scale_bar_fraction[1]` of the displayed
 field width (it is ≥ `scale_bar_fraction[0]` for 1-2-5 and 0.10–0.25); bar length in pixels =
 round(L / displayed pixel size); drawn bottom right, at the dtype maximum on a box at 0, with a built-in 5 × 7
-bitmap font. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
-rounding error (also in words, column `reason`, above 1 %), and the outcome of the cross-check. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
+bitmap font. Some Hitachi pictures (seen from SU8000, SU8200, S-3400 and TM4000) have the legend of the microscope drawn
+straight into the image, without an information bar: its scale of eleven white strokes and its length are then at the
+bottom right and belong to the valid rows. `databar.tick_bar` finds these strokes, and where the box of ImProc's bar would
+cover them it is drawn at the top right instead, with the same length (since 1.4.1; before, it covered part of
+the scale of the microscope). `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
+rounding error (also in words, column `reason`, above 1 %), the place of the bar (column `place`: `bottom right`,
+`top right`, or empty without a bar), and the outcome of the cross-check. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
 unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
 text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2.0).
 
