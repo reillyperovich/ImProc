@@ -89,6 +89,10 @@ class MethodsText(unittest.TestCase):
         rows = self.archive(("a", "ok", 6, 1))
         write_record(rows[0], status="ok", output=rows[0]["out_tif"])
         self.assertIn("(zlib level not recorded; imagecodecs", self.text())
+        copies = "Copies with identical content (SHA-256 of every pixel-bearing file) were converted once."
+        self.assertIn(copies, self.text())
+        self.cfg["duplicates"] = dict(self.cfg.get("duplicates") or {}, by_content=False)              # then every copy is converted
+        self.assertNotIn("were converted once", self.text())
 
     def test_the_days_of_formats_with_the_clock_of_the_computer(self):
         """No time zone is used for them, so the text must not say so; and the correction of 5 hours is named (UPGRADING, entry 100)."""
