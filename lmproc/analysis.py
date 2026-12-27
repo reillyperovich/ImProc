@@ -622,8 +622,9 @@ def meta_dir_of(row: dict) -> str:
 # what the run says of figures that stay although of_an_earlier_reading (cli.py, tools/qa_full_run.py)
 KEPT = ("a saturation value, laser lines or lifetimes that are not, or may not be, those of the source file (made by version 1.3.1 or "
         "earlier, or while the saved metadata could not be read; known issues 100, 102, 108 and 109), or, on a very flat, narrow or "
-        "small image, a scale bar that may lie outside the picture, on a FLIM map one that may be too long, or the figures of one of "
-        "several FLIM images alone (version 1.4.0 or earlier, known issues 129, 149 and 153)")
+        "small image, a scale bar that may lie outside the picture, on a wide image a label of the bar that may have lost strokes of its digits, "
+        "on a FLIM map a bar that may be too long, or the figures of one of several FLIM images alone (version 1.4.0 or earlier, known issues "
+        "129, 237, 149 and 153)")
 # why such an image is not analysed again (inputs_can_be_read), and what to do
 KEPT_WHY = {".lif": ("the .lif is not there, cannot be opened, is damaged or is not the file that was converted; or its decays were "
                      "fitted from a PTU export that cannot be found or read (the package ptufile reads it), or their table is open in "
@@ -742,6 +743,23 @@ def has_flim_bar(row: dict, acfg: dict, record: dict) -> bool:
     return any(side_file(folder, f).get("scale_bar_um") for f in listed_outputs(record) or [] if "__flim_" in f and f.endswith(".png"))
 
 
+def label_lost_strokes(row: dict, acfg: dict, record: dict) -> bool:
+    """Whether 1.4.0 or earlier drew the label of the scale bar in an intensity figure with letters so small that the figure left out strokes
+    of them (KNOWN_ISSUES 237). They were label_height_fraction of the rows of the panel high, and at least min_label_px; the values of these
+    settings are not in the record, so the defaults are taken. Without a label nothing was lost."""
+    from . import scalebar
+    folder, sb = analysis_dir(row, acfg), scalebar.settings({})
+    for f in listed_outputs(record) or []:
+        if not (f.endswith(".png") and "__ch" in f and f.endswith("_intensity.png")):
+            continue
+        shown = side_file(folder, f).get("display") or {}
+        if (shown.get("scale_bar") or {}).get("label"):
+            rows, cols = (max(1, int(_f(row.get(k)) or 1) // int(shown.get("display_bin_total") or 1)) for k in ("size_y", "size_x"))
+            if readable_label_px((rows, cols), INTENSITY_ROOM) > max(sb["min_label_px"], round(sb["label_height_fraction"] * rows)):
+                return True
+    return False
+
+
 def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     """Whether 1.3.1 or earlier analysed this image with a saturation value of the storage type although the file states fewer
     bits and no value of the image is above them (KNOWN_ISSUES 100), or gave the laser lines of the first sequence of a .lif
@@ -749,12 +767,13 @@ def of_an_earlier_reading(row: dict, acfg: dict, record: dict) -> bool:
     that of the whole image and either of two solutions with one curve (KNOWN_ISSUES 108 and 109; its table lacks a column);
     also when the table has to say that the bits are not known or differ between the channels, and when the saved metadata
     could not be read then (BITS_NOT_KNOWN) and can be now. Or whether 1.4.0 or earlier drew its scale bars and can have drawn
-    them, or their labels, outside the pictures (KNOWN_ISSUES 129), or too long on the maps of LAS X (149), or
-    replaced the files of one FLIM image by those of another (153). record: <base>__analysis.json."""
+    them, or their labels, outside the pictures (KNOWN_ISSUES 129), or labels that lost strokes in the figure (237), or too long bars on
+    the maps of LAS X (149), or replaced the files of one FLIM image by those of another (153). record: <base>__analysis.json."""
     inputs = record.get("inputs") or {}
     listed = listed_outputs(record) or []
     if SCALE_BARS_COUNTED not in record and (len(set(listed)) < len(listed) or                      # see flim_stems
                                              _f((inputs.get("pixel_size_um") or {}).get("x")) and shape_of_concern(row) or
+                                             label_lost_strokes(row, acfg, record) or
                                              file_type(row) == ".lif" and has_flim_bar(row, acfg, record)):
         return True
     fits = _table_of(row, acfg, "flim_fits") if file_type(row) == ".lif" else None
@@ -1184,8 +1203,8 @@ def analysis_status(row: dict, acfg: dict) -> tuple:
 
 def why_an_earlier_reading(record: dict) -> str:
     """What the version that wrote this record can have read or drawn wrongly (of_an_earlier_reading), in words."""
-    drew = ("could draw the scale bar of an image this flat, narrow or small outside the picture, or that of a FLIM map too long (known issues 129 and "
-            "149), or kept only the last of several FLIM images (153)")
+    drew = ("could draw the scale bar of a flat, narrow or small image outside the picture, or its label in the intensity figure with digits that "
+            "lost strokes (50 looks like 30), or the bar of a FLIM map too long (known issues 129, 237 and 149), or kept only the last of several FLIM images (153)")
     version = tuple(int(n) for n in re.findall(r"\d+", str((record.get("software") or {}).get("lmproc")))[:3])
     if version >= (1, 4):
         return "version 1.4.0 " + drew + "; or its table of the FLIM fits is damaged"
@@ -1808,6 +1827,9 @@ def run_flim_hook(row, out_dir, base, acfg, um_per_px, occurrence=0, log=print, 
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
+INTENSITY_ROOM = (559, 739)     # columns and rows that the image panel of the intensity figure has room for (_intensity_figure; a test compares them)
+
+
 def readable_label_px(shape, room) -> int:
     """Height in pixels that the letters of a scale bar need in a picture of `shape` (rows, columns) that the figure shows in
     a place of `room` (columns, rows). Matplotlib leaves out rows and columns of a picture that is larger than its place, and

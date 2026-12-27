@@ -264,6 +264,16 @@ class InAFolder(unittest.TestCase):
         self.assertLessEqual(abs(shows - label), (0.501 + soft) * ruler_um / ruler_px + 1e-9,
                              f"{what}: the label says {label:g} um, the bar of {bar_px} px shows {shows:.4g} um")
 
+    def analysed(self, row):
+        from lmproc import analysis
+        cfg = config(self.d)
+        cfg.setdefault("analysis", {}).setdefault("flim", {})["fit"] = {"models": [1], "tail_models": [1], "irf_models": ["gaussian"], "n_workers": 1}
+        acfg = analysis.settings(cfg, REPO)
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = analysis.analyse_series(row, cfg, {"lmproc": "test", "git_commit": "test", "git_tree_lmproc": "test"}, acfg)
+        self.assertEqual(res["errors"], [])
+        return analysis.analysis_dir(row, acfg), acfg
+
 
 # ---------------------------------------------------------------------------
 # render
@@ -451,16 +461,6 @@ def write_flim_lif(path, series, maps, series_um, map_um, raw=None, raw_um=None,
 
 
 class TestAnalysedFigures(InAFolder):
-    def analysed(self, row):
-        from lmproc import analysis
-        cfg = config(self.d)
-        cfg.setdefault("analysis", {}).setdefault("flim", {})["fit"] = {"models": [1], "tail_models": [1], "irf_models": ["gaussian"], "n_workers": 1}
-        acfg = analysis.settings(cfg, REPO)
-        with contextlib.redirect_stdout(io.StringIO()):
-            res = analysis.analyse_series(row, cfg, {"lmproc": "test", "git_commit": "test", "git_tree_lmproc": "test"}, acfg)
-        self.assertEqual(res["errors"], [])
-        return analysis.analysis_dir(row, acfg), acfg
-
     def test_intensity_panels(self):
         for h, w, px in ((512, 512, 0.1), (16, 512, 0.1), (100, 2600, 0.33), (700, 1500, 0.65), (1000, 150, 0.1)):
             with self.subTest(f"{w} x {h}"):
@@ -664,6 +664,40 @@ class TestFiguresOfEarlierVersions(InAFolder):
             record = {"status": "ok", "inputs": {"pixel_size_um": {"x": 0.1}, "stated_bits": None}, "outputs": ["f__flim_fastflim_ch1.png"]}
             self.assertEqual(analysis.of_an_earlier_reading(r, acfg, record), again)
             self.assertFalse(analysis.of_an_earlier_reading(r, acfg, dict(record, scale_bars_counted=True)))
+
+
+    def test_figures_whose_label_lost_strokes_are_made_again(self):
+        """An upgrade kept them, although a new run draws another label (known issue 237). Not only very flat images: 1,388 x 1,040 is a camera."""
+        from lmproc import analysis
+        acfg = analysis.settings(config(self.d), REPO)
+        for h, w, total, label, again in ((1024, 1536, 2, "50", True), (1040, 1388, 2, "50", True), (500, 616, 1, "50", True), (486, 1178, 2, "50", True),
+                                          (852, 504, 1, "50", False), (2048, 2048, 2, "50", False), (1024, 1024, 1, "50", False), (512, 512, 1, "50", False),
+                                          (1024, 1536, 2, None, False)):
+            with self.subTest(f"{w} x {h}, {label}"):
+                r = row_of(self.d, f"s{h}x{w}{label}", h=h, w=w)
+                folder = analysis.analysis_dir(r, acfg)
+                os.makedirs(folder, exist_ok=True)
+                name = f"{r['out_base']}__ch00_intensity"
+                with open(os.path.join(folder, name + ".json"), "w", encoding="utf8") as fh:
+                    json.dump({"display": {"display_bin_total": total, "scale_bar": {"label": label} if label else {}}}, fh)
+                record = {"status": "ok", "inputs": {"pixel_size_um": {"x": 0.1}, "stated_bits": None}, "outputs": [name + ".png", name + ".pdf"]}
+                self.assertEqual(analysis.of_an_earlier_reading(r, acfg, record), again)
+                self.assertFalse(analysis.of_an_earlier_reading(r, acfg, dict(record, scale_bars_counted=True)))
+        self.assertIn("237", analysis.why_an_earlier_reading({"software": {"lmproc": "1.4.0"}}))
+        r = row_of(self.d, "whole", "raw/a.oib", h=520, w=694)                         # through the step: the panel has the room that the rule takes
+        write_ome(r["out_tif"], ruler_image(520, 694)[0][None], "CYX", 0.1)
+        rooms, draw = [], analysis._display_panel
+        with mock.patch.object(analysis, "_display_panel", lambda *a: rooms.append(a[-1]) or draw(*a)):
+            folder, _ = self.analysed(r)
+        self.assertEqual([tuple(int(n) for n in room) for room in rooms], [analysis.INTENSITY_ROOM])
+        path = os.path.join(folder, "whole__analysis.json")
+        with open(path, encoding="utf8") as fh:
+            record = json.load(fh)
+        self.assertEqual(analysis.analysis_status(r, acfg)[0], "ok")
+        del record["scale_bars_counted"]                                   # as 1.4.0 wrote it
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(record, fh)
+        self.assertEqual(analysis.analysis_status(r, acfg)[0], analysis.STATUS_OF_AN_EARLIER_READING)
 
 
 # ---------------------------------------------------------------------------

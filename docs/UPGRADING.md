@@ -877,10 +877,12 @@ length and label as before (known issue 234). All other pictures are the same as
 **What changed.** The intensity figure shows an image panel that is wider than about 560 pixels smaller than it was drawn, and leaves out rows and columns of it. Small letters lost whole strokes, so that "50 µm" could look like
 "30 µm" (known issue 237). The letters are now as large as the figure needs them. Where the bar with such a label does not fit into the image, no bar is drawn.
 
-**What you see.** Larger labels in the intensity figures of flat images. For some very flat or narrow images "no scale bar", with the reason in `analysis_index.csv` and in the side file. These words are in black beside or below the
+**What you see.** Larger labels in the intensity figures of images that are wider than high, and of these only: mosaics, tile scans, and pictures of many cameras (1,388 x 1,040 pixels, for example). `analyse` makes those of an earlier version again, and
+`run.log` says why for each. For some very flat or narrow images "no scale bar", with the reason in `analysis_index.csv` and in the side file. These words are in black beside or below the
 panel where they do not fit into it. Bars, lengths and the figures of other images are the same as before; the PNGs of `render` are not concerned.
 
-**What to do.** Run `analyse` and `report` again if you use intensity figures of flat images, such as mosaics and tile scans. Without a new run, take the length from `scale_bar_um` in `analysis_index.csv`.
+**What to do.** Run `analyse` and `report` again, and use the new figures of these images. If you had changed `render.scale_bar.label_height_fraction` or `min_label_px`, run `--steps analyse --force`, because the record of an earlier version does not hold these
+settings. Without a new run, take the length from `scale_bar_um` in `analysis_index.csv`.
 
 # From 1.3.1 to 1.4.0
 
