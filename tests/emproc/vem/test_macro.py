@@ -292,11 +292,21 @@ class ReaderExportTests(unittest.TestCase):
         cls.work = base / "work"
         cls.export = cls.work / "session_read" / "export_synthetic"      # written by session_read, under work_dir
         cls.config = synth.write_config(cls.dataset, cls.work, base / "config.yaml", export=True)
-        cls.code, cls.console = run_cli(["--config", str(cls.config), "--steps", "session-read,export-compare"])
+        cls.own = run_cli(["--config", str(cls.config), "--steps", "session-read,export-compare"])
+        cls.own_table = pd.read_csv(cls.work / "export_compare" / "reader_vs_export_dragonfly_export.csv")
+        synth.as_dragonfly(cls.export)
+        cls.code, cls.console = run_cli(["--config", str(cls.config), "--steps", "export-compare"])
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
+
+    def test_files_of_the_reader_itself_verify_nothing(self):
+        code, console = self.own
+        self.assertEqual(code, 1, console)
+        self.assertEqual(set(self.own_table.result), {"written by this reader (not compared)"})
+        self.assertIn("summary: session-read ok, export-compare NOT VERIFIED", console)
+        self.assertIn("written by this reader itself, not compared: 4", console)
 
     def test_export_then_compare_is_identical(self):
         self.assertEqual(self.code, 0, self.console)

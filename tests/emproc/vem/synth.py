@@ -534,7 +534,7 @@ def config_dict(dataset: dict, work_dir, export: bool = False) -> dict:
     """A complete configuration (every step) for the synthetic data folder.
 
     export=True also lets `session_read` export four objects in the macro's file layout and
-    points `export_compare` at that folder (a test of the plumbing, not of the reader).
+    points `export_compare` at that folder (a test of the plumbing, not of the reader; see as_dragonfly).
     """
     data = dataset["data"]
     cfg = {
@@ -562,6 +562,14 @@ def config_dict(dataset: dict, work_dir, export: bool = False) -> dict:
     if export:
         cfg["session_read"]["export_titles"] = ["image 1", "class_b ROI", "labels 1", "frame 1"]
     return cfg
+
+
+def as_dragonfly(folder) -> Path:
+    """Give the files that `session_read` exported the array_route of the Dragonfly macro, so that `export_compare` compares them
+    (it does not compare files of the reader with the reader). A test of the comparison, not of the reader."""
+    path = Path(folder) / "export_manifest.csv"
+    path.write_text(path.read_text(encoding="utf-8").replace("open-source reader (emproc session_read)", "getNDArray"), encoding="utf-8")
+    return Path(folder)
 
 
 def write_config(dataset: dict, work_dir, path, export: bool = False, drop=()) -> Path:

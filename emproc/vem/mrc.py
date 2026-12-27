@@ -96,8 +96,9 @@ def _fields(h: bytes, order: str) -> dict:
     ispg, nsymbt = struct.unpack(order + "2i", h[88:96])        # space group (0: image stack), extended-header bytes
     stamp, flags = struct.unpack(order + "2i", h[152:160])      # IMOD: its stamp, and flag 1 when bytes are signed
     signed = mode == 0 and stamp == 1146047817 and bool(flags & 1)
+    mrc2014 = h[208:211] == b"MAP"                              # without the stamp the space group is not filled in reliably
     return dict(nx=nx, ny=ny, nz=nz, mode=mode, signed_bytes=signed, m=(mx, my, mz), cell=(cx, cy, cz), axes=axes, nsymbt=nsymbt,
-                angles=angles, ispg=ispg)
+                angles=angles, ispg=ispg, mrc2014=mrc2014)
 
 
 def voxel_size_note(f: dict) -> str:
@@ -112,16 +113,16 @@ def voxel_size_note(f: dict) -> str:
     lost = [a for a, good, k in zip("XYZ", ok, n) if not good and not (a == "Z" and k == 1 and ok[0] and ok[1])]
     if lost:
         notes.append(f"no voxel size stored for {', '.join(lost)}")
-    elif all(ok) and all(math.isclose(c / m, 1.0, rel_tol=1e-6) for c, m in zip(f["cell"], f["m"])):
+    if all(ok) and all(math.isclose(c / m, 1.0, rel_tol=1e-6) for c, m in zip(f["cell"], f["m"])):
         notes.append("exactly 0.1 nm (1 Angstrom) on every axis: the value that programs write when they do not know the size")
     elif one:
         notes.append(f"exactly 0.1 nm (1 Angstrom) on {', '.join(one)} only: the value that programs write when they do not know "
                      "the size")
-    elif all(ok) and not all(1e-2 <= c / m / 10.0 <= 1e5 for c, m in zip(f["cell"], f["m"])):
+    elif not all(1e-2 <= c / m / 10.0 <= 1e5 for c, m, good in zip(f["cell"], f["m"], ok) if good):
         notes.append("not between 0.01 nm and 0.1 mm: the header is probably not in Angstrom (micrometres, or a diffraction pattern)")
     if stack and not lost:
         notes.append("image stack (grid sampling 1 in Z): the Z value is not a distance between the images")
-    elif all(ok) and n[2] > 1 and f["ispg"] == 0 and not math.isclose(f["cell"][2] / f["m"][2], f["cell"][0] / f["m"][0], rel_tol=1e-3):
+    elif all(ok) and n[2] > 1 and f["ispg"] == 0 and f["mrc2014"] and not math.isclose(f["cell"][2] / f["m"][2], f["cell"][0] / f["m"][0], rel_tol=1e-3):
         notes.append("the header calls the file an image stack (space group 0) and Z differs from X: the Z value may be no "
                      "distance between the slices")
     if any(a != 0 and not abs(a - 90) < 0.01 for a in f["angles"]):
@@ -239,14 +240,27 @@ def open_mrc(path: str | os.PathLike) -> np.memmap:
                      shape=(hd["nz"], hd["ny"], hd["nx"]))
 
 
-def open_mrc_uint8(path: str | os.PathLike) -> np.memmap:
-    """Memory-map an 8-bit MRC as a read-only (z, y, x) uint8 array."""
+class _Unsigned:
+    """Signed 8-bit voxels shown as unsigned ones, value + 128, as they were before a program such as IMOD made them signed. Only what
+    is indexed is read and converted."""
+
+    def __init__(self, signed: np.memmap):
+        self._signed, self.shape, self.dtype = signed, signed.shape, np.dtype("u1")
+
+    def __len__(self):
+        return len(self._signed)
+
+    def __getitem__(self, key):
+        return np.asarray(self._signed[key]).view("u1") ^ np.uint8(0x80)
+
+
+def open_mrc_uint8(path: str | os.PathLike):
+    """An 8-bit MRC as a read-only (z, y, x) array of uint8 that is read when it is indexed. Voxels that the header calls signed (IMOD
+    flag) are given as value + 128 (since 1.4.1; up to 1.4.0 their bytes were taken as they are, 127 beside 128 for -1 and 0)."""
     hd = read_mrc_header(path)
     if hd["mode"] != 0:
         raise ValueError(f"expected 8-bit MRC (mode 0), got mode {hd['mode']} ({mode_description(hd['mode'])})")
-    if hd["voxel_mode"] == SIGNED_BYTES:
-        raise ValueError("the header says that the 8-bit voxels are signed (IMOD flag); unsigned 8-bit voxels are expected")
-    return open_mrc(path)
+    return _Unsigned(open_mrc(path)) if hd["voxel_mode"] == SIGNED_BYTES else open_mrc(path)
 
 
 def zero_slices_at_end(path: str | os.PathLike) -> int:

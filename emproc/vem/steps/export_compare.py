@@ -45,7 +45,8 @@ Outputs (<work_dir>/export_compare/)
                                  shape_export, shape_reader, dtype_export, dtype_reader, voxels,
                                  voxels_different, identical, diagnosis, result
                                  (result: identical | different | not matched |
-                                 runtime-only (not compared) | export failed (not compared)),
+                                 runtime-only (not compared) | export failed (not compared) |
+                                 written by this reader (not compared): files of session_read.export_titles, since 1.4.1),
                                  tag, source_session (the session that was read; since 1.4.1)
                                  With --session or --tag on the command line the name ends in _<tag> of the
                                  session too (since 1.4.1; before, a second session replaced the table of the first)
@@ -67,6 +68,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from emproc import readback
 from emproc.vem import caifz
 from emproc.vem.steps import NOT_VERIFIED
 
@@ -78,6 +80,7 @@ RESULT_COLUMNS = ["kind", "title", "guid", "matched_by", "shape_export", "shape_
                   "dtype_reader", "voxels", "voxels_different", "identical", "diagnosis", "result"]
 RUNTIME_ONLY = "runtime-only (not compared)"
 EXPORT_FAILED = "export failed (not compared)"
+OWN_EXPORT = "written by this reader (not compared)"
 
 
 def is_false(text) -> bool:
@@ -149,6 +152,10 @@ def run(cfg) -> int:
         row = dict(kind=r.kind, title=r.title, guid=r.guid, matched_by="", shape_export="", shape_reader="",
                    dtype_export="", dtype_reader="", voxels="", voxels_different="", identical=False, diagnosis="",
                    result="")
+        if r.get("array_route", "") == readback.OWN_READER:     # up to 1.4.0 "identical", and the step ended ok
+            rows.append(dict(row, result=OWN_EXPORT, diagnosis="written by session-read (session_read.export_titles), not by "
+                             "Dragonfly: comparing the reader with itself verifies nothing"))
+            continue
         entry = by_guid.get(norm_guid(r.guid))
         if entry is not None and entry["cls"] == KIND_CLASS.get(r.kind):
             row["matched_by"] = "guid"
@@ -230,13 +237,13 @@ def run(cfg) -> int:
     absent = [o for o in objs if o["guid"] not in used]
     counts = out.result.value_counts().to_dict() if len(out) else {}
     n_ok, n_runtime = counts.get("identical", 0), counts.get(RUNTIME_ONLY, 0)
-    n_export_failed = counts.get(EXPORT_FAILED, 0)
+    n_export_failed, n_own = counts.get(EXPORT_FAILED, 0), counts.get(OWN_EXPORT, 0)
     n_compared = n_ok + counts.get("different", 0)
-    n_bad = len(out) - n_ok - n_runtime - n_export_failed
+    n_bad = len(out) - n_ok - n_runtime - n_export_failed - n_own
     print(f"compared {n_compared} exported objects: {n_ok} voxel-identical, {n_compared - n_ok} not; "
           f"not matched in the session: {counts.get('not matched', 0)}; runtime-only, not compared: {n_runtime}; "
-          f"export failed, not compared: {n_export_failed}")
-    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED])].iterrows():
+          f"export failed, not compared: {n_export_failed}" + (f"; written by this reader itself, not compared: {n_own}" if n_own else ""))
+    for _, b in out[~out.result.isin(["identical", RUNTIME_ONLY, EXPORT_FAILED, OWN_EXPORT])].iterrows():
         print(f"    NOT IDENTICAL  {b.kind}  {b.title!r}  matched_by={b.matched_by}  diagnosis: {b.diagnosis}")
     print(f"session objects (channels, ROIs, multi-ROIs) not in the export: {len(absent)} of {len(objs)}")
     for o in absent[:10]:

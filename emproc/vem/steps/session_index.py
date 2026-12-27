@@ -56,7 +56,7 @@ def run(cfg) -> int:
     idx = read_caifz_index(session)
     xml = idx["xml"]
     print(f"format version {idx['version']}; XML index {idx['xml_length'] / 2**20:.1f} MiB; "
-          f"file {idx['file_bytes'] / 2**30:.2f} GiB; data records referenced: {xml.count('<RecordOffset')}")
+          f"file {idx['file_bytes'] / 2**30:.2f} GiB; objects with data records: {xml.count('<RecordOffset')}")
 
     # Count DISTINCT identifiers per class (up to 1.4.0 the pattern stopped at the "_" of CxvVolume_ROI: no ROI was counted).
     guids = set(re.findall(r"<(?:GUID|ChildGUID|ParentGUID)>([0-9A-F]{32})(Cxv\w+)</", xml))

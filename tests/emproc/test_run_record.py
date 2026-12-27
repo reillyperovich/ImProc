@@ -118,8 +118,9 @@ class TestVemTwoRuns(Isolated):
         first = self.tmp / "work_first"
         os.replace(self.work, first)
         second_codes = self.run_all("--identical-bytes")
-        # the synthetic data folder holds a deliberately truncated volume, so mrc fails by design (tests/emproc/vem)
-        self.assertEqual(first_codes, {s: (1 if s == "mrc" else 0) for s in VEM_STEPS})
+        # the synthetic data folder holds a deliberately truncated volume, so mrc fails by design (tests/emproc/vem), and
+        # export-compare gets files of the reader itself, which verify nothing (since 1.4.1)
+        self.assertEqual(first_codes, {s: (1 if s in ("mrc", "export-compare") else 0) for s in VEM_STEPS})
         self.assertEqual(first_codes, second_codes)
         a, b = manifests(first), manifests(self.work)
         self.assertEqual(sorted(a), sorted(b))

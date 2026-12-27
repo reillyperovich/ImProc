@@ -333,7 +333,7 @@ def run(cfg) -> int:
     tr = pd.DataFrame(rows, columns=ROW_COLUMNS)
     sm = pd.DataFrame(summary, columns=SUMMARY_COLUMNS)
     end = cfg.table_suffix                                    # up to 1.4.0 a second session replaced the tables of the first
-    tr.to_csv(out_dir / f"traced_slices{end}.csv", index=False)
+    tr.assign(tag=cfg.session_tag).to_csv(out_dir / f"traced_slices{end}.csv", index=False)
     sm.assign(**cfg.session_columns).to_csv(out_dir / f"traced_slices_summary{end}.csv", index=False)
 
     # detector scored against the direct evidence, and the round-number check
@@ -346,7 +346,7 @@ def run(cfg) -> int:
         return round(float((d.slice_dragonfly % multiple == 0).mean()), 4) if len(d) else np.nan
 
     val = pd.DataFrame([
-        dict(measure="objects with both direct evidence and detector call", value=int(org[org.evidence_type.astype(str).str.startswith("direct")].object.nunique())),
+        dict(measure="objects with both direct evidence and detector call", value=int(org[org.evidence_type.astype(str).str.startswith("direct")].guid.nunique())),
         dict(measure="traced (direct) & detector yes", value=tp), dict(measure="traced (direct) & detector uncertain", value=unc_t),
         dict(measure="traced (direct) & detector no", value=fn), dict(measure="not traced (direct) & detector yes", value=fp),
         dict(measure="not traced (direct) & detector uncertain", value=unc_n), dict(measure="not traced (direct) & detector no", value=tn),
@@ -360,6 +360,7 @@ def run(cfg) -> int:
         dict(measure="single-slice multi-ROIs not placed: titles and reasons",
              value="; ".join(f"{t}: {w}" for t, w in not_placed)),
         dict(measure="object_roi_prefixes that match no named ROI", value="; ".join(repr(p) for p in unmatched)),
+        *(dict(measure=k, value=v) for k, v in cfg.session_columns.items()),
     ])
     val.to_csv(out_dir / f"traced_slices_detector_validation{end}.csv", index=False)
 

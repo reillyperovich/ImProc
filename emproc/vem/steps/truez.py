@@ -19,7 +19,7 @@ Purpose
     trained on the physical slices, not on the true-Z volume.
 
 Inputs (configuration section `truez`)
-    mrc                 8-bit true-Z MRC volume for part B
+    mrc                 8-bit true-Z MRC volume for part B (bytes that IMOD made signed are read as value + 128, since 1.4.1)
     interpolation_xml   its interpolation sidecar
     margin_px           optional, default 40 (an error when it leaves nothing): pixels trimmed inside the region that is valid
                         (non-zero) in all slices
@@ -28,7 +28,7 @@ Inputs (configuration section `truez`)
     inventory_csv       optional; default <work_dir>/inventory/inventory.csv (step `inventory`)
 Outputs (<work_dir>/truez/)
     z_interpolation_summary.csv   one row per distinct sidecar: xml, n_virtual_slices,
-                                  n_physical_files, virtual_dz_nm, physical_dz_nm_median / p05 /
+                                  n_physical_files, virtual_dz_nm (without its sign since 1.4.1: Z can fall), physical_dz_nm_median / p05 /
                                   p95 / max, z_span_um, source_dir, n_physical_dz_left_out.
                                   n_physical_files counts the slices that the sidecar names: only some, where
                                   the virtual spacing is coarser than the milled one. physical_dz_nm_* are
@@ -91,7 +91,8 @@ def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
             continue
         seen.add(digest)
         ip = parse_interpolation_xml(path)
-        dv = np.diff(ip["virtual_z_um"]) * 1000.0      # nm
+        dv = np.abs(np.diff(ip["virtual_z_um"])) * 1000.0      # nm
+        dv = dv if len(dv) else np.array([np.nan])     # one virtual slice
         dp = ip["physical_dz_um"] * 1000.0             # nm
         if ip["n_dz_left_out"]:
             print(f"{os.path.basename(path)}: {ip['n_dz_left_out']} of {len(ip['physical_z_um']) - 1} distances between the physical "
@@ -116,14 +117,24 @@ def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
 def common_valid_crop(vol, margin: int) -> tuple[slice, slice]:
     """Largest x/y window that is non-zero in every slice, shrunk by `margin` (see Method notes)."""
     nz, ny, nx = vol.shape
-    xs = np.array([np.flatnonzero(np.asarray(vol[z, ny // 2, :]) > 0)[[0, -1]] for z in range(nz)])
+
+    def first_last(line_of) -> np.ndarray:
+        found = [np.flatnonzero(np.asarray(line_of(z)) > 0) for z in range(nz)]
+        empty = [z for z, f in enumerate(found) if not len(f)]
+        if empty:                                      # up to 1.4.0 an IndexError without a reason
+            raise ValueError(f"nothing to measure: {len(empty)} of {nz} virtual slices hold only zeros along a line through their middle "
+                             f"(slices {', '.join(map(str, empty[:10]))}{', ...' if len(empty) > 10 else ''}, counted from 0): no region is "
+                             "valid in all slices")
+        return np.array([f[[0, -1]] for f in found])
+
+    xs = first_last(lambda z: vol[z, ny // 2, :])
     xc = int((xs[:, 0].max() + xs[:, 1].min()) // 2)   # a column inside the common x range
-    ys = np.array([np.flatnonzero(np.asarray(vol[z, :, xc]) > 0)[[0, -1]] for z in range(nz)])
+    ys = first_last(lambda z: vol[z, :, xc])
     x0, x1 = int(xs[:, 0].max()) + margin, int(xs[:, 1].min()) - margin
     y0, y1 = int(ys[:, 0].max()) + margin, int(ys[:, 1].min()) - margin
     if x1 - x0 < 3 or y1 - y0 < 1:                     # up to 1.4.0: no noise value in any slice, and the step ended ok
-        raise ValueError(f"nothing to measure: the region that is valid in all slices has {x1 - x0 + 2 * margin} x "
-                         f"{y1 - y0 + 2 * margin} pixels, and truez.margin_px takes {margin} off at each side; give a smaller margin_px")
+        raise ValueError(f"nothing to measure: the region that is valid in all slices has {x1 - x0 + 2 * margin + 1} x "
+                         f"{y1 - y0 + 2 * margin + 1} pixels, and truez.margin_px takes {margin} off at each side; give a smaller margin_px")
     fov_changes = np.flatnonzero(np.abs(np.diff(xs[:, 1])) > 50) + 1
     print(f"valid crop x {x0}:{x1}, y {y0}:{y1}; field of view changes at virtual slices {fov_changes.tolist()}")
     return slice(y0, y1), slice(x0, x1)
@@ -154,10 +165,13 @@ def run(cfg) -> int:
     hdr_dz = read_mrc_header(mrc_path)["voxel_z_nm"]
     zs = ip["virtual_z_um"]                      # mean spacing over the volume: the sidecar rounds each Z value
     xml_dz = float(abs(zs[-1] - zs[0]) / (nz - 1) * 1000.0) if nz > 1 else float("nan")
-    print(f"virtual dz: MRC header {hdr_dz:.3f} nm vs sidecar {xml_dz:.3f} nm "
-          f"(ratio {hdr_dz / xml_dz:.4f}; (nz-1)/nz = {(nz - 1) / nz:.4f})")
+    if nz > 1:
+        print(f"virtual dz: MRC header {hdr_dz:.3f} nm vs sidecar {xml_dz:.3f} nm "
+              f"(ratio {hdr_dz / xml_dz:.4f}; (nz-1)/nz = {(nz - 1) / nz:.4f})")
+    else:
+        print("virtual dz: the volume has one slice, so there is no spacing to compare")
     # The header stores nz or nz - 1 spacings over nz slices; any other ratio means that the two disagree (NaN too).
-    dz_agree = any(abs(hdr_dz / xml_dz / f - 1) <= DZ_TOLERANCE for f in (1.0, (nz - 1) / nz))
+    dz_agree = nz == 1 or any(abs(hdr_dz / xml_dz / f - 1) <= DZ_TOLERANCE for f in (1.0, (nz - 1) / nz))
 
     ysl, xsl = common_valid_crop(vol, margin)
     pred = np.sqrt(ip["w"] ** 2 + (1.0 - ip["w"]) ** 2)

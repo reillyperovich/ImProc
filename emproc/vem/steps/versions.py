@@ -128,6 +128,9 @@ def run(cfg) -> int:
     if len(errors) > len(bad_roots):
         print(f"WARNING: {len(errors) - len(bad_roots)} folder(s) or file(s) below the roots were not read, so versions can be "
               "missing: versions_errors.csv")
+    if not len(files) and not bad_roots:                     # nothing was read: no success (ok up to 1.4.0)
+        print(f"FAILED: no session file (.ORSSession) whose name contains {key!r} was found below the roots")
+        return 1
     if bad_roots:
         print(f"FAILED: {len(bad_roots)} configured root(s) could not be walked: {bad_roots}")
         return 1

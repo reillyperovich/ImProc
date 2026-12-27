@@ -182,6 +182,8 @@ class TestNoPickleIsOpened(WithFolder):
                 code = cli.main(["--config", str(cfg), "--steps", step])
             self.assertEqual(code, 0, step + "\n" + said.getvalue())
             self.assertFalse(trace.exists(), step)
+            if step == "session-read":                       # the comparison takes files of the Dragonfly macro only
+                synth.as_dragonfly(self.tmp / "work" / "session_read" / "export_synthetic")
 
     def test_no_module_of_the_reader_can_unpickle(self):
         """SESSION_FORMAT.md, section 3: "The reader never unpickles them (unpickling executes code)." No module of emproc.vem

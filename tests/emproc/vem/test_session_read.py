@@ -84,7 +84,7 @@ class GoodSessionTests(unittest.TestCase):
 
     def test_catalogue_matches_known_content(self):
         obj, scene = self.objects, self.scene
-        self.assertEqual(list(obj.columns), session_read.OBJECT_COLUMNS)
+        self.assertEqual(list(obj.columns), session_read.OBJECT_COLUMNS + ["tag", "source_session"])          # the last two since 1.4.1
         chan = obj[obj.cls == "CxvChannel"].iloc[0]
         self.assertEqual((chan.title, chan.nx, chan.ny, chan.nz, chan.voxels), ("image 1", synth.NX, synth.NY, synth.NZ, scene["image"].size))
         # metres in the XML times 1e9: equal to the nanometre values up to floating-point rounding

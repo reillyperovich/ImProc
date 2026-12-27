@@ -288,7 +288,7 @@ def run(cfg) -> int:
     print(f"wrote morphometrics{end}.csv ({len(table)} rows) and morphometrics_comparison{end}.csv in {out_dir}")
     failed = [c["quantity"] for c in comp
               if (isinstance(c["agree"], (bool, np.bool_)) and not c["agree"])
-              or (other and isinstance(c["agree"], str) and c["agree"] == "NOT COMPARED")]
+              or ((other or cfg.get("morpho", "compare_roi_to_label")) and isinstance(c["agree"], str) and c["agree"] == "NOT COMPARED")]
     if failed:
         print(f"FAILED: {len(failed)} comparison(s) in morphometrics_comparison{end}.csv did not pass: {failed}")
         return 1

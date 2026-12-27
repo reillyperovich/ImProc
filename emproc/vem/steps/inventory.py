@@ -85,12 +85,15 @@ def run(cfg) -> int:
     inv.to_csv(out / "inventory.csv", index=False)
     err.to_csv(out / "inventory_errors.csv", index=False)
 
+    def within(path: str, root: str) -> bool:       # run1 is not the folder of run10/a (up to 1.4.0 it was counted so)
+        return path == root or path.startswith(root.rstrip("/\\") + "/") or path.startswith(root.rstrip("/\\") + "\\")
+
     def gib(b):
         return round(b / 2**30, 1)
 
-    summary = [dict(scope=r, files=len(g), GiB=gib(g.bytes.sum()),
-                    unreadable_folders=int(err.path.astype(str).str.startswith(r).sum()))
-               for r, g in inv.groupby("root")]
+    summary = [dict(scope=r, files=len(g), GiB=gib(g.bytes.sum()),       # since 1.4.1 also a root that is empty or missing
+                    unreadable_folders=sum(within(p, printable(r)) for p in err.path.astype(str)))
+               for r in sorted(set(roots)) for g in [inv[inv.root == r]]]
     uniq = inv.drop_duplicates(["name", "bytes"])
     summary.append(dict(scope="ALL ROOTS", files=len(inv), GiB=gib(inv.bytes.sum()), unreadable_folders=len(err)))
     summary.append(dict(scope="ALL ROOTS, unique by name+size", files=len(uniq), GiB=gib(uniq.bytes.sum()),

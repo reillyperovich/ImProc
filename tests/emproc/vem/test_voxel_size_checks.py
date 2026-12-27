@@ -40,7 +40,7 @@ N = (6, 5, 4)                       # nx, ny, nz
 CELL = (300.0, 250.0, 400.0)        # Angstrom: 5 x 5 x 10 nm
 
 
-def mrc_file(cell=CELL, m=N, axes=(1, 2, 3), n=N, angles=(90.0, 90.0, 90.0), ispg=1) -> bytes:
+def mrc_file(cell=CELL, m=N, axes=(1, 2, 3), n=N, angles=(90.0, 90.0, 90.0), ispg=1, stamp=b"MAP ") -> bytes:
     """A little-endian 8-bit MRC2014 file with the given cell (Angstrom, degrees), grid sampling, axis order, space group."""
     h = bytearray(1024)
     struct.pack_into("<4i", h, 0, *n, 0)
@@ -49,7 +49,7 @@ def mrc_file(cell=CELL, m=N, axes=(1, 2, 3), n=N, angles=(90.0, 90.0, 90.0), isp
     struct.pack_into("<3f", h, 52, *angles)
     struct.pack_into("<3i", h, 64, *axes)
     struct.pack_into("<i", h, 88, ispg)
-    h[208:216] = b"MAP \x44\x44\x00\x00"
+    h[208:216] = stamp + b"\x44\x44\x00\x00"
     return bytes(h) + b"\x01" * (n[0] * n[1] * n[2])
 
 
@@ -69,6 +69,7 @@ class VoxelSizeOfTheHeader(unittest.TestCase):
         "zero": ({"cell": (0.0, 0.0, 0.0)}, (None, None, None), "no voxel size stored for X, Y, Z"),
         "negative": ({"cell": (-300.0, 250.0, 400.0)}, (None, 5.0, 10.0), "no voxel size stored for X"),
         "nan_cell": ({"cell": (300.0, 250.0, math.nan)}, (5.0, 5.0, None), "no voxel size stored for Z"),
+        "nan_and_too_large": ({"cell": (2.0 ** 62 * 60, 2.0 ** 62 * 50, math.nan)}, (2.0 ** 62, 2.0 ** 62, None), "no voxel size stored for Z; not between 0.01 nm and 0.1 mm"),
         "infinite": ({"cell": (300.0, math.inf, 400.0)}, (5.0, None, 10.0), "no voxel size stored for Y"),
         "no_sampling": ({"m": (0, 0, 0)}, (None, None, None), "no voxel size stored for X, Y, Z"),
         "placeholder": ({"cell": (6.0, 5.0, 4.0)}, (0.1, 0.1, 0.1), "exactly 0.1 nm (1 Angstrom) on every axis"),
@@ -78,6 +79,7 @@ class VoxelSizeOfTheHeader(unittest.TestCase):
                      "exactly 0.1 nm (1 Angstrom) on Y only"),      # as in a public tomogram (doi 10.5281/zenodo.11099398)
         "stack": ({"m": (6, 5, 1), "cell": (300.0, 250.0, 50.0)}, (5.0, 5.0, 5.0), "image stack"),
         "stack_by_group": ({"ispg": 0}, (5.0, 5.0, 10.0), "calls the file an image stack (space group 0)"),
+        "group_0_without_stamp": ({"ispg": 0, "stamp": bytes(4)}, (5.0, 5.0, 10.0), ""),       # the field was not filled in
         "group_0_cubic": ({"ispg": 0, "cell": (300.0, 250.0, 200.0), "angles": (0.0, 0.0, 0.0)}, (5.0, 5.0, 5.0), ""),
         "oblique": ({"angles": (90.0, 94.33, 90.0)}, (5.0, 5.0, 10.0), "not at right angles"),
         "axes": ({"axes": (3, 1, 2)}, (5.0, 5.0, 10.0),

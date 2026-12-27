@@ -312,7 +312,9 @@ class Steps(unittest.TestCase):
 
     def test_export_with_swapped_axes_or_another_size(self):
         import tifffile
-        cfg, code, text = self.run_steps("export", "session_read", "export_compare", export=True)
+        cfg, code, text = self.run_steps("export", "session_read", export=True)
+        synth.as_dragonfly(cfg.require("export_compare", "export_dir"))
+        cfg, code, text = self.run_steps("export", "export_compare", export=True)
         self.assertEqual(code, 0, text)
         folder = Path(cfg.require("export_compare", "export_dir"))
         shutil.copytree(folder, self.base / "export_copy")

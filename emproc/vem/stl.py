@@ -29,23 +29,31 @@ import os
 import numpy as np
 
 
-def measure_stl(path: str | os.PathLike) -> dict:
+def measure_stl(path: str | os.PathLike, axes=None) -> dict:
     """Triangle count, bounding box, signed volume, area and edge-sharing statistics of a binary STL.
 
     Returns dict(triangles, vertices, edges, edges_shared_by_1, edges_shared_by_more_than_2,
-    edges_unbalanced (0: the surface encloses a volume), euler, volume, area, lo, hi); lo / hi are the bounding-box corners (float64 arrays, x y z).
+    edges_unbalanced (0: the surface encloses a volume), euler, volume, area, lo, hi, lo_axes, hi_axes); lo / hi are the bounding-box corners (float64 arrays, x y z).
+    lo_axes / hi_axes are the corners of the box along three other directions: `axes`, one unit vector (x, y, z) per direction,
+    for example the axes of a voxel grid that was turned (since 1.4.1; without `axes` they are lo / hi).
     A surface is closed when edges_shared_by_1 == 0 and edges_shared_by_more_than_2 == 0.
     """
     size = os.path.getsize(path)
     with open(path, "rb") as fh:
-        fh.seek(80)
-        n = int(np.frombuffer(fh.read(4), "<u4")[0])
-    if size != 84 + 50 * n:
-        raise ValueError("not a binary STL (size does not equal 84 + 50 x triangle count)")
+        head = fh.read(84)
+    n = int.from_bytes(head[80:84], "little")
+    if len(head) < 84 or size != 84 + 50 * n:
+        if head.lstrip()[:5].lower() == b"solid":
+            raise ValueError(f"{os.path.basename(path)} is a text STL, not a binary STL: export the surface as a binary one")
+        raise ValueError(f"{os.path.basename(path)} is not a binary STL (size does not equal 84 + 50 x triangle count)")
+    if n == 0:
+        raise ValueError(f"{os.path.basename(path)} holds no triangle: the surface is empty")
     rec = np.dtype([("normal", "<f4", 3), ("v", "<f4", (3, 3)), ("attr", "<u2")])
     tri = np.memmap(path, dtype=rec, mode="r", offset=84, shape=(n,))["v"].astype(np.float64)
     pts = tri.reshape(-1, 3)
     lo, hi = pts.min(0), pts.max(0)
+    along_axes = pts if axes is None else pts @ np.asarray(axes, np.float64).T
+    lo_axes, hi_axes = along_axes.min(0), along_axes.max(0)
     t = tri - pts.mean(0)                                   # centre the mesh to limit round-off
     volume = float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6.0)
     area = float(0.5 * np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1).sum())
@@ -63,4 +71,4 @@ def measure_stl(path: str | os.PathLike) -> dict:
     unbalanced = int(np.count_nonzero(np.bincount(which.ravel(), weights=along)))
     return dict(triangles=n, vertices=nv, edges=len(cnt), edges_shared_by_1=int((cnt == 1).sum()),
                 edges_shared_by_more_than_2=int((cnt > 2).sum()), edges_unbalanced=unbalanced, euler=nv - len(cnt) + n,
-                volume=volume, area=area, lo=lo, hi=hi)
+                volume=volume, area=area, lo=lo, hi=hi, lo_axes=lo_axes, hi_axes=hi_axes)

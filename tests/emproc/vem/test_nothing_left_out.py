@@ -25,6 +25,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import io
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -43,7 +44,7 @@ for _p in (str(ROOT), str(Path(__file__).resolve().parent)):
         sys.path.insert(0, _p)
 
 import synth  # noqa: E402
-from emproc.vem import cli  # noqa: E402
+from emproc.vem import caifz, cli  # noqa: E402
 from emproc.vem.config import Config, ConfigError  # noqa: E402
 from emproc.vem.steps import NOT_VERIFIED, load_step, mesh, session_read  # noqa: E402
 
@@ -149,6 +150,10 @@ class Morpho(Base):
                 code, text = self.morpho(s, compare_session=other, compare_roi_to_label=pairs)
                 self.assertEqual(code, expected, text)
                 self.assertEqual(self.table("morpho/morphometrics_comparison.csv").agree.astype(str).tolist()[-1], agree)
+        code, text = self.morpho(s, compare_roi_to_label={"cell ROI": "cell"})          # pairs named, and no session to compare with
+        self.assertEqual(code, 1, text)
+        self.assertEqual(self.table("morpho/morphometrics_comparison.csv").note.tolist()[-1], "compare_session not given")
+        self.assertEqual(self.morpho(s)[0], 0)                                           # nothing asked for
         # two labels of one name: which one is meant is not known
         twice = self.session("twice", multis=[("seg", lab, {1: "cell", 2: "cell"})])
         self.assertEqual(self.morpho(twice, compare_session=other, compare_roi_to_label={"cell ROI": "cell"})[0], 1)
@@ -206,6 +211,31 @@ class Mesh(Base):
         self.assertEqual((code, t["result"]), (1, "does not agree"), text)
         self.assertIn("[-4.0, ", text)
 
+    def test_a_label_in_the_middle_of_the_grid(self):
+        """Up to 1.4.0 the unit was tested against the box of the whole grid, and the step stopped with every such label."""
+        lab = np.zeros((36, 40, 48), np.uint8)
+        lab[9:19, 11:21, 13:31] = 1                                          # 18 x 10 x 10 voxels
+        s = self.session(multis=[("seg", lab, {1: "cell"})])
+        step = np.array(synth.SPACING_NM) * 1e-6
+        lo = np.array(synth.ORIGIN_NM) * 1e-6 + np.array([13, 11, 9]) * step
+        code, text, t = self.mesh(synth.box_triangles(lo, lo + np.array([18, 10, 10]) * step), s)
+        self.assertEqual((code, t["result"], t["stl_extent_um"]), (0, "agrees", t["label_box_um"]), text)
+        # the same volume and lower corner, but 36 x 5 x 10 voxels: only the sides of the box tell
+        code, text, t = self.mesh(synth.box_triangles(lo, lo + np.array([36, 5, 10]) * step), s)
+        self.assertEqual((code, t["result"]), (1, "does not agree"), text)
+        self.assertIn("the box of the surface is [18.0, -5.0, 0.0] voxels longer (x, y, z)", text)
+        for unit, factor in (("micrometres", 1e3), ("nanometres", 1e6), ("metres", 1e-3)):
+            with self.subTest(unit=unit), self.assertRaisesRegex(ValueError, f"unit unknown; it fits a surface in {unit}"):
+                self.mesh(synth.box_triangles(lo * factor, (lo + np.array([18, 10, 10]) * step) * factor), s)
+
+    def test_a_surface_file_that_holds_no_surface(self):
+        s = self.session(multis=[("seg", self.full, {1: "cell"})])
+        for name, content, word in (("text", b"solid cell\nendsolid cell\n" * 9, "is a text STL, not a binary STL"),
+                                    ("empty", bytes(84), "holds no triangle"), ("cut", bytes(80) + b"\x05\0\0\0" + bytes(60), "is not a binary STL")):
+            (self.dir / f"{name}.stl").write_bytes(content)
+            with self.subTest(file=name), self.assertRaisesRegex(ValueError, f"{name}.stl {word}"):
+                self.step("mesh", s, multiroi_title="seg", label_name="cell", stl=str(self.dir / f"{name}.stl"))
+
     def test_the_first_voxel_of_runs_that_cross_rows_and_slices(self):
         rng = np.random.default_rng(3)
         for _ in range(20):
@@ -214,7 +244,82 @@ class Mesh(Base):
             if not vol.any():
                 continue
             begin, end, _label = synth.volume_to_runs(vol)                   # runs over the ends of rows and slices
-            self.assertEqual(mesh.first_voxel(begin, end, vol.shape[::-1]).tolist(), [i.min() for i in np.nonzero(vol)][::-1])
+            self.assertEqual([c.tolist() for c in mesh.voxel_box(begin, end, vol.shape[::-1])],
+                             [[f(i) for i in np.nonzero(vol)][::-1] for f in (min, max)])
+
+    def with_geometry(self, triangles, session, **geometry):
+        """The step on a session whose label image has another place or direction of its grid."""
+        real = caifz.load_session
+
+        def load(path):
+            idx, records, objs = real(path)
+            return idx, records, [dict(o, geom=dict(o["geom"], **geometry)) for o in objs]
+        with mock.patch.object(caifz, "load_session", side_effect=load):
+            return self.mesh(triangles, session)
+
+    def test_a_grid_that_was_turned_or_mirrored(self):
+        s = self.session(multis=[("seg", self.full, {1: "cell"})])
+        nz, ny, nx = self.SHAPE
+        origin, size = np.array([700.0, -300.0, 50.0]), np.array([nx, ny, nz]) * np.array(synth.SPACING_NM)
+        c, i = np.cos(0.4), np.sin(0.4)
+        for name, axes in (("columns along +y, rows along -x", [(0, 1, 0), (-1, 0, 0), (0, 0, 1)]), ("rows along -y", [(1, 0, 0), (0, -1, 0), (0, 0, 1)]),
+                           ("turned by 0.4 rad", [(c, i, 0), (-i, c, 0), (0, 0, 1)])):
+            with self.subTest(grid=name):
+                box = synth.box_triangles(np.zeros(3), size)                             # in the coordinates of the grid
+                right = (origin + box @ np.array(axes, float)) * 1e-6                    # in the room, in millimetres
+                code, text, t = self.with_geometry(right, s, axes=axes, origin_nm=tuple(origin))
+                self.assertEqual((code, t["result"]), (0, "agrees"), text)
+                code, text, t = self.with_geometry(right + 1e-4, s, axes=axes, origin_nm=tuple(origin))
+                self.assertEqual((code, t["result"]), (NOT_VERIFIED, "not compared"), text)
+                self.assertIn("was turned or mirrored in Dragonfly", text)
+
+    def test_a_session_without_an_origin(self):
+        s = self.session(multis=[("seg", self.full, {1: "cell"})])
+        code, text, t = self.with_geometry(self.box, s, origin_nm=None)
+        self.assertEqual((code, t["result"]), (NOT_VERIFIED, "not compared"), text)
+        self.assertIn("stores no origin of the grid", text)
+
+    def test_the_surface_of_many_small_objects(self):
+        """The marching-cubes surface of single voxels holds a sixth of them: it is right, although far from the volume of the voxels."""
+        from skimage.measure import marching_cubes
+
+        lab = np.zeros((70, 41, 61), np.uint8)                                          # more slices than two pieces of the computation
+        lab[::3, ::2, ::2] = 1
+        lab[0, 0, 0] = lab[-1, -1, -1] = lab[10:20, 5:15, 5:15] = 1
+        s = self.session(multis=[("seg", lab, {1: "cell"})])
+        verts, faces, _n, _v = marching_cubes(np.pad(lab, 1).astype(np.float32), level=0.5)
+        room = (np.array(synth.ORIGIN_NM) + (verts[:, ::-1] - 0.5) * np.array(synth.SPACING_NM)) * 1e-6     # voxel k: from k to k + 1
+        code, text, t = self.mesh(room[faces], s)
+        self.assertEqual((code, t["result"]), (0, "agrees"), text)
+        self.assertLess(float(t["volume_ratio_stl_over_voxels"]), 0.5)
+        self.assertAlmostEqual(float(t["volume_ratio_stl_over_marching_cubes"]), 1.0, places=5)
+        whole = self.session("whole", multis=[("seg", np.ones_like(lab), {1: "cell"})])
+        self.assertEqual(self.mesh(room[faces], whole)[2]["result"], "does not agree")
+
+    def test_the_volume_inside_the_marching_cubes_surface(self):
+        from skimage.measure import marching_cubes
+
+        rng = np.random.default_rng(5)
+        for shape in ((1, 4, 5), (31, 6, 7), (33, 9, 8), (65, 5, 6)):
+            vol = ndi.binary_dilation(rng.random(shape) > 0.97, iterations=1)
+            vol[0, 0, 0] = True
+            verts, faces, _n, _v = marching_cubes(np.pad(vol, 1).astype(np.float32), level=0.5)
+            t = verts[faces].astype(float) - verts.mean(0)
+            whole = abs(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum() / 6)
+            begin, end, _label = synth.volume_to_runs(vol)
+            self.assertAlmostEqual(mesh.marching_cubes_volume(begin, end, shape[::-1]) / whole, 1.0, places=4, msg=str(shape))
+
+    def test_a_table_of_an_earlier_run_does_not_stay_beside_a_run_that_stops(self):
+        s = self.session(multis=[("seg", self.full, {1: "cell"})])
+        self.assertEqual(self.mesh(self.box, s)[0], 0)
+        with self.assertRaisesRegex(ValueError, "unit unknown"):
+            self.mesh(self.box * 1000, s)
+        self.assertFalse((self.work / "mesh/mesh_vs_voxels.csv").exists())
+        self.assertEqual(len(list((self.work / "mesh/_superseded").glob("*__mesh_vs_voxels.csv"))), 1)
+
+    def test_a_label_without_voxels(self):
+        with self.assertRaisesRegex(ValueError, "the label 'none' of 'seg' holds no voxel"):
+            self.step("mesh", self.session(multis=[("seg", self.full, {1: "cell", 2: "none"})]), multiroi_title="seg", label_name="none", stl="none.stl")
 
     def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
         """docs/emproc/vem/WORKFLOW.md, several sessions with one configuration: up to 1.4.0 the table of the second replaced the first."""
@@ -253,6 +358,35 @@ class SessionRead(Base):
                 self.assertEqual(code, 0)                                    # nothing is wrong, and that is said to be untested
                 self.assertGreaterEqual((self.checks().kind == "not applicable").sum(), 2)
                 self.assertIn("WARNING: no layout control could be made on this session", text)
+
+    def test_a_bright_region_in_the_middle_decides_nothing_and_fails_nothing(self):
+        """A region in the middle of the volume lies partly on itself when x and y are exchanged: up to 1.4.0 right sessions failed."""
+        nz, ny, nx = shape = (30, 96, 128)
+        z, y, x = np.ogrid[:nz, :ny, :nx]
+        cell = ((z - 15) / 10.5) ** 2 + ((y - 48) / 38) ** 2 + ((x - 64) / 51) ** 2 <= 1
+        img = np.clip(90 + 60 * cell + np.random.default_rng(5).normal(0, 10, shape), 1, 255).astype(np.uint8)
+        s = self.session(channels=[("img", img)], rois=[("cell", cell)])
+        code, text = self.step("session_read", s)
+        self.assertEqual(code, 0, text)
+        row = next(c for c in self.checks().itertuples() if c.check.startswith("ROI 'cell'"))
+        inside, swapped = (abs(float(v)) for v in row.value.split(" vs "))
+        self.assertEqual((row.kind, inside > swapped > inside / 3), ("not applicable", True), row.value)
+        self.assertIn("not decisive", row.note)
+        # the control must still find an order that is wrong: the reader takes the runs of the same region with x and y exchanged
+        real = caifz.runs_to_volume
+
+        def exchanged(b, e, lab, shape):
+            nz, a, b_ = shape
+            return real(b, e, lab, (nz, b_, a)).transpose(0, 2, 1)
+        with mock.patch.object(caifz, "runs_to_volume", exchanged):
+            code, text = self.step("session_read", s)
+        self.assertEqual(code, 1, text)
+        self.assertIn("[FAIL] (control) ROI 'cell'", text)
+        # and an image that is stored with x and y exchanged fails the control of its neighbours
+        wrong = np.ascontiguousarray(img.transpose(0, 2, 1)).reshape(shape)
+        code, text = self.step("session_read", self.session("wrong", channels=[("img", wrong)], rois=[("cell", cell)]))
+        self.assertEqual(code, 1, text)
+        self.assertIn("[FAIL] (control) channel 'img'", text)
 
     def test_a_region_that_fills_its_slices_does_not_fail_the_session(self):
         lab = np.zeros((10, 40, 48), bool)
@@ -355,6 +489,21 @@ class ExportCompare(Base):
 
 
 class TracedTruezInventory(Base):
+    def test_two_objects_of_one_title_are_two(self):
+        sc = synth.synthetic_scene()
+        g1 = synth.guid_of("obj")
+        g2 = f"{2:08X}" + g1[8:]                                       # write_objects: the third object, of a title that was used
+        u2 = np.zeros_like(sc["object2"])
+        for z in synth.OBJECT_2_KEYS:
+            u2[z] = sc["object2"][z]
+        s = self.session(channels=[("img", sc["image"])], rois=[("obj", sc["object1"]), ("obj", sc["object2"]),
+                         (f"undoROI{g1}CxvVolume_ROI", sc["undo1"]), (f"undoROI{g2}CxvVolume_ROI", u2)])
+        code, text = self.step("traced", s, **TRACED)
+        self.assertEqual(code, 0, text)
+        self.assertIn("direct (undo buffer): objects 2", text)
+        t = self.table("traced/traced_slices_detector_validation.csv").set_index("measure").value
+        self.assertEqual(t["objects with both direct evidence and detector call"], "2")
+
     def test_traced_on_one_and_two_slices(self):
         for n in (1, 2, 3):
             with self.subTest(slices=n):
@@ -405,8 +554,70 @@ class TracedTruezInventory(Base):
                       "truez": {"mrc": mk["mrc"], "interpolation_xml": mk["xml"], "margin_px": 40}})
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(load_step("inventory").run(cfg), 0)
-            with self.assertRaisesRegex(ValueError, "nothing to measure: .* give a smaller margin_px"):
+            with self.assertRaisesRegex(ValueError, "nothing to measure: .* has 84 x 60 pixels.* give a smaller margin_px"):
                 load_step("truez").run(cfg)
+
+    def truez(self, mk, **header) -> tuple[int, str, dict]:
+        cfg = Config({"work_dir": str(self.work), "inventory": {"roots": [str(self.dir / "data")]},
+                      "truez": {"mrc": mk["mrc"], "interpolation_xml": mk["xml"], "margin_px": 4}})
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            self.assertEqual(load_step("inventory").run(cfg), 0)
+            code = load_step("truez").run(cfg)
+        return code, text.getvalue(), {n: self.table(f"truez/{n}.csv") for n in ("noise_vs_blend", "z_interpolation_summary")}
+
+    def test_truez_reads_bytes_that_imod_made_signed(self):
+        mk = synth.write_mrc_with_sidecar(self.dir / "data")
+        code, _text, plain = self.truez(mk)
+        raw = bytearray(Path(mk["mrc"]).read_bytes())
+        struct.pack_into("<2i", raw, 152, 1146047817, 1)                    # the stamp of IMOD and its flag "bytes are signed"
+        raw[1024:] = (np.frombuffer(bytes(raw[1024:]), np.uint8).astype(int) - 128).astype(np.int8).tobytes()
+        Path(mk["mrc"]).write_bytes(raw)
+        again, _text, signed = self.truez(mk)
+        self.assertEqual((code, again), (0, 0))
+        self.assertTrue(signed["noise_vs_blend"].equals(plain["noise_vs_blend"]))
+
+    def test_truez_one_slice_falling_z_and_empty_slices(self):
+        mk = synth.write_mrc_with_sidecar(self.dir / "data")
+        raw, xml = Path(mk["mrc"]).read_bytes(), Path(mk["xml"]).read_text(encoding="utf-8")
+        nz, ny, nx = mk["volume"].shape
+        head = xml.index("  <VirtualSlice>")
+        blocks = xml[head:xml.index("</Interpolation>")].split("  </VirtualSlice>\n")[:-1]
+        Path(mk["xml"]).write_text(xml[:head] + "".join(b + "  </VirtualSlice>\n" for b in blocks[::-1]) + "</Interpolation>\n", encoding="utf-8")
+        code, _text, t = self.truez(mk)                                     # Z falls
+        self.assertEqual((code, float(t["z_interpolation_summary"].virtual_dz_nm[0])), (0, synth.MRC_VOXEL_NM[2]))
+        Path(mk["mrc"]).write_bytes(raw[:-3 * ny * nx] + bytes(3 * ny * nx))
+        with self.assertRaisesRegex(ValueError, f"3 of {nz} virtual slices hold only zeros .*slices {nz - 3}, {nz - 2}, {nz - 1},"):
+            self.truez(mk)
+        one = bytearray(raw[:1024 + ny * nx])
+        struct.pack_into("<i", one, 8, 1)
+        struct.pack_into("<i", one, 36, 1)
+        Path(mk["mrc"]).write_bytes(one)
+        Path(mk["xml"]).write_text(xml[:head] + blocks[0] + "  </VirtualSlice>\n</Interpolation>\n", encoding="utf-8")
+        code, text, t = self.truez(mk)
+        self.assertEqual((code, len(t["noise_vs_blend"])), (0, 1))
+        self.assertIn("the volume has one slice, so there is no spacing to compare", text)
+
+    def test_the_errors_of_a_root_are_not_those_of_another_one(self):
+        for name in ("run1", "run10"):
+            (self.dir / name).mkdir()
+            (self.dir / name / "a.txt").write_text("x")
+        os.symlink(self.dir / "nowhere", self.dir / "run10" / "gone")
+        self.step("inventory", roots=[str(self.dir / "run1"), str(self.dir / "run10")])
+        t = self.table("inventory/inventory_summary.csv")
+        self.assertEqual(t.unreadable_folders.tolist(), [0, 1, 1, 1])
+
+    def test_every_root_has_a_row_and_a_search_without_a_hit_is_no_success(self):
+        (self.dir / "empty").mkdir()
+        code, _text = self.step("inventory", roots=[str(self.dir / "empty"), str(self.dir / "missing")])
+        t = self.table("inventory/inventory_summary.csv")
+        self.assertEqual((code, t.scope.tolist()[:2]), (1, [str(self.dir / "empty"), str(self.dir / "missing")]))
+        self.assertEqual((t.files.tolist()[:2], t.unreadable_folders.tolist()[:2]), ([0, 0], [0, 1]))
+        (self.dir / "empty" / "monday.ORSSession").write_bytes(b"CAIFZ\0\0\x001619")
+        self.assertEqual(self.step("versions", roots=[str(self.dir / "empty")], name_contains="mon")[0], 0)
+        code, text = self.step("versions", roots=[str(self.dir / "empty")], name_contains="zzz")
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED: no session file (.ORSSession) whose name contains 'zzz'", text)
 
     def test_a_link_to_a_folder_is_listed(self):
         src, disk = self.dir / "src", self.dir / "disk2"
@@ -482,6 +693,44 @@ class ConfigurationAndNames(Base):
                 self.assertEqual("cannot be a part of a file name" in err.getvalue(), expected == 2)
         self.assertTrue((self.work / "session_index" / "session_index_objects_friday 5.12-a_1.csv").is_file())
 
+    def test_two_sessions_with_one_tag_never_replace_each_other(self):
+        lab, more = labels(), labels()
+        more[6] = more[5]
+        def made(name, volume):
+            return self.session(name, multis=[("seg", volume, {1: "cell", 2: "n"})])
+        path = self.dir / "pipeline.yaml"
+        def run(session, *extra, configured=made("monday", lab)):
+            path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": configured}, "session_index": {}, "session_read": {}}))
+            err = io.StringIO()
+            with contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
+                return cli.main(["--config", str(path), "--steps", "session-index,session-read", *(["--session", session] if session else []),
+                                 *extra]), err.getvalue()
+        (self.dir / "other").mkdir()
+        long = "2026-05-03_leaf_block_03_{}_segmentation_final_reviewed"
+        for first, second in (("cell 1+2", "cell 1-2"), (long.format("cell_12"), long.format("cell_15")), ("Zelle_\xe4", "Zelle_\xf6"),
+                              ("friday", "other/friday"), ("Case", "case")):
+            with self.subTest(first=first):
+                a = made(first, lab)
+                b = made(second, more)
+                self.assertEqual(run(a)[0], 0)
+                before = {p: p.read_bytes() for p in self.work.rglob("*") if p.is_file()}
+                code, text = run(b)
+                self.assertEqual(code, 2, text)
+                self.assertIn("whose tables would be replaced: give the session", text)
+                self.assertEqual({p: p.read_bytes() for p in self.work.rglob("*") if p.is_file()}, before)
+                self.assertEqual(run(b, "--tag", "second " + first)[0], 0)
+                self.assertEqual(run(a)[0], 0)                                    # the first one again
+                os.utime(a)
+                made(first, more)                                                 # saved again under its path
+                self.assertEqual(run(a)[0], 0)
+        for word in ("summary", "Comparison", "detector validation", "summary_x"):
+            self.assertIn("the name of another table", run(None, "--tag", word)[1])
+        self.assertEqual(run(None)[0], 0)
+        code, text = run(None, configured=made("other/monday", more))             # another session.path in the configuration
+        self.assertEqual(code, 0)
+        self.assertIn("NOTE: session.path names another session than in the last run (monday.ORSSession)", text)
+        self.assertEqual(run(None, configured=made("other/friday", lab))[0], 2)   # the tables of session-read are those of --session friday
+
     def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
         lab, more = labels(), labels()
         more[6] = more[5]
@@ -500,8 +749,11 @@ class ConfigurationAndNames(Base):
             self.assertEqual(set(self.table(f"traced/traced_slices{end}.csv").source_session), {file})
             self.assertTrue((self.work / f"traced/traced_slices_detector_validation{end}.csv").is_file())
             for name in (f"morpho/morphometrics_comparison{end}.csv", f"session_index/session_index_classes{end}.csv",
-                         f"session_index/session_index_objects{end}.csv", f"traced/traced_slices_summary{end}.csv"):
+                         f"session_index/session_index_objects{end}.csv", f"traced/traced_slices_summary{end}.csv",
+                         f"traced/traced_slices{end}.csv"):
                 self.assertEqual(set(self.table(name).tag), {tag}, name)
+            t = self.table(f"traced/traced_slices_detector_validation{end}.csv").set_index("measure").value
+            self.assertEqual((t["tag"], t["source_session"]), (tag, file))
 
 
 if __name__ == "__main__":

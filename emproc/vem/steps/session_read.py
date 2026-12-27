@@ -37,7 +37,8 @@ Checks (written to reader_validation_<tag>.csv; kind = "hard", "control" or "not
                                                value is not changed (the behaviour of 1.1.0: the
                                                verdict depends on image content).
              With export_titles also (since 1.4.1): every title is found, and every file read back with
-             tifffile and with Pillow holds the voxels that were decoded.
+             tifffile and with Pillow holds the voxels that were decoded. Where Pillow cannot be used (not
+             installed, or no such pixel type), the row says so.
     not applicable  a control that cannot be computed (a constant image has no correlation; an image with
              nx == ny cannot tell x and y apart; no image on the grid of the labels; a region that fills its
              slices has no outside); recorded as such with the reason, counted neither as passed nor as failed.
@@ -142,7 +143,9 @@ def readback_error(path, arr: np.ndarray) -> str:
             for page in tif.pages:
                 yield page.asarray()
 
-    readers = {"tifffile": pages, readback.SECOND_READER: lambda: readback.second_planes(path, arr.dtype)}
+    readers = {"tifffile": pages}
+    if not readback.not_read(arr.dtype):
+        readers[readback.SECOND_READER] = lambda: readback.second_planes(path, arr.dtype)
     for name, planes in readers.items():
         try:
             n = 0
@@ -156,13 +159,13 @@ def readback_error(path, arr: np.ndarray) -> str:
     return ""
 
 
-def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[list, list]:
+def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[list, list, list]:
     """Write the chosen objects as TIFF + manifest in the layout of the Dragonfly export macro, and read every file back with
-    two readers (since 1.4.1). Returns (titles that no object has, what was wrong with a file)."""
+    two readers (since 1.4.1). Returns (titles that no object has, what was wrong with a file, files read back with tifffile only)."""
     mod = load_macro(cfg)
     exp = Path(export_dir)
     exp.mkdir(parents=True, exist_ok=True)
-    man, damaged = [], []
+    man, damaged, once = [], [], []
     for i, o in enumerate(o for o in objs if o["cls"] in EXPORT_KINDS and o["title"] in titles):
         nx, ny, nz = o["geom"]["n"]
         kind = EXPORT_KINDS[o["cls"]]
@@ -181,7 +184,7 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
         row.update(kind=kind, index=i, title=o["title"], guid=o["guid"] + o["cls"], class_name=o["cls"],
                    nx=nx, ny=ny, nz=nz, nt=1, spacing_x=sp[0], spacing_y=sp[1], spacing_z=sp[2],
                    spacing_unit_assumed="metre", dtype=str(arr.dtype), output_file=name, status="exported",
-                   array_route="open-source reader (emproc session_read)",
+                   array_route=readback.OWN_READER,
                    nonzero_voxels_in_array=int(np.count_nonzero(arr)))
         row["file_bytes"] = mod.write_tiff(str(exp / name), arr, sp, dict(kind=kind, title=o["title"], guid=o["guid"]),
                                            kind != "channel")
@@ -196,7 +199,10 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
             damaged.append(f"{name}: {wrong}")
             print(f"FAILED: {kind} '{o['title']}' -> {exp / name}: {wrong}")
         else:
-            print(f"exported {kind} '{o['title']}' -> {exp / name} (read back with tifffile and Pillow: identical)")
+            why = readback.not_read(arr.dtype)
+            once += [f"{name}: {why}"] if why else []
+            print(f"exported {kind} '{o['title']}' -> {exp / name} (read back with tifffile"
+                  + (f": identical; {why})" if why else " and Pillow: identical)"))
     with open(exp / mod.MANIFEST_NAME, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=mod.MANIFEST_COLUMNS)
         w.writeheader()
@@ -204,7 +210,7 @@ def export_objects(cfg, session, records, objs, export_dir, titles) -> tuple[lis
     missing = sorted(set(titles) - {r["title"] for r in man})
     if missing:
         print("titles not found in the session:", missing)
-    return missing, damaged
+    return missing, damaged, once
 
 
 def run(cfg) -> int:
@@ -224,9 +230,19 @@ def run(cfg) -> int:
         checks.append(dict(check=name, kind=kind, value=value, expected=expected, passed=bool(passed), note=note))
         print(f"  [{'ok ' if passed else 'FAIL'}] ({kind}) {name}: {value} (expected {expected}) {note}")
 
+    def control(name, assumed, swapped, text, expected, passed, note=""):
+        """A layout control: it fails when the swapped order fits better than the assumed one. An assumed order that fits
+        better, but by less than expected, decides nothing and is no failure (since 1.4.1): a region in the middle of the
+        volume lies partly on itself after x and y are exchanged, so its swapped value is not near zero."""
+        if passed or abs(swapped) > abs(assumed):
+            check(name, "control", text.format(assumed, swapped), expected, passed, note)
+        else:
+            check(name, "not applicable", text.format(assumed, swapped), "n/a", True,
+                  f"{note + ': ' if note else ''}not decisive ({expected} was asked for), and the swapped order does not fit better")
+
     def write_tables() -> int:
-        pd.DataFrame(rows, columns=OBJECT_COLUMNS).to_csv(out_dir / f"session_objects_{tag}.csv", index=False)
-        pd.DataFrame(checks, columns=CHECK_COLUMNS).to_csv(out_dir / f"reader_validation_{tag}.csv", index=False)
+        pd.DataFrame(rows, columns=OBJECT_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"session_objects_{tag}.csv", index=False)
+        pd.DataFrame(checks, columns=CHECK_COLUMNS).assign(**cfg.session_columns).to_csv(out_dir / f"reader_validation_{tag}.csv", index=False)
         hard = [c for c in checks if c["kind"] == "hard"]
         control = [c for c in checks if c["kind"] == "control"]
         print(f"hard checks {sum(c['passed'] for c in hard)}/{len(hard)} passed; "
@@ -309,8 +325,8 @@ def run(cfg) -> int:
         else:
             alt = img.reshape(nz, nx, ny)[nz // 2]     # control: x and y swapped
             c_slow = ncorr(alt[1:], alt[:-1])
-            check(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", "control",
-                  f"{cy:.3f} vs {c_slow:.3f}", "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note)
+            control(f"channel '{o['title']}' y-neighbour correlation vs swapped layout", cy, c_slow, "{:.3f} vs {:.3f}",
+                    "assumed >= swapped + 0.2", cy >= c_slow + 0.2, note)
         if nz > 1 and (nx, ny, nz) not in images:
             images[(nx, ny, nz)] = img
 
@@ -376,9 +392,8 @@ def run(cfg) -> int:
             continue
         n_controls -= 1
         tried += 1
-        check(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", "control",
-              f"{diffs[0]:+.2f} vs {diffs[1]:+.2f}", "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]),
-              f"{vox} voxels")
+        control(f"ROI '{o['title']}' grey level inside minus outside, assumed vs swapped", *diffs, "{:+.2f} vs {:+.2f}",
+                "|assumed| >= 3 x |swapped|", abs(diffs[0]) >= 3 * abs(diffs[1]) and diffs[0] != 0, f"{vox} voxels")
     square = "an image with as many columns as rows cannot tell x and y apart"
     if wanted > 0 and not tried:
         check("ROIs: grey level inside minus outside, assumed vs swapped", "not applicable", "not made", "n/a", True,
@@ -393,24 +408,24 @@ def run(cfg) -> int:
         img = images[(nx, ny, nz)]
         eta = [eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, ny, nx))),
                eta_squared(img, caifz.runs_to_volume(b, e, lab, (nz, nx, ny)).transpose(0, 2, 1))]
-        check(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", "control",
-              f"{eta[0]:.4f} vs {eta[1]:.4f}", "assumed >= 3 x swapped", eta[0] >= 3 * eta[1])
+        control(f"multi-ROI '{o['title']}' image variance explained by labels, assumed vs swapped", *eta, "{:.4f} vs {:.4f}",
+                "assumed >= 3 x swapped", eta[0] >= 3 * eta[1])
     else:
         check("multi-ROIs: image variance explained by labels, assumed vs swapped", "not applicable", "not made", "n/a", True,
               f"no multi-ROI that labels every voxel of an image channel with nx != ny ({square})")
     if not any(c["kind"] == "control" for c in checks):
-        print("WARNING: no layout control could be made on this session (rows 'not applicable' of the validation table say why): "
+        print("WARNING: no layout control could be made on this session, or none was decisive (rows 'not applicable' of the validation table say why): "
               "that x and y are read in the right order was not tested on it")
 
     # ------------------------------------------------------------------ optional local export
     titles = cfg.get("session_read", "export_titles", [])
     if titles:
-        missing, damaged = export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
+        missing, damaged, once = export_objects(cfg, session, records, objs, out_dir / f"export_{tag}", titles)
         n = len(set(titles))                       # a mistyped title was printed only up to 1.4.0, and the step ended ok
         check("export_titles found in the session", "hard", n - len(missing), n, not missing,
               "not found: " + ", ".join(repr(t) for t in missing)[:300] if missing else "")
         check("exported TIFFs read back with two readers (tifffile, Pillow)", "hard",
-              f"{len(damaged)} damaged" if damaged else "identical", "identical", not damaged, "; ".join(damaged)[:300])
+              f"{len(damaged)} damaged" if damaged else "identical", "identical", not damaged, "; ".join(damaged + once)[:300])
 
     # ------------------------------------------------------------------ tables
     print(f"objects: {len(channels)} channels, {len(rois)} ROIs, {len(multis)} multi-ROIs")

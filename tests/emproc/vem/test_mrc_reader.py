@@ -388,8 +388,9 @@ class CrossCheck(unittest.TestCase):
                 path.write_bytes(raw)
                 self.assertEqual(mrc.open_mrc(path)[0, 0, :2].tolist(), [-60, 5])
                 self.assertEqual(mrc.read_mrc_header(path)["voxel_mode"], "8-bit, signed (IMOD flag)")
-                with self.assertRaisesRegex(ValueError, "voxels are signed"):
-                    mrc.open_mrc_uint8(path)
+                vol = mrc.open_mrc_uint8(path)                       # for truez: value + 128
+                self.assertEqual((vol[0, 0, :2].tolist(), vol.shape, vol.dtype), ([68, 133], SHAPE, np.uint8))
+                self.assertTrue(np.array_equal(vol[1:], (mrc.open_mrc(path)[1:].astype(int) + 128)))
 
     def test_a_volume_whose_last_slices_were_never_copied_is_named(self):
         whole = mrc_bytes(1, ">")

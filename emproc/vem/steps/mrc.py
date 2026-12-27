@@ -46,13 +46,12 @@ Runtime: scales with the number of MRC files (the header and the last slice are 
     every voxel of every compared volume is read twice (once per reader).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
-import datetime
 import os
 
 import pandas as pd
 
 from emproc.vem import mrc as reader
-from improc import provenance as _prov   # the manifest names the file that was moved aside (docs/PROVENANCE.md)
+from emproc.vem.steps import move_aside
 
 MRC_EXTENSIONS = (".mrc", ".mrcs", ".map")      # .mrc always; .mrcs and .map only with the "MAP " stamp
 HEADER_COLUMNS = ["path", "GiB", "modified", "nx", "ny", "nz", "mode", "voxel_x_nm", "voxel_y_nm", "voxel_z_nm",
@@ -178,12 +177,8 @@ def run(cfg) -> int:
                       f"{r.second_reader}")
             print(f"FAILED: the second reader differs on {bad.path.nunique()} MRC file(s) (mrc_crosscheck.csv)")
             failed = 1
-    elif (out / "mrc_crosscheck.csv").exists():
+    elif aside := move_aside(out / "mrc_crosscheck.csv"):
         # A table of an earlier run beside new headers would confirm volumes that can have changed since (up to 1.4.0 it stayed).
-        aside = out / "_superseded" / f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}__mrc_crosscheck.csv"
-        aside.parent.mkdir(exist_ok=True)
-        os.replace(out / "mrc_crosscheck.csv", aside)
-        _prov.note_moved(out / "mrc_crosscheck.csv", aside)
-        print("mrc_crosscheck.csv of an earlier run does not belong to these headers: it is now "
-              f"_superseded/{aside.name} (mrc.crosscheck: true makes a new one)")
+        print(f"mrc_crosscheck.csv of an earlier run does not belong to these headers: it is now {aside} "
+              "(mrc.crosscheck: true makes a new one)")
     return failed
