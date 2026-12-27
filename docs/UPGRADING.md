@@ -101,7 +101,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
   three public files, and 2.4 times in the two others (known issue 128). It has the right size now: 0.01 µm for an image that covers 256 x 256 camera pixels of 0.1 µm with
   2,560 x 2,560 of its own. When the file does not tell how much the image is enlarged, it has no pixel size in X and Y and no scale bar.
 - The photos of the label and of the whole slide, which a slide scanner stores in the `.czi`, have no pixel size any more. Bio-Formats gives them the
-  pixel size of the scan, and their own is much larger: 81 to 268 times in the six public files that state it (known issue 127).
+  pixel size of the scan, and their own is much larger: 15 to 268 times in the 67 public files that state it (known issue 127).
 - With Bio-Formats 9.0.0, which ImProc does not install (`LMPROC_BF_JAR` names a jar of your own), the scenes of some files got another size than the file states (known issue 126).
   Every scene has the stated size now, with every release of Bio-Formats from 8.0.0 to 9.0.0.
 
@@ -150,7 +150,7 @@ width / height.
 - `python -m lmproc verify` compares the size in the file with the second reading for every format, and fails when they differ.
 
 **What to do.** Put the source files in their place, and run all steps over each output folder that an earlier version made, once, with the new version. Images whose size was right stay as they are and are not converted again. Then
-look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image under `NOT COMPARED`, compare a scale bar with
+look in `run.log` for `NOT ACCEPTED AS DONE`: do not use the earlier pictures of these images, and correct every length that you measured in them. For an image that the `WARNING` calls not compared (`NOT COMPARED` in the tables), compare a scale bar with
 the software of the microscope. A program that reads the statuses in `conversion_log.csv` has to know `WRONG_PIXEL_SIZE`; it is not `ok`.
 
 ### 80. SEmProc: pixel sizes are confirmed, or named

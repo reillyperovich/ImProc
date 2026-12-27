@@ -1428,7 +1428,8 @@ RESUME_COLOUR_CHANNELS = "its projection was made by version 1.4.0 or earlier, w
 RESUME_IN_DOUBT = "version 1.4.0 or earlier did not compare its pixels with the second decoder, and they can be wrong (known issues 159, 160, 176 and 196)"
 RESUME_OTHER_NAMES = ("version 1.4.0 or earlier gave it the channel names of another image that has the same name in the .lif "
                       "(known issue 166)")
-RESUME_LATE_DATE = "version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164)"
+RESUME_LATE_DATE = ("version 1.4.0 or earlier gave it a time of acquisition that is 5 hours later than the time in the .lsm (known issue 164); in a time series "
+                    "the time between two time points, and in a line scan the size in Y, can be wrong, too (known issues 152 and 148)")
 RESUME_PIXEL_SIZE = "its pixel size is not the one that the file states"
 # reason of a series taken as done on the evidence of a run manifest (manifest_evidence); logged too
 RESUME_ADOPTED = "the record held no SHA-256; the output has the size and SHA-256 listed by the run manifest"

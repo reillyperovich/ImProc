@@ -31,7 +31,7 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
   quality-control steps and the lmproc tools refuse an output folder inside the repository.
 - Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the pixel
   size that Bio-Formats gives with a second reading of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image. By default a
-  conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED`).
+  conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED` in the tables and in its PNGs).
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
   Nikon `.nd2` and Imaris `.ims` sources, a second decoder independent of Bio-Formats (liffile, nd2, h5py) must also
   give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults

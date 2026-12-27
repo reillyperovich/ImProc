@@ -35,9 +35,10 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - Since 1.4.1 `convert` reads the pixel size of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image a second time, and compares it with that of
   Bio-Formats before the scale bar is drawn. For `.oif` and `.oib` both come from the same text, which Bio-Formats passes on; for the others the second reading does not use Bio-Formats. An
-  image whose size could not be compared is named in `run.log`, in the tables and in its PNGs (`NOT COMPARED`; [docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Up to 1.4.0
+  image whose size could not be compared is named in a `WARNING` of `run.log`, and the tables and its PNGs say `NOT COMPARED` ([docs/UPGRADING.md](docs/UPGRADING.md), entry 78). Up to 1.4.0
   only `.lif`, `.ims` and in part `.vsi` were compared, nothing said so of the others, and wrong scale bars had the status `ok` (entries 127, 128, 132, 133, 146 and 147 below).
-- Both readings take what the microscope wrote. A wrong calibration, a wrong objective in the settings of the microscope or a wrong adapter of the camera is in both, and no program can see it. Compare
+- Both readings take what the microscope wrote. A wrong calibration, a wrong objective in the settings of the microscope or a wrong adapter of the camera is in both, and no program can see it. Four public `.oib` files of two data
+  sets state the size of another objective than the one in use, as other pictures of the same specimens show. Compare
   a scale bar once with a stage micrometer.
 - An image for which the file gives no second value, or one that could not be read, is `NOT COMPARED`.
 - An image with exactly 1 µm per pixel in X and Y is named in `run.log`, because programs also write this number when they know no size. It can be right, so it stays.

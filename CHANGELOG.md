@@ -42,7 +42,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `report`: the methods text and `summary.json` (`pixel_size_x_of_series_converted_ok`) say how many pixel sizes a second reading of the file confirmed, how many were replaced, and how many rest on Bio-Formats alone.
 - A test that every known issue and every UPGRADING entry that the code or a document names is there (`tests/tools/test_numbers_in_texts.py`).
 - vEmProc: `session_tags.csv` in the folder of each step that reads a session: which tag belongs to which session file (known issue 187; UPGRADING, entry 136).
-- The unit tests, the installation and the quick start run on macOS with Apple silicon at every change, too (README, "Systems and versions tested"). A `.czi` that is stored with JPEG XR is not converted there (known issue 235).
+- The unit tests run on macOS with Apple silicon at every change, too, and the timed installation and the quick start when their files change (README, "Systems and versions tested"). A `.czi` that is stored with JPEG XR is not converted there (known issue 235).
 
 ### Changed
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
@@ -132,7 +132,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - vEmProc `truez`: the median, p95 and maximum of the milled slice spacing were too large with a coarse virtual spacing, because distances across slices that the sidecar does not name were counted (known issue 136; UPGRADING, entry 81). In a test with
   the slice names of a public series 15.9 nm instead of 8.0. Voxel sizes were right.
 - SEmProc: an image of the ion beam is never called confirmed, and `catalog` prints how many TIFF files it does not read because they come from other microscopes.
-- **LmProc: a photo of a slide in a Zeiss `.czi` of which Bio-Formats gives a part only is refused** (known issue 157; UPGRADING, entry 97; new module `lmproc/czi_photos.py`). In a public file
+- **LmProc: a photo of a slide in a Zeiss `.czi` of which Bio-Formats gives a part only is refused** (known issue 157; UPGRADING, entry 97; new module `lmproc/czi_photos.py`). In five public files
   the photo of the whole slide had 422 of its 2,900 columns, with the status `ok`. `catalog` also says when a file holds such a photo and Bio-Formats gives no image of it. Also in all earlier releases.
 - **LmProc: a `.czi` with a photo in 8-bit colour of at most 1,024 pixels no longer ends the run after `convert`** with a `TypeError` (1.4.0 only; UPGRADING, entry 97). The images were converted; `render`,
   `analyse` and `report` did not run.
