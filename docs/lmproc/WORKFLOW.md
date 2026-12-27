@@ -214,7 +214,13 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    The time of a Zeiss `.lsm` is `Sample0Time` in its scan settings (since 1.4.1; Bio-Formats 8.0.0 gives it 5 hours too late).
    The file does not say which clock that is; it is taken as UTC, like the time of the other formats.
    Deconvolved files carry the time the deconvolution was run, so they inherit the date of their raw parent (same stem
-   without the suffix); cellSens projections inherit the date of the image they project. Dates written in file or
+   without the suffix); cellSens projections inherit the date of the image they project. The parent is the file of that name in the
+   same folder (for a duplicate, its copy in the catalogue). When none lies there, it is the only one of that name in the nearest folder
+   of the same session folder, if X and Y are equal, or the only one in the other session folders, if X, Y, C, T and (for a deconvolved
+   file) Z are equal and the name is not one that microscope programs give by themselves (`Image_01`, `Snap-12`). Such a parent in another
+   folder is stated in `date_source`, and a `WARNING` in `run.log` names both files. A parent that is more than a day younger, or more
+   than one, is none: `date_source` is then `metadata(deconvolution-time;no-parent)`. (Since 1.4.1. Up to 1.4.0 the first image of
+   that name in the session folder was taken, or the only one in all of them, so the date could be that of another image.) Dates written in file or
    folder names are parsed only to cross-check (`name_date_agrees`, `folder_date_issues.csv` with status
    `FOLDER_DATE_MISMATCH`), never to correct. Undated series: (1) a LIF child takes its parent acquisition's date;
    (2) otherwise, if every dated series of the same container has one local date and

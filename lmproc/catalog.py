@@ -1436,7 +1436,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     series = lif_series_duplicates(series, files, cfg, log=log)
     series = decoded_series_duplicates(series, files, cfg, log=log)
     files = mark_duplicate_containers(files, series)
-    series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}))
+    series = assign_dates_and_names(series, cfg, all_sessions=sorted(set(files.session.fillna("")) - {""}), files=files, log=log)
     for r in series[series.action == "convert"].itertuples() if not series.empty else ():
         if nm.safe(r.stem) in nm.READ_AS_MISSING and r.out_base.startswith(nm.stand_in(r.stem)):
             log(f"  {r.path}: its outputs are named {r.out_base}, because the file name has no letter from A to Z and no digit, "
@@ -1587,7 +1587,90 @@ def path_too_long_table(series: pd.DataFrame) -> pd.DataFrame:
     return held.reindex(columns=cols).assign(characters_too_many=held.max_path_len.astype(int) - nm.MAX_OUTPUT_PATH)
 
 
-def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> pd.DataFrame:
+# File names that microscope programs give by themselves. Two files of such a name in different folders have nothing to do with each other.
+GIVEN_BY_THE_PROGRAM = re.compile(r"(image|img|snap|snapshot|snap[ _-]?image|experiment|exp|series|untitled|new|capture|captured|position|pos|"
+                                  r"stack|z[ _-]?stack|time[ _-]?(series|lapse)|scan|tile[ _-]?scan|acquisition|acq|project|process|file|"
+                                  r"movie|video|photo|region)?[\s_.()#-]*\d*[\s_.()#-]*", re.I)
+
+
+class ParentImages:
+    """Finds the image that a deconvolved file or a cellSens projection was made of. The files say only its name.
+
+    1. The file of that name in the same folder, or in the folder of an exact copy of the deconvolved file. When it is a duplicate, the
+       copy that is in the catalogue stands for it. When it is there and gives no date (unreadable, undated), nothing is looked for elsewhere.
+    2. Else, in the same session folder, the file of that name in the nearest folder, when there is only one.
+    3. Else, in the other session folders, when there is only one, and its name is not one that microscope programs give by themselves.
+    For 2 and 3 X and Y must be equal, for 3 also Z (of a deconvolved file), C and T, and it must not be younger than what was made of it.
+    Up to 1.4.0 the first image of that name in the session was taken, or the only one in all sessions, whatever it was."""
+    SAME, SESSION, OTHER = "", "(another folder)", "(another session)"
+
+    def __init__(self, rows: pd.DataFrame, files: pd.DataFrame | None):
+        self.rows, self.named, self.copy_of, self.copies = defaultdict(list), defaultdict(list), {}, defaultdict(list)
+        for r in rows.itertuples():
+            self.rows[r.path].append(r)
+        there = {}
+        if files is not None:
+            for r in files.itertuples():
+                if r.file_class in ("duplicate", "header_only") and isinstance(r.canonical_copy, str) and r.canonical_copy:
+                    self.copy_of[r.path] = r.canonical_copy
+                    self.copies[r.canonical_copy].append(r.path)
+                if r.file_class in ("raw", "duplicate", "header_only", "unreadable"):
+                    there[r.path] = r.session
+        there.update((r.path, r.session) for r in rows.itertuples())
+        for path, session in there.items():
+            self.named[os.path.splitext(os.path.basename(path))[0].lower()].append((path, session if isinstance(session, str) else ""))
+
+    def in_the_catalogue(self, path: str) -> str:
+        """The path that has the rows of this file: itself, or its canonical copy ("": neither)."""
+        for _ in range(8):
+            if path in self.rows or path not in self.copy_of:
+                break
+            path = self.copy_of[path]
+        return path if path in self.rows else ""
+
+    @staticmethod
+    def _one_image(rows: list, child):
+        """The image of a file that has the date: the one with the name of `child`, else one with its X and Y; None when they differ in date."""
+        rows = ([r for r in rows if isinstance(r.name, str) and r.name and r.name == child.name]
+                or [r for r in rows if (r.size_x, r.size_y) == (child.size_x, child.size_y)] or rows)
+        return rows[0] if len({r.acq_local_date for r in rows}) == 1 and rows[0].acq_local_date is not None else None
+
+    @staticmethod
+    def _fits(row, child, axes: str) -> bool:
+        if any(getattr(row, f"size_{a}") != getattr(child, f"size_{a}") for a in axes):
+            return False
+        a, b = nm.parse_utc(row.acq_utc), nm.parse_utc(child.acq_utc)
+        return a is None or b is None or (a - b).total_seconds() < 86400          # a day: the clocks of two computers, and local times
+
+    def find(self, child, stem: str) -> tuple:
+        """(row of the image, SAME, SESSION or OTHER), or (None, "")."""
+        def folder(p):
+            return os.path.normcase(os.path.dirname(os.path.abspath(p)))
+        itself = {child.path, *self.copies.get(child.path, ())}
+        same_name = [(p, s) for p, s in self.named.get(stem.lower(), []) if p not in itself]
+        homes = {folder(p) for p in itself}
+        near = [p for p, _ in same_name if folder(p) in homes]
+        if near:
+            near = [p for p in near if os.path.splitext(p)[1].lower() == child.ext] or near
+            found = {q: self._one_image(self.rows[q], child) for q in map(self.in_the_catalogue, near) if q}
+            dated = [r for r in found.values() if r is not None]
+            return (dated[0], self.SAME) if len(dated) == len(found) and len({r.acq_local_date for r in dated}) == 1 else (None, "")
+        session = child.session if isinstance(child.session, str) else ""
+        own = [p for p, s in same_name if s == session]
+        if own:                                                                   # the nearest: most folders in common with the child
+            def shared(p):
+                return len(os.path.commonprefix([folder(p).split(os.sep), folder(child.path).split(os.sep)]))
+            deepest = max(map(shared, own))
+            own, where, axes = [p for p in own if shared(p) == deepest], self.SESSION, "xy"
+        elif not GIVEN_BY_THE_PROGRAM.fullmatch(stem):
+            own, where, axes = [p for p, _ in same_name], self.OTHER, "xyct" + ("z" if child.file_class == "deconvolved" else "")
+        found = {q for q in map(self.in_the_catalogue, own) if q}
+        row = self._one_image(self.rows[found.pop()], child) if len(found) == 1 else None
+        return (row, where) if row is not None and self._fits(row, child, axes) else (None, "")
+
+
+def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), files: pd.DataFrame | None = None, log=print) -> pd.DataFrame:
+    """Dates, output folders and names of the series. files: the table of all files, in which ParentImages finds the copies."""
     tz, sfx = cfg["timezone"], cfg["deconvolved_suffixes"]
     ucfg = cfg.get("undated") or {}
     if series.empty:
@@ -1635,45 +1718,42 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=()) -> 
         else:
             s.at[i, "date_source"] = NODATE + (" (container has several dates)" if len(same) else
                                                 " (no dated series in container)")
-    # 2. deconvolved -> raw parent's date
-    # Parent = raw image with the same stem, preferring the same session
-    # folder, else a unique match anywhere in the catalogue.
-    def parent_lookup(by_stem, stem, session):
-        cands = by_stem.get(stem.lower(), [])
-        same = [c for c in cands if c.session == session]
-        return same[0] if same else (cands[0] if len({c.path for c in cands}) == 1 else None)
-    raw = s[(s.file_class == "raw") & (s.action == "convert")]
-    by_stem = defaultdict(list)
-    for r in raw.itertuples():
-        by_stem[r.stem.lower()].append(r)
+    # 2. deconvolved -> raw parent's date (ParentImages says which image that is)
+    usable = s.action.isin(["convert", "skip:class-not-in-include_classes"])
+    raws = ParentImages(s[(s.file_class == "raw") & usable], files)
     s["raw_parent"] = ""
     s["parent_is_decon"] = False
-    for i, r in s[s.file_class == "deconvolved"].iterrows():
-        pick = parent_lookup(by_stem, raw_parent_stem(r.stem, sfx), r.session)
-        if pick is not None and pick.acq_local_date is not None:
-            s.at[i, "acq_local_date"] = pick.acq_local_date
-            s.at[i, "date_source"] = "raw-parent"
-            s.at[i, "raw_parent"] = pick.path
+    elsewhere = []                                # (path, path of its parent in another folder)
+    for r in s[s.file_class == "deconvolved"].itertuples():
+        pick, where = raws.find(r, raw_parent_stem(r.stem, sfx))
+        if pick is not None:
+            s.at[r.Index, "acq_local_date"] = pick.acq_local_date
+            s.at[r.Index, "date_source"] = "raw-parent" + where
+            s.at[r.Index, "raw_parent"] = pick.path
+            elsewhere += [(r.path, pick.path)] * bool(where)
         elif r.acq_local_date is not None:
-            s.at[i, "date_source"] = "metadata(deconvolution-time;no-parent)"
+            s.at[r.Index, "date_source"] = "metadata(deconvolution-time;no-parent)"
     # 2b. cellSens projections -> the projected image's date (raw, or the
     #     deconvolution whose own date came from its raw parent in step 2)
-    dec = s[(s.file_class == "deconvolved") & (s.action == "convert")]
-    by_stem_dec = defaultdict(list)
-    for r in dec.itertuples():
-        by_stem_dec[r.stem.lower()].append(r)
-    for i, r in s[s.file_class == "cs_projection"].iterrows():
+    decs = ParentImages(s[(s.file_class == "deconvolved") & usable], None)
+    for r in s[s.file_class == "cs_projection"].itertuples():
         target, is_dec = projection_rule(r.stem, cfg) or (r.stem, False)
-        s.at[i, "parent_is_decon"] = bool(is_dec)
-        pick = parent_lookup(by_stem_dec if is_dec else by_stem, target, r.session)
+        s.at[r.Index, "parent_is_decon"] = bool(is_dec)
+        pick, where = (decs if is_dec else raws).find(r, target)
         if pick is None and is_dec:           # deconvolution not catalogued: its raw parent
-            pick = parent_lookup(by_stem, raw_parent_stem(target, sfx), r.session)
-        if pick is not None and pick.acq_local_date is not None:
-            s.at[i, "acq_local_date"] = pick.acq_local_date
-            s.at[i, "date_source"] = "projected-image-parent" + ("(deconvolution)" if is_dec else "")
-            s.at[i, "raw_parent"] = pick.path
+            pick, where = raws.find(r, raw_parent_stem(target, sfx))
+        if pick is not None:
+            s.at[r.Index, "acq_local_date"] = pick.acq_local_date
+            s.at[r.Index, "date_source"] = "projected-image-parent" + ("(deconvolution)" if is_dec else "") + where
+            s.at[r.Index, "raw_parent"] = pick.path
+            elsewhere += [(r.path, pick.path)] * bool(where)
         elif r.acq_local_date is not None:
-            s.at[i, "date_source"] = "metadata(projection-time;no-parent)"
+            s.at[r.Index, "date_source"] = "metadata(projection-time;no-parent)"
+    if elsewhere:
+        elsewhere = list(dict.fromkeys(elsewhere))
+        log(f"  WARNING: {len(elsewhere)} deconvolved or projected image(s) have no image of their name beside them. They got the date and the "
+            "output folder of the only one of that name in another folder: look whether it is theirs (catalog_series.csv, column raw_parent): "
+            + "; ".join(f"{a} of {b}" for a, b in elsewhere[:10]) + (f"; and {len(elsewhere) - 10} more" if len(elsewhere) > 10 else ""))
     # 2c. still undated and would be converted -> hold (never invent a date)
     s["date_status"] = [("ok" if d is not None else NODATE) for d in s.acq_local_date]
     if ucfg.get("action", "hold") == "hold":

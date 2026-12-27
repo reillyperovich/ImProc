@@ -361,6 +361,97 @@ class TestCsProjection(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
+class TestParentImages(unittest.TestCase):
+    """The raw image that gives a deconvolved file its date (catalog.ParentImages). Up to 1.4.0: the first one of that name in the session,
+    or the only one in all sessions."""
+
+    def setUp(self):
+        self.cfg = base_cfg(tempfile.mkdtemp(prefix="lmproc_parents_"))
+
+    def found(self, children, raws, unusable=(), copies=(), **child):
+        """{rel of a child: (parent, day, date_source)} and the log. children: rels; raws: {rel: day or (day, row columns)}; unusable: raw
+        files without rows; copies: {rel of a duplicate: rel of its canonical copy}."""
+        def row(rel, day, cls, **kw):
+            stem = os.path.splitext(os.path.basename(rel))[0]
+            return series_row(**{**dict(path="R/" + rel, rel=rel, stem=stem, name=stem, session=rel.split("/")[0], file_class=cls,
+                                        ext=os.path.splitext(rel)[1], acquisition_date=f"2030-01-{day:02d}T19:00:00"), **kw})
+        rows = [row(c, 28, "cs_projection" if "Maximum_Z" in c else "deconvolved", **child) for c in children]
+        for rel, day in raws.items():
+            day, more = day if isinstance(day, tuple) else (day, {})
+            rows.append(row(rel, day, "raw", **more))
+        files = pd.DataFrame([dict(path=r["path"], session=r["session"], file_class=r["file_class"], canonical_copy="") for r in rows]
+                             + [dict(path="R/" + p, session=p.split("/")[0], file_class="unreadable", canonical_copy="") for p in unusable]
+                             + [dict(path="R/" + p, session=p.split("/")[0], file_class="duplicate", canonical_copy="R/" + c)
+                                for p, c in dict(copies).items()])
+        said = []
+        s = cat.assign_dates_and_names(pd.DataFrame(rows), self.cfg, files=files, log=said.append)
+        return ([(r.raw_parent[2:], r.acq_local_date.day, r.date_source.split("(", 1)[-1] if "(" in r.date_source else "")
+                 for r in s.iloc[:len(children)].itertuples()], "\n".join(said))
+
+    NONE = ("", 28, "deconvolution-time;no-parent)")
+
+    def test_the_image_in_the_same_folder(self):
+        got, said = self.found(["p/day2/Image_01_decon.vsi", "p/day1/Image_01_decon.vsi", "p/day2/Image_01_Maximum_Z.vsi"],
+                               {"p/day1/Image_01.vsi": 5, "p/day2/Image_01.vsi": 6})
+        self.assertEqual(got, [("p/day2/Image_01.vsi", 6, ""), ("p/day1/Image_01.vsi", 5, ""), ("p/day2/Image_01.vsi", 6, "")])
+        self.assertEqual(said, "")
+
+    def test_the_image_beside_it_is_a_duplicate(self):
+        for copies in ({"p/day2/Image_01.vsi": "b/Image_01.vsi"}, {"p/day2/Image_01.vsi": "c/x.vsi", "c/x.vsi": "b/Image_01.vsi"}):
+            got, said = self.found(["p/day2/Image_01_decon.vsi"], {"p/day1/Image_01.vsi": 5, "b/Image_01.vsi": 6}, copies=copies)
+            self.assertEqual((got, said), ([("b/Image_01.vsi", 6, "")], ""))
+        # the deconvolved file in the catalogue is the copy in a folder without the raw image; its other copy lies beside it
+        got, said = self.found(["b/Image_01_decon.vsi"], {"p/day1/Image_01.vsi": 5, "p/day2/Image_01.vsi": 6},
+                               copies={"p/day2/Image_01_decon.vsi": "b/Image_01_decon.vsi"})
+        self.assertEqual((got, said), ([("p/day2/Image_01.vsi", 6, "")], ""))
+
+    def test_the_image_beside_it_cannot_be_used(self):
+        got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5}, unusable=["p/day2/cells.vsi"])
+        self.assertEqual(got, [self.NONE])
+        got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5, "p/day2/cells.vsi": (5, dict(acquisition_date=None))})
+        self.assertEqual(got, [self.NONE])
+
+    def test_two_formats_beside_it(self):
+        got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.vsi": 6})
+        self.assertEqual(got, [("p/a.vsi", 6, "")])
+        got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.lif": 6})
+        self.assertEqual(got, [self.NONE])
+
+    def test_another_folder_of_the_session(self):
+        got, said = self.found(["p/decon/Image_01_decon.vsi"], {"p/raw/Image_01.vsi": 5})
+        self.assertEqual(got, [("p/raw/Image_01.vsi", 5, "another folder)")])
+        self.assertIn("WARNING: 1 deconvolved or projected image(s)", said)
+        self.assertIn("R/p/decon/Image_01_decon.vsi of R/p/raw/Image_01.vsi", said)
+        many = {"p/day1/raw/Image_01.vsi": 5, "p/day2/raw/Image_01.vsi": 6}
+        got, _ = self.found(["p/day2/decon/Image_01_decon.vsi"], many)                       # the nearest one
+        self.assertEqual(got, [("p/day2/raw/Image_01.vsi", 6, "another folder)")])
+        self.assertEqual(self.found(["p/decon/Image_01_decon.vsi"], many)[0], [self.NONE])     # which one is not known
+        for other in (dict(size_x=32), dict(acquisition_date="2030-01-30T00:00:00")):          # another size; younger than its deconvolution
+            self.assertEqual(self.found(["p/decon/a_decon.vsi"], {"p/raw/a.vsi": (5, other)})[0], [self.NONE])
+
+    def test_another_session(self):
+        got, said = self.found(["B/leaf 3_decon.vsi"], {"A/leaf 3.vsi": 5})
+        self.assertEqual(got, [("A/leaf 3.vsi", 5, "another session)")])
+        self.assertIn("R/B/leaf 3_decon.vsi of R/A/leaf 3.vsi", said)
+        self.assertEqual(self.found(["B/leaf 3_decon.vsi"], {"A/leaf 3.vsi": (5, dict(size_z=7))})[0], [self.NONE])
+        self.assertEqual(self.found(["C/leaf 3_decon.vsi"], {"A/leaf 3.vsi": 5, "B/leaf 3.vsi": 6})[0], [self.NONE])
+        for name in ("Image_01", "Snap-12", "Experiment-3", "Series001", "0007", "Z-Stack 2", "New"):     # names that every folder can have
+            got, said = self.found([f"B/{name}_decon.vsi"], {f"A/{name}.vsi": 5})
+            self.assertEqual((got, said), ([self.NONE], ""), name)
+        for name in ("Image leaf", "GFP_01", "scan leaf 2", "wt1"):
+            self.assertIsNone(cat.GIVEN_BY_THE_PROGRAM.fullmatch(name), name)
+
+    def test_a_file_of_several_images(self):
+        both = [series_row(path="R/s/e.lif", rel="s/e.lif", stem="e", ext=".lif", session="s", series=k, name=n, acquisition_date=f"2030-01-0{d}T12:00:00")
+                for k, (n, d) in enumerate((("one", 5), ("two", 6)))]
+        for name, day in (("two", 6), ("one", 5), ("three", 28)):
+            child = series_row(path="R/s/e_decon.lif", rel="s/e_decon.lif", stem="e_decon", ext=".lif", session="s", name=name, file_class="deconvolved",
+                               acquisition_date="2030-01-28T12:00:00")
+            s = cat.assign_dates_and_names(pd.DataFrame([child, *both]), self.cfg)
+            self.assertEqual(s.acq_local_date[0], D(2030, 1, day), name)
+
+
+# --------------------------------------------------------------------------
 class TestConstructWindows(unittest.TestCase):
     def setUp(self):
         self.cc = CONSTRUCTS
