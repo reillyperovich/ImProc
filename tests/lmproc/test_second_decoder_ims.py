@@ -679,7 +679,7 @@ class ConvertAnIms(unittest.TestCase):
                 failed = cli.run_steps(core.ns(**opts), cfg, cfg["work_dir"], list(steps), dict(core.VERSIONS, bioformats=release),
                                        lambda *x, at=None: logs.append(" ".join(map(str, x))))
             return failed, logs
-        self.again = again
+        self.again, self.src, self.work_dir = again, src, cfg["work_dir"]
         failed, logs = again("catalog", "convert", "render", "report", without=without)
         records, xml = {}, {}
         for unit in units:
@@ -706,6 +706,24 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn("Pixels.PhysicalSize(removed)", json.dumps(rec["Pixel"]))
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
+
+    def test_a_new_file_in_a_finished_folder(self):
+        """`convert` adds the SHA-256 of the new file to source_hashes.csv. The steps after it in the same run must take this row as their own:
+        1.4.1 said at first that a run was stopped, threw the row away and read the new file a second time."""
+        from improc import provenance as pv
+        self.run_steps({"um": 0.1})
+        table = os.path.join(self.work_dir, "source_hashes.csv")
+        for new in ((), ("nm",)):                                            # the first of the two runs writes the manifest
+            for name in new:
+                self.whole_ims(os.path.join(self.src, name + ".ims"), "nm", 100)
+                self.whole_ims(os.path.join(self.src, name + "2.ims"), "um", 0.2)
+            before = pv.snapshot_roots([self.work_dir])
+            failed, logs = self.again("catalog", "convert", "render")
+            self.assertEqual([x for x in logs if "was stopped" in x or "are read once" in x], [])
+            self.assertEqual(pv.write_run_manifests([self.work_dir], before, "lmproc", "all").failed, [])
+            self.assertEqual(len(pd.read_csv(table)), 3 if new else 1, logs)
+        self.assertFalse(os.path.isdir(os.path.join(self.work_dir, "_superseded")) and
+                         [f for f in os.listdir(os.path.join(self.work_dir, "_superseded")) if "source_hashes" in f])
 
     def test_a_stack_of_andor_fusion_with_a_smaller_level(self):
         """41 x 32 pixels of 0.1 um and 5 planes 0.2 um apart, first and last focus position 0.8 um apart, and a level of 20 x 16 x 2: Bio-Formats

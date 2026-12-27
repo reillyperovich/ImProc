@@ -229,7 +229,8 @@ class WithBioFormats(unittest.TestCase):
                 self.times = [(src.pixel_facts(s)["time_increment_s"],
                                [seconds(src.meta.getPlaneDeltaT(s, p)) for p in range(src.meta.getPlaneCount(s))],
                                src.times_corrected.get(s, {})) for s in range(src.series_count)]
-            self.assertEqual({k: v for k, v in gmd.items() if k.startswith("[")}, {k: v.replace("\\", "/") for k, v in metadata(main).items()})
+            one = [{k: v.replace("\\", "/") for k, v in m.items() if k.startswith("[")} for m in (gmd, metadata(main))]    # Bio-Formats writes paths as the system does
+            self.assertEqual(*one)
             return infos, [check_pixel_size(i, v, ".oif") for i, v in zip(infos, oif(path, infos, gmd), strict=True)]
 
     def outcomes(self, check):

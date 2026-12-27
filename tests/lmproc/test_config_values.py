@@ -148,6 +148,7 @@ class TestTypesAndWords(Case):
                            ("second_decoder", False), ("second_decoder.enabled", "false"), ("second_decoder.enabled", None),
                            ("render", None), ("tiff.zlib_level", "6"), ("jvm_heap", 4), ("analysis", "on"), ("convert", "refuse"),
                            ("analysis.flim.fit.rel_tol", "1e-9"), ("render.fl_percentiles", [99.99, 1]), ("render.tl_percentiles", [0.5]),
+                           ("render.scale_bar.allowed_mantissas", []), ("render.scale_bar.allowed_mantissas", [0]),
                            ("analysis.flim.fit.tau_bounds_ns", [50.0, 0.01]), ("analysis.flim.fit.chi2_red_range", [1.5, 0.8]),
                            ("render.merges.green_red.colours", "green"), ("session_containers", ["("]), ("naming.organisms", {"Ab": "ab"}),
                            ("cs_projection.suffix_regex", "("), ("cs_projection.suffix_regex", None), ("lasx_derived.name_patterns", None)):

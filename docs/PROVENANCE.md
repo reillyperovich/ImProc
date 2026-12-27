@@ -302,7 +302,7 @@ copies in `_superseded/<UTC time>/`. Use it to ask what an earlier run wrote, no
 Up to 1.2.0 the default checked the current manifests only (known issue 43).
 
 It prints, per manifest, the number of files of each class, then one line per file that is not as
-listed, with its class:
+listed, with its class (a record that was edited, damaged or emptied after the run is `CHANGED` too, and the last line counts it as `run-record file(s) damaged or edited`, since 1.4.1):
 
 ```
 manifest improc_manifest.json: 14 files (13 data, 1 run-record)
@@ -486,10 +486,10 @@ the absolute path of the source file or of the output, with every folder name in
   jar), `run.log`, and the tables, such as `catalog_files.csv`, `catalog_series.csv`, `conversion_log.csv`, `display_ranges.csv`,
   `scale_bars.csv`, `scale_bar_missing.csv`, `source_checks.csv`, `source_hashes.csv`, `folder_date_issues.csv`, `analysis_index.csv`,
   `spectral_missing.csv`, `worked_up_images.csv` and `qa_combined_pdfs.csv`, also where a copy lies in `reports/`, and
-  `reports/summary.json`. The table that `lmproc.tools.check_sources --out` writes.
+  `reports/summary.json`. The tables of `qa_full_run` in `reports/`, such as `qa_scale_bars.csv`, and `qa_summary.json`. The table that `lmproc.tools.check_sources --out` writes.
 * LmProc, beside the images: every OME-TIFF (the comment annotation `lmproc/provenance`), every PNG of `render` (the text chunks
   `Source` and `OME-TIFF`), `*.conversion.json`, `*__analysis.json`, `*_intensity.json`, `*__rgb_histogram.json`,
-  `*__spectral_windows.json` and `*__flim_summary.json` (`lif_path`).
+  `*__spectral_windows.json` and `*__flim_summary.json` (`lif_path`). **Every combined PDF (`*__analysis_ALL.pdf`): its cover prints the path of the source file.**
 * `lmproc.qc`: the table of the items (`*_control_assignment*.csv`, also the copy that `dup-apply` keeps), `review_key*_UNBLINDED.csv`, `flim_flags.csv` and the other FLIM tables, `_cache/`.
 * SEmProc: the tables in `catalog/` and `convert/`, `errors.csv` of every step, and `acquisition_table.csv`, `run_info.json` and `summary.md` in `report/`.
 * vEmProc: the tables in `inventory/`, `mrc/` and `versions/`, `morphometrics_comparison.csv` and `export_log.txt`.
@@ -538,5 +538,6 @@ well as under the name given above.
 * Since 1.4.0, the manifest has two more lists, `moved_aside` and `from_earlier_runs`, and `stopped` in that of a run that was
   stopped. The name of the schema stays `improc-manifest/2`: no field that was there has changed, and a manifest without
   them is read as before.
+* Since 1.4.1, a file entry of the manifest can hold `replaces`, and the block `run` holds `settings_sha256`, the hash of all settings.
 
 Credit: Reilly J. Perovich, https://orcid.org/0009-0002-2767-9060

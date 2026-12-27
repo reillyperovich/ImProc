@@ -46,6 +46,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The citation request in `README.md` "How to cite", `NOTICE` and `CITATION.cff` speaks of a coming preprint in place of a manuscript, and
   the invitation to consider co-authorship also covers work whose figures were made with ImProc only. Both stay requests, not
   licence conditions.
+- LmProc: `render`, `analyse` or `report` without a catalogue end with one line that says what to run first, and not with a Python error; an empty list in `render.scale_bar.allowed_mantissas`, which removed every scale bar, is refused.
 
 ### Fixed
 - **LmProc: PALM images in Zeiss `.czi` files had a pixel size and a scale bar that were too large**, 10 times in one public file and 2.4 times in two
@@ -203,7 +204,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc `analyse`: some FLIM settings had no effect** (known issue 183; UPGRADING, entry 117). A `flim` block with only `display`, `max_ram_gb` or `ptu` was not read, and is used now. `phasor.harmonic` was never used, so a value other than 1 is refused. Also in 1.3.1 and earlier.
 - LmProc: a configuration with nothing below `constructs.windows` ended `catalog` with a Python error. It runs now (UPGRADING, entry 117). Also in 1.3.1 and earlier.
 - LmProc: a configuration that is not saved as UTF-8 ended with a Python error. It is refused with a sentence that says how to save it (known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
-- LmProc `qa_full_run` and `crosscheck_lif` ended with a Python error when the configuration or the catalogue was not there or could not be read. They say so in one line now, with exit code 2 (known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
+- LmProc `qa_full_run` and `crosscheck_lif` ended with a Python error when the configuration or the catalogue was not there or could not be read. They say so in one line now, with exit code 2 (`qa_full_run` without the catalogue: 1; known issue 183; UPGRADING, entry 117). Also in 1.3.1 and earlier.
 - **LmProc: what was confirmed in `sessions.csv` was not used after a spreadsheet program had saved the table**, because the program writes the dates in another form (known issue 184; UPGRADING, entry 117). Dates that can be read in one way only are
   read now, as are semicolons and tabs between the cells. A date such as 1/5/2030, which can be two days, stops the run with exit code 1. A session folder that is itself named as a date is found again, or a `WARNING` names its row. Also in 1.3.1 and earlier.
 - **LmProc: when `sessions.csv` had two rows for one session and date, the last one counted, also when only the first was confirmed.** The confirmed row counts now, and two confirmed rows that contradict one another stop the run with exit code 1 (known issue 184; UPGRADING, entry 117). Also in 1.3.1 and earlier.

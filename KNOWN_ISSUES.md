@@ -39,7 +39,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   only `.lif`, `.ims` and in part `.vsi` were compared, nothing said so of the others, and wrong scale bars had the status `ok` (entries 127, 128, 132, 133, 146 and 147 below).
 - Both readings take what the microscope wrote. A wrong calibration, a wrong objective in the settings of the microscope or a wrong adapter of the camera is in both, and no program can see it. Compare
   a scale bar once with a stage micrometer.
-- Every other format (TIFF and OME-TIFF, for example) has no second reader: `NOT COMPARED`.
+- An image for which the file gives no second value, or one that could not be read, is `NOT COMPARED`.
 - An image with exactly 1 µm per pixel in X and Y is named in `run.log`, because programs also write this number when they know no size. It can be right, so it stays.
 - `.lif`: the size is the length / (N − 1), in Bio-Formats and in the second reading. Ten merged mosaics in public files confirm it; in four others the length is that of N pixels, so that the
   size is 0.1 to 0.2 % too large.
@@ -1439,7 +1439,7 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, or saved again by LAS X, run all steps: since 1.4.0 `analyse` then makes the figures of its images again, also when only its
   settings or its FLIM results differ, not its pixels (115).
-- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`), and the answer rests on
+- Whether a source file is complete is asked only of `.lif`, `.lsm`, `.czi`, `.nd2` and `.vsi` (since 1.4.0 also `.ims`, since 1.4.1 `.oir` and `.oif`), and the answer rests on
   what the file says about itself (entry 54 gives the limits). `convert` asks it, of the files that `catalog` could open.
   Of a damaged file that this check does not find, and of every other format, what Bio-Formats returns is taken as the
   image.
@@ -1453,6 +1453,6 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `emproc/vem/caifz.py`, the vEmProc `traced` step and the SEmProc readers (`emproc/sem/zeiss.py`,
   `emproc/sem/hitachi.py`); in `lmproc/flim.py` only the failure paths were read (every exception handler,
   fallback value, skipped channel and early return, and `analyse_lif_flim`), not the fitting. The findings, their
-  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); of the four not fixed then, entry 21 is open, 22 and
-  23 are closed in this release, and 20 was decided (see "Closed in earlier releases"). The modules changed for 1.3.0, 1.3.1 and
-  1.4.0 were not read again as a whole for this question; each change has its own tests.
+  fixes and tests are in [docs/FAILURE_REVIEW.md](docs/FAILURE_REVIEW.md); of the four not fixed then, entry 21 is closed in this release, 22 and
+  23 were closed in 1.4.0, and 20 was decided (see "Closed in earlier releases"). The modules changed for 1.3.0, 1.3.1, 1.4.0 and
+  1.4.1 were not read again as a whole for this question; each change has its own tests.

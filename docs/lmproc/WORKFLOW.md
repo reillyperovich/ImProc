@@ -68,15 +68,14 @@ the default in force; the children of `exclude_reasons`, `code_commits`, `naming
 `naming.organism_names` are data and are not checked; the group names under `render.display_groups` are free and
 each group is checked by its own rules, section 3.3), an output folder inside the repository or inside a source
 folder, an `analysis.combined_dir` that is not a plain folder name, a configuration
-file that is not valid YAML or not a text in UTF-8, an invalid `--match` / `--match-base` regular expression, a negative `--limit`, a
+file that is not valid YAML or not a text in UTF-8, an invalid `--match` / `--match-base` regular expression, a negative `--limit` (`--limit 0`, like no `--limit`, means no limit), a
 `--jobs` or `convert.jobs` below 1, and, since 1.4.1 (`lmproc/config_values.py`): a misspelt key inside `constructs.windows`, its rules
 or `duplicates.rank_patterns`; two windows of one name where one has a `no_match_label`; a value of another type than the template has (a text in place of a list, for example); a word that no step
 knows (`undated.action: Hold`); a `timezone` that is not in the tz database; a file in `analysis_config` that is not there, has no
 heading `analysis:` or has an unknown key; and FLIM settings that would have no effect (`phasor.harmonic` other than 1, or a `flim:` that is
-not below `analysis:`). `analyse` does not make finished figures again when a setting has changed (`--force` does), but it names them in
-`run.log`, with the settings that differ
-(`--limit 0`, like no `--limit`, means no limit), and a run that cannot start (`run.log` not writable, the JVM
-does not start). A series that fails to convert, render or analyse does not stop the run; it is reported in
+not below `analysis:`); and a run that cannot start (`run.log` not writable, the JVM
+does not start). After a change of the percentiles or of a display group under `render:`, `analyse` makes the finished figures again; after
+any other change it names them in `run.log`, with the settings that differ, and `--force` makes them again. A series that fails to convert, render or analyse does not stop the run; it is reported in
 `run.log`, `conversion_log.csv` and `analysis_skipped.csv`, and the run then ends with exit code 1 (counts per step
 in `run.log`). Exit code 1 is also given for: a vendor file that Bio-Formats cannot open or a source folder that
 cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header without its pixel folder are documented
@@ -884,7 +883,7 @@ Reads the catalogue, the conversion sidecars and the tables of the other steps; 
   that cannot be read, `UNREADABLE`; all since 1.4.0), or when
   the scope holds no series (nothing was checked), or when `catalog_series.csv`, `scale_bars.csv` or
   `reports/analysis_index.csv` is not there, or the catalogue holds no series (one line `qa_full_run: NOT VERIFIED: ...`
-  names the table and the steps that have to run; no table is written), or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
+  names the table and the steps that have to run; no table is written), or when a PNG that `render` listed is gone (since 1.4.1), or when the manifest cannot be written; 2 when `work_dir` is inside the repository, or for an invalid
   `--match` or `--match-base` or a negative `--limit`.
 - **`check_sources`** (since 1.3.1): `python -m lmproc.tools.check_sources <folder> [...] [--out <table>.csv] [--counts]`.
   The check for incomplete source files that `convert` makes (section 3.2, "Incomplete source files"), for whole folders
@@ -1051,7 +1050,8 @@ original metadata (*Image > Show Info*) are present. Fiji reads the file with Bi
   make is not found (section 3.2, "What the three readers share"); every other format is recorded as
   `not compared`.
 - `verify` compares a file with what Bio-Formats decodes from the source, but for the channel names of a confocal `.lif` and the
-  pixel size, which a second reader takes from the source file (section 3.8, step 1; since 1.4.1 for every microscope format). When the file was written by a converter
+  pixel size, which a second reader takes from the source file (section 3.8, step 1; since 1.4.1 for every microscope format). Since 1.4.1 the planes of a `.lif`,
+  `.nd2` or `.ims` are first compared with those of the second decoder; what follows holds for the other formats. When the file was written by a converter
   that decodes with Bio-Formats as well (for example `bfconvert`), an error of that decoder is in both and is not
   found; `verify` then shows that the file holds what the decoder gave, not that the decode is right.
 - The cellSens wavelength correction assumes that cellSens lists fluorescence channels in channel order; it is applied

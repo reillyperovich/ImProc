@@ -83,11 +83,10 @@ tiff:
 second_decoder:
   enabled: true
 
-# Check of the pixel size against the vendor metadata during convert: the Bio-Formats value of X and Y is compared
-# with the value the catalogue read from the vendor metadata (.lif: LAS X dimension description, length / (N - 1);
-# .vsi: the cellSens Calibration entry, as Bio-Formats reads it). Relative tolerance 1e-9 for both, measured
-# (lmproc.verify.pixel_size_tolerance). After 1.3.1 also X, Y and Z of every series of an .ims, with the length of the image
-# that the file states / the number of pixels; tolerance 0.05, because the length is stored as text with six digits.
+# Check of the pixel size during convert: the value of Bio-Formats is compared with a second reading of the file, which the
+# catalogue holds, for every format that LmProc converts (since 1.4.1; KNOWN_ISSUES 5). The relative tolerance is a very small number
+# (1e-9 for most formats, 1e-6 for .ims, which keeps the length as text; lmproc.verify.pixel_size_tolerance).
+# An image for which the file gives no second value is converted and named NOT COMPARED in run.log, the tables and its PNGs.
 # On a mismatch:
 #   refuse  the series is converted and its pixels verified, but the result is not verified: the file goes to
 #           tif/_failed/ and the run ends with exit code 1 (default)
@@ -97,7 +96,7 @@ second_decoder:
 convert:
   on_pixel_size_mismatch: refuse
   # A source file that is shorter than its own tables say (a copy or a download that stopped; .lif, .lsm, .czi, .nd2,
-  # .ims and the .ets files of a .vsi are checked, lmproc/complete.py):
+  # .ims, .oir, the .ets files of a .vsi and the .tif files of an .oif are checked, lmproc/complete.py):
   #   refuse   none of its series is converted and the run ends with exit code 1 (default)
   #   convert  they are converted as Bio-Formats reads them, with a WARNING in run.log and in the record: planes can be
   #            black, scrambled or missing. For a file of which no complete copy exists
@@ -127,7 +126,8 @@ render:
   # Planes larger than this (longest side, px) are block-averaged for PNG only. `convert` does it: after a change of this value,
   # images that are converted already get PNGs of the new size with `--steps convert,render --force`.
   max_png_px: 8192
-  # Named merges. Each lists display colours; every FL channel of a listed colour is included.
+  # Merges. Only these six names are known: delete those that you do not want, or change their colours. Each lists display colours;
+  # every FL channel of a listed colour is included.
   # A merge is skipped (and the reason recorded) if any listed colour is absent.
   merges:
     merge_all:        {colours: ['*', 'TL']}      # every FL channel + TL

@@ -420,7 +420,7 @@ metadata state, and for one that was stopped within a stack, with the number of 
 ### 107. Settings under `render:` and `analysis:` that changed
 
 **What changed.** `render` with `--match` or `--limit` names the members of a display group that stay on an earlier range. `render.time_mode` is followed: with `first` there is no maximum over time. A changed `render.max_png_px` gets a `WARNING`
-with the command that applies it. `analyse` compares the settings of the figures that are there with those of the run, and names them in one `WARNING analyse` when they differ; nothing is made again by itself (known issues 122 and 169).
+with the command that applies it. `analyse` compares the settings of the figures that are there with those of the run, and names them in one `WARNING analyse` when they differ. After a change of the percentiles or of a display group under `render:` it makes the figures again; after any other change `--force` does (known issues 122 and 169).
 
 **What to do.** Run `render` without `--match` and `--limit`. For the figures, run `--steps analyse --force`, with `--match` for some images.
 
@@ -595,7 +595,7 @@ SEmProc reads every OME-TIFF back with a second program and fails when it finds 
 the citation inside them has the DOI. The pixels are the same.
 
 **What to do.** Run `python -m improc verify` on finished folders. Where an `<image>.conversion.json` is `CHANGED`, run all steps of LmProc again (`catalog,convert,render,analyse,report`). `convert` then makes the image and its record again when the record is empty or cannot be read, and the pictures and figures of that image are made again too. A record that can still be read is taken as done: add `--force`. For a `.json` in `intensity/_cache/` run `python -m lmproc.qc intensity-metrics` with `--force`. Where you edited a record by hand on purpose, nothing else is
-wrong, and `improc verify` goes on naming it. SEmProc folders of earlier versions need no new run.
+wrong, and `improc verify` goes on naming it. For this change alone SEmProc folders of earlier versions need no new run; for the pixel sizes they do (entry 80).
 
 ### 122. No scale bar by a catalogue of an earlier version
 
@@ -611,7 +611,8 @@ and makes the thumbnails of 1.4.0 again. `avg-build` and `avg-summary` draw no b
 **What to do.** Run `--steps catalog,convert,render,analyse,report` once, with the source files in the folders that `sources` names. An image whose pixel size is right is not converted again.
 Then run the quality-control steps again, with the sizes of the present files in table 01. If `work_dir` is not in `output_root`, give it to `review-sheets` and `avg-thumbnails` with the new option `--work-dir`.
 
-Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration: `render`, `analyse` and `report` work and draw no scale bar. If you did run
+Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration and run `--steps render,analyse,report --force`: the pictures, the figures and the combined PDFs are made again without a
+scale bar (without `--force`, the figures of the earlier version stay, with their bars). If you did run
 `catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.
 
 ### 123. Source files that change between two steps

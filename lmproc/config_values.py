@@ -112,6 +112,8 @@ def _list_problems(key: str, v: list, default: list) -> list:
         bad = [x for x in v if not _number(x)]
         if bad:
             out.append(f"'{key}' holds {bad[0]!r}, which is not a number")
+        elif key == "render.scale_bar.allowed_mantissas" and not (v and all(x > 0 for x in v)):
+            out.append(f"'{key}' is {v!r}; it must hold at least one number, all above 0 (for no scale bar at all: render.scale_bar.enabled: false)")
         elif key in RANGES and not (len(v) == 2 and v[0] < v[1]):
             out.append(f"'{key}' is {v!r}; it must be two numbers, the lower one first")
         elif key in ("render.fl_percentiles", "render.tl_percentiles") and not (0 <= v[0] and v[1] <= 100):

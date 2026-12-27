@@ -81,16 +81,19 @@ def other_image(info: dict, row: dict) -> str:
     return (f"image {row.get('series')} of the source file is {words(a, now)} now, and {words(b, then)} in the catalogue. {RUN_CATALOG}")
 
 
-def replaced_sources(rows: list, work_dir: str, log=print) -> dict:
+def replaced_sources(rows: list, work_dir: str, log=print, usable: bool | None = None) -> dict:
     """{(out_folder, out_base): why} for the converted series of `rows` whose source file is not the file that was converted.
 
     The SHA-256 of a file comes from source_hashes.csv while its size and time are the same. Any other file is read once, and added there.
+    usable: what check_hash_table said about that table when `convert` ran in this same run. It must not be asked again: the rows that `convert`
+    has just added are not in the last manifest, and would be taken for those of a run that was stopped.
     A source file that is incomplete now (lmproc.complete) replaces nothing: `convert` keeps the image that was made of the whole file."""
     from . import complete
     from .convert import file_sha256, recorded_sources, source_state
     from .dedupe import add_hash_row, check_hash_table, hash_rows
     table = os.path.join(work_dir, "source_hashes.csv")
-    usable = check_hash_table(table, log)
+    if usable is None:
+        usable = check_hash_table(table, log)
     have = hash_rows(table, ("mtime", float)) if usable else {}
     to_read = {}
     for r in rows:

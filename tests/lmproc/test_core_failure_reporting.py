@@ -1416,6 +1416,15 @@ class TestSourceOmeXmlSerialisedOnce(unittest.TestCase):
 class TestRenderMissingFile(unittest.TestCase):
     """B4. A converted series (record 'ok') without its projection is a render failure."""
 
+    def test_without_a_catalogue(self):
+        """A step after `catalog` in a new work_dir: one line that says what to run, and no Python error."""
+        with tempfile.TemporaryDirectory() as wd:
+            for step in ("convert", "render", "analyse", "report"):
+                logs = []
+                failed = cli.run_steps(ns(), dict(template_cfg(wd), work_dir=wd, output_root=wd), wd, [step], VERSIONS, lambda *x, at=None: logs.append(str(x[0])))
+                self.assertEqual(failed, {"no_catalogue": 1}, step)
+                self.assertTrue(logs[-1].startswith("STOPPED: there is no catalogue"), logs)
+
     def test_missing_projection_of_a_converted_series_is_failed(self):
         with tempfile.TemporaryDirectory() as tmp:
             wd = os.path.join(tmp, "_pipeline")

@@ -744,6 +744,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
     from .report import read_catalog_csv         # text columns stay text (all-digit session or image names)
     try:
         series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+    except FileNotFoundError:                     # only when catalog is not among the steps
+        log(f"STOPPED: there is no catalogue in {wd} (catalog_series.csv), and the step(s) {', '.join(steps)} need one. Nothing was done. "
+            "Run --steps catalog,convert first, or look whether work_dir is the folder of the earlier run")
+        failed["no_catalogue"] = 1
+        return failed
     except pd.errors.EmptyDataError:              # a catalogue without any image series
         series = pd.DataFrame(columns=["action", "path", "out_base"])
     if "action" not in series.columns:            # no series: the table has no row and not every column
@@ -788,7 +793,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
             f"the source file states, so scale bars of the {len(todo)} selected image(s) can be wrong, and the step(s) {', '.join(steps)} "
             "would draw them. Nothing was done. Run --steps catalog,convert,render,analyse,report once, with the source files in the folders that "
             "'sources' names: an image whose pixel size is right is not converted again. If you do not have the source files, do not run catalog, "
-            "which would find no image, but set render.scale_bar.enabled: false in the configuration: these steps then work and draw no scale bar")
+            "which would find no image, but set render.scale_bar.enabled: false in the configuration and run --steps render,analyse,report --force: "
+            "the pictures, figures and combined PDFs are then made again without a scale bar")
         failed["catalogue_of_an_earlier_version"] = len(todo)
         return failed
     if {"catalog", "convert", "report"} & set(steps) and cfg.get("output_root"):
@@ -996,7 +1002,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
         # an image that was made of an earlier state of its source file is not shown as the image of the present one
         from .source_change import mark, replaced_sources
         groups_ = (cfg.get("render") or {}).get("display_groups")
-        replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log)
+        replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log,
+                                    usable if "convert" in steps else None)
         if replaced:
             names = [f"{f}/{b}" for f, b in replaced]
             log(f"WARNING: the source file of {len(names)} image(s) is not the file that was converted: it was changed or replaced since. "

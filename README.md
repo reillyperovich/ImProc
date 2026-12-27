@@ -29,9 +29,9 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 
 - Source folders are opened read-only; every output goes to folders you configure, and the pipeline commands, the
   quality-control steps and the lmproc tools refuse an output folder inside the repository.
-- Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the X and Y pixel
-  size that Bio-Formats gives with the vendor value of `.lif` and `.vsi` files, X, Y and Z for `.ims` files, and, by default, does not verify a
-  conversion whose two values differ.
+- Pixel and voxel sizes come from each file's metadata and are never assumed. LmProc compares the pixel
+  size that Bio-Formats gives with a second reading of every `.lif`, `.czi`, `.nd2`, `.lsm`, `.oif`, `.oib`, `.oir`, `.ims` and `.vsi` image. By default a
+  conversion whose two values differ is not verified, and an image for which the file gives no second value is named (`NOT COMPARED`).
 - Conversions are lossless and checked by reading the written file back with two readers; for Leica `.lif`,
   Nikon `.nd2` and Imaris `.ims` sources, a second decoder independent of Bio-Formats (liffile, nd2, h5py) must also
   give every source plane unchanged. For every other format the check compares with Bio-Formats' own decoding of the source. Faults
@@ -220,7 +220,7 @@ Bio-Formats, it runs the SEmProc part and says why the LmProc part was not run. 
 installation, `tools/check_install.py`, is described in
 [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md#check-the-installation).
 
-Upgrading from 1.3.1 or earlier: some runs that worked with the earlier version now give another result, another exit
+Upgrading from 1.4.0 or earlier: some runs that worked with the earlier version now give another result, another exit
 code or other output names. Each such change, what you see and what to do, is listed in [docs/UPGRADING.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/UPGRADING.md).
 
 ## A demonstration: the quick start
@@ -291,7 +291,7 @@ An OME-TIFF that already exists, written by any converter, can be checked agains
 same comparison that `convert` runs on its own output: every plane by SHA-256, the plane count, data type and
 sizes, channel names, pixel sizes and the other facts of the OME-XML, read back with two readers. Differences
 that do not change the image (compression, tiling and the like) are reported by class; the file is only read.
-The exit code is 0 when the file is verified and 1 when it is not:
+The exit code is 0 when the file is verified, 1 when it is not, and 2 when nothing could be compared (an incomplete source file, for example):
 
 ```bat
 python -m lmproc verify --source <vendor file> --series <n> --ome-tiff <file to check> --out <folder>
