@@ -40,6 +40,7 @@ Written to <work_dir>/reports/:
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -54,6 +55,7 @@ from .czi_names import MOVED
 from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
                       STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status)
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
+from .render import GROUP_SKIP_VARIANT
 from .source_change import mark
 from .tables import read_sessions, table_or_warning, with_names
 from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, planes_of_zeros
@@ -366,14 +368,19 @@ def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = 
     converted = series[series.action == "convert"]
     now = set(zip(converted.out_folder.astype(str), converted.out_base.astype(str)))
     series_of = nm.SeriesOfRows(now)
+
+    @functools.cache
+    def of_now(name, folder, path, variant):
+        """Not a row of an image that has another folder or name now. A member of a display group that is no image of the catalogue is a row "folder/name"."""
+        return (folder, name) in now or (variant == GROUP_SKIP_VARIANT and "/" in name) or bool(series_of(name, folder, path) & now)
     n_rows, tables = {}, {}                        # None: the table cannot be read, so the number is not known
     for name in ("display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv",
                  "access_denied.csv", "excluded_paths.csv", "path_too_long.csv"):
         src = os.path.join(wd, name)
         table = table_or_warning(src, log)                                          # 001 stays 001
-        if table is not None and "base" in table:                                   # not the PNGs of an image that has another folder or name now
-            cells = zip(table["base"], *(table[c] if c in table else [""] * len(table) for c in ("out_folder", "file")))
-            table = table[[bool(series_of(*c) & now) for c in cells]]
+        if table is not None and "base" in table:
+            cells = zip(table["base"], *(table[c] if c in table else [""] * len(table) for c in ("out_folder", "file", "variant")))
+            table = table[pd.Series([of_now(*c) for c in cells], index=table.index, dtype=bool)]
         n_rows[name] = None if table is None else len(table)
         tables[name] = table
         if table is not None and os.path.exists(src):

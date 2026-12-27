@@ -1870,10 +1870,18 @@ def keep_a_copy(path: str) -> str:
 def write_sessions(table: pd.DataFrame, path: str) -> None:
     """sessions.csv holds what a person wrote: a full disk or a run that is stopped leaves the table of before, never a part of the new one. A link stays a link."""
     path = os.path.realpath(path) if os.path.islink(path) else path
-    with written_whole(path) as tmp:
-        table.to_csv(tmp, index=False)
-        if os.path.exists(path):
-            shutil.copymode(path, tmp)                # a table that a group shares stays writable for all of them
+    try:
+        with written_whole(path) as tmp:
+            table.to_csv(tmp, index=False)
+            if os.path.exists(path):
+                was = os.stat(path)
+                for owner in (was.st_uid, -1) if hasattr(os, "chown") else ():      # a table that a group shares stays writable for all of them
+                    with contextlib.suppress(OSError):
+                        os.chown(tmp, owner, was.st_gid)
+                        break
+                shutil.copymode(path, tmp)
+    except PermissionError:                           # a folder in which this user can write the table, but make no file
+        table.to_csv(path, index=False)
 
 
 def some_rows(rows: dict, n: int = 10) -> str:
