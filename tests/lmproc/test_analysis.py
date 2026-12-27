@@ -648,5 +648,19 @@ class TestSelectTodo(unittest.TestCase):
         self.assertTrue(cli.select_todo(todo.iloc[:0], "x", "y").empty)
 
 
+class ColoursOfTheSpectralWindows(unittest.TestCase):
+    def test_only_a_flim_channel_takes_the_colour_of_its_detector(self):
+        """A channel without a colour is grey, as in its PNG, also when the camera recorded a red one, or when no detector is recorded."""
+        for detector in ("camera 1", None):
+            with self.subTest(detector=detector), tempfile.TemporaryDirectory() as tmp:
+                rows = [dict(channel=k, name=name, role=role, colour=colour, detector=detector, band_begin_nm=500 + 50 * k, band_end_nm=540 + 50 * k,
+                             band_confidence="exact") for k, (name, role, colour) in
+                        enumerate((("GFP trans-Golgi", "UNKNOWN", None), ("mCherry", "FL", "red"), ("Lifetime Contrast", "FLIM_AUX", None)))]
+                acfg = an.settings(base_cfg(tmp), REPO)
+                with mock.patch.object(an, "chan_colour", side_effect=an.chan_colour) as seen:
+                    spx.windows_figure("a", dict(channels=rows, lasers=[], meta=dict(source="x"), missing=[]), tmp, acfg, VERSIONS, {})
+                self.assertEqual([c.args[0]["colour"] for c in seen.call_args_list][:3], [None, "red", "red"])
+
+
 if __name__ == "__main__":
     unittest.main()

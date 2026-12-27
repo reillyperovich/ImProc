@@ -372,9 +372,10 @@ def windows_figure(base, win, out_dir, acfg, versions, common_side):
     stem = os.path.join(out_dir, f"{base}__spectral_windows")
     off_axis = []
     # FLIM auxiliary channels (no display colour) take the colour of the FL
-    # channel recorded by the same detector, so one detector = one colour
+    # channel recorded by the same detector, so one detector = one colour.
+    # No other channel does: UNKNOWN is grey here as in its PNG
     det_col = {r.get("detector"): r.get("colour") for r in rows if r.get("role") == "FL" and r.get("colour")}
-    rows = [dict(r, colour=r.get("colour") or det_col.get(r.get("detector"))) for r in rows]
+    rows = [dict(r, colour=r.get("colour") or (det_col.get(r.get("detector")) if r.get("role") == "FLIM_AUX" else None)) for r in rows]
     with an.style():
         fig, ax = plt.subplots(figsize=(6.6, 0.9 + 0.32 * max(1, len(rows))))
         for i, r in enumerate(rows):
