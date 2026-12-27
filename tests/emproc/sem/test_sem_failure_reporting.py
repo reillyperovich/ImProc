@@ -105,6 +105,36 @@ class TestPictureCutShort(unittest.TestCase):
         self.assertEqual(sorted((base / "work" / "render" / "png").iterdir()), sorted(made[2:]))
         self.assertEqual([r["status"] for r in read_csv(base / "work" / "render" / "display_ranges.csv")].count("failed"), 1)
 
+    def test_one_that_cannot_be_removed_does_not_stop_the_others(self):
+        """The picture of an earlier run is open in another program: Windows refuses to write and to remove it."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_open_"))
+        synth.write_zeiss(base / "source" / "a.tif")
+        synth.write_zeiss(base / "source" / "b.tif", synth.content(seed=5))
+        cfg = H.write_config(base / "pipeline.yaml", [base / "source"], base / "work")
+        code, out, err = H.run_cli(["--config", str(cfg), "--steps", "catalog,convert,render"])
+        self.assertEqual(code, 0, out + err)
+        kept = sorted((base / "work" / "render" / "png").iterdir())
+        locked, whole, remove = kept[0], png.write_png, Path.unlink
+
+        def write(path, img):
+            if Path(path) == locked:
+                raise PermissionError(13, "open in another program", str(path))
+            whole(path, img)
+
+        def unlink(path, missing_ok=False):
+            if path == locked:
+                raise PermissionError(13, "open in another program", str(path))
+            remove(path, missing_ok=missing_ok)
+
+        with mock.patch.object(png, "write_png", side_effect=write), mock.patch.object(Path, "unlink", unlink):
+            code, out, err = H.run_cli(["--config", str(cfg), "--steps", "render"])
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn("Traceback", out + err)
+        rows = read_csv(base / "work" / "render" / "display_ranges.csv")
+        self.assertEqual(sorted(r["status"] for r in rows), ["failed", "ok"])
+        said = [r["message"] for r in read_csv(base / "work" / "render" / "errors.csv")]
+        self.assertTrue([m for m in said if m.startswith(f"{locked.name} could not be removed (PermissionError)")], said)
+
 
 class TestUnreadableText(unittest.TestCase):
     def test_sniff_raises_for_an_unreadable_file(self):

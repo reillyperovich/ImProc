@@ -110,7 +110,10 @@ def run(cfg) -> int:
             row["message"] = msg[:300]
             errors.add(c["out_file"], msg, id_=rid)
             for p in written:                          # a PNG that was cut short (full disk) does not stay under its name
-                p.unlink(missing_ok=True)
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError as why:                  # open in another program (Windows), or the folder allows no change
+                    errors.add(c["out_file"], f"{p.name} could not be removed ({type(why).__name__}): do not use it", id_=rid)
         disp.append(row)
     done = {r["id"] for r in disp if r["status"] == "ok"}
     warn_earlier_files(errors, png_dir, "*.png", {f"{i}__{k}.png" for i in done for k in ("valid", "frame")},
