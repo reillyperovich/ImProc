@@ -415,18 +415,28 @@ class TestTableOfEachFigure(FolderCase):
 
     @staticmethod
     def fit(t):
+        lasx = [(t.lasx_fit_t_ns.dropna(), t.lasx_fit.dropna().clip(lower=0.5))] if "lasx_fit" in t else []
+        t = t[t.t_ns.notna()]                                                      # the fit of LAS X can have more times than the decay
         tail = t[t.model_tail.notna()]
         pulse = t.irf_unit_area / t.irf_unit_area.max() * t.counts.max()           # "(scaled)" to the highest count, as the legend says
-        return [dict(curves=[(t.t_ns, t.counts.clip(lower=0.5)), (t.t_ns, t.model_selected), (t.t_ns, pulse.clip(lower=0.1)),
-                             (tail.t_ns, tail.model_tail)]),
+        np.testing.assert_allclose(t.irf_scaled, pulse, rtol=1e-9)
+        return [dict(curves=[(t.t_ns, t.counts.clip(lower=0.5)), (t.t_ns, t.model_selected), (t.t_ns, t.irf_scaled.clip(lower=0.1)),
+                             (tail.t_ns, tail.model_tail), *lasx]),
                 dict(curves=[(t.t_ns, t.weighted_residual_selected)], h=[0]), dict(curves=[(tail.t_ns, tail.weighted_residual_tail)], h=[0])]
 
     @staticmethod
     def lifetimes(t):
         return [dict(histograms=[(np.append(s.bin_left, s.bin_right.iloc[-1]), s.photon_weighted_count) for _, s in t.groupby("series", sort=False)])]
 
+    @staticmethod
+    def phasor(t):
+        """The phasor plot (its picture is compared in the test itself) and the histograms of the two lifetimes; the maps are pictures."""
+        points, taus = t[t.G.notna()], t[t.series.isin(["tau_phase", "tau_modulation"])]
+        return [dict(curves=[(p.G, p.S) for _, p in points.iterrows()]),
+                dict(histograms=[(np.append(s.bin_left, s.bin_right.iloc[-1]), s.photon_weighted_count) for _, s in taus.groupby("series", sort=False)])]
+
     KINDS = {r"__ch\d\d_intensity": "intensity", "__z_profile": "z_profile", "__t_profile": "t_profile", "__spectral_windows": "spectral_windows",
-             "__emission_profile": "emission_profile", r"__flim_fit_ch\d": "fit",
+             "__emission_profile": "emission_profile", r"__flim_fit_ch\d": "fit", r"__flim_phasor_ch\d": "phasor",
              r"__flim_(lasx_meantau|lasx_tauhist|fastflim)_ch\d": "lifetimes"}
 
     def compare(self, drawn, kinds):
@@ -463,8 +473,7 @@ class TestTableOfEachFigure(FolderCase):
         self.compare(self.images(data, "TCYX", TimeIncrement=2.5, TimeIncrementUnit="s"), ["intensity"] * 2 + ["t_profile", "spectral_windows"])
 
     def test_histogram_of_a_colour_camera(self):
-        """The same sentence, for the histograms of R, G and B. The line at the saturation value is not in this table; its value is in
-        `<base>__intensity_stats.csv`."""
+        """The same sentence, for the histograms of R, G and B with the line at the saturation value."""
         tmp = self.folder()
         cfg = ta.base_cfg(tmp)
         rng = np.random.default_rng(4)
@@ -475,14 +484,16 @@ class TestTableOfEachFigure(FolderCase):
                 an.analyse_series(row, cfg, ta.VERSIONS, log=lambda *x: None)
                 (stem, fig), = drawn.figures.items()
                 table = pd.read_csv(stem + ".csv")
-                limit, = set(pd.read_csv(stem.replace("__rgb_histogram", "__intensity_stats") + ".csv").saturation_value)
+                limit, = set(table.saturation_value)
+                self.assertEqual({limit}, set(pd.read_csv(stem.replace("__rgb_histogram", "__intensity_stats") + ".csv").saturation_value))
                 self.same([series_in(fig.axes[0])], [dict(v=[limit], curves=[
                     ((s.bin_lo + s.bin_hi) / 2, s.drawn) for _, s in table.groupby("sample", sort=False)])])
                 self.assertEqual(table["sample"].unique().tolist(), ["R", "G", "B"])
 
     def test_spectrum_and_decay(self):
         """The same sentence, for a .lif: the detection windows and laser lines, the emission profile with its error bars, and the decay with its
-        fits and residuals. FLIM_METHODS.md, section 5: "Every plotted number is in a CSV beside the figure". (The file holds no fit of LAS X.)"""
+        fits and residuals. FLIM_METHODS.md, section 5: "Every plotted number is in a CSV beside the figure". Then the same decay with a fit
+        that LAS X stored, once with fewer and once with more times than the decay (its curve was in no table up to 1.4.0)."""
         path = os.path.join(self.folder(), "a.lif")
         write_lif(path, [lif.image("scan", ("Green", "Red"), lif.setting({2: ("", "Green"), 4: ("", "Red")}, {488: 5, 561: 3}),
                                    properties=[dict(DetectorName=lif.NAMES[k - 1]) for k in (2, 4)])],
@@ -491,6 +502,16 @@ class TestTableOfEachFigure(FolderCase):
         data[:, 4:9, 4:12] += np.array([800, 300], np.uint16)[:, None, None]
         self.compare(self.images(data, "CYX", path), ["intensity"] * 2 + ["spectral_windows", "emission_profile", "fit"])
 
+        real = F.stored_decays
+        for times in (40, 700):
+            curve = 900 * np.exp(-np.arange(times) / 30)
+            with self.subTest(times=times), mock.patch.object(F, "stored_decays", lambda fd: [
+                    {**d, "lasx_fit": dict(time_s=np.arange(times) * 0.031e-9, curve=curve, residuals=curve * 0, weights=curve * 0 + 1)} for d in real(fd)]):
+                drawn = self.images(data, "CYX", path)
+                (stem, fig), = ((k, v) for k, v in drawn.figures.items() if k.endswith("__flim_fit_ch1"))
+                self.assertIn("LAS X stored fit", [line.get_label() for line in fig.axes[0].lines])
+                self.compare(drawn, ["intensity"] * 2 + ["spectral_windows", "emission_profile", "fit"])
+
     def test_histograms_of_the_maps_of_las_x(self):
         """The same sentence, for the histograms of the lifetimes that LAS X stored in each pixel."""
         maps = tp.TestStoredLifetimeMaps("run_flim")
@@ -498,6 +519,46 @@ class TestTableOfEachFigure(FolderCase):
         with Drawn() as drawn:
             maps.run_flim()
         self.compare(drawn, ["lifetimes"] * 3 + ["fit"])
+
+    def test_phasor_plot(self):
+        """The same sentence, for the phasor of each pixel: every bin of the plot, the point of the summed decay and those of the fitted lifetimes
+        (up to 1.4.0 the table held the histograms of the two lifetimes only)."""
+        maps = tp.TestStoredLifetimeMaps("run_flim")
+        self.addCleanup(maps.doCleanups)
+        shape, real, tree = maps.HALF.shape, F.analyse_lif_flim, F._image_tree
+        rng = np.random.default_rng(0)
+
+        def with_phasors(source, *args, **kwargs):
+            """The stand-in of a .lif with the maps `Phasor Real` and `Phasor Imaginary` of LAS X beside the decay."""
+            file = F._open_lif(source)
+            raw = file.images[0]
+            decay_ = F.whole_image_decays(raw.xml_element.find("./Data/SingleMoleculeDetection/Dataset/FlimData"))[0]
+            _, g, s = F.phasor_of_histogram(decay_["counts"], decay_["t_center_s"], tp.FREQ)
+            file.images += [tp.Map(name, mean + rng.normal(0, 0.02, shape), None, name[7]) for name, mean in (("Phasor Real", g), ("Phasor Imaginary", s))]
+            children = {id(m.xml_element) for m in file.images[1:]}
+            with mock.patch.object(F, "_image_tree", return_value=({}, lambda e: raw if id(e) in children else None)):
+                return real(source, *args, **kwargs)
+
+        with mock.patch.object(F, "analyse_lif_flim", with_phasors), Drawn() as drawn:
+            maps.run_flim()
+        self.assertIs(F._image_tree, tree)
+        (stem, fig), = ((k, v) for k, v in drawn.figures.items() if k.endswith("__flim_phasor_ch1"))
+        table = pd.read_csv(stem + ".csv")
+        plot = fig.axes[0].images[0]
+        semicircle = fig.axes[0].lines[0]                                          # the same line for every file, not a value of this one
+        np.testing.assert_allclose(np.hypot(semicircle.get_xdata() - 0.5, semicircle.get_ydata()), 0.5)
+        semicircle.remove()
+        bins = table[table.series == "phasor2d"]
+        picture = np.asarray(plot.get_array())
+        left, right, bottom, top = plot.get_extent()
+        rows, columns = picture.shape
+        again = np.zeros_like(picture)
+        again[np.rint((bins.S_bin_left - bottom) / (top - bottom) * rows).astype(int),
+              np.rint((bins.G_bin_left - left) / (right - left) * columns).astype(int)] = np.log10(bins.photon_weighted_count + 1)
+        np.testing.assert_allclose(picture, again, rtol=1e-9)
+        self.assertGreater(len(bins), 50)
+        self.assertEqual(table[table.G.notna()].series.tolist(), ["phasor_summed_decay", "phasor_fitted_tau1"])
+        self.compare(drawn, ["lifetimes"] * 3 + ["fit", "phasor"])
 
 
 if __name__ == "__main__":

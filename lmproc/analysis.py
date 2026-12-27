@@ -2037,7 +2037,7 @@ def _rgb_figure(row, st, per_ch, out_dir, base, acfg, versions, common_side, sat
                 drawn = cnt / (hi_e - lo_e + 1) if wide else cnt
                 ax.step((lo_e + hi_e) / 2, drawn, where="mid", color=cols.get(nm_, NEUTRAL), lw=0.9, label=nm_)
                 for a_, b_, n_, y_ in zip(lo_e, hi_e, cnt, drawn):
-                    rows.append(dict(sample=nm_, bin_lo=a_, bin_hi=b_, count=int(n_), drawn=y_))
+                    rows.append(dict(sample=nm_, bin_lo=a_, bin_hi=b_, count=int(n_), drawn=y_, saturation_value=sat))
                 s_ = h.stats(icfg["table_percentiles"])
                 r = dict(series=base, channel=f"{c}:{nm_}", name=nm_, role="RGB", population="all_voxels",
                          n_pixels=s_["n"], min=s_["min"], max=s_["max"], mean=s_["mean"], median=s_["median"],

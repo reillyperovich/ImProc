@@ -2525,14 +2525,18 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                 ax3.set_xlabel("time after start of TCSPC window (ns)")
                 fig.tight_layout()
                 crows = [{"t_ns": float(t_), "counts": float(y_), "model_selected": float(m_), "irf_unit_area": float(i_),
-                          "weighted_residual_selected": float(r_)} for t_, y_, m_, i_, r_ in
-                         zip(a["t_ns"], a["counts"], a["mu"], a["irf"], a["residual_w"])]
+                          "irf_scaled": float(d_), "weighted_residual_selected": float(r_)} for t_, y_, m_, i_, d_, r_ in
+                         zip(a["t_ns"], a["counts"], a["mu"], a["irf"], irf_sc, a["residual_w"])]
                 if tsel is not None:
                     tmap = {round(float(t_), 9): (float(m_), float(r_)) for t_, m_, r_ in
                             zip(tsel["_arrays"]["t_ns"], tsel["_arrays"]["mu"], tsel["_arrays"]["residual_w"])}
                     for cr in crows:
                         m_r = tmap.get(round(cr["t_ns"], 9))
                         cr["model_tail"], cr["weighted_residual_tail"] = (m_r if m_r else ("", ""))
+                if lf_ is not None and lf_["curve"].size:       # the fit that LAS X stored has times of its own (not in the table up to 1.4.0)
+                    crows += [{} for _ in range(lf_["curve"].size - len(crows))]
+                    for cr, t_, y_ in zip(crows, lf_["time_s"], lf_["curve"]):
+                        cr["lasx_fit_t_ns"], cr["lasx_fit"] = float(t_) * 1e9, float(y_)
                 tail_txt = (f"tail fit ({tailres['window']}; t0 and satellite fixed from the selected fit; no reconvolution): "
                             f"{model_label(tsel)}, " + ", ".join(f"tau{i+1} = {_pm(tsel[f'tau{i+1}_ns'], tsel[f'tau{i+1}_ns_se'])} ns"
                                                                for i in range(tsel["n_exp"])) + f", chi2_red {tsel['chi2_red']:.3g}"
@@ -2626,9 +2630,11 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     from phasorpy.lifetime import phasor_semicircle, phasor_from_lifetime
                     sg, ss = phasor_semicircle(); ax0.plot(sg, ss, color="w", lw=0.8)
                     ax0.plot(gc, sc_, "+", color=OKABE_ITO[4], ms=9, mew=1.5)
+                    points = [{"series": "phasor_summed_decay", "G": float(gc), "S": float(sc_)}]
                     for i in range(sel["n_exp"]):
                         pg, ps = phasor_from_lifetime(freq_hz * 1e-6, sel[f"tau{i+1}_ns"])
                         ax0.plot(pg, ps, "o", mfc="none", color=OKABE_ITO[2], ms=5)
+                        points.append({"series": f"phasor_fitted_tau{i+1}", "G": float(pg), "S": float(ps)})
                     ax0.set_xlabel("G (calibrated)"); ax0.set_ylabel("S (calibrated)")
                     ax0.set_title("phasor plot (photons, log10)\n+ summed decay; o fitted tau_i on semicircle", loc="left")
                     sbp = None
@@ -2658,7 +2664,10 @@ def analyse_lif_flim(lif_path: str, image_path: str, out_dir: str, base: str, cf
                     axh.set_title(f"n = {npx} px, {nph:.3g} photons", loc="left")
                     fig.suptitle(f"{chname}: phasor (apparent lifetimes; fitted values are in __flim_fit)", x=0.01, ha="left")
                     fig.tight_layout()
-                    hr += [{"series": "phasor2d_G_edges", "bin_left": float(x)} for x in xe[:1]]
+                    # the phasor plot: its two kinds of points and every bin that holds photons (up to 1.4.0 the table had neither)
+                    hr += points + [{"series": "phasor2d", "photon_weighted_count": float(Hh[i, j]), "G_bin_left": float(xe[i]),
+                                     "G_bin_right": float(xe[i + 1]), "S_bin_left": float(ye[j]), "S_bin_right": float(ye[j + 1])}
+                                    for i, j in np.argwhere(Hh > 0)]
                     W.figure(fig, f"phasor_{chl}", c + 1, sbp, nph,
                              f"source: {pmap_src}; calibration: fitted {IRF_NAMES.get(sel['irf_model'], sel['irf_model'])} IRF phasor (phase {irfp['phase_rad']:.4f} rad, "
                              f"modulation {irfp['modulation']:.4f}) - no reference dye; median filter "
