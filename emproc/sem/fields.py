@@ -88,6 +88,7 @@ HITACHI_PHOTO_WIDTH_OF_MODEL = {"TM3000": 164.0, **dict.fromkeys(
     ("S-3400", "S-3600N", "S-4800", "SU-70", "SU3500", "SU3800", "SU6600", "SU8000", "SU8200", "SU8600", "TM4000"),
     HITACHI_PHOTO_WIDTH_MM)}
 HITACHI_CONTRADICTION = 0.05                # PixelSize and Magnification of such a model further apart: mismatch
+PHOTO_WIDTH = "mm / Magnification, the field width of a"   # in calibration_basis: the width follows from the magnification, and the file stores none
 SMARTSEM_RASTER_STEP = 512                  # SmartSEM stores rasters of 512, 1024, 2048, 3072, 4096, ... columns
 NO_SIZE_TEXT = {"absent": "the header holds none", "empty": "the header entry is empty",
                 "out_of_range": "the header entry is zero, negative or not between 1 pm and 1 mm",
@@ -336,7 +337,7 @@ def second_field_width_um(vendor: str, values_by_key: dict[str, str], px: float 
     if raster_cols != cols:                        # cropped or resized: a mismatch, whatever the magnification says
         return width, "PixelSize x DataSize"
     if photo and model in HITACHI_PHOTO_WIDTH_OF_MODEL and abs(width - photo) / photo > max(HITACHI_CONTRADICTION, tolerance):
-        return photo, f"{photo_mm:g} mm / Magnification, the field width of a {model}"
+        return photo, f"{photo_mm:g} {PHOTO_WIDTH} {model}"
     return None, ("no readable FOV in the sidecar, and no Magnification" if photo is None else
                   f"no readable FOV in the sidecar, and PixelSize x DataSize is {width / photo:.4g} times {photo_mm:g} mm / Magnification"
                   + ("" if model in HITACHI_PHOTO_WIDTH_OF_MODEL else f", a rule not tested for the model {model or '(not named)'}"))
@@ -525,7 +526,8 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
                  step's error table, which makes the run end with exit code 1.
     field_width  the value implied by the stored field width; the user has stated in the configuration that
                  the field width holds. Refused all the same when the stored field height contradicts the width
-                 (since 1.4.1): one pixel size is written for X and Y, and none fits both.
+                 (since 1.4.1): one pixel size is written for X and Y, and none fits both. Refused, too, when the
+                 file stores no field width and only the magnification contradicts the header: no size is taken from it.
     pixel_size   the value of the header key, as before 1.1.0; the user has stated that the key holds.
     A micrograph whose check is ok or not_checked is left as it is. Returns None when nothing was refused.
     """
@@ -540,7 +542,8 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
     height = values.get("field_height_um")
     height = height * 1000.0 / values["rows"] if height and values.get("rows") else None
     both = width and height and abs(width - height) / height > values["calibration_tolerance"]
-    if policy == "field_width" and width and not both:
+    from_magnification = PHOTO_WIDTH in str(values.get("calibration_basis"))
+    if policy == "field_width" and width and not both and not from_magnification:
         values["pixel_size_x_nm"] = values["pixel_size_y_nm"] = width
         values["calibration_decision"] = "field_width"
         return None
@@ -552,6 +555,8 @@ def apply_calibration_policy(values: dict, policy: str) -> str | None:
             f"{values['calibration_rel_diff']:.2%}: treated as uncalibrated (no physical pixel size, no scale bar). "
             + ("The width and the height give different pixel sizes, so field_width cannot be used; pixel_size holds if the image "
                "was only cropped (its data bar cut off, for example)" if both else
+               "The file stores no field width, and no pixel size is taken from the magnification, so field_width cannot be used; pixel_size "
+               "holds if the bar in the picture agrees with the header" if from_magnification else
                "State which value holds with catalog.on_calibration_mismatch: field_width or pixel_size")
             + (f" (but {split_basis(values)[1]})" if split_basis(values)[1] else ""))
 

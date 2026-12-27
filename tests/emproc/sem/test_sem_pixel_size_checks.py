@@ -18,7 +18,8 @@ Purpose
     * a Hitachi image is read with the sidecar that names it; it fails when the sidecar with its own name names another
       image (renamed files) or when several different ones name it and none has its name, and it gets no size when the
       sidecars of byte-identical copies state different ones;
-    * the setting field_width does not write a Y size that the stored height contradicts;
+    * the setting field_width does not write a Y size that the stored height contradicts, nor a size that follows from
+      the magnification of a file without a field width;
     * whatever stays unchecked or has no size is a warning in errors.csv, in the column message, on the screen and in
       summary.md, with exit code 0; scale_bars.csv repeats the result of the check;
     * render stops for a micrograph whose table and OME-TIFF hold different sizes (catalog run again, convert not), and
@@ -142,6 +143,22 @@ class HitachiWithoutFieldWidth(unittest.TestCase):
                 v, _m = hitachi_fields(1280, 960, InstructName="SU9999", **changed)
                 self.assertEqual(v["calibration_check"], "not_checked")
                 self.assertIn("a rule not tested for the model SU9999", fields.unchecked_text(v))
+
+    def test_no_pixel_size_is_taken_from_the_magnification(self):
+        # No field width is stored: the magnification can contradict the size of the header, and never gives one.
+        for policy, size, decision in (("refuse", None, "refused_mismatch"), ("field_width", None, "refused_mismatch"),
+                                       ("pixel_size", 9.921875, "pixel_size_accepted")):
+            with self.subTest(policy=policy):
+                v, _m = hitachi_fields(1280, 960, InstructName="S-4800", Magnification="20000")
+                text = fields.apply_calibration_policy(v, policy)
+                self.assertEqual((v["pixel_size_x_nm"], v["pixel_size_y_nm"], v["calibration_decision"]), (size, size, decision))
+                self.assertEqual(text is None, policy == "pixel_size")
+                if text:
+                    self.assertIn("The file stores no field width, and no pixel size is taken from the magnification", text)
+        # A cropped or resized frame: both values are stored in the header, and field_width takes the second one.
+        v, _m = hitachi_fields(640, 480)
+        self.assertIsNone(fields.apply_calibration_policy(v, "field_width"))
+        self.assertEqual((v["pixel_size_x_nm"], v["calibration_basis"]), (19.84375, "PixelSize x DataSize = 127 mm / Magnification"))
 
     def test_other_rows_than_the_header_names(self):
         # The data bar cut off (size right) or the image squeezed (size right for X only): the file does not say which.
