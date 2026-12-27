@@ -3,6 +3,16 @@
 All notable changes to ImProc are recorded here, newest first.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+- Zenodo DOI of version 1.4.1, [10.5281/zenodo.25694278](https://doi.org/10.5281/zenodo.25694278), listed under `identifiers` in
+  `CITATION.cff`, in `README.md` "How to cite" and in `NOTICE`.
+
+### Changed
+- `publish.yml`: the job that builds and tests a release gets Bio-Formats and Java from `environment-lmproc.yml`, so that the tests that
+  need them run, and the same job runs in the pull request of a release, without an upload. ImProc itself is not changed.
+
 ## 1.4.1 - 2026-12-27
 
 ### Added
