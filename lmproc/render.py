@@ -318,6 +318,36 @@ def plan_display_groups(groups: dict, rows: dict, cfg_render: dict) -> dict:
     return plans
 
 
+def members_on_another_range(groups: dict, rows: dict, drawn: set, ranges: list) -> dict:
+    """{group: ["<member>: <channel> <lo> to <hi>, not <lo> to <hi>", ...]} of the display groups of which this run drew a
+    member: the members whose PNGs of an earlier run are still there and have another display range than those of this run
+    (a setting or the reference was changed, or the group is new, and only some of its members were rendered again).
+    `rows`: {member_id: catalogue row}; `drawn`: the member ids of this run; `ranges`: the rows of display_ranges.csv."""
+    found = {}                                    # (member, "t0" or "tmax") -> {channel index: (name, role, lo, hi)}
+    for x in ranges:
+        m, lo, hi = f"{x.get('out_folder')}/{x.get('base')}", _num_or_none(x.get("lo")), _num_or_none(x.get("hi"))
+        if m not in rows or x.get("role") not in RANGE_ROLES or lo is None or hi is None:
+            continue
+        fn = str(x.get("png")).replace("\\", "/").rsplit("/", 1)[-1]
+        if os.path.exists(nm.lp(os.path.join(rows[m]["out_png_dir"], fn))):          # `convert` can have moved it aside
+            tag = "tmax" if str(x["variant"]).endswith("__Tmax") else "t0"
+            found.setdefault((m, tag), {})[int(float(x["channel"]))] = (_text_or_empty(x.get("name")), x["role"], lo, hi)
+    out = {}
+    for g, spec in groups.items():
+        now = {}
+        for m, tag in sorted((k for k in found if k[0] in spec["members"]), key=lambda k: k[0] not in drawn):
+            chans = found[m, tag]
+            for c, slot in _slots([dict(index=c, name=v[0], role=v[1]) for c, v in chans.items()]).items():
+                lo, hi = chans[c][2:]
+                if m in drawn:
+                    now[tag, slot] = lo, hi
+                    continue
+                a, b = now.get((tag, slot), (lo, hi))
+                if max(abs(a - lo), abs(b - hi)) > 1e-6 * (b - a):            # more than the rounding of a number
+                    out.setdefault(g, {}).setdefault(m, f"{m}: {_slot_name(slot)} {lo:g} to {hi:g}, not {a:g} to {b:g}")
+    return {g: list(x.values()) for g, x in out.items()}
+
+
 def _member_problem(plan: dict, chans: list, files, ptype) -> str | None:
     """Why a member cannot be rendered on its group's range (None: it can)."""
     g = plan["group"]

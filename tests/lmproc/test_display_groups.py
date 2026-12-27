@@ -375,6 +375,39 @@ class CommandLine(Base):
         self.assertEqual(code, 1)
         self.assertIn(gone, [r["base"] for r in skipped if r["variant"] == rd.GROUP_SKIP_VARIANT])
 
+    def log_of(self, cfg):
+        with open(os.path.join(cfg["work_dir"], "run.log"), encoding="utf8") as fh:
+            return fh.read()
+
+    def test_members_left_on_another_range_are_named_exit_code_1(self):
+        # only the sample is rendered again after the change; up to 1.4.0 the control stayed on the earlier range, without a word
+        ref = {"g": {"members": [S, C], "reference": S}}
+        fixed = {"g": {"members": [S, C], "reference": S, "fixed": {"GFP": [100, 4000]}}}
+        for before, after in ((fixed, {"g": dict(fixed["g"], fixed={"GFP": [100, 2000]})}), ({}, ref), (ref, fixed)):
+            with self.subTest(before=before, after=after):
+                shutil.rmtree(self.out, ignore_errors=True)
+                shutil.rmtree(os.path.join(self.tmp, "run"), ignore_errors=True)
+                rows = self.series()
+                self.assertEqual(self.run_render(rows, before)[0], 0)
+                code, _, cfg = self.run_render(rows, after, extra=("--match-base", "sample"))
+                self.assertEqual(code, 1)
+                hit = [x for x in self.log_of(cfg).splitlines() if "WARNING render: display group g" in x]
+                self.assertEqual(len(hit), 1)
+                self.assertIn(f"{C}: GFP (FL)", hit[0])
+                self.assertEqual(self.run_render(rows, after)[0], 0)               # every member again: one range
+                self.assertEqual(self.run_render(rows, after, extra=("--match-base", "sample"))[0], 0)     # nothing changed
+                self.assertEqual(self.log_of(cfg).count("WARNING render"), 1)
+
+    def test_a_member_whose_earlier_pngs_are_gone_is_not_named(self):
+        rows = self.series()
+        self.assertEqual(self.run_render(rows, {})[0], 0)
+        for f in os.listdir(os.path.join(self.out, FOLDER, "png")):
+            if f.startswith("control__"):
+                os.remove(os.path.join(self.out, FOLDER, "png", f))
+        code, _, cfg = self.run_render(rows, {"g": {"members": [S, C], "reference": S}}, extra=("--match-base", "sample"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("WARNING render", self.log_of(cfg))
+
     def test_the_identical_bytes_switch_of_the_main_command_line(self):
         # the switch --identical-bytes, through `python -m lmproc`: by default every PNG carries the run keys of its
         # run and run.log says the switch is off; with --identical-bytes the record holds no run key, and run.log and

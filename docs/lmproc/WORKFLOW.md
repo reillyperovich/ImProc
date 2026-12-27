@@ -727,7 +727,10 @@ pixel type than the reference (or, without a reference, the first member; from `
 channel of the group, has a channel for which the group states no range, or has a maximum-over-time projection that
 the reference lacks; a member that the catalogue does not list as a series to convert is not rendered either. Each
 such member gets one row in `png_skipped.csv` (variant `all (display group)`) with the reason, and the render step
-ends with exit code 1: a member is never drawn on its own range instead. The configuration check refuses with exit
+ends with exit code 1: a member is never drawn on its own range instead. When only some of the members are rendered
+again (`--match`, `--match-base`, `--limit`) after a setting or the reference was changed, the PNGs of the others are
+still on the earlier range: since 1.4.1 `render` names them in a `WARNING` in `run.log` and ends with exit code 1;
+render every member again before you compare them. The configuration check refuses with exit
 code 2 a group that is not a mapping, has an unknown key, names fewer than two members or a member twice, names a
 member that is also in another group, has a reference that is not a member, fixed values that are not `[lo, hi]` with
 lo < hi, or neither a reference nor fixed values. A series in no group is rendered as before, and its PNG files are

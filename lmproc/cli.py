@@ -52,7 +52,7 @@ A key that the template (and the analysis/FLIM blocks) does not know, or an unkn
 too: a misspelling would otherwise leave the default in force without notice.
 Exit code: 0 = every requested step ran and no item failed; 1 = at least one item failed (a series in convert,
 render, analyse or combine; a member of a display group that cannot be rendered on the group's range (since
-1.2.0); an unreadable vendor file or source folder in catalog; a failed series counted by
+1.2.0) or whose earlier PNGs are on another range than those of this run (since 1.4.1); an unreadable vendor file or source folder in catalog; a failed series counted by
 report), nothing was selected or there is no series to convert (also a catalog step that finds no image series
 at all, since 1.3.1 with a message and no traceback), convert, render or analyse was asked for without catalog and the
 catalogue is that of another place (a copied or moved archive; since 1.4.0: nothing is done), the run stopped with an exception (counts per
@@ -902,8 +902,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
-        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, plan_display_groups,
-                             render_series)
+        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, members_on_another_range,
+                             plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
@@ -964,7 +964,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
             fp = os.path.join(wd, name)
             new = pd.DataFrame(rows_)
             old = rows_to_keep(fp, "base", done, catalogue_keys(series))            # rows of images not re-rendered
-            save_table(pd.concat([old, new], ignore_index=True) if len(old.columns) else new, fp)
+            new = pd.concat([old, new], ignore_index=True) if len(old.columns) else new
+            save_table(new, fp)
+            if name == "display_ranges.csv":
+                apart = members_on_another_range(groups, conv_rows, {"/".join(x) for x in done}, new.to_dict("records"))
         log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         along_x = sorted({f"{x['out_folder']}/{x['base']}" for x in bars if holds_along_x_only(x)})
@@ -985,6 +988,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
         if n_gskip:
             log(f"render: {n_gskip} member(s) of display groups NOT rendered: no stated range for them "
                 f"(png_skipped.csv, variant '{GROUP_SKIP_VARIANT}')")
+        for g, m in apart.items():
+            log(f"WARNING render: display group {g}: the PNGs of {len(m)} member(s) that this run did not make are on another display "
+                f"range than those that it made: {'; '.join(m[:20])}{f'; and {len(m) - 20} more' if len(m) > 20 else ''}. Do not "
+                "compare them: run `--steps render` for every member (without --match, --match-base and --limit)")
         if n_aside:
             log(f"render: {n_aside} earlier PNG(s) of these series moved to png/_superseded/, because this run did not "
                 "make them again (an image that is not verified, or a channel or variant that is no longer there)")
@@ -993,7 +1000,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 "png/_superseded/ (is it open in another program?); do not use it")
         if n_rfail:
             log(f"render: {n_rfail} series FAILED (run.log; a missing file is also listed in png_skipped.csv)")
-        failed["render"] = n_rfail + n_gskip
+        failed["render"] = n_rfail + n_gskip + sum(map(len, apart.values()))
 
     if "analyse" in steps or "analyze" in steps:
         if not getattr(a, "combine", False):
