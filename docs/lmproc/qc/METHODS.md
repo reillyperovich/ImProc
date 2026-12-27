@@ -149,22 +149,26 @@ item.
 
 ## 8. Averaged analysis per group (avg-thumbnails, avg-build)
 
-One PDF and one CSV per sampling date x instrument family x treatment, and per reference class: cover, representative
+One PDF and one CSV per sampling date x organism x instrument family x treatment, and per reference class (since 1.4.1 also
+where one session folder holds several dates or organisms). Where two groups of a session would get the same file name, each
+name has a short code, and the cover has the full name. The parts of a document are: cover, representative
 images with calibrated scale bars (table 01 and the OME-TIFF have to agree within 1 %, and since 1.4.1 an image that an
 earlier version converted needs a catalogue of 1.4.1 or later that confirms its size, else the image says "no scale bar"; the
-same holds for the review sheets), signal in the expected channel against the references (absolute only for tiers A, B,
-C), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
-acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel in which the
-flags compared them. A document describes one channel, the one that most flags of the group rest on; an image whose flag
+same holds for the review sheets), signal in the expected channel against the references (absolute only where the flags
+compared every image of the group so: tier A, B or C, a reference of the same kind, plane or stack, and the same settings of the channel), emission and Z profiles, lifetimes (FLIM only), images with evidence by class, item table. Only independent
+acquisitions are averaged; references are exactly the images the intensity flags used, read in the channel and in the voxel
+population (all voxels, or the maximum projection) in which the flags compared them. A document describes one channel, the one that most flags of the group rest on. The document of a
+reference class describes the channel in which the flags compared these references most often; without a comparison it is green, or else the first channel. An image whose flag
 rests on another of several expected channels, also one of the same emission class, is named on the cover and has no value on
-the signal pages. Channels without
+the signal pages. Values in counts per second need the exposure time: an image without one has no such value and is named on the cover. The channel
+ratios are corrected for the exposure times, as in criterion c3 (section 3); where a time is not known, the page and the CSV call them raw grey values. Channels without
 fluorescence are in no picture. Names of instruments come from table 04 (`instrument`) and from `averages.family_names`; the
 share of poor lifetime fits is counted from the table of the fits. An image that was scored by eye on
 another channel than that of its flag (`visual_basis`, section 6) is named on the cover and in the summary. The centre of a group is the
 median with the range, and a bootstrap interval over images (4000 resamples, percentile 2.5 to 97.5) is given for means
 and ratios of medians (suppressed when the reference median is close to zero). Random numbers are seeded per group
 (`averages.seed` plus a CRC-32 of the group name). `verify_against_flags()` stops the step if a plotted value differs
-from the value the flag was computed from; a geometric layout check is recorded per page.
+from the value the flag was computed from, and each document is checked again before it is written (a document that differs is an ERROR group); a geometric layout check is recorded per page.
 
 ## 9. Cross-date summary (avg-summary)
 

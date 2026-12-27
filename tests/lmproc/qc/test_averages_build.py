@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Reilly J. Perovich
+"""
+tests/lmproc/qc/test_averages_build.py -- the averaged documents of avg-build beside the flags they rest on (known issues 223 to 226;
+each test fails without the corrections of 1.4.1).
+
+Covered, on one small study with a red label
+    * two groups of a session never share a file name, and other names stay as they were;
+    * one document per sampling date and organism;
+    * each reference is read in the voxel population in which the flags compared it, and what is plotted is checked;
+    * no value in counts per second without an exposure time; channel ratios are corrected for the exposure times, or called raw;
+    * an absolute comparison is called permitted only where the flags made it for every image;
+    * a reference class is described in the channel in which the flags compared it;
+    * FLIM: a laser line that is not recorded, the repetition rate of the configuration, images without a baseline of their own;
+    * a reference without a session_folder does not stop the documents of other images.
+Synthetic data only. How to run (repository root)
+    python -m unittest discover -s tests/lmproc/qc -t . -p test_averages_build.py -v
+Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
+"""
+import glob
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+for _p in (str(ROOT), str(HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import qc_synth  # noqa: E402
+from lmproc.qc import averages_build as B  # noqa: E402
+from test_review_and_averages import pdf_text, run  # noqa: E402
+
+A, AM = "A same date, negative control, settings matched", "A- same date, negative control, settings differ"
+PLANES, STACKS = ["R1", "R2", "R3"], ["S1", "S2", "S3"]
+LONG = "promoter and signal peptide with a fluorescent protein, line "
+
+
+def items():
+    """(item, levels of green and red, number of planes, exposure times, treatment, tier, references, date, organism)"""
+    d, o, e = "2000-01-01", "orgA", (0.1, 0.1)
+    for n, (p, s) in enumerate(zip(PLANES, STACKS)):
+        yield p, (300, 80 + 3 * n), 1, e, "untreated", None, [], d, o
+        yield s, (300, 60 + 3 * n), 3, e, "untreated", None, [], d, o
+    yield "T1", (300, 84), 1, e, "mixed", A, PLANES + STACKS, d, o
+    yield "T2", (300, 85), 1, e, "mixed", A, PLANES + STACKS, d, o
+    yield "T3", (300, 64), 3, e, "mixed", A, PLANES + STACKS, d, o
+    yield "G1", (300, 300), 1, e, "plane beside stacks", A, STACKS, d, o
+    yield "E1", (300, 240), 1, (0.1, 0.4), "longer exposure", AM, PLANES, d, o
+    yield "M1", (300, 240), 1, (0.1, 0.4), "one without exposure", AM, PLANES, d, o
+    yield "M2", (300, 240), 1, (0.1, None), "one without exposure", AM, PLANES, d, o
+    for n, name in enumerate(("dye (+)", "dye (-)", "DYE", LONG + "1", LONG + "2")):
+        yield f"N{n}", (300, 100 + 100 * n), 1, e, name, A, PLANES, d, o
+    yield "D1", (300, 200), 1, e, "two days", A, PLANES, d, o
+    yield "D2", (300, 400), 1, e, "two days", A, PLANES, "2000-01-02", o
+    yield "O1", (300, 200), 1, e, "two organisms", A, PLANES, d, o
+    yield "O2", (300, 400), 1, e, "two organisms", A, PLANES, d, "orgB"
+
+
+def make(base):
+    """The study under `base`: (root, qc). The files that no test looks at are those of qc_synth.py."""
+    import tifffile
+    root, qc = qc_synth.make_archive(base)
+    rng = np.random.default_rng(5)
+    yy, xx = np.mgrid[:64, :64]
+    disc = (yy - 32) ** 2 + (xx - 32) ** 2 < (64 / 3) ** 2
+    r01, r03, r04 = [], [], []
+    for i, levels, nz, exposures, treatment, tier, controls, date, organism in items():
+        a = np.stack([np.stack([rng.poisson(100 + disc * v * (np.where((xx // 4) % nz == z, 1.0, 0.1) if nz > 1 else 1.0)) for z in range(nz)]) for v in levels]).astype(np.uint16)
+        tif = os.path.join(root, "S1", "tif", f"img_{i}.ome.tif")
+        tifffile.imwrite(tif, a, photometric="minisblack", metadata={"axes": "CZYX"}, ome=True)
+        rows = []
+        for c, (name, k) in enumerate((("GFP", "green"), ("RFP", "red"))):
+            low = qc_synth.lmproc_stats(a[c].max(0))["p1"]
+            rows += [dict(channel=c, population=p, role="FL", detector_class="camera", name=name, background_method="1.0th percentile of the MIP",
+                          **{**qc_synth.lmproc_stats(v), "background": low, "mip_p1": low}) for p, v in (("all_voxels", a[c]), ("mip", a[c].max(0)))]
+            r03.append(dict(item_id=i, acq_date=date, session_folder="S1", channel=c, name=name, em_class=k, exposure_s=exposures[c], sig_strict=f"{k} {exposures[c]}",
+                            sig_relaxed=k, excitation=json.dumps([{"nm": 488.0 if c == 0 else 561.0, "pct": 5.0}]), detector="camera", band_begin_nm=500 + 80 * c,
+                            band_end_nm=550 + 80 * c, band_confidence="filter set", gain=1, objective="obj 10x", Zoom=1, PixelDwellTime=np.nan, FrameAverage=1, Line_Accumulation=1))
+        pd.DataFrame(rows).to_csv(os.path.join(root, "S1", "analysis", f"img_{i}__intensity_stats.csv"), index=False)
+        r01.append(dict(item_id=i, ome_tiff_relpath=os.path.relpath(tif, root), pixel_size_um_xyz="0.5;0.5;1", raw_rel=f"raw/img_{i}.vsi"))
+        ref = tier is None
+        r04.append(dict(item_id=i, acq_date=date, session_folder="S1", image_name=f"img_{i}", organism=organism, instrument="instr", ch_family="SpinSR_SD", series_class="raw",
+                        parent_item=None, unit_role="independent observation (raw acquisition)", treatment=treatment, reference_class=qc_synth.REF_CLASS if ref else None,
+                        expected_colour=None if ref else "red", expected_channels=None if ref else "1", secondary_channels=None,
+                        channel_map_status="reference (no expected fluorophore channel)" if ref else "resolved", fl_classes="green;red", flim="n", flim_no_stored_decay=False,
+                        assessability="assessable", objective="obj 10x", control_tier=tier, n_control=len(controls), control_items=";".join(controls) or None, tif_path=tif,
+                        analysis_dir=os.path.join(root, "S1", "analysis")))
+    for name, r in (("01_sheet_catalogue_reconciliation.csv", r01), ("03_acquisition_settings_per_channel.csv", r03), ("04_control_assignment.csv", r04)):
+        pd.DataFrame(r).to_csv(os.path.join(qc, name), index=False)
+    vr = os.path.join(qc, "visual_review")
+    pd.DataFrame([dict(item_id=r["item_id"], code=f"V{n:03d}", visual_score="N", visual_note="synthetic") for n, r in enumerate(r04)]).to_csv(os.path.join(vr, "visual_review_unblinded.csv"), index=False)
+    pd.DataFrame(columns=["item_id", "code", "visual_score", "visual_note", "why"]).to_csv(os.path.join(vr, "visual_review_round2_unblinded.csv"), index=False)
+    return root, qc
+
+
+class TestAveragedDocuments(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = tempfile.mkdtemp(prefix="lmproc_qc_averages_")
+        cls.addClassCleanup(shutil.rmtree, cls.base, ignore_errors=True)
+        cls.root, cls.qc = make(cls.base)
+        cls.cfg = qc_synth.write_config(cls.base)
+        cls.out = os.path.join(cls.root, "S1", "analysis_AVG")
+        for step in ("intensity-metrics", "intensity-flags", "intensity-report", "consolidate", "avg-thumbnails"):
+            rc, out, err = run(step, "--qc", cls.qc, *(("--workers", "2") if step == "intensity-metrics" else ("--config", cls.cfg) if step.startswith("intensity") else ()))
+            assert rc == 0, (step, out[-1500:], err[-1500:])
+        os.makedirs(cls.out)
+        cls.old = os.path.join(cls.out, "2000-01-01__SpinSR-SD__dye__analysis_AVG.pdf")
+        Path(cls.old).write_bytes(b"a document of 1.4.0")
+        cls.code, cls.said, cls.err = run("avg-build", "--qc", cls.qc, "--root", cls.root, "--config", cls.cfg)
+        os.remove(cls.old)
+        cls.log = pd.read_csv(os.path.join(cls.qc, "averages", "avg_build_log.csv"))
+        cls.flags = pd.read_csv(os.path.join(cls.qc, "intensity", "intensity_flags.csv")).set_index("item_id")
+
+    def setUp(self):
+        self.addCleanup(B.set_paths, None, None)
+
+    def document(self, label, **k):
+        """(text, table) of the document of a group."""
+        r = self.log[self.log.label == label]
+        for c, v in k.items():
+            r = r[r[c] == v]
+        self.assertEqual((len(r), r.status.tolist()), (1, ["ok"]))
+        p = os.path.join(self.root, r.pdf.iloc[0])
+        return pdf_text(p), pd.read_csv(p[:-4] + ".csv")
+
+    @staticmethod
+    def signal(table):
+        return table[table.quantity == "expected-channel in-mask signal"].set_index("statistic")
+
+    def copy(self):
+        """A copy of the QC folder, for a test that changes its tables."""
+        d = tempfile.mkdtemp(prefix="lmproc_qc_averages_")
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        shutil.copytree(self.qc, os.path.join(d, "qc"))
+        return os.path.join(d, "qc")
+
+    def one(self, qc, label, *more, cfg=None):
+        """avg-build for one group: (exit code, console, text of the document)."""
+        rc, out, err = run("avg-build", "--qc", qc, "--root", self.root, "--config", cfg or self.cfg, "--group", "S1", "SpinSR_SD", label, *more)
+        p = [p for p in glob.glob(os.path.join(self.out, "*.pdf")) if os.path.basename(p) in out]
+        return rc, out + err, pdf_text(p[0]) if p else ""
+
+    def test_every_group_has_a_document_of_its_own(self):
+        self.assertEqual(self.code, 0, self.err)
+        self.assertTrue((self.log.status == "ok").all(), self.log.status.tolist())
+        self.assertEqual(self.log.pdf.str.lower().nunique(), len(self.log))
+        self.assertEqual(self.log.csv.str.lower().nunique(), len(self.log))
+        for n, name in enumerate(("dye (+)", "dye (-)", "DYE", LONG + "1", LONG + "2")):
+            text, table = self.document(name)
+            self.assertIn(f"Group: {name}", text)
+            self.assertAlmostEqual(self.signal(table).value["group median"], self.flags.item_mask_bgsub_mean[f"N{n}"], places=6)
+            self.assertRegex(self.log.pdf[self.log.label == name].iloc[0], r"-[0-9a-f]{8}__analysis_AVG\.pdf$")
+        self.assertIn(os.path.basename(self.log.pdf[self.log.label == "mixed"].iloc[0]), "2000-01-01__SpinSR-SD__mixed__analysis_AVG.pdf")       # as before
+        self.assertIn("NOTE: documents of an earlier run whose name belongs to several groups", self.said)
+        self.assertEqual(self.said.count(os.path.basename(self.old)), 1)
+        rc, out, err = run("avg-summary", "--qc", self.qc, "--root", self.root, "--config", self.cfg)       # reads the table of each group
+        self.assertEqual(rc, 0, out + err)
+        t = pd.read_csv(os.path.join(self.qc, "treatment_flag_summary_ratios.csv")).set_index("label").group_median
+        self.assertAlmostEqual(t["dye (+)"], self.flags.item_mask_bgsub_mean["N0"], places=6)
+        self.assertAlmostEqual(t["dye (-)"], self.flags.item_mask_bgsub_mean["N1"], places=6)
+
+    def test_one_document_per_date_and_organism(self):
+        for label, column, column_, values, ids in (("two days", "sampling_date", "Sampling date", ("2000-01-01", "2000-01-02"), ("D1", "D2")),
+                                                    ("two organisms", "group_organism", "Organism", ("orgA", "orgB"), ("O1", "O2"))):
+            for value, i in zip(values, ids):
+                text, table = self.document(label, **{column: value})
+                self.assertIn(f"{column_}: {'organism A' if value == 'orgA' else value}", text)
+                self.assertIn("averaged: n = 1 ", text)
+                self.assertAlmostEqual(self.signal(table).value["group median"], self.flags.item_mask_bgsub_mean[i], places=6)
+        rc, said, _ = self.one(self.qc, "two days")                   # one group by name: both documents
+        self.assertEqual((rc, said.count("two-days__analysis_AVG.pdf")), (0, 2))
+        B.set_paths(self.qc, self.root)
+        with self.assertRaisesRegex(ValueError, "several sampling dates or organisms"):
+            B.build("S1", "SpinSR_SD", "two days")
+
+    def test_references_are_read_as_the_flags_compared_them(self):
+        f = self.flags
+        self.assertEqual(f.population_reference[["T1", "T3"]].tolist(), ["all_voxels", "mip"])
+        t = self.signal(self.document("mixed")[1])
+        m = pd.read_csv(os.path.join(self.qc, "intensity", "per_image_channel_metrics.csv"))
+        m = m[m.channel == 1].set_index(["item_id", "population"]).mask_popbg_mean
+        right = [m[i, "all_voxels"] for i in PLANES] + [m[i, "mip"] for i in STACKS]
+        self.assertAlmostEqual(max(right[3:]), f.ctrl_max_mask_bgsub_mean["T3"], places=6)
+        self.assertAlmostEqual(t.value["references median"], np.median(right), places=6)
+        self.assertAlmostEqual(t.value["references minimum"], min(right), places=6)
+        self.assertGreater(min(right), 1.2 * min(m[i, "all_voxels"] for i in STACKS))       # what 1.4.0 gave
+
+    def test_what_is_plotted_is_checked(self):
+        """The check before the first document reads each image again; a document whose own values differ is not written."""
+        real, B_ = B.exp_signal, mock.patch.object(B, "verify_against_flags", lambda: (1, 1, 1))
+        for wrong in ("T1", "S3"):
+            def off(i, *a, **k):
+                v, *rest = real(i, *a, **k)
+                return (v * (1.001 if i == wrong else 1), *rest)
+            with B_, mock.patch.object(B, "exp_signal", off):
+                B.set_paths(self.qc, self.root)
+                with self.assertRaisesRegex(RuntimeError, "not the quantity the flags were computed from: " + ("T1$" if wrong == "T1" else "T3$")):
+                    B.build("S1", "SpinSR_SD", "mixed")
+
+    def test_no_counts_per_second_without_an_exposure_time(self):
+        text, table = self.document("one without exposure")
+        t = self.signal(table)
+        self.assertEqual(int(t.n_images["group median"]), 1)
+        self.assertAlmostEqual(t.value["group minimum"], self.flags.item_mask_bgsub_mean["M1"], places=6)
+        self.assertIn("No exposure time is recorded for 1 image(s), so they have no value in counts per second: M2.", text)
+        self.assertNotIn("median signal nan", text)
+        r = table[table.quantity.str.startswith("ratio of median")]
+        self.assertEqual(int(r.n_images.sum()), 3)                    # estimate and the two limits of M1; none of M2
+
+    def test_channel_ratios_and_exposure_times(self):
+        text, table = self.document("longer exposure")
+        t = table[table.quantity == "channel ratio expected/other"].set_index("statistic")
+        self.assertIn("corrected for the exposure times", text)
+        self.assertTrue((t.note == "corrected for the exposure times").all())
+        raw = pd.read_csv(os.path.join(self.qc, "intensity", "per_image_channel_ratios.csv"))
+        raw = raw[(raw.num_channel == 1) & (raw.population == "all_voxels")].set_index("item_id").ratio_of_means_popbg
+        self.assertAlmostEqual(t.value["group median"], raw["E1"] / 4, places=6)
+        fold = t.value["group median"] / raw[PLANES].max()
+        self.assertAlmostEqual(fold, self.flags.ratio_min_fold_over_ctrl_max["E1"], places=6)       # criterion c3
+        text, table = self.document("one without exposure")
+        t = table[table.quantity == "channel ratio expected/other"]
+        self.assertTrue(t.note.str.startswith("raw grey values").all())
+        self.assertIn("raw grey values, exposure times not known", text)
+
+    def test_absolute_comparison_only_where_the_flags_made_it(self):
+        text, _ = self.document("plane beside stacks")
+        self.assertEqual(self.flags.flag_cap["G1"], "candidate")
+        self.assertIn("NOT permitted for all images (the intensity flags of 1 of 1 images rest on no absolute comparison; 1 of them have no reference of the same kind", text)
+        for wrong in ("matched settings)", "; matched settings", "Absolute comparison permitted", "settings differ"):
+            self.assertNotIn(wrong, text)
+        ok = self.log.set_index("label").absolute_ok
+        self.assertEqual((str(ok["plane beside stacks"]), str(ok["mixed"])), ("False", "True"))
+        self.assertIn("permitted (tiers A, B or C: matched settings)", self.document("mixed")[0])
+
+    def test_a_reference_class_in_the_channel_of_the_flags(self):
+        text, table = self.document(qc_synth.REF_CLASS)
+        self.assertRegex(text, r"Channel described: red \(the intensity flags compared these references in: red \d+ x\)")
+        self.assertLess(self.signal(table).value["group maximum"], 100)      # green is 300
+        qc = self.copy()                                              # nothing was compared with them: green
+        for name in ("intensity_flags.csv", "treatment_flags.csv"):
+            p = os.path.join(qc, "intensity", name) if name.startswith("int") else os.path.join(qc, name)
+            t = pd.read_csv(p); t["control_items_used"] = np.nan; t.to_csv(p, index=False)
+        B.set_paths(qc, self.root); B.SEED = 1
+        text = pdf_text(B.build("S1", "SpinSR_SD", qc_synth.REF_CLASS, True)["pdf"])
+        self.assertIn("Channel described: green (no intensity flag compared these references)", text)
+
+    def lifetimes(self, qc):
+        """Lifetime tables: E1 without a recorded laser line, M1 and M2 with 5 % and 8 % of the laser, a baseline at 5 %."""
+        row = dict(flim_channel=1, acq_date="2000-01-01", band="500-550", chi2_red=1.0, minor_pulse=False, tau_int_ns=2.0, g=0.5, s=0.4, is_expected_channel=True)
+        rows = [dict(row, item_id=i, line_nm=nm, excitation_config=c, usable=nm is not None, is_baseline_reference=i in PLANES)
+                for i, nm, c in (("E1", None, "unknown"), ("M1", 920, "920@5%"), ("M2", 920, "920@8%"), ("R1", 920, "920@5%"), ("R2", None, "unknown"))]
+        for name in ("flim_pulse_resolved_per_line.csv", "flim_evidence_per_channel.csv"):
+            pd.DataFrame(rows).to_csv(os.path.join(qc, "flim", name), index=False)
+        for i in ("M1", "R1"):
+            p = os.path.join(self.root, "S1", "analysis", f"img_{i}__flim_fit_ch1.csv")
+            pd.DataFrame(dict(t_ns=[0.0, 0.1, 0.2], counts=[5, 50, 20])).to_csv(p, index=False)
+            self.addCleanup(os.remove, p)
+
+    def test_lifetime_page(self):
+        qc = self.copy()
+        self.lifetimes(qc)
+        rc, said, text = self.one(qc, "longer exposure")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("No usable lifetime in this group", text)
+        self.assertIn("OTHER dates or excitations", text)             # a baseline without a recorded line either is no baseline of the same excitation
+        cfg = os.path.join(os.path.dirname(qc), "at_40.yaml")
+        Path(cfg).write_text(Path(self.cfg).read_text(encoding="utf-8").replace("flim:\n", "flim:\n  rep_rate_mhz: 40.0\n"), encoding="utf-8")
+        for file, rate, period in ((self.cfg, 80, "12.5"), (cfg, 40, "25")):
+            marks = []
+            real = B.save
+
+            def save(pdf, fig):
+                marks.extend(tuple(np.round(a.xy, 3)) for ax in fig.axes for a in ax.texts if a.get_text() == "2 ns")
+                real(pdf, fig)
+            with mock.patch.object(B, "save", save):
+                rc, said, text = self.one(qc, "one without exposure", cfg=file)
+            self.assertEqual(rc, 0, said)
+            self.assertIn(f"Phasor of the fitted decays at {rate} MHz", text)
+            self.assertIn(f"time in the {period}-ns period", text)
+            w = 2 * np.pi * rate / 1000 * 2
+            self.assertEqual(marks, [(round(1 / (1 + w * w), 3), round(w / (1 + w * w), 3))])
+            self.assertIn("1 of the 2 acquisitions of this group have no such baseline", text)
+
+    def test_a_reference_without_a_session_folder(self):
+        qc = self.copy()
+        self.lifetimes(qc)
+        for i in ("M1", "R1", "R2"):
+            p = os.path.join(self.root, "S1", "analysis", f"img_{i}__emission_profile.csv")
+            pd.DataFrame(dict(channel=[0, 1], name=["GFP", "RFP"], band_centre_nm=[525, 605], band_begin_nm=[500, 580], band_end_nm=[550, 630], normalised_mean=[1.0, 0.5])).to_csv(p, index=False)
+            self.addCleanup(os.remove, p)
+        p = os.path.join(qc, "treatment_flags.csv")
+        t = pd.read_csv(p)
+        t.loc[t.item_id == "R1", "session_folder"] = np.nan
+        t.to_csv(p, index=False)
+        rc, said, text = self.one(qc, "one without exposure")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("1 reference(s) are not on this page, because table 04 gives no session_folder for them: R1.", text)
+        self.assertIn("references: dots = single images, bar = mean (n per band = 1)", text)
+
+    def test_numbers_from_1000_on(self):
+        self.assertEqual([B.fnum(x) for x in (1234.5, 25000, 316.12, 9.876)], ["1234", "25000", "316.1", "9.88"])
+
+
+if __name__ == "__main__":
+    unittest.main()

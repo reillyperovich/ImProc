@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
 """
-lmproc.qc.averages_build -- averaged analysis per sampling date x instrument family x treatment, and per reference
-class (step avg-build).
+lmproc.qc.averages_build -- averaged analysis per sampling date x organism x instrument family x treatment, and per
+reference class (step avg-build).
 
 Purpose
     One PDF (A4 portrait, fixed pages) and one long-format CSV per group: cover with counts by evidence class,
@@ -14,16 +14,20 @@ Inputs (read-only)
     <qc>/averages/_thumbs/*.npz (avg-thumbnails), and the per-item lmproc tables
     <root>/<session_folder>/analysis/<image_name>__emission_profile.csv, __z_profile.csv, __flim_fit_chN.csv
 Outputs
-    <root>/<session_folder>/analysis_AVG/<date>__<family>__<treatment>__analysis_AVG.pdf and .csv
+    <root>/<session_folder>/analysis_AVG/<date>__<family>__<treatment>__analysis_AVG.pdf and .csv (since 1.4.1 with a CRC-32 of the
+    whole group after the treatment where several groups of the session would get the same name)
     <qc>/averages/avg_build_log.csv (all groups). Nothing else is written.
 Rules built in (see docs/lmproc/qc/METHODS.md)
   * unit = independent raw acquisition; derived images (projections, deconvolved copies) never enter an average;
   * references = the reference images actually used for the group's items by the intensity flags (control_items_used);
   * one channel per document: the expected channel that the flags rest on. Where an image has several expected channels it is
     the one that gave its flag; an image whose flag rests on another channel than most of its group is named on the cover and
-    has no value on the signal pages (since 1.4.1); references are read in the channel in which the flags compared them;
-  * absolute intensity is compared only where the control tier allows it (A, B, C); for A-, B-, C- and D the panels say
-    that settings differ and only channel ratios / lifetimes are comparable;
+    has no value on the signal pages (since 1.4.1); references are read in the channel and in the voxel population in which
+    the flags compared them; the document of a reference class describes the channel in which the flags compared it most often;
+  * absolute intensity is compared only where the flags did so for every image (tier A, B or C, and a reference of the same
+    kind, plane or stack); otherwise the panels say that only channel ratios / lifetimes are comparable;
+  * an image without an exposure time has no value in counts per second; channel ratios are corrected for the exposure times
+    where they are known, and are called raw grey values where not (since 1.4.1);
   * 'flagged' = any evidence, always shown by class: intensity + visual, visual only, intensity only; evidence classes
     are defined after unblinding and are descriptive;
   * FLIM values are pulse-resolved re-fits of whole-image decays; the pooled decay is the bin-wise sum over acquisitions
@@ -31,8 +35,8 @@ Rules built in (see docs/lmproc/qc/METHODS.md)
   The figure style is fixed in STYLE_RC, so the output does not depend on any external style helper. Random numbers
   (jitter, bootstrap) are re-seeded per group from averages.seed and the group title, so a group gives the same
   document whether it is built alone or in the full run. Before any document is built, verify_against_flags() checks
-  that every plotted image value and reference maximum equals the value the intensity flag was computed from; the
-  step stops if they differ.
+  that every image value and reference maximum equals the value the intensity flag was computed from; the step stops if
+  they differ. The values of each document are checked once more before it is written.
 Parameters
     --qc DIR, --root DIR (folder that holds the session folders) and --config YAML (averages.seed is required);
     --group SESSION FAMILY LABEL (one group only), --reference (with --group: LABEL is a reference class)
@@ -95,6 +99,7 @@ class Data:
         s.refch = {g: {i: c for i, _, c in (x.rpartition(":ch") for x in str(v).split(";"))} for g, v in zip(t.group_id, t.reference_expected_channels)}
         from lmproc.qc.schema import with_groups                   # an image without a family or treatment has a group too (since 1.4.1)
         s.ind = with_groups(s.tf[s.tf.independent_observation.map(b)], ("ch_family", "treatment"))
+        s.ind = s.ind.assign(doc_date=[str(v) if pd.notna(v) else "date-not-recorded" for v in s.ind.acq_date], doc_organism=[str(v) if pd.notna(v) else "(not recorded)" for v in s.ind.organism])
 D = None
 
 def footer(fig, title, page):
@@ -104,6 +109,7 @@ def footer(fig, title, page):
 ORG_NAME = {}
 FAM_NAME = {}
 CHI2_OK = (0.8, 1.5)     # flim.chi2_ok
+REP_RATE_MHZ, MINOR_PULSE = 80.0, 0.10      # flim.rep_rate_mhz, flim.minor_pulse_fraction
 VISUAL_NOTE = "Visual scores are blinded scores on down-sampled renders (S = clear structured signal), not an expert annotation."
 FLIM_PAGE_NOTE = ""
 FOOTER_NOTE = "unpublished data"
@@ -132,8 +138,8 @@ def scored_in_another_channel(g):
     return f"The visual score of {len(i)} image(s) was made on another channel than that of the flag and has to be made again: {', '.join(i)}." if len(i) else ""
 
 def fnum(x):
-    """Number for running text: one decimal from 10 to 1000, otherwise three significant figures."""
-    return f"{x:.1f}" if 10 <= abs(x) < 1000 else f"{x:.3g}"
+    """Number for running text: one decimal from 10 to 1000, whole numbers from 1000 on, below 10 three significant figures."""
+    return f"{x:.0f}" if abs(x) >= 1000 else f"{x:.1f}" if abs(x) >= 10 else f"{x:.3g}"
 
 def span(v): return f"{fnum(np.min(v))} to {fnum(np.max(v))}"
 
@@ -192,9 +198,36 @@ def flag_channel(item):
     r = D.ifl.loc[item]
     return str(int(float(r.expected_channel))) if pd.notna(r.expected_channel) and pd.isna(r.inherited_from) else None
 
+def exposure(item, channel):
+    """Exposure time (s) of one channel (index, text) of an image; NaN when it is not recorded or not above 0."""
+    v = D.met.exposure_s[(D.met.item_id == item) & (D.met.channel == str(channel))].dropna().astype(float)
+    return float(v.iloc[0]) if len(v) and v.iloc[0] > 0 else np.nan
+
+def compared(images):
+    """{reference: [(channel index as text or None, voxel population), ...]}: how the intensity flags of `images` compared each of
+    their references, one entry per image."""
+    out = {}
+    for i in images:
+        r = D.ifl.loc[i]
+        for q in [q for q in str(r.control_items_used).split(";") if q.strip()] if pd.notna(r.control_items_used) else []:
+            out.setdefault(q, []).append((D.refch.get(r.group_id, {}).get(q), r.population_reference if isinstance(r.population_reference, str) else "mip"))
+    return out
+
+def most(v):
+    """The most frequent entry of a list; of several the first one."""
+    return max(dict.fromkeys(v), key=v.count)
+
+def analysis_file(item, ending):
+    """Path of a table that LmProc wrote for an image; None when it does not exist, or when table 04 gives no session_folder (then
+    nobody can say where it is)."""
+    r = D.tf[D.tf.item_id == item].iloc[0]
+    if pd.isna(r.session_folder): return None
+    p = os.path.join(ROOT, r.session_folder, "analysis", r.image_name + ending)
+    return p if os.path.exists(p) else None
+
 def exp_signal(item, units_cps, em_class=None, name=None, pop=None, channel=None):
     """in-mask mean above the population-consistent background of one channel of one image (grey values, or per second
-    of exposure when units_cps), for the voxel population `pop` ('mip' or 'all_voxels'). The channel is `channel` (index,
+    of exposure when units_cps; NaN when the exposure time is not recorded), for the voxel population `pop` ('mip' or 'all_voxels'). The channel is `channel` (index,
     text), or, when that is None, the one of the emission class and name."""
     m = D.met[D.met.item_id == item]
     if channel is not None: m = m[m.channel == channel]
@@ -206,7 +239,7 @@ def exp_signal(item, units_cps, em_class=None, name=None, pop=None, channel=None
     r = m.iloc[0]
     # mask_popbg_mean = in-mask mean minus the background of the SAME voxel population (the quantity the intensity flags use);
     # mask_bgsub_mean subtracts the projection background also from all-voxel means and is wrong for that population.
-    v = r.mask_popbg_mean / r.exposure_s if (units_cps and pd.notna(r.exposure_s) and r.exposure_s > 0) else r.mask_popbg_mean
+    v = r.mask_popbg_mean / exposure(item, r.channel) if units_cps else r.mask_popbg_mean      # a grey value is never given as counts per second
     return float(v), str(r.channel), r.population
 
 def ccdf(item, ch, pop, grid):
@@ -258,7 +291,9 @@ def scale_bar(ax, um_per_px, w, h=None):
     over = t.get_window_extent().transformed(ax.transData.inverted()).x1 - (w - 1.5)      # a label that is wider than its bar can
     if over > 0: t.set_x(t.get_position()[0] - over)                                       # reach over the edge: moved to the left
 
-def build(session, family, label, is_ref=False):
+def build(session, family, label, is_ref=False, acq_date=None, organism=None, file=None):
+    """One document (PDF and CSV). acq_date, organism and file (the name without its ending) as all_groups() gives them; acq_date
+    and organism can be left out when the images of the group have one date and one organism."""
     global D
     if D is None: D = Data()
     if SEED is None: raise RuntimeError("averages.seed is not set (configure() with a configuration that gives it)")
@@ -273,11 +308,15 @@ def build(session, family, label, is_ref=False):
     if positive: g = g[g.item_role == "positive control"]
     elif not is_ref: g = g[g.item_role == "treated"]
     g = g[~g.assessability.astype(str).str.startswith("not assessable")]
+    if acq_date is not None: g = g[g.doc_date == acq_date]
+    if organism is not None: g = g[g.doc_organism == organism]
     if g.empty: return None
+    if len(g[["doc_date", "doc_organism"]].drop_duplicates()) > 1: raise ValueError("the images are of several sampling dates or organisms: one document each (all_groups)")
     date = str(next(iter(g.acq_date.dropna()), "date-not-recorded")); org = next(iter(g.organism.dropna()), "(not recorded)")
     title = f"{label} | {date} | {org} | {family}"
     outdir = os.path.join(ROOT, session, "analysis_AVG"); os.makedirs(outdir, exist_ok=True)
-    base = os.path.join(outdir, f"{date}__{slug(family)}__{slug(label)}__analysis_AVG")
+    plain = f"{date}__{slug(family)}__{slug(label)}__analysis_AVG"; base = os.path.join(outdir, file or plain)
+    if file and file != plain and os.path.exists(os.path.join(outdir, plain + ".pdf")): LEFT.append(os.path.join(session, "analysis_AVG", plain + ".pdf"))
     rows = []                                                   # long-format CSV rows
     def rec(q, ch, stat, val, n, note=""): rows.append(dict(group=title, quantity=q, channel=ch, statistic=stat, value=val, n_images=n, note=note))
     items = g.item_id.tolist()
@@ -300,11 +339,26 @@ def build(session, family, label, is_ref=False):
         two = [i for i in nm_.index if D.met[(D.met.item_id == i) & D.met.channel.isin(want_.get(i, [])) & (D.met.em_class == em)].channel.nunique() > 1]
         ename = nm_.value_counts(sort=False).idxmax() if two else nm_.iloc[0] if len(nm_) else ename
         other = [i for i in items if i in other or (i in two and nm_[i] != ename)]
-    if is_ref:                                                  # reference groups: describe the green (else first) channel
-        cl = D.met[D.met.item_id.isin(items)].em_class.value_counts(); em = "green" if "green" in cl.index else (cl.index[0] if len(cl) else None)
+    # how the flags compared each reference: channel and voxel population, one entry per image
+    pairs = compared(D.ifl.index[D.ifl.inherited_from.isna()] if is_ref else [i for i in items if i not in other])
+    ref_txt = ""
+    if is_ref:                                                  # reference groups: the channel in which the flags compared them most often (else green, else the first)
+        of_ = D.met.drop_duplicates(["item_id", "channel"]).set_index(["item_id", "channel"]).em_class
+        pairs = {i: [(c, p) for c, p in pairs.get(i, []) if (i, c) in of_.index] for i in items}
+        n_ = pd.Series([of_[i, c] for i in items for c, _ in pairs[i]], dtype=object).value_counts(sort=False)
+        cl = D.met[D.met.item_id.isin(items)].em_class.value_counts(); em = max(n_.index, key=lambda k: (n_[k], k == "green")) if len(n_) else "green" if "green" in cl.index else (cl.index[0] if len(cl) else None)
+        pairs = {i: [(c, p) for c, p in v if of_[i, c] == em] for i, v in pairs.items()}
+        fch = {i: most(v)[0] if v else None for i, v in pairs.items()}
+        ref_txt = "    (the intensity flags compared these references in: " + ", ".join(f"{k} {n_[k]} x" for k in sorted(n_.index, key=lambda k: -n_[k])) + ")" if len(n_) else "    (no intensity flag compared these references)"
     refs = [] if is_ref else sorted({r for s_ in ifl.control_items_used.dropna().astype(str) for r in s_.split(";") if r.strip()})
     tiers = g.control_tier.fillna("none").astype(str).str.slice(0, 2).str.strip().replace({"no": "none"}).value_counts().to_dict()
-    absolute_ok = (not is_ref) and len(tiers) > 0 and all(t in ("A", "B", "C") for t in tiers)
+    # absolute values are compared only where the flags did so for every image: tier A, B or C, a reference of the same kind (plane or
+    # stack) and the same channel settings (flag_cap 'above control')
+    tier_ok = len(tiers) > 0 and all(t in ("A", "B", "C") for t in tiers); not_abs = [i for i in items if ifl.flag_cap.get(i) != "above control"]
+    absolute_ok = (not is_ref) and tier_ok and not not_abs
+    kind_ = [i for i in not_abs if str(ifl.like_for_like_geometry.get(i)).lower() == "false"]
+    why_not = "settings differ or no reference" if not tier_ok else f"the intensity flags of {len(not_abs)} of {len(items)} images rest on no absolute comparison" + (f"; {len(kind_)} of them have no reference of the same kind, single plane or stack" if kind_ else "")
+    differ = "settings differ" if not tier_ok else "not every image was compared in absolute values"
     units_cps = (not is_ref) and ifl.signal_units.astype(str).str.startswith("counts per").any()
     unit_txt = "counts per second, exposure-normalised" if units_cps else "grey values"; unit_ax = "counts per second" if units_cps else "grey values"
     ev = {i: (e if e in EV else "none") for i, e in zip(g.item_id, g.evidence_summary_posthoc)}
@@ -320,14 +374,17 @@ def build(session, family, label, is_ref=False):
         ex_note = f"Excitation lines: this group {exfmt(items)}; references {exfmt(refs)}. {n_exm} of {len(refs)} references were excited with the lines of this group."
         if n_exm == 0: ex_note += " NO reference shares the excitation of this group: intensities and channel ratios are not comparable, so the intensity comparison is uninformative in either direction (it neither supports nor excludes signal)."
         elif n_exm < len(refs): ex_note += " References excited at other lines are shown for orientation only."
-    sig = {i: (np.nan, None, None) if i in other else exp_signal(i, units_cps, em, ename, ifl.population_item.get(i) if isinstance(ifl.population_item.get(i), str) else "mip", fch[i]) for i in items}
-    rch = {}                                                    # the channel in which the flags of the group compared each reference
-    for i in items:
-        if i not in other: rch = {**D.refch.get(ifl.group_id.get(i), {}), **rch}
-    # references are read in the voxel population the flags compared them in (population_reference; projections for stacks)
-    rpop_ = ifl.population_reference.dropna() if "population_reference" in ifl.columns else pd.Series(dtype=str)
-    rpop = rpop_.mode().iloc[0] if len(rpop_) else "mip"
-    rsig = {i: exp_signal(i, units_cps, em, ename, rpop, rch.get(i)) for i in refs}
+    ipop = {i: most(pairs[i])[1] if pairs.get(i) else "mip" for i in items} if is_ref else {i: p if isinstance(p, str) else "mip" for i, p in ifl.population_item.items()}
+    sig = {i: (np.nan, None, None) if i in other else exp_signal(i, units_cps, em, ename, ipop[i], fch[i]) for i in items}
+    # each reference is read in the channel and in the voxel population in which the flags of the group compared it (projections for
+    # stacks); one that they compared in two ways is read as for most images, and the cover names it
+    rpop_ = ifl.population_reference.dropna(); as_ = {q: most(pairs[q]) if q in pairs else (None, rpop_.mode().iloc[0] if len(rpop_) else "mip") for q in refs}
+    rch = {q: c for q, (c, _) in as_.items()}
+    rsig = {q: exp_signal(q, units_cps, em, ename, p, c) for q, (c, p) in as_.items()}
+    two_ways = [q for q in refs if any(not np.isclose(exp_signal(q, units_cps, em, ename, p, c)[0], rsig[q][0], rtol=1e-6, equal_nan=True) for c, p in set(pairs.get(q, [])))]
+    no_exp = [i for i, v in {**rsig, **sig}.items() if units_cps and v[1] is not None and not np.isfinite(exposure(i, v[1]))]
+    wrong = [] if is_ref else not_as_compared(ifl, [i for i in items if i not in other], sig, rsig, units_cps, two_ways)
+    if wrong: raise RuntimeError("the plotted signal is not the quantity the flags were computed from: " + ", ".join(wrong))
     page = 0
     with PdfPages(base + ".pdf", metadata=_prov.pdf_metadata()) as pdf:   # no creation date (same bytes with --identical-bytes)
         # ---------------- page 1: cover ----------------
@@ -335,28 +392,30 @@ def build(session, family, label, is_ref=False):
         y = 0.95; fig.text(0.07, y, "Averaged analysis" + (" (reference images)" if is_ref else " (positive control)" if positive else ""), fontsize=13, weight="bold"); y -= 0.035
         lines = [f"Group: {label}" + (f"  [{'; '.join(sorted(set(g.treatment.astype(str))))}]" if (is_ref or positive) else ""), f"Sampling date: {date}    Session: {session}", f"Organism: {ORG_NAME.get(org, org)}    Acquisition family: {FAM_NAME.get(family, family)}" + instruments(g),
                  f"Independent acquisitions averaged: n = {len(g)} (derived projections and deconvolved copies are excluded)",
-                 f"Channel described: {ename or em or 'not defined'}" + ("" if is_ref else f"    (expected emission class: {em})")]
+                 f"Channel described: {ename or em or 'not defined'}" + (ref_txt if is_ref else f"    (expected emission class: {em})")]
         if not is_ref:
             lines += [f"Evidence classes (defined after unblinding): " + "; ".join(f"{k.split(' (')[0]} = {sum(1 for v in ev.values() if v == k)}" for k in EV) + f"; no evidence = {sum(1 for v in ev.values() if v == 'none')}",
                       "Control tier of the images in this group: " + ", ".join(f"{k_} ({v_} image{'s' if v_ != 1 else ''})" for k_, v_ in tiers.items()) + ".  Tier definitions: " + "; ".join(sorted(set(str(t_).strip() for t_ in g.control_tier.dropna()))),
                       f"Reference images used: n = {len(refs)}" + (f" ({', '.join(refs[:10])}{' ... full list in treatment_flags.csv, column control_items_used' if len(refs) > 10 else ''})" if refs else " (none: no reference with usable settings)"),
-                      "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else "NOT permitted for all images (settings differ or no reference): only channel ratios and lifetimes are comparable"),
+                      "Absolute intensity comparison with references: " + ("permitted (tiers A, B or C: matched settings)" if absolute_ok else f"NOT permitted for all images ({why_not}): only channel ratios and lifetimes are comparable"),
                       f"Intensity unit on the comparison pages: in-mask background-subtracted mean, {unit_txt}"] + ([ex_note] if ex_note else [])
         if other: lines.append(f"Several expected channels: the pages with signal describe {ename or em}, the channel of {len(cls_) - len(other)} of the {len(cls_)} flags of this group. The flag of {len(other)} image(s) rests on another channel, so they have no value there: "
                                + "; ".join(f"{i} ({ifl.expected_channel_name.get(i)}, {ifl.flag.get(i)})" for i in other) + ".")
+        if no_exp: lines.append(f"No exposure time is recorded for {len(no_exp)} image(s), so they have no value in counts per second: {', '.join(no_exp)}.")
+        if two_ways: lines.append(f"The flags of this group compared {len(two_ways)} reference(s) in two ways (channel, or all voxels and maximum projection); the value used for most images is shown: {', '.join(two_ways)}.")
         if scored_in_another_channel(g): lines.append(scored_in_another_channel(g))
         nfl = int(g.flim.astype(str).eq("y").sum()); lines.append(f"FLIM acquisitions in the group: {nfl}")
         # result block: what the pages that follow show, in three lines
         gv_ = np.array([sig[i][0] for i in items], float); gv_ = gv_[np.isfinite(gv_)]; rv_ = np.array([rsig[i][0] for i in refs], float) if refs else np.array([]); rv_ = rv_[np.isfinite(rv_)]
         res_ = ["", "Result"]
         if is_ref:
-            res_.append(f"  - Reference group: {len(gv_)} images with a measured signal" + (f"; median {ename or em} in-mask signal {np.median(gv_):.4g} {unit_txt} (range {span(gv_)})." if len(gv_) else "."))
+            res_.append(f"  - Reference group: {len(gv_)} images with a measured signal" + (f"; median {ename or em} in-mask signal {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)})." if len(gv_) else "."))
         else:
             n_ev = sum(1 for v in ev.values() if v in EV); n_s = int(g.visual_score.astype(str).eq("S").sum())
             res_.append(f"  - {n_ev} of {len(items)} images carry evidence of signal above the reference autofluorescence ({n_s} with a clear structured signal by blinded visual score).")
             if len(gv_) and len(rv_):
                 res_.append(f"  - Median {ename or em} in-mask signal: {fnum(np.median(gv_))} {unit_txt} (range {span(gv_)}) in this group against {fnum(np.median(rv_))} (range {span(rv_)}) in the references (ratio {np.median(gv_) / np.median(rv_):.3g}; "
-                            + ("matched settings" if absolute_ok else "settings differ, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
+                            + ("matched settings" if absolute_ok else f"{differ}, so the ratio is descriptive only") + f"; the mean signal of {int((gv_ > rv_.max()).sum())} of {len(gv_)} images lies above the highest reference mean; the flag also requires the bright-pixel fraction criterion).")
             if nfl:
                 fc_ = g.flim_flag.dropna().astype(str).value_counts()
                 res_.append("  - FLIM: " + "; ".join(f"{v_} x {k_}" for k_, v_ in fc_.items()) + ".")
@@ -423,7 +482,7 @@ def build(session, family, label, is_ref=False):
         pos = np.concatenate([gv[np.isfinite(gv)], rv[np.isfinite(rv)]]) if len(rv) else gv[np.isfinite(gv)]
         if len(pos) and (pos > 0).all() and pos.max() / max(pos.min(), 1e-9) > 20: ax1.set_yscale("log")
         ax1.set_ylabel(f"in-mask signal above background\n({unit_ax})"); ax1.margins(y=0.08)
-        ax1.set_title("Per-image signal; bar = median" + ("" if absolute_ok or is_ref else "\nopen circles: references with different settings,\nnot comparable in absolute terms"), loc="left")
+        ax1.set_title("Per-image signal; bar = median" + ("" if absolute_ok or is_ref else "\nopen circles: references " + ("with different settings,\nnot comparable" if not tier_ok else "that are not comparable\nwith every image") + " in absolute terms"), loc="left")
         for k_, v in (("group", gv), ("references", rv)):
             v = v[np.isfinite(v)]
             if len(v):
@@ -432,27 +491,31 @@ def build(session, family, label, is_ref=False):
                 rec("expected-channel in-mask signal", ename or em, f"{k_} SD", float(np.std(v, ddof=1)) if len(v) > 1 else np.nan, len(v), unit_txt)
                 if len(v) >= 3:
                     bs = [np.mean(RNG.choice(v, len(v))) for _ in range(4000)]; rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI low", float(np.percentile(bs, 2.5)), len(v), unit_txt); rec("expected-channel in-mask signal", ename or em, f"{k_} mean 95% bootstrap CI high", float(np.percentile(bs, 97.5)), len(v), unit_txt)
-        # channel ratio: expected channel over each other fluorescence channel (settings-independent to first order)
+        # channel ratio: expected channel over each other fluorescence channel, both per second of exposure as in criterion c3 of the
+        # flags; raw grey values, and said so, where the exposure time of a channel of one of the images is not recorded
         def ratios(lst, sg):
             out = {}
             for i in lst:
                 ch = sg[i][1]
                 if ch is None: continue
                 r = D.rat[(D.rat.item_id == i) & (D.rat.num_channel.astype(str) == ch) & (D.rat.population == sg[i][2])]
-                for den, val in zip(r.den_em_class, r.ratio_of_means_popbg): out.setdefault(den, []).append((i, val))
+                for den, val, dc in zip(r.den_em_class, r.ratio_of_means_popbg, r.den_channel): out.setdefault(den, []).append((i, val, exposure(i, dc) / exposure(i, ch)))
             return out
         rg, rr = ratios(items, sig), ratios(refs, rsig); dens = [d for d in ("blue", "cyan", "green", "yellow", "red", "farred") if d in rg]
+        raw_ = [d for d in dens if any(np.isfinite(v) and not np.isfinite(f) for _, v, f in rg[d] + rr.get(d, []))]
+        rg, rr = ({d: [(i, v if d in raw_ else v * f) for i, v, f in x_] for d, x_ in r_.items()} for r_ in (rg, rr))
         for k, d in enumerate(dens):
             for i, v in rg[d]:
                 if np.isfinite(v) and v > 0: ax2.plot(k - 0.18 + RNG.uniform(-0.07, 0.07), v, "o", ms=3.5, color=EVC.get(ev[i], EVC["none"]), mec="k", mew=0.3)
             for i, v in rr.get(d, []):
                 if np.isfinite(v) and v > 0: ax2.plot(k + 0.18 + RNG.uniform(-0.07, 0.07), v, "o", ms=3.5, color=EVC["ref"], mec="none")
+            rnote = "raw grey values: exposure times not known for every image" if d in raw_ else "corrected for the exposure times"
             a_ = [v for _, v in rg[d] if np.isfinite(v)]; r_ = [v for _, v in rr.get(d, []) if np.isfinite(v)]
-            if a_: rec("channel ratio expected/other", f"{em}/{d}", "group median", float(np.median(a_)), len(a_))
-            if r_: rec("channel ratio expected/other", f"{em}/{d}", "references median", float(np.median(r_)), len(r_))
+            if a_: rec("channel ratio expected/other", f"{em}/{d}", "group median", float(np.median(a_)), len(a_), rnote)
+            if r_: rec("channel ratio expected/other", f"{em}/{d}", "references median", float(np.median(r_)), len(r_), rnote)
         if dens:
-            ax2.set_xticks(range(len(dens))); ax2.set_xticklabels([f"{em} /\n{d}".replace("farred", "far-red") for d in dens]); ax2.set_yscale("log"); ax2.set_ylabel("ratio of in-mask means (log scale)"); import matplotlib.ticker as _mt; ax2.yaxis.set_major_formatter(_mt.FuncFormatter(lambda v, _p: f"{v:g}")); ax2.yaxis.set_minor_formatter(_mt.FuncFormatter(lambda v, _p: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 5) else "")); ax2.set_xlim(-0.6, len(dens) - 0.4); ax2.margins(y=0.08)
-            ax2.set_title("Channel ratios: left dots = this group,\nright grey dots = references", loc="left")
+            ax2.set_xticks(range(len(dens))); ax2.set_xticklabels([f"{em} /\n{d}".replace("farred", "far-red") + ("\n(raw)" if d in raw_ and len(raw_) < len(dens) else "") for d in dens]); ax2.set_yscale("log"); ax2.set_ylabel("ratio of in-mask means (log scale)"); import matplotlib.ticker as _mt; ax2.yaxis.set_major_formatter(_mt.FuncFormatter(lambda v, _p: f"{v:g}")); ax2.yaxis.set_minor_formatter(_mt.FuncFormatter(lambda v, _p: f"{v:g}" if round(v / 10 ** np.floor(np.log10(v))) in (2, 5) else "")); ax2.set_xlim(-0.6, len(dens) - 0.4); ax2.margins(y=0.08)
+            ax2.set_title("Channel ratios: left dots = this group,\nright grey dots = references" + ("\n(raw) = " if 0 < len(raw_) < len(dens) else "\n") + ("raw grey values, exposure times not known" if raw_ else "corrected for the exposure times"), loc="left")
         else: ax2.set_axis_off(); ax2.text(0, 0.5, "No other fluorescence channel:\nno channel ratio", fontsize=8)
         # averaged survival curves of in-mask pixel values
         allmax = np.nanmax([D.met[(D.met.item_id.isin(items + refs)) & (D.met.em_class == em)].mask_popbg_p99_9.max(), 10]); grid = np.logspace(0, np.log10(max(allmax * 3, 10)), 120)
@@ -470,7 +533,7 @@ def build(session, family, label, is_ref=False):
         if len(cr): ax3.plot(grid, np.clip(cr.mean(0), 1e-7, 1), color="#444444", lw=2, label=f"references, mean of {len(cr)} images")
         if len(cg): ax3.plot(grid, np.clip(cg.mean(0), 1e-7, 1), color="#0072B2", lw=2, label=f"this group, mean of {len(cg)} images")
         ax3.set_xscale("log"); ax3.set_yscale("log"); ax3.set_ylim(1e-6, 1.5); ax3.set_xlabel("grey value above background (raw units; exposure NOT normalised on this panel)"); ax3.set_ylabel("fraction of tissue-mask pixels above")
-        ax3.set_title("Averaged pixel-intensity distribution (thin lines: single images; thick: mean over images)" + ("" if absolute_ok or is_ref else "  [settings differ between sets: shape only]"), loc="left"); ax3.legend(loc="lower left")
+        ax3.set_title("Averaged pixel-intensity distribution (thin lines: single images; thick: mean over images)" + ("" if absolute_ok or is_ref else f"  [{'settings differ between sets' if not tier_ok else 'sets not comparable'}: shape only]"), loc="left"); ax3.legend(loc="lower left")
         if len(cg):
             for q in (10, 100, 1000):
                 j = int(np.argmin(np.abs(grid - q))); rec("fraction of mask pixels above background + x", f"x = {q}", "group mean", float(cg.mean(0)[j]), len(cg)); 
@@ -482,22 +545,23 @@ def build(session, family, label, is_ref=False):
         def emis(lst):
             fr = []
             for i in lst:
-                r = D.tf[D.tf.item_id == i].iloc[0]; p = os.path.join(ROOT, r.session_folder, "analysis", r.image_name + "__emission_profile.csv")
-                if os.path.exists(p):
+                p = analysis_file(i, "__emission_profile.csv")
+                if p:
                     d = rd(p); d["item_id"] = i; fr.append(d[["item_id", "channel", "name", "band_centre_nm", "band_begin_nm", "band_end_nm", "normalised_mean"]])
             return pd.concat(fr) if fr else pd.DataFrame()
         eg, er = emis(items), emis(refs)
         def zprof(lst, sg):
             out = []
             for i in lst:
-                r = D.tf[D.tf.item_id == i].iloc[0]; p = os.path.join(ROOT, r.session_folder, "analysis", r.image_name + "__z_profile.csv")
-                if os.path.exists(p) and sg[i][1] is not None:
+                p = analysis_file(i, "__z_profile.csv")
+                if p and sg[i][1] is not None:
                     d = rd(p); d = d[d.channel.astype(str) == sg[i][1]]
                     if len(d) > 2:
                         v = (d["mean"] - d.background).values.astype(float); zz = d.z_um.values.astype(float)
                         out.append((i, zz - zz[int(np.argmax(v))], v / max(v.max(), 1e-9)))
             return out
         zg, zr = zprof(items, sig), zprof(refs, rsig)
+        nowhere = D.tf.item_id[D.tf.item_id.isin(refs) & D.tf.session_folder.isna()].tolist()      # table 04 does not say where their tables are
         if len(eg) or zg:
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Coarse emission profile and Z profile", fontsize=11, weight="bold")
             ax = fig.add_axes([0.10, 0.58, 0.84, 0.30])
@@ -511,7 +575,7 @@ def build(session, family, label, is_ref=False):
                     ax.plot(s_.bc + off, s_["mean"], "_", ms=16, mew=2, color=c, label=f"{lab}: dots = single images, bar = mean (n per band = {nn})")
                     for _, q in s_.iterrows(): rec("emission profile, signal normalised to brightest channel", f"band centre {q.bc:.0f} nm", f"{lab} mean", float(q["mean"]), int(q["count"])); rec("emission profile, signal normalised to brightest channel", f"band centre {q.bc:.0f} nm", f"{lab} SD", float(q["std"]) if np.isfinite(q["std"]) else np.nan, int(q["count"]))
                 ax.set_xlabel("detection band centre (nm; one point per acquired channel, bands differ in width; series offset by 3 nm for legibility)"); ax.set_ylabel("in-mask signal, normalised to the\nbrightest channel of each image"); ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.16), ncol=1, frameon=False); ax.margins(0.06)
-                ax.set_ylim(bottom=0); ax.set_title("Channel emission profile (no lambda scan exists: one value per detection band, bands are not joined)", loc="left")
+                ax.set_ylim(bottom=0); ax.set_title("Channel emission profile (raw grey values, not corrected for exposure times; one value per detection band, bands are not joined)", loc="left")
             else: ax.set_axis_off(); ax.text(0, 0.5, "No detection bands recorded for these images (camera filter sets without band metadata): no emission profile.", fontsize=8)
             ax = fig.add_axes([0.10, 0.16, 0.84, 0.30])
             if zg:
@@ -520,6 +584,7 @@ def build(session, family, label, is_ref=False):
                 ax.set_xlabel("Z relative to the brightest plane (\u00b5m)"); ax.set_ylabel(f"{ename or em} plane mean above background,\nnormalised to its maximum"); ax.margins(0.05)
                 ax.set_title(f"Z profiles of single stacks: this group n = {len(zg)} (coloured), references n = {len(zr)} (grey)", loc="left"); rec("z profile", ename or em, "stacks in group", len(zg), len(zg))
             else: ax.set_axis_off(); fig.text(0.10, 0.44, "No Z stack in this group: no Z profile.", fontsize=8, va="top")
+            if nowhere: fig.text(0.07, 0.09, "\n".join(_tw.wrap(f"{len(nowhere)} reference(s) are not on this page, because table 04 gives no session_folder for them: {', '.join(nowhere)}.", 150)), fontsize=7, va="top")
             save(pdf, fig); plt.close(fig)
         # ---------------- page 5: FLIM ----------------
         fl = D.pl[D.pl.item_id.isin(items)]
@@ -527,11 +592,13 @@ def build(session, family, label, is_ref=False):
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Fluorescence lifetime (whole-image decays, pulse-resolved re-fit)", fontsize=11, weight="bold")
             base_ = D.pl[D.pl.is_baseline_reference.map(b)] if not is_ref else D.pl.iloc[0:0]
             # Baseline = untreated/unstained acquisitions of the SAME date and SAME excitation configuration (the grouping used for
-            # the FLIM flags).  Only when no such acquisition exists are other-date baselines shown, and the page says so.
-            same_ = base_[base_.acq_date.astype(str).isin(set(fl.acq_date.astype(str))) & base_.excitation_config.isin(set(fl.excitation_config))]
-            base_scope = "same date and excitation configuration" if len(same_) else "OTHER dates (no same-date untreated FLIM acquisition; shown for orientation, not a matched baseline)"
+            # the FLIM flags).  Only when no such acquisition exists are other baselines shown, and the page says so.
+            conf_ = lambda d: d.acq_date.astype(str) + "|" + d.excitation_config.astype(str).where(d.acq_date.notna() & d.excitation_config.notna() & (d.excitation_config != "unknown"), d.item_id)      # a date or an excitation that is not recorded is like no other
+            same_ = base_[conf_(base_).isin(set(conf_(fl)))]; alone = fl.item_id[~conf_(fl).isin(set(conf_(base_)))].nunique()
+            base_scope = "same date and excitation configuration" + (f"; {alone} of the {fl.item_id.nunique()} acquisitions of this group have no such baseline" if alone else "") if len(same_) else "OTHER dates or excitations (no untreated acquisition with the date and the excitation of this group; shown for orientation only)"
             if len(same_): base_ = same_
-            fl = fl.assign(key=fl.band.astype(str) + " nm, " + fl.line_nm.astype(int).astype(str) + "-nm pulse"); base_ = base_.assign(key=base_.band.astype(str) + " nm, " + base_.line_nm.astype(int).astype(str) + "-nm pulse")
+            pulse_ = lambda d: d.assign(key=[f"{b_} nm, " + (f"{int(v)}-nm pulse" if pd.notna(v) else "excitation not recorded") for b_, v in zip(d.band, d.line_nm)])
+            fl, base_ = pulse_(fl), pulse_(base_)
             keys = [k_ for k_ in sorted(fl.key.unique()) if fl[(fl.key == k_) & fl.usable.map(b)].tau_int_ns.notna().any() or base_[(base_.key == k_) & base_.usable.map(b)].tau_int_ns.notna().any()]; ax = fig.add_axes([0.10, 0.62, 0.84, 0.24])
             for k, key in enumerate(keys):
                 for d, x0, c in ((fl[fl.key == key], k - 0.17, "#0072B2"), (base_[base_.key == key], k + 0.17, EVC["ref"])):
@@ -541,14 +608,15 @@ def build(session, family, label, is_ref=False):
                     if len(v):
                         ax.plot([x0 - 0.1, x0 + 0.1], [v.median()] * 2, color="k", lw=1); lab = "group" if c == "#0072B2" else "baseline"
                         rec("FLIM intensity-weighted mean lifetime (ns), pulse-resolved fit", key, f"{lab} median", float(v.median()), len(v)); rec("FLIM intensity-weighted mean lifetime (ns), pulse-resolved fit", key, f"{lab} mean", float(v.mean()), len(v)); rec("FLIM intensity-weighted mean lifetime (ns), pulse-resolved fit", key, f"{lab} SD", float(v.std(ddof=1)) if len(v) > 1 else np.nan, len(v))
-            ax.set_xticks(range(len(keys))); ax.set_xticklabels([k.replace(", ", "\n") for k in keys]); ax.set_ylabel("intensity-weighted mean lifetime (ns)"); ax.set_xlim(-0.6, len(keys) - 0.4); ax.margins(y=0.1)
-            ax.set_title(f"One value per acquisition, detection band and excitation pulse. Blue = this group, grey = untreated/unstained baseline:\n{base_scope}.\nOpen circles = minor pulse (< 10 % of photons); bar = median of major-pulse values.", loc="left")
+            ax.set_xticks(range(len(keys))); ax.set_xticklabels([k.replace(", ", "\n") for k in keys]); ax.set_ylabel("intensity-weighted mean lifetime (ns)"); ax.set_xlim(-0.6, max(len(keys), 1) - 0.4); ax.margins(y=0.1)
+            if not keys: ax.set_yticks([]); ax.text(0.5, 0.5, "No usable lifetime in this group (the reason is in the column caveat of flim/flim_pulse_resolved_per_line.csv)", fontsize=8, ha="center", transform=ax.transAxes)
+            ax.set_title(f"One value per acquisition, detection band and excitation pulse. Blue = this group, grey = untreated/unstained baseline:\n{base_scope}.\nOpen circles = minor pulse (< {100 * MINOR_PULSE:g} % of photons); bar = median of major-pulse values.", loc="left")
             axp = fig.add_axes([0.10, 0.20, 0.36, 0.32]); th_ = np.linspace(0, np.pi, 200); axp.plot(0.5 + 0.5 * np.cos(th_), 0.5 * np.sin(th_), color="#777777", lw=0.8)
             bb = base_[base_.usable.map(b) & ~base_.minor_pulse.map(b)]; gg = fl[fl.usable.map(b) & ~fl.minor_pulse.map(b)]
             axp.plot(bb.g, bb.s, "o", ms=3, color=EVC["ref"], mec="none", label=f"baseline: {len(bb)} band-pulse values, {bb.item_id.nunique()} acquisitions"); axp.plot(gg.g, gg.s, "o", ms=3.5, color="#0072B2", mec="k", mew=0.3, label=f"this group: {len(gg)} band-pulse values, {gg.item_id.nunique()} acquisitions")
             for tau in (0.5, 1, 2, 4):
-                w = 2 * np.pi * 0.08 * tau; axp.plot(1 / (1 + w * w), w / (1 + w * w), "+", color="k", ms=5); axp.annotate(f"{tau} ns", (1 / (1 + w * w), w / (1 + w * w)), textcoords="offset points", xytext=(3, 4), fontsize=6)
-            axp.set_xlim(0, 1.02); axp.set_ylim(0, 0.6); axp.set_aspect("equal"); axp.set_xlabel("g"); axp.set_ylabel("s"); pass; axp.set_title(f"Phasor of the fitted decays at 80 MHz (major pulses)\nblue = this group: {len(gg)} band-pulse values, {gg.item_id.nunique()} acquisitions\ngrey = baseline: {len(bb)} band-pulse values, {bb.item_id.nunique()} acquisitions", loc="left")
+                w = 2 * np.pi * REP_RATE_MHZ / 1000 * tau; axp.plot(1 / (1 + w * w), w / (1 + w * w), "+", color="k", ms=5); axp.annotate(f"{tau} ns", (1 / (1 + w * w), w / (1 + w * w)), textcoords="offset points", xytext=(3, 4), fontsize=6)
+            axp.set_xlim(0, 1.02); axp.set_ylim(0, 0.6); axp.set_aspect("equal"); axp.set_xlabel("g"); axp.set_ylabel("s"); pass; axp.set_title(f"Phasor of the fitted decays at {REP_RATE_MHZ:g} MHz (major pulses)\nblue = this group: {len(gg)} band-pulse values, {gg.item_id.nunique()} acquisitions\ngrey = baseline: {len(bb)} band-pulse values, {bb.item_id.nunique()} acquisitions", loc="left")
             # pooled decay of the expected detector, modal excitation configuration, with refit
             axd = fig.add_axes([0.58, 0.20, 0.36, 0.32]); note = ""
             fe = D.fe[D.fe.item_id.isin(items)]; exp_fe = fe[fe.is_expected_channel.map(b)] if not is_ref and fe.is_expected_channel.map(b).any() else fe
@@ -560,8 +628,8 @@ def build(session, family, label, is_ref=False):
                     ser = []
                     for i in ids_:
                         if not ((D.fe.item_id == i) & (D.fe.excitation_config == cfg_) & (D.fe.flim_channel == chn)).any(): continue
-                        r = D.tf[D.tf.item_id == i].iloc[0]; p = os.path.join(ROOT, r.session_folder, "analysis", r.image_name + f"__flim_fit_ch{chn}.csv")
-                        if os.path.exists(p):
+                        p = analysis_file(i, f"__flim_fit_ch{chn}.csv")
+                        if p:
                             d = rd(p); ser.append(pd.Series(d.counts.values.astype(float), index=np.round(d.t_ns.values.astype(float), 3)))
                     if not ser: return None, None, 0
                     m_ = pd.concat(ser, axis=1, join="inner").sort_index()
@@ -570,7 +638,7 @@ def build(session, family, label, is_ref=False):
                 tb, totb, nb = pooled(bids, cfg) if bids else (None, None, 0)
                 if tot is not None: axd.semilogy(t, np.clip(tot / tot.max(), 1e-5, None), color="#0072B2", lw=1.2)
                 if totb is not None: axd.semilogy(tb, np.clip(totb / totb.max(), 1e-5, None), color="#444444", lw=1.0)
-                axd.set_xlabel("time in the 12.5-ns period (ns)"); axd.set_ylabel("photons per bin, peak = 1")
+                axd.set_xlabel(f"time in the {1000 / REP_RATE_MHZ:.4g}-ns period (ns)"); axd.set_ylabel("photons per bin, peak = 1")
                 axd.set_title(f"Pooled decay, {band} nm band\nexcitation {cfg_txt(cfg)}\nblue = this group, {n} of {len(items)} acquisitions summed"
                               + (f"\ngrey = baseline, {nb} acquisitions summed" if totb is not None else "\nno baseline acquisition with this excitation"), loc="left")
                 # No model is fitted to the pooled decay.  A re-fit of the bin-wise sum with lifetime.fit_two_pulse_channel()
@@ -584,9 +652,9 @@ def build(session, family, label, is_ref=False):
         if not is_ref:
             page += 1; fig = newpage(title, page); fig.text(0.07, 0.955, "Images with evidence, by class, against the reference autofluorescence", fontsize=11, weight="bold")
             y = 0.915; rvv = rv[np.isfinite(rv)] if len(rv) else np.array([])
-            head = (f"References: n = {len(rvv)} images" + (f", median {ename or em} signal {np.median(rvv):.4g} {unit_txt}" if len(rvv) else "") + ".  Control tier of the images in this group: "
+            head = (f"References: n = {len(rvv)} images" + (f", median {ename or em} signal {fnum(np.median(rvv))} {unit_txt}" if len(rvv) else "") + ".  Control tier of the images in this group: "
                     + ", ".join(f"{k_} ({v_} image{'s' if v_ != 1 else ''})" for k_, v_ in tiers.items()) + ".  "
-                    + ("Absolute comparison permitted." if absolute_ok else "Settings differ for some or all images: the ratio to the reference median is descriptive, not a calibrated fold change.") + ("  " + ex_note if ex_note else ""))
+                    + ("Absolute comparison permitted." if absolute_ok else ("Settings differ for some or all images" if not tier_ok else "Not every image was compared in absolute values by the flags") + ": the ratio to the reference median is descriptive, not a calibrated fold change.") + ("  " + ex_note if ex_note else ""))
             hl = _tw.wrap(head, 118); fig.text(0.07, y, "\n".join(hl), fontsize=7.5, va="top", linespacing=1.25); y -= 0.0145 * len(hl) + 0.012
             # strip plot: expected-channel signal of every image, by evidence class, next to the references
             cats = [("ref", "references", rvv)] + [(c_, c_.split(" (")[0].replace(" evidence", "").replace("intensity flag only", "intensity only"), np.array([sig[i][0] for i in items if ev[i] == c_])) for c_ in EV + ["none"]]
@@ -599,7 +667,7 @@ def build(session, family, label, is_ref=False):
                 if len(rvv): axs_.axhline(rvv.max(), color="#555555", lw=0.7, ls="--"); axs_.annotate("reference maximum", (len(cats) - 0.45, rvv.max()), fontsize=6, va="bottom", ha="right", color="#555555")
                 axs_.set_xticks(range(len(cats))); axs_.set_xticklabels([f"{n_}\n(n = {len(v_)})" for _, n_, v_ in cats]); axs_.set_xlim(-0.6, len(cats) - 0.4)
                 axs_.set_ylabel(f"{ename or em}\nin-mask signal ({unit_ax})"); axs_.set_ylim(bottom=0); axs_.margins(y=0.12)
-                axs_.set_title("One dot per image; bar = median (n >= 2)" + ("" if absolute_ok else "; open grey = references acquired with other settings"), loc="left")
+                axs_.set_title("One dot per image; bar = median (n >= 2)" + ("" if absolute_ok else "; open grey = references " + ("acquired with other settings" if not tier_ok else "not comparable with every image")), loc="left")
                 y -= 0.27
             any_ev = False
             for cls in EV + ["none"]:
@@ -613,10 +681,11 @@ def build(session, family, label, is_ref=False):
                     fig.text(0.07, 0.955, "Images with evidence, by class, against the reference autofluorescence (continued)", fontsize=11, weight="bold"); y = 0.915
                 fig.text(0.07, y, f"{name}: n = {len(ids_)}", fontsize=9, weight="bold", color=EVC.get(cls, "k"), va="top"); y -= 0.022
                 if ids_:
+                    nv = int(np.isfinite(v).sum())
                     any_ev = any_ev or cls in EV
-                    txt = f"no signal given: the flags of these images rest on another channel than {ename or em}" if not np.isfinite(v).any() and set(ids_) <= set(other) else f"median signal {np.nanmedian(v):.4g} {unit_txt}; ratio of medians to references = {est:.3g}" + (f" (95 % interval {lo_:.3g} to {hi_:.3g}; {how})" if np.isfinite(lo_) else f" ({how})")
+                    txt = f"no signal given: the flags of these images rest on another channel than {ename or em}" if not np.isfinite(v).any() and set(ids_) <= set(other) else "no signal given: no value in the unit of this page for these images (see the cover page)" if not np.isfinite(v).any() else f"median signal {fnum(np.nanmedian(v))} {unit_txt}{'' if nv == len(v) else f' ({nv} of {len(v)} images have a value)'}; ratio of medians to references = {est:.3g}" + (f" (95 % interval {lo_:.3g} to {hi_:.3g}; {how})" if np.isfinite(lo_) else f" ({how})")
                     tl_ = _tw.wrap(txt, 120); fig.text(0.09, y, "\n".join(tl_), fontsize=7.5, va="top", linespacing=1.25); y -= 0.0135 * len(tl_) + 0.0065
-                    cl_ = cls if cls != "none" else "no evidence (contrast class, not flagged)"; rec("ratio of median expected-channel signal to reference median", cl_, "estimate", est, len(ids_), how); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI low", lo_, len(ids_)); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI high", hi_, len(ids_))
+                    cl_ = cls if cls != "none" else "no evidence (contrast class, not flagged)"; rec("ratio of median expected-channel signal to reference median", cl_, "estimate", est, nv, how); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI low", lo_, nv); rec("ratio of median expected-channel signal to reference median", cl_, "95% CI high", hi_, nv)
                     if True:   # item lines for every class, including the contrast class, so the reason is visible
                         for i in ids_[:3]:
                             r = g[g.item_id == i].iloc[0]; fo = D.ifl.c1_fold_over_ctrl_max.get(i)
@@ -656,11 +725,28 @@ def build(session, family, label, is_ref=False):
     out = pd.DataFrame(rows); out["credit"] = CREDIT; out.to_csv(base + ".csv", index=False)
     return dict(pdf=base + ".pdf", csv=base + ".csv", n=len(g), pages=page, refs=len(refs), absolute_ok=absolute_ok, flim=int(len(D.pl[D.pl.item_id.isin(items)]) > 0))
 
+def not_as_compared(ifl, items, sig, rsig, units_cps, two_ways):
+    """The images of a document whose plotted value, or the largest plotted value of their references, is not the one from which
+    the intensity flag was computed (a flag in grey values is compared in grey values). References that the flags compared in two
+    ways, and images without an exposure time, are named on the cover."""
+    out = []
+    for i in items:
+        r = ifl.loc[i]
+        if pd.isna(r.item_mask_bgsub_mean) or pd.notna(r.inherited_from): continue
+        grey = units_cps and not str(r.signal_units).startswith("counts per")
+        val = lambda q, s: s[0] * exposure(q, s[1]) if grey else s[0]
+        rs = [q for q in str(r.control_items_used).split(";") if q.strip()]; rv = [val(q, rsig[q]) for q in rs]
+        if np.isfinite(sig[i][0]) and not np.isclose(val(i, sig[i]), r.item_mask_bgsub_mean, rtol=1e-6): out.append(i)
+        elif np.isfinite(rv).all() and not set(rs) & set(two_ways) and not np.isclose(max(rv), r.ctrl_max_mask_bgsub_mean, rtol=1e-6): out.append(i)
+    return out
+
+LEFT = []                # documents of an earlier run whose name now belongs to several groups
 UNEQUAL = []             # items of which verify_against_flags() found another value than the flag was computed from
 
 def verify_against_flags():
-    """Self-check: the per-image signal and the reference maximum that this script plots must equal the values the
+    """Self-check: the per-image signal and the reference maximum that this script reads must equal the values the
     intensity flags were computed from (intensity_flags.csv: item_mask_bgsub_mean, ctrl_max_mask_bgsub_mean).
+    build() compares the values of each document with them once more (not_as_compared).
     Returns (n items checked, n item values equal, n reference maxima equal)."""
     global D
     if D is None: D = Data()
@@ -680,10 +766,19 @@ def verify_against_flags():
 def all_groups():
     global D
     if D is None: D = Data()
-    t = D.ind[D.ind.item_role == "treated"].groupby(["session_folder", "ch_family", "treatment"]).size().reset_index()[["session_folder", "ch_family", "treatment"]].assign(is_ref=False).rename(columns={"treatment": "label"})
-    r = D.ind[D.ind.item_role.isin(["reference", "positive control"])].groupby(["session_folder", "ch_family", "reference_class"]).size().reset_index()[["session_folder", "ch_family", "reference_class"]].assign(is_ref=True).rename(columns={"reference_class": "label"})
+    def of(roles, label, is_ref):                 # one group per sampling date and organism, as METHODS.md says (up to 1.4.0 the first of each was named)
+        k = ["session_folder", "ch_family", label, "doc_date", "doc_organism"]
+        return D.ind[D.ind.item_role.isin(roles)].groupby(k).size().reset_index()[k].set_axis(["session_folder", "ch_family", "label", "acq_date", "organism"], axis=1).assign(is_ref=is_ref)
+    t, r = of(["treated"], "treatment", False), of(["reference", "positive control"], "reference_class", True)
     r.loc[r.label.astype(str).str.startswith("positive control"), "is_ref"] = False   # positive controls take the comparison pages
-    return pd.concat([t, r], ignore_index=True)
+    a = pd.concat([t, r], ignore_index=True)
+    # The name of the document. Groups of one session folder that would get the same one (names that differ only in signs, in letters
+    # that a file name does not keep, after 48 characters or in capital letters; two organisms) each get a CRC-32 of the whole group.
+    n = a.acq_date + "__" + a.ch_family.map(slug) + "__" + a.label.map(slug)
+    same = (a.session_folder.astype(str) + "/" + n).str.lower().duplicated(keep=False)
+    crc = ["-%08x" % zlib.crc32("|".join(map(str, q)).encode()) for q in a[["ch_family", "label", "acq_date", "organism", "is_ref"]].itertuples(index=False)]
+    a["file"] = [f"{x}{c if s else ''}__analysis_AVG" for x, c, s in zip(n, crc, same)]
+    return a[["session_folder", "ch_family", "label", "is_ref", "acq_date", "organism", "file"]]
 
 def run_all(log_path=None):
     """Build every group, write the log (one row per group) and return it as a DataFrame."""
@@ -694,10 +789,10 @@ def run_all(log_path=None):
         log.append(dict(session="(not recorded)", family="", label="", is_ref=False, seconds=0.0,
                         status="ERROR: session_folder of table 04 is empty: " + ", ".join(lost.item_id.astype(str))[:300]))
         pd.DataFrame(log).assign(credit=CREDIT).to_csv(log_path, index=False)
-    for q in groups.itertuples():
-        t0 = time.time(); LAYOUT_ISSUES.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref))
+    for q in groups.itertuples(index=False):
+        t0 = time.time(); LAYOUT_ISSUES.clear(); row = dict(session=q.session_folder, family=q.ch_family, label=q.label, is_ref=bool(q.is_ref), sampling_date=getattr(q, "acq_date", ""), group_organism=getattr(q, "organism", ""))
         try:
-            r = build(q.session_folder, q.ch_family, q.label, bool(q.is_ref))
+            r = build(*q)
             if r is None: row.update(status="skipped: no assessable independent image")
             else: row.update(status="ok", n_images=r["n"], n_references=r["refs"], pages=r["pages"], absolute_ok=r["absolute_ok"], flim=r["flim"], layout_issues=len(LAYOUT_ISSUES),
                              layout_detail=" || ".join(f"{a_}: {b_}" for _, a_, b_ in LAYOUT_ISSUES[:6]), pdf=os.path.relpath(r["pdf"], ROOT), csv=os.path.relpath(r["csv"], ROOT))
@@ -708,10 +803,10 @@ def run_all(log_path=None):
 
 def configure(cfg: dict) -> None:
     """Seed, display names and report notes from the configuration (section averages of lmproc.qc.config)."""
-    global SEED, ORG_NAME, FAM_NAME, CHI2_OK, VISUAL_NOTE, FLIM_PAGE_NOTE, FOOTER_NOTE
+    global SEED, ORG_NAME, FAM_NAME, CHI2_OK, REP_RATE_MHZ, MINOR_PULSE, VISUAL_NOTE, FLIM_PAGE_NOTE, FOOTER_NOTE
     a = cfg["averages"]
     SEED = None if a["seed"] is None else int(a["seed"])
-    ORG_NAME = dict(a["organism_names"]); FAM_NAME = dict(a["family_names"]); CHI2_OK = tuple(cfg["flim"]["chi2_ok"])
+    ORG_NAME = dict(a["organism_names"]); FAM_NAME = dict(a["family_names"]); CHI2_OK = tuple(cfg["flim"]["chi2_ok"]); REP_RATE_MHZ, MINOR_PULSE = float(cfg["flim"]["rep_rate_mhz"]), float(cfg["flim"]["minor_pulse_fraction"])
     VISUAL_NOTE = a["visual_score_note"]; FLIM_PAGE_NOTE = a["flim_page_note"] or ""; FOOTER_NOTE = a["footer_note"] or ""
 
 
@@ -742,9 +837,14 @@ def main(argv=None) -> int:
     n, okv, okr = verify_against_flags(); print(f"self-check against intensity_flags.csv: {okv}/{n} image values and {okr}/{n} reference maxima equal")
     if okv != n or okr != n: sys.exit("self-check failed: the plotted signal is not the quantity the flags were computed from: " + ", ".join(UNEQUAL))
     if D is not None: print("the documents name the acquisition families (averages.family_names): " + "; ".join(f"{f} = {FAM_NAME.get(f, f)}" for f in sorted(D.ind.ch_family.dropna().astype(str).unique())))
-    if a.group: print(build(a.group[0], a.group[1], a.group[2], a.reference), "| layout issues:", LAYOUT_ISSUES)
-    else:
-        L = run_all(); print(len(L), "groups |", L.status.str.slice(0, 12).value_counts().to_dict(), "| groups with layout issues:", int((L.get("layout_issues", pd.Series(dtype=float)).fillna(0) > 0).sum()))
+    LEFT.clear()
+    if a.group:
+        for q in [q for q in all_groups().itertuples(index=False) if (str(q[0]), str(q[1]), str(q[2]), bool(q[3])) == (*a.group, a.reference)] or [(*a.group, a.reference)]:      # one document per sampling date and organism
+            LAYOUT_ISSUES.clear(); print(build(*q), "| layout issues:", LAYOUT_ISSUES)
+    L = None if a.group else run_all()
+    if LEFT: print("NOTE: documents of an earlier run whose name belongs to several groups (the new ones have a code in the name). Delete them, and the .csv beside each: " + "; ".join(dict.fromkeys(LEFT)))
+    if L is not None:
+        print(len(L), "groups |", L.status.str.slice(0, 12).value_counts().to_dict(), "| groups with layout issues:", int((L.get("layout_issues", pd.Series(dtype=float)).fillna(0) > 0).sum()))
         bad = L[L.status.astype(str).str.startswith("ERROR")] if len(L) else L
         if len(bad):
             print(f"FAILED: {len(bad)} group(s) not built (avg_build_log.csv): " + "; ".join(
