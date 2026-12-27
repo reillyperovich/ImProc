@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -405,13 +406,18 @@ class ThroughTheCommandLine(unittest.TestCase):
 
     def test_the_reason_when_the_catalogue_is_of_an_earlier_version(self):
         """Nothing was compared because `catalog` of 1.4.0 read no second size: the microscope is not what helps then."""
-        said = "for 1 of these 1 image(s) nothing was compared, because 1.4.0 or an earlier version wrote the catalogue"
+        said = "for 1 of these 1 image(s) this version made no second reading, because 1.4.0 or an earlier version wrote the catalogue"
         for version in ("", "1.4.1"):
             with self.subTest(version):
                 self.archive("why_" + (version or "earlier"))
                 for more in ((), ("--force",)):
                     code, log = self.lmproc("convert", {}, *more, version=version)
                     self.assertEqual((code, said in log, "Run --steps catalog,convert" in log), (0, not version, not version), log)
+        self.archive("confirmed by 1.4.0")                             # its reading could be a wrong one itself, as for some .ims
+        self.assertIn("confirmed by a second reading of the file 1,", self.lmproc("convert", second_reading(0.5))[1])
+        _, log = self.lmproc("convert", second_reading(0.5), version="")
+        self.assertIn("confirmed by a second reading of the file 0, not compared 1,", log)
+        self.assertIn(said, log)
 
     def test_a_wrong_size_that_the_run_did_not_select_is_named(self):
         self.archive("selected")
@@ -492,6 +498,7 @@ class ThroughTheCommandLine(unittest.TestCase):
                     before = dict(json.load(fh), versions={"lmproc": "1.3.1"})
                 with open(path, "w", encoding="utf8") as fh:
                     json.dump(before, fh)
+                os.remove(os.path.join(self.cfg["output_root"], "improc_manifest.json"))      # it lists the record as it was before this test changed it
                 for _ in range(2 if given is not None else 0):
                     self.assertEqual(self.lmproc("convert", given)[0], 0)
                     with open(path, encoding="utf8") as fh:
@@ -502,6 +509,28 @@ class ThroughTheCommandLine(unittest.TestCase):
                 old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], [dict(gone[0], path="/gone/b.lif")])
                 self.assertEqual((bool(old or unread), wrong, moved), (named, [], []))
 
+    def test_a_record_that_was_edited_is_not_written_again(self):
+        """The first run of 1.4.1 wrote its result into a record of 1.4.0 that somebody had edited, and `improc verify` called it right from then on."""
+        self.archive("edited")
+        self.assertEqual(self.lmproc("convert", {})[0], 0)
+        path = cv.record_path(self.row)
+        with open(path, encoding="utf8") as fh:
+            rec = json.load(fh)
+        rec["versions"]["lmproc"], rec["plane_sha256"] = "1.3.1", ["0" * 64]
+        with open(path, "w", encoding="utf8") as fh:
+            json.dump(rec, fh)
+        for _ in range(2):
+            code, log = self.lmproc("convert", second_reading(0.5))
+            self.assertEqual(code, 0)
+            self.assertIn("WARNING convert: the record(s) of 1 image(s) that were already done are not as the last manifest lists them", log)
+            self.assertIn(f'--steps catalog,convert --force --match-base "^({re.escape(self.row["out_base"])})$"', log)
+            with open(path, encoding="utf8") as fh:
+                self.assertEqual(json.load(fh), rec)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(improc_cli.main(["verify", self.cfg["output_root"]]), 1)
+            self.assertRegex(out.getvalue(), r"CHANGED\s+run-record\s+\S+conversion[.]json")
+
     def test_an_image_that_a_later_run_could_not_compare_goes_on_being_named(self):
         """1.4.1 noted for an image of 1.4.0 that nothing could confirm its size, and then took this note for a comparison: once the source file was away, no step named the image."""
         self.archive("later_without_a_reading")
@@ -511,6 +540,7 @@ class ThroughTheCommandLine(unittest.TestCase):
             before = dict(json.load(fh), versions={"lmproc": "1.3.1"})
         with open(path, "w", encoding="utf8") as fh:
             json.dump(before, fh)
+        os.remove(os.path.join(self.cfg["output_root"], "improc_manifest.json"))
         for _ in range(2):
             code, log = self.lmproc("convert", {})
             self.assertEqual(code, 0)

@@ -160,19 +160,28 @@ def read_sessions(path: str) -> pd.DataFrame:
     return t
 
 
+OF_CATALOG = ("session", "date", "organism_proposed", "organism_evidence", "description_proposed", "organism_confirmed", "description_confirmed", "n_series",
+              "status", "in_current_catalogue", "catalog_version", "confirmed_up_to_1.4.0")          # the columns of sessions.csv; a person can add others
+
+
 def one_row_each(t: pd.DataFrame, path: str) -> pd.DataFrame:
     """The table with one row for each session and date: the confirmed one. Also where a person wrote the date by hand as
-    YYYY-MM-DD again and the row that 1.4.0 added is still there: the last of the two counted then, confirmed or not."""
+    YYYY-MM-DD again and the row that 1.4.0 added is still there: the last of the two counted then, confirmed or not. What stands in a column that a
+    person added goes into the row that stays. Lines without session and date, for example remarks below the table, all stay."""
     how = f"{path}: "
     confirmed = [c for c in ("organism_confirmed", "description_confirmed") if c in t]
-    drop = []
-    for key, rows in t[t.duplicated(["session", "date"], keep=False)].groupby(["session", "date"]):
+    further = [c for c in t.columns if c not in OF_CATALOG]
+    drop, t = [], t.copy()
+    for key, rows in t[t.duplicated(["session", "date"], keep=False) & ((t["session"] != "") | (t["date"] != ""))].groupby(["session", "date"]):
         said = {i: tuple(str(r[c]).strip() for c in confirmed) for i, r in rows.iterrows()}
         named = {i: v for i, v in said.items() if any(v)}
         if len(set(named.values())) > 1:
             raise SessionsTableError(how + f"it has {len(named)} different confirmed rows for the session {key[0]} on {key[1]} (lines "
                                      f"{', '.join(str(i + 2) for i in named)}). Keep one of them")
         stays = next(iter(named), rows.index[0])
+        for c in further:
+            texts = dict.fromkeys(x for x in (str(rows.at[stays, c]).strip(), *(str(x).strip() for x in rows[c])) if x)
+            t.at[stays, c] = "; ".join(texts)
         drop += [i for i in rows.index if i != stays]
     return t.drop(index=drop)                     # the index stays: the lines of the file, for a message
 

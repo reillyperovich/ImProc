@@ -119,6 +119,12 @@ class TestSessionsTable(unittest.TestCase):
             pd.concat(both).to_csv(self.path, index=False)
             folder, now = self.catalogue()
             self.assertEqual((folder, len(now), now.organism_confirmed[0]), ("2021_11_18_Ab_root_tips", 1, "Ab"))
+        # what a person wrote into a column of their own goes into the row that stays, and remarks below the table stay
+        below = [t.assign(**dict.fromkeys(t.columns, "")).assign(notes=x, organism_confirmed=x[:7]) for x in ("checked on Monday", "slide 3: repeat")]
+        pd.concat([second.assign(notes="wrong stain"), t.assign(notes="slide 1"), *below]).to_csv(self.path, index=False)
+        for _ in range(2):
+            now = self.catalogue()[1].fillna("")
+            self.assertEqual(now[["session", "notes"]].values.tolist(), [["day1", "slide 1; wrong stain"], ["", "checked on Monday"], ["", "slide 3: repeat"]])
         pd.concat([t, second.assign(organism_confirmed="Cd")]).to_csv(self.path, index=False)
         with self.assertRaisesRegex(tables.SessionsTableError, r"2 different confirmed rows .*\(lines 2, 3\)"):
             tables.read_sessions(self.path)
@@ -257,6 +263,19 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         self.assertEqual(copies, ["sessions.csv", "sessions_up_to_1.4.0.csv"])
         with open(os.path.join(self.cfg["config_dir"], copies[1]), "rb") as fh:
             self.assertEqual(fh.read(), before)
+
+    def test_remarks_below_the_table_are_no_images(self):
+        """They stood in the list of the images as a row without a day, and the next run could not read this list."""
+        rows = self.images({"exp1": ["2021-11-18T15:00:00", "2021-11-18T16:00:00"]})
+        self.catalogue(rows, "1.4.0")
+        self.confirm({("exp1", d): "Ab leaf" for d in self.table().date})
+        t = self.table()
+        below = [dict.fromkeys(t.columns, "") | {"organism_confirmed": x} for x in ("Ab is line 1", "Cd is line 2")]
+        pd.concat([t, pd.DataFrame(below)]).to_csv(self.path, index=False)
+        for n in (1, 2, 2):
+            s, said = self.catalogue(rows[:n])
+            self.assertEqual((set(s.out_folder), "cannot be read" in said), ({"2021_11_18_Ab_leaf"}, False), said)
+            self.assertEqual(self.table().organism_confirmed.tolist(), ["Ab", "Ab is line 1", "Cd is line 2"])
 
     def test_images_of_one_day_that_had_different_names(self):
         self.cfg["timezone"] = "Asia/Tokyo"

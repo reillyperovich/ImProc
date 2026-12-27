@@ -850,9 +850,11 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, black_plane_lines, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
-                              lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, second_decode_counts)
+                              lif_other_names_shown, note_compared_sizes, other_times_in_file, path_key, pixel_size_lines, record_path,
+                              second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
+        from .source_change import stamp
         from .verify import h5py_installed
         hpath = os.path.join(wd, "source_hashes.csv")
         usable = check_hash_table(hpath, log)
@@ -893,6 +895,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
             else:
                 counts[kind] += event[1]
 
+        # records that are not as the run that wrote them left them, with what shows afterwards whether this run made them again
+        spelled = _prov._spelled_below(cfg.get("output_root", wd))      # the catalogue can have another spelling of this folder: a link, a mapped drive
+        compared = {spelled(record_path(r)) or record_path(r): r for _, records in files for r in records}
+        edited = {p: stamp(_prov.long_path(compared[p]["out_tif"])) for p in _prov.changed_since_listed(list(compared), cfg.get("output_root", wd))}
         n_jobs = min(convert_jobs(a, cfg), len(files))
         if n_jobs < convert_jobs(a, cfg):
             log(f"convert: note: {convert_jobs(a, cfg)} jobs were asked for; a source file is converted by one process, and "
@@ -920,6 +926,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 apply(i, event, tag)
 
             run_jobs(files, n_jobs, a.force, cfg_convert, versions, hcache, apply_tagged, init=_jobs.worker_init)
+        edited = [p for p, was in edited.items() if was and stamp(_prov.long_path(compared[p]["out_tif"])) == was]
         n_ok, n_fail, n_skip = counts["ok"], counts["fail"], counts["skip"]
         if usable and os.path.exists(hpath):      # it gets a row only for a file that no earlier run hashed
             _prov.note_kept(hpath)
@@ -941,7 +948,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
         lines, n_wrong_size = pixel_size_lines([r for _, records in files for r in records])
         for line in lines + black_plane_lines([r for _, records in files for r in records]):
             log(line)
-        note_compared_sizes([r for _, records in files for r in records], versions["lmproc"])
+        note_compared_sizes([r for p, r in compared.items() if p not in edited], versions["lmproc"])
+        if edited:
+            log(f"WARNING convert: the record(s) of {len(edited)} image(s) that were already done are not as the last manifest lists them: they were edited or damaged, or a run of 1.3.1 or before that was stopped wrote them. "
+                "To make the images and their records again (and those of the same names in other folders), run --steps catalog,convert --force --match-base "
+                + '"^(' + "|".join(dict.fromkeys(re.escape(compared[p]["out_base"]) for p in edited[:20])) + ')$", then the other steps: '
+                + ", ".join(f"{compared[p]['out_folder']}/{compared[p]['out_base']}" for p in edited[:20]) + (f" and {len(edited) - 20} more" if len(edited) > 20 else ""))
         ims = [path for path, records in files if path.lower().endswith(".ims") and any(map(ims_not_compared, records))]
         if ims:
             log(f"WARNING convert: {len(ims)} .ims file(s) are ok without the second decode or the check of the pixel size, "

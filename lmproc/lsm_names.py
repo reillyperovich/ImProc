@@ -201,7 +201,7 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
         again = {(x.rel, x.series, x.time) for x in new if x.names != NOT_KNOWN} | {x[1:6] for x in new}
         lines = [x for x in lines if (x.rel, x.series, x.time) not in again and x[1:6] not in again] + new
     kept = {(x.before, x.names) for x in lines}
-    lines += [Line("", "", "", None, r, names(r), None, last.stamp if first else "") for r in at if r in old and any(names(r)) and (r, names(r)) not in kept]
+    lines += [Line("", "", "", None, r, names(r), None, last.stamp if first else "") for r in at if r[1] and r in old and any(names(r)) and (r, names(r)) not in kept]
     of_file, of_row, known = defaultdict(list), defaultdict(dict), {(x.before, x.names) for x in lines if x.rel}
     for k, x in enumerate(lines):
         for add in (-1, 0, 1) if x.rel and x.time else (0,) if x.rel else ():

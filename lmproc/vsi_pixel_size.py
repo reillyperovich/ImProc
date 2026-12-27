@@ -370,7 +370,10 @@ def vsi_pixel_sizes(path: str, src, infos: list) -> list:
             continue
         # a picture inside the .vsi
         same = [n for n, p in enumerate(pages) if p == (*size, info["size_c"] if info.get("is_rgb") else 1)]
-        e = next((e for e in images if len(same) == 1 and e["page"] == same[0]), None)
+        named = [e for e in images if e["page"] in same]
+        # one page, or one for each channel and plane in Z of the only image of this size
+        copies = any(x["copy_page"] in same for x in images)
+        e = named[0] if len(named) == 1 and (len(same) == 1 or len(same) == info.get("image_count") and not copies) else None
         if e is not None:
             out.append(_sizes(e, info["size_z"]))
         elif len(same) == 1:

@@ -200,13 +200,13 @@ class SixDigits(unittest.TestCase):
                 said = V.bar_size_check(V.check_pixel_size(full, cat.ims_pixel_size(full, extent, full), ".ims"), {"x": {"um": 0.5}, "y": {"um": 0.5}})
                 self.assertEqual((said[0], V.NO_UNIT in said[1]), (V.SIZE_CONFIRMED, assumed))
                 with mock.patch.object(cv, "recorded_bar_size_check", lambda r: said), mock.patch.object(cv, "ims_not_compared", lambda r: False):
-                    lines, _ = cv.pixel_size_lines([{"path": "a.ims", "out_folder": "s", "out_base": "a"}])
+                    lines, _ = cv.pixel_size_lines([{"path": "a.ims", "out_folder": "s", "out_base": "a", "catalog_version": "1.4.1"}])
                 self.assertEqual([x.partition(" of 1 ")[0] for x in lines if x.startswith("WARNING")], ["WARNING convert: the file"] * assumed)
                 self.assertIn(f"reading of the file 1{' (1 of them without a unit in the file)' * assumed}, not compared 0", lines[0])
 
     def test_a_size_that_is_not_known_to_one_per_cent_is_a_warning(self):
         from lmproc import convert as cv
-        rows = [{"path": p, "out_folder": "s", "out_base": p} for p in ("rough.ims", "fine.ims", "small.oif")]
+        rows = [{"path": p, "out_folder": "s", "out_base": p, "catalog_version": "1.4.1"} for p in ("rough.ims", "fine.ims", "small.oif")]
         said = {"rough.ims": self.note(("123457", "123463"))["vendor_source"], "fine.ims": self.note(("25636.2", "25663.4"))["vendor_source"],
                 "small.oif": "it keeps three decimals only, so the true size can be up to 6.2 % larger"}
         with mock.patch.object(cv, "recorded_bar_size_check", lambda r: (V.SIZE_CONFIRMED, said[r["path"]])), mock.patch.object(cv, "ims_not_compared", lambda r: False):

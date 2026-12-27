@@ -114,7 +114,7 @@ class Vsi(unittest.TestCase):
         d = os.path.join(os.path.dirname(path), f"_{os.path.basename(path)[:-4]}_")
         files = [os.path.join(d, f"stack{n}", f) for n, fs in V.stack_files(path) for f in fs]
         src = types.SimpleNamespace(reader=types.SimpleNamespace(getUsedFiles=lambda no_pixels: [*files, path]))
-        return V.vsi_pixel_sizes(path, src, [{"size_x": w, "size_y": h, "size_z": z, "size_c": 3 if rgb else 1, "is_rgb": rgb}
+        return V.vsi_pixel_sizes(path, src, [{"size_x": w, "size_y": h, "size_z": z, "size_c": 3 if rgb else 1, "is_rgb": rgb, "image_count": z}
                                              for w, h, z, rgb in shapes])
 
     def test_every_image_has_the_size_that_the_file_states(self):
@@ -185,6 +185,16 @@ class Vsi(unittest.TestCase):
     def test_pages_of_the_same_size_are_not_told_apart(self):
         p = self.put(vsi([(158, 76, 1), (9, 9, 3), (158, 76, 1)], MASK))
         self.assertIn("2 pages have 158 x 76 pixels", self.sizes(p, (158, 76, 1, False))[0]["no_length"]["x"])
+        # an image whose pixels are in the .vsi itself has one page for each channel and plane
+        inside = [image(n, f"Layer {n}", None, (1.6125 * n, 1.6125 * n), page=n) for n in (1, 2)]
+        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], inside[0]), name="two.vsi")
+        self.assertEqual(self.sizes(p, (1360, 1024, 2, False))[0]["x_um"], 1.6125)
+        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 3, False))[0]["no_length"]["x"])
+        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], *inside), name="two_images.vsi")
+        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 2, False))[0]["no_length"]["x"])
+        other = image(5, "Overview", (90, 90), (16.1, 16.1), copy=2)                 # the second page is the small copy of another image
+        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], inside[0], other), name="copy_page.vsi")
+        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 2, False))[0]["no_length"]["x"])
 
     def test_pictures_and_hidden_files_beside_the_pixels_do_not_count(self):
         p = self.put(vsi(PAGES, OVERVIEW, SCAN_1), 1)

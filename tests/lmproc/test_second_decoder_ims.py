@@ -570,6 +570,8 @@ class PixelSizeOfAnIms(unittest.TestCase):
         said = failure_reason({"pixel_size_check": dict(check, refused=True)})
         self.assertRegex(said, r"^pixel size Z: Bio-Formats 0\.5 um, vendor metadata 1 um \(Imaris")
         self.assertNotIn("X:", said)
+        self.assertNotIn("catalogue", said)
+        self.assertIn("run --steps catalog,convert", failure_reason({"pixel_size_check": dict(check, refused=True)}, True))      # the size in a catalogue of 1.4.0
         row = _pixel_size_check_columns(check)
         self.assertEqual((row["pixel_size_z_bioformats_um"], row["pixel_size_z_vendor_um"]), (0.5, 1.0))
         self.assertEqual(row["pixel_size_z_relative_difference"], check["axes"]["z"]["relative_difference"])

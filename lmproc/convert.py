@@ -1116,7 +1116,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
                 raise
             held = held or e                # the others are moved all the same: no earlier output stays "ok"
     if held is not None:
-        raise RuntimeError(f"{failure_reason(ver)}; then {held!r}") from held
+        raise RuntimeError(f"{failure_reason(ver, of_an_earlier_catalogue(row))}; then {held!r}") from held
     # The record of the earlier conversion is moved aside BEFORE the new file takes its name: from here until the
     # new record is written the series has no record, so a run that stops in between leaves a file that a re-run
     # converts again ("no conversion record"), never a new file described by the old record.
@@ -1132,7 +1132,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     output_sha256 = file_sha256_remembered(final)
     report = {
         "status": "ok" if ver["passed"] else "FAILED_VERIFICATION",
-        **({} if ver["passed"] else {"reason": failure_reason(ver)}),
+        **({} if ver["passed"] else {"reason": failure_reason(ver, of_an_earlier_catalogue(row))}),
         "conversion_id": conv_id, "converted_utc": converted_utc,
         # size and SHA-256 of the file as it was left; a later run takes the series as done only while the file
         # still has both (already_done)
@@ -1165,13 +1165,15 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     return report
 
 
-def failure_reason(ver: dict) -> str:
+def failure_reason(ver: dict, earlier_catalogue: bool = False) -> str:
     """Why a converted file was not accepted, in words, from the checks of its record ("verification")."""
     why = []
     size = ver.get("pixel_size_check") or {}
     if size.get("refused"):
         why += [f"pixel size {ax.upper()}: Bio-Formats {a['bioformats_um']:.6g} um, vendor metadata {a['vendor_um']:.6g} um "
                 f"({size.get('vendor_source')})" for ax, a in size["axes"].items() if a["outcome"] == "mismatch"]
+        if earlier_catalogue:
+            why.append("ImProc 1.4.0 or an earlier version wrote the catalogue, which can hold another size: run --steps catalog,convert")
     second = ver.get("second_decoder") or {}
     if second.get("passed") is False:
         why.append(f"second decoder: {second.get('reason') or second.get('status')}")
@@ -1561,6 +1563,8 @@ def pixel_size_lines(rows: list) -> tuple:
         got, name = recorded_bar_size_check(r), f"{r['out_folder']}/{r['out_base']}"
         if of_an_earlier_catalogue(r):
             unread.add(name)
+            if got and got[0] == SIZE_CONFIRMED:   # by the reading of 1.4.0, which could be wrong itself (.ims: UPGRADING, entries 95 and 96)
+                got = (SIZE_NOT_COMPARED, got[1])
         if got:
             found.setdefault(got[0], []).append((name, got[1]))
             if str(r.get("path") or "").lower().endswith(".ims") and ims_not_compared(r):
@@ -1592,8 +1596,8 @@ def pixel_size_lines(rows: list) -> tuple:
                      f"scale bars rest on one reading of it alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
                      "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
     if n_unread := sum(x in unread for x, _ in alone):
-        lines.append(f"WARNING convert: for {n_unread} of these {len(alone)} image(s) nothing was compared, because 1.4.0 or an earlier version wrote the "
-                     "catalogue, and it did not read the second size. Their pixel sizes can be wrong. Run --steps catalog,convert, then the other "
+        lines.append(f"WARNING convert: for {n_unread} of these {len(alone)} image(s) this version made no second reading, because 1.4.0 or an earlier version wrote the "
+                     "catalogue, and it did not read the second size of every file, or read it otherwise. Their pixel sizes can be wrong. Run --steps catalog,convert, then the other "
                      "steps, with the source files in the folders of 'sources': an image with a wrong size is then converted again")
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
