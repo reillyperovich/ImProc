@@ -882,7 +882,9 @@ converter (or by `convert` earlier), against one series of its vendor source. It
 configuration. The file that is checked is opened read-only: it is never written to, renamed or moved, and its
 SHA-256 before and after the run is recorded and must be equal.
 
-1. **Source.** Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
+1. **Source.** Since 1.4.1 the file is first checked as in section 3.2, "Incomplete source files": an incomplete one is refused
+   (exit code 2), and a file that ends in zeros or was not closed gets a `WARNING` and a row in the `.csv`; the outcome is
+   `source_check` in the record. Bio-Formats decodes every plane of the series; each plane is hashed (SHA-256 in C order, RGB samples
    interleaved) with its Z, C and T index. The expected values are those that Bio-Formats gives for the source:
    channel names, pixel sizes (X, Y, Z), dimension order, significant bits, time increment and units. For a confocal `.lif` the
    channel names are those of the setting in the file (section 3.2, step 1; since 1.4.0); where the setting does not confirm those of

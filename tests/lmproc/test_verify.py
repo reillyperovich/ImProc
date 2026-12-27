@@ -18,8 +18,10 @@ How to run
     every test needs Java and Bio-Formats and skips itself without them)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import contextlib
 import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -323,6 +325,29 @@ class VerifyStep(unittest.TestCase):
             code, rec, _ = self.run_verify(f)
         self.assertEqual((code, rec["status"]), (2, "refused"))
         self.assertIn("cannot decode series 0: RuntimeError: java.io.EOFException", rec["reason"])
+
+    def test_an_incomplete_source_exits_2(self):
+        """Bio-Formats can give zeros for what the source does not hold: a file with the same zeros is not "verified" by that."""
+        from unittest import mock
+
+        from lmproc import complete, verify_cli
+        f = write_copy(self.copy_path("source_cut"), self.data)
+        found = {"outcome": "incomplete", "reason": "the pixel data end at byte 9, the file has 5 bytes", "warning": ""}
+        with mock.patch.object(complete, "check", return_value=found) as check:
+            code, rec, _ = self.run_verify(f)
+        check.assert_called_once_with(self.source)
+        self.assertEqual((code, rec["status"]), (2, "refused"))
+        self.assertIn("the source file is incomplete: the pixel data end at byte 9, the file has 5 bytes", rec["reason"])
+        with mock.patch.object(complete, "check", side_effect=PermissionError("locked")):
+            code, rec, _ = self.run_verify(f)
+        self.assertEqual((code, "cannot be read: locked" in rec["reason"]), (2, True))
+        out = io.StringIO()
+        with mock.patch.object(complete, "check", return_value=dict(found, outcome="ends in zeros", warning="the last 5,000 bytes are zero")), \
+                contextlib.redirect_stdout(out):
+            code, rec, rows = self.run_verify(f)
+        self.assertEqual((code, rec["source_check"]["outcome"]), (0, "ends in zeros"))      # as convert: compared, with a warning
+        self.assertIn("WARNING the source: the last 5,000 bytes are zero", out.getvalue())
+        self.assertEqual([r["outcome"] for r in rows if r["reader"] == "source"], ["not compared: the last 5,000 bytes are zero"])
 
     def test_series_out_of_range_exits_2(self):
         code, rec, _ = self.run_verify(write_copy(self.copy_path("series"), self.data), series=3)

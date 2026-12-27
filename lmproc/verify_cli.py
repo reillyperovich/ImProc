@@ -65,8 +65,8 @@ LAYOUTS THAT `convert` NEVER WRITES
 EXIT CODE
     0 verified; 1 not verified (at least one check failed, the pixel data of the checked file cannot be decoded, or
     the checked file changed during the run), or the run manifest could not be written;
-    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a
-    refused layout, or an output folder that is refused; nothing is verified.
+    2 wrong command line (including a value of IMPROC_IDENTICAL_BYTES other than 0 or 1), unreadable input, a source
+    file that is incomplete (since 1.4.1, lmproc/complete.py), a refused layout, or an output folder that is refused; nothing is verified.
 
 The comparison is the one `convert` runs on its own output (docs/lmproc/WORKFLOW.md, sections 3.2 and 3.3).
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
@@ -84,7 +84,7 @@ import time
 
 import numpy as np
 
-from . import __version__
+from . import __version__, complete
 from . import verify as V
 from .bf import ends_after_ctrl_c
 from .czi_photos import cut_photo
@@ -368,6 +368,13 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
             raise Refused(f"{what} {p}: no such file")
+    try:                                                   # Bio-Formats can give zeros for what a source file does not hold
+        found = complete.check(source)
+    except OSError as err:
+        raise Refused(f"--source {source}: cannot be read: {err}"[:400]) from None
+    if found["outcome"] == complete.INCOMPLETE:
+        raise Refused(f"--source {source}: the source file is incomplete: {found['reason']}. Its planes can be wrong, so nothing was "
+                      "compared with them"[:700])
     before = _sha256_file(ome_tiff)
     try:
         import tifffile
@@ -461,6 +468,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     passed = bool(ver["passed"] and ver_bf["passed"] and schema.get("valid") is True and unchanged)
     rows = ([dict(reader=reader, fact="pixel data can be decoded", source_value="", file_value=error, outcome="FAIL")
              for reader, error in broken]
+            + [dict(reader="source", fact="the source file is whole", source_value=found["outcome"], file_value="",
+                    outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
             + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
@@ -482,6 +491,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         "status": "verified" if passed else "not verified",
         "exit_code": EXIT_VERIFIED if passed else EXIT_NOT_VERIFIED,
         "source": source, "source_series": series, "source_used_files_sha256": used,
+        "source_check": found,
         "checked_file": ome_tiff, "checked_file_sha256_before": before, "checked_file_sha256_after": after,
         "checked_file_unchanged": unchanged,
         "series_info": info, "plane_zct": zct, "plane_sha256": hashes,
@@ -599,6 +609,8 @@ def main(argv=None) -> int:
               f"{len(rec['rows'])} checks, {len(failed)} failed; record {paths[0]}")
         for r in failed[:20]:
             print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
+        if rec["source_check"]["warning"]:
+            print(f"  WARNING the source: {rec['source_check']['warning']}. Compare it with the file that the microscope saved")
         gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
         for text in sorted(gaps):
             print(f"  channel names: {text}")
