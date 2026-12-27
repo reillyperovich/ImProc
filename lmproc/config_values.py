@@ -143,7 +143,7 @@ def type_problems(cfg: dict, allowed: dict, where: str = "") -> list:
         elif isinstance(default, list):
             if isinstance(v, list):
                 out += _list_problems(key, v, default)
-            elif v is not None or key in ("sources", "deconvolved_suffixes", "render.fl_percentiles", "render.tl_percentiles"):
+            elif v is not None or key in ("sources", "deconvolved_suffixes", "lasx_derived.name_patterns", "render.fl_percentiles", "render.tl_percentiles"):
                 out.append(f"'{key}' is {v!r}; it must be a list, also for one entry: [{v!r}]" if v is not None else
                            f"'{key}' is empty; it must be two numbers, the lower one first" if key in RANGES else
                            f"'{key}' is empty; it must be a list ([] for none)")
@@ -261,6 +261,8 @@ def value_problems(cfg: dict, allowed: dict) -> list:
     rx = sub("cs_projection", "suffix_regex")
     if isinstance(rx, str) and _bad_regex(rx):
         out.append(f"'cs_projection.suffix_regex' ({rx!r}) is not a valid regular expression: {_bad_regex(rx)}")
+    elif rx is None and isinstance(cfg.get("cs_projection"), dict) and "suffix_regex" in cfg["cs_projection"]:
+        out.append("'cs_projection.suffix_regex' is empty; leave the key out for the default, or set cs_projection.enabled: false")
     organisms = sub("naming", "organisms")
     if isinstance(organisms, dict):
         out += [f"'naming.organisms.{k}' is {v!r}; it must be a list, also for one word: [{v!r}]" for k, v in organisms.items()

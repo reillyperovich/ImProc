@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 from lmproc import analysis as an  # noqa: E402
-from lmproc import channels, cli, config_values, flim  # noqa: E402
+from lmproc import channels, cli, config_values, constructs, flim  # noqa: E402
 
 TEMPLATE = os.path.join(REPO, "config", "lmproc", "pipeline.example.yaml")
 
@@ -110,6 +110,13 @@ class TestKeysInsideLists(Case):
         cli.check_config(self.changed("constructs.windows", [dict(w, name=n) for w, n in zip(two, "ab")]), REPO)
         cli.check_config(self.changed("constructs.windows", [dict(w, name="v", no_match_label=None) for w in two]), REPO)
 
+    def test_no_window_below_the_key(self):
+        """All windows commented out leaves `windows:` alone, which is null: catalog ended in a TypeError."""
+        cfg = self.changed("constructs.windows", None)
+        cli.check_config(cfg, REPO)
+        none, empty = (constructs.construct_label("s/a.lif", dt.date(2030, 1, 5), dict(cfg["constructs"], windows=w)) for w in (None, []))
+        self.assertEqual(none, empty)
+
     def test_the_colours_of_a_merge(self):
         """With a colour that no channel can have, the merge was missing for every image, and only png_skipped.csv said so."""
         for value in ({"colours": ["gren", "red"]}, {"colours": ["Green", "red"]}, {"colours": []}, {}, None):
@@ -143,7 +150,7 @@ class TestTypesAndWords(Case):
                            ("analysis.flim.fit.rel_tol", "1e-9"), ("render.fl_percentiles", [99.99, 1]), ("render.tl_percentiles", [0.5]),
                            ("analysis.flim.fit.tau_bounds_ns", [50.0, 0.01]), ("analysis.flim.fit.chi2_red_range", [1.5, 0.8]),
                            ("render.merges.green_red.colours", "green"), ("session_containers", ["("]), ("naming.organisms", {"Ab": "ab"}),
-                           ("cs_projection.suffix_regex", "(")):
+                           ("cs_projection.suffix_regex", "("), ("cs_projection.suffix_regex", None), ("lasx_derived.name_patterns", None)):
             with self.subTest(key=key, value=value):
                 self.refused(self.changed(key, value), f"'{key}")
 

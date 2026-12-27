@@ -87,7 +87,7 @@ def windows(cc: dict) -> list:
     if not cc:
         return []
     if "windows" in cc:
-        return [dict(w, start=_d(w.get("start")), end=_d(w.get("end"))) for w in cc["windows"]]
+        return [dict(w, start=_d(w.get("start")), end=_d(w.get("end"))) for w in cc["windows"] or []]      # windows: with nothing below it
     # legacy: {before, rules}
     b = _d(cc.get("before"))
     return [dict(name="before-cutoff", start=None, end=b, rules=cc.get("rules", [])),
