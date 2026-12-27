@@ -297,6 +297,15 @@ def _check_grey_scale(path, frame, notes: list) -> None:
                      "the colours")
 
 
+def _further_images(path) -> int:
+    """Number of pages after the first that are images of their own, not a smaller copy (preview) marked as such."""
+    import tifffile
+
+    with tifffile.TiffFile(path) as tif:
+        shape = tif.pages.first.shape
+        return sum(1 for p in tif.pages[1:] if p.shape == shape or not p.is_reduced)
+
+
 def _read_one(cand: dict, cfg, notes: list) -> dict:
     """Pixels, data bar, metadata and normalised fields of one representative file."""
     rec, vendor = cand["rec"], cand["vendor"]
@@ -304,6 +313,9 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         raise ValueError(cand["unclear"])
     if Path(rec["file"]).suffix.lower() not in TIFF_EXT:
         raise ValueError(f"image format {Path(rec['file']).suffix} is not supported (TIFF only)")
+    more = _further_images(rec["file"])
+    if more:
+        raise ValueError(f"the file holds {more + 1} images (pages): only single-frame micrographs are converted")
     frame = read_frame(rec["file"])
     if frame.ndim != 2:
         raise ValueError(f"frame shape {frame.shape}: only single-channel 2-D frames are supported")

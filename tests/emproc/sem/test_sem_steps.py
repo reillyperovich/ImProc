@@ -289,6 +289,26 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             errs = read_csv(Path(d) / "w" / "catalog" / "errors.csv")
             self.assertTrue(any("not supported" in e["message"] for e in errs))
 
+    def test_a_hitachi_tiff_with_several_images_fails(self):
+        """Only its first page was converted, with status ok and no message."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            f = synth.content()
+            for name, second, options in (("pages", 255 - f, {}), ("other_size", f[:100, :100], {}),
+                                          ("preview", f[::4, ::4], {"subfiletype": 1})):
+                pair = synth.write_hitachi(src, name)
+                with tifffile.TiffWriter(pair["image"]) as tif:
+                    f[0, 0] += 1                                                 # three different files
+                    tif.write(f, photometric="minisblack", metadata=None)
+                    tif.write(second, photometric="minisblack", metadata=None, **options)
+            cfg = H.write_config(Path(d) / "c.yaml", [src], w)
+            self.assertEqual(H.run_cli(["--config", str(cfg), "--steps", "catalog,convert"])[0], 1)
+            micro = {m["relpath"]: m for m in read_csv(w / "catalog" / "micrographs.csv")}
+            self.assertEqual({k: m["status"] for k, m in micro.items()},
+                             {"pages.tif": "failed", "other_size.tif": "failed", "preview.tif": "ok"})
+            self.assertIn("2 images (pages)", micro["pages.tif"]["message"])
+            self.assertEqual([c["status"] for c in read_csv(w / "convert" / "conversion.csv")], ["ok"])
+
     def test_an_ome_tiff_changed_after_convert_gives_no_png_and_no_measures(self):
         """`render` and `analyse`, run by themselves, made the picture and the measures of the changed file with status ok."""
         with tempfile.TemporaryDirectory() as d:
