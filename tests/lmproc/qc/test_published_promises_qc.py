@@ -162,7 +162,7 @@ class TestBlindedSheets(ArchiveCase):
             with mock.patch.object(ImageDraw.ImageDraw, "text", text):
                 code, said = run("review-sheets", "--round", str(number), "--work", work, "--qc", self.qc)
             self.assertEqual(code, 0, said)
-            headings = {"channel, auto-scaled", "same channel, control scale (white >= 2x ref p99.9)", "merge of fluorescence channels",
+            headings = {"channel, auto-scaled", "same channel, control scale (white >= 2x ref p99.9)", "control scale (white >= 2x ref p99.9)", "merge of fluorescence channels",
                         "no absolute control scale", "no control scale"}
             others = [w for w in drawn if w not in headings and w not in set(listed.code)]
             self.assertEqual([w for w in others if not w.endswith(" \u00b5m") or not w[:-3].isdigit()], [])

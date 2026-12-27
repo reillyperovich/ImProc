@@ -97,8 +97,9 @@ class EarlierSizes(unittest.TestCase):
         os.makedirs(os.path.join(work, "review"))
         away = os.path.join(self.root, "elsewhere", "deeper")
         self.catalogue(0.5, folder=away)
-        pd.DataFrame([dict(code="W001", item_id="X-1", tif_path=self.tif, display_channel=0, fl_channels=json.dumps([[0, "green"]]), um_per_px=0.5)]
-                     ).to_csv(os.path.join(work, "review", "render_list_round2.csv"), index=False)
+        for name, row in (("render_list_round2.csv", dict(display_channel=0, fl_channels=json.dumps([[0, "green"]]), um_per_px=0.5)),
+                          ("review_key_round2_UNBLINDED.csv", dict(item_id="X-1", tif_path=self.tif))):
+            pd.DataFrame([dict(code="W001", **row)]).to_csv(os.path.join(work, "review", name), index=False)
         for more, code, bar in (((), 1, None), (("--work-dir", away), 0, 20.0)):
             with self.subTest(more), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(cli.main(["review-sheets", "--round", "2", "--work", work, *more]), code)

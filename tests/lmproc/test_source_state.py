@@ -681,7 +681,7 @@ class TestSourceChangedBetweenSteps(SourceCase):
         self.put("b.czi", tc.czi(3))
         logs = []
         with mock.patch("lmproc.report.build_reports", return_value={"series_failed": 0}) as build:
-            cli.run_steps(core.ns(), dict(core.CONVERT_CFG, output_root=root), wd, ["report"], core.VERSIONS,
+            cli.run_steps(core.ns(), dict(core.CONVERT_CFG, output_root=root, config_dir=root), wd, ["report"], core.VERSIONS,
                           lambda *x, at=None: logs.append(" ".join(str(i) for i in x)))
         said = [x for x in logs if x.startswith("WARNING: the source file of 2 image(s)")]
         self.assertEqual(len(said), 1, logs)
