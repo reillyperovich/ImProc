@@ -162,6 +162,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import threading
 from collections import defaultdict
 
@@ -1864,6 +1865,12 @@ def as_shared(path: str, tmp: str) -> None:
                 break
         with contextlib.suppress(OSError):
             shutil.copymode(path, tmp)
+        with contextlib.suppress(OSError, AttributeError):       # shared with setfacl (Linux): the same list, and in it the person whose file it was
+            acl = os.getxattr(path, "system.posix_acl_access")
+            entries = {(tag, who): rights for tag, rights, who in struct.iter_unpack("<HHI", acl[4:])}
+            if os.stat(tmp).st_uid != was.st_uid:
+                entries.setdefault((2, was.st_uid), entries[1, 0xFFFFFFFF])
+            os.setxattr(tmp, "system.posix_acl_access", acl[:4] + b"".join(struct.pack("<HHI", tag, r, who) for (tag, who), r in sorted(entries.items())))
 
 
 def look_whether_files_can_be_made(folder: str, why: str = "") -> None:
@@ -1886,9 +1893,13 @@ def keep_a_copy(path: str) -> str:
     for k in ("", *(f"_{n}" for n in range(2, 1000))):
         copy = f"{stem}_up_to_1.4.0{k}{ext}"
         if not os.path.exists(copy):
-            with written_whole(copy) as tmp:
-                shutil.copyfile(path, tmp)
-                as_shared(path, tmp)
+            try:
+                with written_whole(copy) as tmp:
+                    shutil.copyfile(path, tmp)
+                    as_shared(path, tmp)
+            except PermissionError:                   # a folder in which this user can make files, but rename none; one that is cut short is not taken for the copy
+                shutil.copyfile(path, copy)
+                as_shared(path, copy)
         if filecmp.cmp(path, copy, shallow=False):
             return os.path.basename(copy)
     raise OSError(f"{path}: no free name for a copy")
@@ -2080,7 +2091,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
         old = pd.DataFrame(columns=["session", "date"], dtype=str)
     if not old.empty or os.path.exists(seen_path):      # with_folder_names: a folder named as a date or a number, after a spreadsheet program saved the table
         last = last_catalogue(os.path.join(cfg["work_dir"], "catalog_series.csv"))
-        images = [Image(str(r.rel), str(r.series), time, (r.name_session, r.date_key), (name_session(r, day)[0], _date_key(day)), lsm)
+        images = [Image(str(r.rel), str(r.series), time, (r.name_session, r.date_key), (name_session(r, day)[0], _date_key(day)), lsm, r.file_class != "raw")
                   for (_, r), time, day, lsm in zip(s.iterrows(), true_times(s, late=False), *days_up_to_1_4_0(s, tz)) if r.action == "convert"]
         old, read_as, look = with_folder_names(old, sess_path, {row for i in images for row in (i.now, i.late)} | {x.before for x in (last.images if last else ())})
         if read_as:

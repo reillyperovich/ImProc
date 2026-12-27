@@ -11,6 +11,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import contextlib
 import io
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -374,7 +375,8 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
     @contextlib.contextmanager
     def locked(self, how):
         """What is refused. open: sessions.csv, which is open in another program; end: the same, opened after the run had looked; replace: no file can take the place of
-        another one (a folder of somebody else, a program that only reads the table); folder: no file can be made beside the table either."""
+        another one (a folder of somebody else, a program that only reads the table); folder: no file can be made beside the table either; rename: one can be made, but not
+        renamed (the right "Write" of a Windows share without "Modify")."""
         real_open, real_replace, real_write = open, os.replace, pd.DataFrame.to_csv
         in_folder = lambda name: os.path.dirname(os.fspath(name)) == self.cfg["config_dir"] and os.path.basename(name).startswith(".")        # noqa: E731
 
@@ -384,7 +386,7 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
             return real_open(name, mode, *rest, **kw)
 
         def replaced(a, b):
-            if how in ("replace", "folder") and in_folder(a) and os.path.exists(b) or how == "end" and b == self.path:
+            if how in ("replace", "folder") and in_folder(a) and os.path.exists(b) or how == "rename" and in_folder(a) or how == "end" and b == self.path:
                 raise PermissionError(13, "Permission denied", a, None, b)
             return real_replace(a, b)
 
@@ -569,6 +571,24 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
                 self.assertEqual({os.stat(os.path.join(self.cfg["config_dir"], f)).st_mode & 0o777 for f in files}, {0o600 if disk else 0o664})
                 self.start_again()
 
+    @unittest.skipUnless(hasattr(os, "setxattr"), "access control lists of Linux")
+    def test_a_table_that_is_shared_with_an_access_control_list(self):
+        """setfacl -m u:1002:rw: the new table, the list and the copy have the same list, and in it the person whose file the table was and who does not own the new one."""
+        def acl(entries):
+            return struct.pack("<I", 2) + b"".join(struct.pack("<HHI", *e) for e in entries)
+        nobody = 0xFFFFFFFF
+        rows = self.tokyo("18 15", names={19: "Cd root"})
+        try:
+            os.setxattr(self.path, "system.posix_acl_access", acl([(1, 6, nobody), (2, 6, 1002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]))
+            os.chown(self.path, 1001, -1)
+        except OSError as e:
+            self.skipTest(f"no such list here, or no right to give a file away: {e}")
+        with mock.patch.object(os, "chown", side_effect=PermissionError(1, "Operation not permitted")):
+            self.assertEqual(self.names(rows)[0], {"exp1/0.lsm": "Cd root"})
+        for f in ("lsm_names_up_to_1.4.0.csv", "sessions.csv", "sessions_up_to_1.4.0.csv"):
+            self.assertEqual(os.getxattr(os.path.join(self.cfg["config_dir"], f), "system.posix_acl_access"),
+                             acl([(1, 6, nobody), (2, 6, 1001), (2, 6, 1002), (4, 4, nobody), (16, 6, nobody), (32, 4, nobody)]), f)
+
     def test_a_folder_in_which_a_person_can_only_write_the_table(self):
         """As up to 1.4.0 it is written in its place. The run that has to write the list of the .lsm images beside it stops before it changes anything."""
         czi = self.images({"exp2": ["2021-11-18T08:00:00"]}).assign(ext=".czi", path="R/exp2/0.czi", rel="exp2/0.czi")
@@ -588,7 +608,10 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
                 self.catalogue(there)
             with open(self.path, "rb") as fh:
                 self.assertEqual((fh.read(), sorted(f for f in os.listdir(self.cfg["config_dir"]) if f.endswith((".csv", ".tmp")))), (before, ["sessions.csv"]))
-        self.assertEqual(self.names(rows[:1])[0], {"exp1/0.lsm": "Cd root"})
+        with self.locked("rename"):
+            self.assertEqual(self.names(rows[:1])[0], {"exp1/0.lsm": "Cd root"})
+        with open(os.path.join(self.cfg["config_dir"], "sessions_up_to_1.4.0.csv"), "rb") as fh:
+            self.assertEqual(fh.read(), before)
         with self.locked("replace"):                                                        # the list belongs to the person who made the first run
             now, said = self.names(rows)
         self.assertEqual((set(now.values()), "have no confirmed names now" in said), ({""}, True), said)
@@ -759,6 +782,22 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         rows = pd.concat([x.assign(session=n, rel=f"{n}/0.lsm", path=f"R/{n}/0.lsm") for x, n in ((b, "exp1"), (a, "exp2"))], ignore_index=True)
         for _ in range(2):
             self.assertNotIn("NODATE_Ab_leaf", self.catalogue(rows)[0].out_folder.tolist())
+
+    def test_a_deconvolved_lsm_whose_raw_image_is_away(self):
+        """It has no time of its own then. It is still the image at its place, and does not get the names of the images without a date."""
+        self.cfg.update(timezone="Asia/Tokyo", undated={"action": "convert"})
+        rows = self.images({"exp1": ["2021-11-18T15:00:00", "", ""]})
+        rows[["stem", "file_class"]] = [["a", "raw"], ["a_decon", "deconvolved"], ["b", "raw"]]
+        rows["rel"] = "exp1/" + rows.stem + ".lsm"
+        rows["path"] = "R/" + rows.rel
+        os.makedirs(self.cfg["work_dir"], exist_ok=True)
+        rows.assign(name_session="exp1", date_key=["2021-11-19", "2021-11-19", "NODATE"], raw_parent=["", "R/exp1/a.lsm", ""],
+                    acquisition_date=["2021-11-18T20:00:00", "", ""]).to_csv(self.last, index=False)      # as 1.4.0 left it
+        pd.DataFrame([dict(session="exp1", date=d, organism_confirmed=o, description_confirmed=x, status="CONFIRMED", n_series=n, in_current_catalogue="True")
+                      for d, o, x, n in (("2021-11-19", "Ab", "leaf", 2), ("NODATE", "Cd", "root", 1))]).to_csv(self.path, index=False)
+        self.assertEqual(self.catalogue(rows)[0].out_folder.tolist(), ["2021_11_18_Ab_leaf"] * 2 + ["NODATE_Cd_root"])
+        now, said = self.catalogue(rows[1:])
+        self.assertEqual((set(now.naming_status), "exp1 on NODATE (before: NODATE: Cd root; 2021-11-19: Ab leaf)" in said), ({"TODO: organism not confirmed by owner"}, True), said)
 
     def test_a_project_that_1_4_0_never_saw(self):
         """It gets neither the list nor the column with the names of before."""

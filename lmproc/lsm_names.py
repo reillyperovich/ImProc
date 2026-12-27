@@ -62,6 +62,7 @@ class Image(NamedTuple):
     now: tuple                                   # (session, date): its row
     late: tuple                                  # the row that 1.4.0 would give it, calculated
     lsm: bool                                    # an .lsm, or made of one
+    made: bool = False                           # of another image: deconvolved, or a projection
 
 
 class Line(NamedTuple):
@@ -203,13 +204,14 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
     for k, x in enumerate(lines):
         for add in (-1, 0, 1) if x.rel and x.time else (0,) if x.rel else ():
             of_file[_key(x, add)].append(k)
-        if x.rel and x.time and not x.rel.lower().endswith(".lsm"):
+        if x.rel and x.time:
             of_file[x.rel, x.series, None].append(k)                              # for a copy that has no time now, because its raw image is away
         if any(x.names):
             of_row[x.before][x.names] = None
     lines_of = {}                                                                 # those of its path when there are such, else those of its copies or of its earlier folder
     for i in images:
-        found = [k for k in of_file.get(_key(i), ()) if i.time is None or abs(lines[k].time - i.time) <= SAME_TIME]
+        found = [k for k in of_file.get(_key(i), ())                              # an .lsm without a time is not the one that had its own time at this place
+                 if (abs(lines[k].time - i.time) <= SAME_TIME if i.time else not lines[k].time or i.made or not i.rel.lower().endswith(".lsm"))]
         lines_of[i] = [k for k in found if lines[k].rel == i.rel] or found
     in_last_run = {(x.rel, x.series, x.before) for x in last.images} if blind and last is not None and not last.old else set()
 
