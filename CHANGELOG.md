@@ -79,7 +79,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Images of these versions are found and not accepted. In a recording that was stopped before its end, the loops inside the outermost one are compared too. Time points that Bio-Formats gives as images of their own are compared
   with the file now, and `second_decoder_reason` names the time point.
 - **LmProc: the step in Z of an `.nd2` is read from the file where Bio-Formats leaves it out**, and `pixel_size_x_note` says how far the pixel size of an `.ims` is known, because Imaris writes six digits only (known issues 147 and 151). A `WARNING` names
-  the images whose pixel size is not known to 1 %.
+  the images whose pixel size is not known to 1 %, and those of an `.ims` that names no unit for its lengths, where micrometres are assumed.
 - **A size that rests on one reading of the file is never called confirmed.** `run.log` and the PNGs said "confirmed by a second reading" for `.vsi` images whose size Bio-Formats leaves out and ImProc reads itself. `qa_full_run`, `verify`
   and `render` alone name every image whose size nothing confirmed, and `qa_full_run` names a PNG that is gone (known issue 141; UPGRADING, entry 86).
 - LmProc `convert`: the pictures of an image that is not accepted go to `_superseded/` before the new conversion, so that none with a wrong scale bar stays when that fails (known issue 150; UPGRADING, entry 91).

@@ -1281,7 +1281,8 @@ def ims_extent(path: str) -> dict:
     "pixels": {axis: number of pixels of the image that the file states with this length}. "z_step": the distance of the planes of a stack of Andor
     Fusion (_ims_step), only where there is one. "rounded": {axis: text} the pixel size in the recording block of a Zeiss LSM, where Imaris kept it.
     "unsure": {axis: how much the last digit of the ends can change the length, relative} (_ims_unsure).
-    "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um). "reason": why there is no
+    "um_per_unit": the unit of the file in um (Bio-Formats 8.0.0 takes every number for um); with "no_unit": True the file names none, and um
+    is taken, as Imaris takes it. "reason": why there is no
     length at all; with "no_length_unit": True the unit that the file states is no length ("Pixel"), or none that is known
     here, so that no pixel size in micrometres can be taken from it."""
     try:
@@ -1301,6 +1302,8 @@ def ims_extent(path: str) -> dict:
                                                   "no unit of length that ImProc knows: no pixel size in micrometres is taken "
                                                   "from it"}
     out = {"um_per_unit": IMS_UM_PER_UNIT[unit.lower()], "pixels": {ax: n for ax, n in pixels.items() if n}, "rounded": {ax: v for ax, v in rounded.items() if v}}
+    if not unit:
+        out["no_unit"] = True
     for ax, (lo, hi) in zip("xyz", corners):
         try:
             size = abs(float(hi) - float(lo)) * out["um_per_unit"]
@@ -1914,6 +1917,7 @@ SIZE_CONFIRMED, SIZE_REPLACED, SIZE_NOT_COMPARED = "confirmed", "replaced", "NOT
 SIZE_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_NONE = "MISMATCH", "not recorded", "no pixel size"
 
 
+NO_UNIT = "the file names no unit for its lengths, and micrometres are assumed, by Bio-Formats, too"      # in the text of an .ims
 ONE_UM = "exactly 1 um per pixel, which programs also write into a file when they know no size: make sure that it is the true one"
 
 

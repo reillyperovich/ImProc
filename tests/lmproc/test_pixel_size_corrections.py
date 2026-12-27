@@ -40,12 +40,13 @@ def text(v):
     return np.array([c.encode() for c in str(v)], dtype="S1")
 
 
-def ims(folder, pixels, corners, step=None, as_data_set=False):
+def ims(folder, pixels, corners, step=None, as_data_set=False, unit="um"):
     """An .ims with the numbers that Imaris or Andor Fusion states of its image, and no picture."""
     path = os.path.join(folder, "a.ims")
     with h5py.File(path, "w") as f:
         a = f.create_group("DataSetInfo/Image").attrs
-        a["Unit"] = text("um")
+        if unit is not None:
+            a["Unit"] = text(unit)
         for i, (ax, n, (lo, hi)) in enumerate(zip("XYZ", pixels, corners)):
             a[ax], a[f"ExtMin{i}"], a[f"ExtMax{i}"] = text(n), text(lo), text(hi)
         if step is not None:
@@ -189,6 +190,18 @@ class SixDigits(unittest.TestCase):
                 outcome, said = V.bar_size_check(rec, {"x": {"um": 0.5}, "y": {"um": 0.5}})
                 self.assertEqual((outcome, says in said, "true size" in said), (V.SIZE_CONFIRMED, True, bool(says)))
         self.assertIn("up to 0.4 % larger or smaller in X, 0.4 % larger or smaller in Y", self.note(("25636.2", "25663.4"), ("25636.2", "25663.4"))["vendor_source"])
+
+    def test_a_file_that_names_no_unit_is_a_warning(self):
+        from lmproc import convert as cv
+        for unit, assumed in ((None, True), ("", True), ("um", False)):
+            with self.subTest(unit=unit), tempfile.TemporaryDirectory() as folder:
+                extent = V.ims_extent(ims(folder, (100, 100, 1), (("0", "50"),) * 2 + (("0", "1"),), unit=unit))
+                full = info(0, (100, 100, 1), (0.5, 0.5, 1.0))
+                said = V.bar_size_check(V.check_pixel_size(full, cat.ims_pixel_size(full, extent, full), ".ims"), {"x": {"um": 0.5}, "y": {"um": 0.5}})
+                self.assertEqual((said[0], V.NO_UNIT in said[1]), (V.SIZE_CONFIRMED, assumed))
+                with mock.patch.object(cv, "recorded_bar_size_check", lambda r: said), mock.patch.object(cv, "ims_not_compared", lambda r: False):
+                    lines, _ = cv.pixel_size_lines([{"path": "a.ims", "out_folder": "s", "out_base": "a"}])
+                self.assertEqual([x.partition(" of 1 ")[0] for x in lines if x.startswith("WARNING")], ["WARNING convert: the file"] * assumed)
 
     def test_a_size_that_is_not_known_to_one_per_cent_is_a_warning(self):
         from lmproc import convert as cv

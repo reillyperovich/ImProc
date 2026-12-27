@@ -176,7 +176,7 @@ from .oir_pixel_size import oir
 from .pixel_size_corrections import OTHER_PIXELS, ims_full_size, ims_level_halvings
 from .source_change import stamp
 from .tables import read_sessions, save_table, with_folder_names
-from .verify import ims_extent, relative_difference, screen_resolution
+from .verify import NO_UNIT, ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
 VENDOR_EXT = {".vsi", ".lif", ".oif", ".oib", ".oir", ".czi", ".nd2", ".lsm", ".ims"}
@@ -954,6 +954,8 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
         out["source"] += "; Z: ResolutionZ in the settings of Andor Fusion"
     if level:
         out["convention"] = "2, 4, 8 ... x the pixel size of the full image, for a level of half its pixels and so on"
+    if extent.get("no_unit"):                      # both readings then rest on the same assumption; convert.pixel_size_lines warns
+        out["source"] += f"; {NO_UNIT}"
     unknown = ims_unknown_size(first)
     unsure = {ax: 100 * part for ax, part in (extent.get("unsure") or {}).items() if part >= 5e-4 and ax not in unknown
               and (f"{ax}_um" in out) and not (ax == "z" and extent.get("z_step"))}

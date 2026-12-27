@@ -428,7 +428,7 @@ from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
                      ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, planes_of_zeros, second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
-from .verify import (ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
+from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
 
 
@@ -1550,6 +1550,10 @@ def pixel_size_lines(rows: list) -> tuple:
     one = [name for of in found.values() for name, text in of if text.endswith(ONE_UM)]
     if one:
         lines.append(f"WARNING convert: {len(one)} image(s) have {ONE_UM}, before you use a scale bar: {names(one)}")
+    bare = [name for of in found.values() for name, text in of if NO_UNIT in text]
+    if bare:
+        lines.append(f"WARNING convert: the file of {len(bare)} image(s) names no unit for its lengths, and micrometres are assumed. Nothing in the "
+                     f"file can confirm it: compare a scale bar with the software of the microscope before you use it: {names(bare)}")
     rough = [name for of in found.values() for name, text in of if any(float(p) > 1 for p in re.findall(r"([\d.]+) % larger", text))]
     if rough:
         lines.append(f"WARNING convert: the file of {len(rough)} image(s) states their pixel size with so few digits that it is not known to 1 %, and a "

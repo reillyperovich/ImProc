@@ -71,6 +71,7 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   which gives the stated size, cut after three decimals, in all 198.
 - Imaris writes the two ends of an image as places on the stage, each with six digits, so a small image far from the origin of the stage is known less well. In 1 of 19 public files, an image 27.2 µm wide from 25636.2 to 25663.4 µm, the
   true pixel size can be 0.4 % larger or smaller; in the 18 others it is below 0.06 % in X and Y but for one (0.2 % in Y).
+- Some `.ims` name no unit for these ends (4 of 24 public files). Both readings then take micrometres, as Imaris does, and nothing in the file can confirm it. `run.log` has a `WARNING` with the names.
 - What you see: `pixel_size_x_note` in `conversion_log.csv` says by how many per cent the true size can be wrong, for an `.oif` or `.oib` below 0.1 µm and for an `.ims` from 0.05 %. For more than 1 %, `run.log` has a `WARNING` with the names.
 - ImProc never calculates a pixel size from the objective: the scale bar follows the size that the file states. For a measurement in such an image, compare with the software of the microscope.
 
