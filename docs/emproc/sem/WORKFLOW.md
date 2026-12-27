@@ -137,8 +137,12 @@ it is, since 1.4.1:
 
 * Zeiss: the fourth unnamed value of the tag (metres per pixel of a 1024-column raster) × 1024, or `ap_pixel_size` × 1024;
 * Hitachi: `PixelSize` × the columns of `DataSize`, which must be 127 mm / `Magnification` (164 mm for the TM3000), the
-  width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this
-  holds within 0.06 %, and the bar in the picture agrees. The pixel size is compared with it, never taken from it.
+  width of the photograph for which Hitachi defines the magnification. In 641 public files of nine models this holds
+  within 0.06 %, and the bar in the picture agrees in 617 of the 620 pictures in which it was read. The pixel size is
+  compared with it, never taken from it. For the models on which the rule was measured (S-3400, S-3600N, S-4800, SU-70,
+  SU3500, SU3800, SU6600, SU8000, SU8200, SU8600, TM3000, TM4000) a width that is more than 5 % away contradicts the
+  magnification: the micrograph reads `mismatch` and gets no bar. Between 0.5 % and 5 %, and for any other model, it reads
+  `not_checked`: other instruments of the model TM3000 have 162 and 170 mm.
 
 A frame whose columns differ from the raster that the header names was cropped or resized after it was saved: it reads
 `mismatch`. Where only the rows differ and no field height is stored, it reads `not_checked`: the data bar may have been
@@ -149,9 +153,7 @@ picture was cut out and enlarged back to its first raster: only the bar in the p
 `not_checked` or has no size is a warning** in `errors.csv`, on the screen (with the names) and in `summary.md`; the
 exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` (a fraction above 0 and at most 0.1; default 0.005
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
-to `report/run_info.json`. TODO: the reason for 0.5 % is not recorded; the rounding of the stored values is far
-smaller (5.825 nm and 5.965 µm in the public case of `paper/README.md`: at most 0.009 % per value), and the
-false-refusal and false-acceptance rates at 0.5 % have not been measured. Both candidate values are kept in
+to `report/run_info.json`; what 0.5 % rests on is said below. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
 `pixel_size_field_width_nm` (field width / columns). No micrograph is checked
 against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
@@ -180,16 +182,16 @@ other way round (both since 1.4.1).
 **Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
 `micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
 OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
-did not write again; nothing is deleted.
+did not write again; nothing is deleted. After a `catalog` of a version before 1.4.1, the steps `convert`, `render`, `analyse`
+and `report` stop with exit code 1: run all steps again, so that every pixel size is checked.
 
-**What the scaling and the tolerance rest on, and how to measure them** (since 1.2.0). The scaling
-of `ap_pixel_size` by 1024 / columns rests on one public micrograph today: a SmartSEM TIFF of 512 columns whose
-header gives 5.825 nm and whose stored field width is 5.965 µm (`paper/README.md`); scaled, the two agree within
-0.05 %; as stored, they differ by a factor of 2. The 1,024-column public micrograph does not test the scaling
-(the factor is 1). TODO: whether that public file lacks `ap_image_pixel_size` was not confirmed (its record names
-the header value, not the key); micrographs of other SmartSEM instruments, software versions and frame widths
-have not been measured. The tolerance stays 0.5 % and its reason TODO until the measurement below has been run on
-instrument data.
+**What the scaling and the tolerance rest on, and how to measure them.** The scaling of `ap_pixel_size` and of the fourth
+unnamed value by 1024 / columns rests on 398 public SmartSEM headers of 41 named instruments, with frames of 512 to 3072
+columns: the stored field width divided by the fourth unnamed value is 1023.6 to 1024.4. One public micrograph has
+`ap_pixel_size` only (512 columns, 5.825 nm, field width 5.965 µm): scaled, the two agree within 0.01 %; as stored they
+differ by a factor of 2. The default tolerance of 0.5 % lies between the two groups that were found in 816 readable public
+micrographs: where the values of the file agree they differ by at most 0.13 %, and in the four that ImProc refuses by 0.97 %
+or more. A picture that was cropped by less than 0.5 % of its width is therefore not found.
 
 The measurement reads only `micrographs.csv` (no image, no header):
 
@@ -402,7 +404,7 @@ amplitude. These are descriptive, not calibrated, measures.
 `METHODS_sem.md` (one generated paragraph per source folder: instrument, kV, landing energy if
 used, WD, detector, vacuum/pressure, probe current, dwell, averaging, noise-reduction mode,
 magnification, frame size and pixel size as ranges, data bars, conversion; "not recorded" where the
-metadata hold no value) and `run_info.json` (versions, configuration SHA-256, steps, code commit
+metadata hold no value, "not used" where the values in the file contradict each other) and `run_info.json` (versions, configuration SHA-256, steps, code commit
 read from `.git` when available, timestamp; since 1.2.0 also `calibration_tolerance` and
 `on_calibration_mismatch`).
 

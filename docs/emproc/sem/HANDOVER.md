@@ -70,13 +70,9 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
   pixel: re-run convert with fix 1 or later for any OME-TIFF made by the first 0.1.0 build.
 - No calibration-specimen check; image-quality measures are validated on synthetic data only.
 - Calibration (since 1.2.0): `catalog.calibration_tolerance` (default 0.5 %) and the scaling of
-  `ap_pixel_size` by 1024 / columns are tested on synthetic headers only, including the literal numbers of the
-  public case in `paper/README.md` (`tests/emproc/sem/test_sem_calibration_scaling.py`, 11 tests). TODO: the reason
-  for the 0.5 % default; that the public file lacks `ap_image_pixel_size` (the record names the header value, not
-  the key); false-refusal and false-acceptance rates on public Zeiss and Hitachi micrographs (needs the
-  maintainer's yes for each download). The measurement tool for it is
-  `python -m emproc.sem.tools.calibration_agreement` (WORKFLOW.md, catalog; tested on synthetic catalogues only,
-  `tests/emproc/sem/test_sem_calibration_agreement.py`); it has not been run on instrument data (TODO). Since
+  `ap_pixel_size` by 1024 / columns are tested on synthetic headers (`tests/emproc/sem/test_sem_calibration_scaling.py`)
+  and were measured on 398 public SmartSEM headers and 816 public micrographs (WORKFLOW.md, catalog, "What the scaling and the
+  tolerance rest on"). The measurement can be repeated with `python -m emproc.sem.tools.calibration_agreement`. Since
   1.4.1 a micrograph without a stored field width is compared with another value of the file (WORKFLOW.md, catalog),
   and named in a warning when there is none. The label that the microscope burned into the picture is not read: that
   needs text recognition, which is not a dependency.

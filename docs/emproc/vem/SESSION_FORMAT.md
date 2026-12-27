@@ -71,12 +71,17 @@ large buffer).
 
 The step `session-read` tests this layout on every file with controls in which x and y are swapped: the correlation
 between neighbouring image rows, the grey-level contrast of a region against its surroundings, and the image variance
-explained by a label image must all be clearly higher for the assumed layout than for the swapped one. The three need an
+explained by a label image. Each is made for the assumed layout and for the swapped one, and fails when the swapped one fits
+better; since 1.4.1 one that is not clearly higher for the assumed layout is a row `not applicable` ("not decisive"). The three need an
 image with more columns than rows, or fewer: on a square image x and y cannot be told apart by them. Since 1.4.1 a control that
-could not be made is a row `not applicable` with the reason, and a file without any control gets a `WARNING`.
+could not be made is a row `not applicable` with the reason, and a file without a decisive control gets a `WARNING`.
 
-- ASSUMED: objects are axis-aligned and have a single time point. The reader ignores direction vectors and does not
-  place objects by their origin; rotated objects and time series are **not handled**.
+- ASSUMED: objects have a single time point; time series are **not handled**.
+- The box also holds the direction of each axis (`direction0..2` as unit vectors) and the element `VoxelIndexToRCSMatrix` the
+  matrix from voxel index to position. Since 1.4.1 the two are read and compared (size, direction and origin); in the 595
+  image, region and label objects of 41 public files they agree. The voxels are decoded along the axes of the object's own
+  grid, whatever its direction in space: the reader does not turn or resample anything. `traced`, `morpho` and `mesh` use the
+  directions to notice an object that is turned or mirrored against another grid.
 - A single-slice object carries its own z origin, from which its slice index in a larger grid follows.
 
 ## 5. `CxvChannel` (image)
@@ -92,7 +97,11 @@ could not be made is a row `not applicable` with the reason, and a file without 
 
 - Own record = flat array of little-endian uint32 pairs `(begin, end)`: runs of linear voxel indices, **inclusive** at
   both ends, sorted, not overlapping.
-- Hard checks: length divisible by 8, `begin <= end`, begins strictly increasing, no overlap, inside the object's grid.
+- On a grid of more than 2^32 voxels the object can have a second own record (attribute `RecordOffsetLL`) of uint64 pairs, with
+  the runs whose indices do not fit in 32 bits. Read since 1.4.1; up to 1.4.0 these runs were left out. Seen in the public file
+  of DOI 10.5281/zenodo.13382997. The counterparts of a label image (`LLBeginInt`, `LLEndInt`) were seen in no public file, so a
+  label image that has them is refused.
+- Hard checks: length divisible by 8 (16 for the second record), `begin <= end`, begins strictly increasing, no overlap, inside the object's grid.
 - Runs may touch (`next begin == previous end + 1`), for example where a run was split at a slice boundary. Touching runs
   are valid and must not be rejected.
 - The XML holds no voxel count for a region, so there is no stored number to compare with.
@@ -144,7 +153,7 @@ Records in order: `UserInfo`; `TreeData` x 7; `Labels`; `BeginInt`; `EndInt`; `L
 | Stored totals and tree structure | `session-read` | every run table against the XML | orientation |
 | Layout controls with swapped axes | `session-read` | x fastest, z slowest | flips |
 | Same content in two encodings | `session-read` on two sessions | label image against separately stored regions | anything outside the reader |
-| Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin | orientation |
+| Surface mesh exported from Dragonfly | `mesh` | voxel count, voxel size, grid origin (5 % in volume, one voxel in place) | orientation; which label the surface is from |
 | Export made inside Dragonfly | `export-compare` | everything, voxel for voxel | Dragonfly versions other than the one compared |
 
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
