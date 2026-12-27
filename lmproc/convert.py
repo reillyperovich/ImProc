@@ -635,7 +635,10 @@ STATUS_WRONG_PIXEL_SIZE = "WRONG_PIXEL_SIZE"      # converted by an earlier vers
 
 def names_another_series(row: dict, record: dict) -> bool:
     """Whether a conversion record names another source file or another series than this catalogue row. A record that
-    names no source, or a row without a path, is no evidence for that."""
+    names no source, or a row without a path, is no evidence for that. The source of a row can also have been replaced by another file of
+    the same name: the column that lmproc.source_change.replaced_sources fills says so."""
+    if row.get("source_replaced") and isinstance(row["source_replaced"], str):
+        return True
     if record.get("source") is None or not (row.get("path") or row.get("rel")):
         return False
     return not _same_source(record["source"], row) or (record.get("source_series") is not None

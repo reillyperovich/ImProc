@@ -909,6 +909,19 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     "source_check of conversion_log.csv)")
         failed["convert"] = n_fail + n_wrong_size
 
+    replaced = {}
+    if set(steps) & {"render", "analyse", "analyze", "report"} and "out_tif" in series.columns:
+        # an image that was made of an earlier state of its source file is not shown as the image of the present one
+        from .source_change import mark, replaced_sources
+        groups_ = (cfg.get("render") or {}).get("display_groups")
+        replaced = replaced_sources((series[series.action == "convert"] if groups_ or "report" in steps else todo).to_dict("records"), wd, log)
+        if replaced:
+            names = [f"{f}/{b}" for f, b in replaced]
+            log(f"WARNING: the source file of {len(names)} image(s) is not the file that was converted: it was changed or replaced since. "
+                "They count as not converted, and no picture, figure or table is made of them. Run --steps catalog,convert, then the other "
+                "steps: " + ", ".join(names[:20]) + (f", and {len(names) - 20} more" if len(names) > 20 else ""))
+            series, todo = mark(series, replaced), mark(todo, replaced)
+
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
         from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
@@ -1042,7 +1055,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "report" in steps:
         from .report import build_reports
-        s = build_reports(cfg, versions, log=log)
+        s = build_reports(cfg, versions, log=log, replaced=replaced)
         log("summary:", json.dumps({k: s[k] for k in ("series_converted_ok", "second_decode_of_series_converted_ok",
                                                       "source_check_of_series_converted_ok",
                                                       "series_failed", "series_not_run", "ome_tiff_GB", "png_files")

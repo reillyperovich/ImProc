@@ -217,6 +217,8 @@ def main(argv=None):
     T = select_todo(T_all, a.match, a.match_base)
     if a.limit:                                          # --limit 0 (or none) = no limit, as in the run
         T = T.head(a.limit)
+    from lmproc.source_change import mark, replaced_sources
+    T = mark(T, replaced_sources(T.to_dict("records"), wd))       # an image of an earlier state of its source file is not verified
     scope = {"match": a.match, "match_base": a.match_base, "limit": a.limit or None}
     scoped = any(scope.values())
     from lmproc import analysis as an

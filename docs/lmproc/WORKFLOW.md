@@ -532,6 +532,16 @@ file that was replaced by one with the same size and the same time of change is 
 series whose source files are not there any more, or whose record holds no SHA-256 of them, stays done. A recorded file
 that is not there does not end the comparison: the others are still compared.
 
+**A source file that changes between two steps** (since 1.4.1, `lmproc/source_change.py`). Names, channels, dates and output
+names come from `catalog`, the pixels from the file as `convert` finds it. So `convert` compares the size and the time of
+change of each file with those that `catalog` saw (column `source_stamp` of `catalog_series.csv`; 2 seconds, or one hour as
+some disks give it in summer, are no change), and the name and the size (X, Y, Z, C, T) of each image with its row. If they
+differ, the images of the file fail with `run catalog, then this step again` in the message (exit code 1). `render`, `analyse`,
+`report` and `qa_full_run` compare the source files with the SHA-256 in the records, as `convert` does. An image that was made of another file
+than the one that stands under the name now, for example after `sources` was set to another folder with the same file names, gets the
+status `RECORD_OF_ANOTHER_SOURCE`, and one `WARNING` names these images. A source file that is not there, or that was cut short since,
+changes nothing.
+
 **Whose files these are.** An output whose record is the record of another source file or series (a new catalogue gave the
 name to this one) is handled like a changed output: moved to `_superseded/` before the new conversion, with the
 status `FAILED_NOT_CONVERTED` until it passes. Until `convert` has run, no later step uses it (since 1.4.0): `render`,

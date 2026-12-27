@@ -51,6 +51,7 @@ from .complete import COMPLETE, INCOMPLETE, NOT_CHECKED, TO_LOOK_AT
 from .convert import (LIF_CHECK, SECOND_DECODE_NOT_RECORDED, STATUS_RECORD_OF_ANOTHER, STATUS_RECORD_UNREADABLE,
                       STATUS_WRONG_PIXEL_SIZE, recorded_bar_size_check, recorded_conversion, second_decode_status)
 from .lif_channels import NONE as NO_CONFOCAL_SETTING
+from .source_change import mark
 from .tables import read_sessions, table_or_warning, with_names
 
 
@@ -61,8 +62,9 @@ STATUS_NOT_RUN = "NOT_RUN"
 _WHY = {
     STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, was stopped before its end, or ended "
                     "with an error whose record could not be written (run.log names it)",
-    STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, and this one is not "
-                              "converted yet: run convert",
+    STATUS_RECORD_OF_ANOTHER: "the output under this name was made from another source file or series, or from an earlier state "
+                              "of this file (run.log names such files), and this one is not converted yet: run convert (after "
+                              "catalog, if the file was changed)",
     STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
                            "names it), or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
@@ -130,7 +132,7 @@ CATALOG_TEXT_COLUMNS = (
     "series_pixel_sha256", "duplicate_check", "catalog_version", "action", "series_class", "derived_rule", "parent_acquisition", "raw_parent",
     "date_source", "date_status", "date_key", "dates_in_name", "acq_local_date", "name_session",
     "name_session_rule", "out_folder", "naming_status", "construct", "construct_source", "construct_window",
-    "construct_fp_channel", "out_base", "out_tif", "out_png_dir")
+    "construct_fp_channel", "out_base", "out_tif", "out_png_dir", "source_stamp")
 
 
 def read_catalog_csv(path: str) -> pd.DataFrame:
@@ -234,12 +236,13 @@ def source_checks(wd: str, log=print) -> dict:
     return {} if table is None or "path" not in table else {r["path"]: r for r in table.to_dict("records")}
 
 
-def build_reports(cfg: dict, versions: dict, log=print) -> dict:
+def build_reports(cfg: dict, versions: dict, log=print, replaced: dict | None = None) -> dict:
+    """The tables and texts of the step report. replaced: the series whose source file is another one now (source_change.replaced_sources)."""
     wd = cfg["work_dir"]
     rd = os.path.join(wd, "reports")
     os.makedirs(rd, exist_ok=True)
     files = read_catalog_csv(os.path.join(wd, "catalog_files.csv"))
-    series = read_catalog_csv(os.path.join(wd, "catalog_series.csv"))
+    series = mark(read_catalog_csv(os.path.join(wd, "catalog_series.csv")), replaced or {})
     reps = _load_reports(series)
     checks = source_checks(wd, log)
 

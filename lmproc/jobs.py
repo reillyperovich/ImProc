@@ -36,6 +36,7 @@ from improc import provenance as _prov
 from . import complete
 from .czi_photos import cut_photo
 from .czi_tiles import PICTURES
+from .source_change import changed_since_catalog, other_image
 
 # Called in every worker process before its Java virtual machine starts (a function of a module that the worker
 # can import, or None). The tests use it to replace the reader and the conversion; a run leaves it None.
@@ -325,6 +326,17 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
         refuse_source(path, [r for r, _ in refused], found, versions, lambda r: id(r) in changed, emit, log, suspect=True)
     if not rows:
         return
+    late = changed_since_catalog(path, rows[0].get("source_stamp"))
+    if late:                                      # names, channels and dates would be those of the earlier file
+        emit("fail", len(rows))
+        log(f"ERROR {path}: {late}. {len(rows)} series not converted")
+        for r in rows:
+            keep_error(r, late, versions, log)
+        for r, why in unproven:
+            log(f"NOT ACCEPTED AS DONE {r['out_folder']}/{r['out_base']}: {why}; it is not converted again before catalog has run, the "
+                "present file and its record stay as they are")
+            wrong_size_stays(r)
+        return
 
     xml_chars = [None]                            # characters of the OME-XML of the file (None: not known)
 
@@ -405,9 +417,16 @@ def convert_file(path: str, records: list, force: bool, cfg: dict, versions: dic
                 heap_step = None
                 cv.set_step("")
                 try:
-                    cut = cut_photo(path, src.series_info(int(r["series"])))      # what Bio-Formats gives now, not when `catalog` ran
+                    info = src.series_info(int(r["series"]))
+                    cut = cut_photo(path, info)               # what Bio-Formats gives now, not when `catalog` ran
                     if cut:
                         refuse_photo(r, cut, found, versions, emit, log)
+                        break
+                    other = other_image(info, r)
+                    if other:
+                        emit("fail", 1)
+                        log(f"FAIL {r['out_folder']}/{r['out_base']}: {other}")
+                        keep_error(r, other, versions, log)
                         break
                     rep = convert_series(src, r, cfg, sh, versions, source_check=found)
                     ok = rep["status"] == "ok"

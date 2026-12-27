@@ -41,6 +41,8 @@ from improc import provenance as pv  # noqa: E402
 from lmproc import cli  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import jobs  # noqa: E402
+from lmproc import report  # noqa: E402
+from lmproc import source_change as sc  # noqa: E402
 import test_complete as tc  # noqa: E402
 import test_convert_jobs as cj  # noqa: E402
 import test_core_failure_reporting as core  # noqa: E402
@@ -570,6 +572,119 @@ class TestReplacedSource(SourceCase):
         state, why = cv.source_state(row, lambda *a: None, cv.file_sha256)
         self.assertEqual(state, "not compared")
         self.assertIn(os.path.join("stack1", "frame_t_0.ets"), why)
+
+
+class TestSourceChangedBetweenSteps(SourceCase):
+    """lmproc/source_change.py (since 1.4.1): catalog, convert and the later steps belong to one state of a source file."""
+
+    def stamped(self, root):
+        rows = self.rows(root)
+        for r in rows:
+            r["source_stamp"] = sc.stamp(r["path"])
+        return rows
+
+    def test_a_file_changed_after_catalog_is_not_converted(self):
+        for n_jobs in (1, 2):
+            with self.subTest(jobs=n_jobs):
+                self.put("b.czi", self.whole["b.czi"])
+                rows = self.stamped(os.path.join(self.tmp, f"o{n_jobs}"))
+                self.put("b.czi", tc.czi(3))                          # one day later, the same size
+                failed, logs, root = self.run_convert(f"o{n_jobs}", rows=rows, n_jobs=n_jobs)
+                self.assertIn("ok 1, failed 2, already done 0", self.summary(logs))
+                self.assertEqual(failed, 2)
+                self.assertTrue(any("changed after the step catalog read it" in x and "2 series not converted" in x for x in logs), logs)
+                self.assertFalse(os.path.exists(self.tif(root, "b_01")))
+                self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+                failed, logs, _ = self.run_convert(f"o{n_jobs}", rows=self.stamped(root), n_jobs=n_jobs)      # catalog has run again
+                self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+
+    def test_the_earlier_image_is_kept_aside_and_a_file_that_did_not_change_is_done(self):
+        rows = self.stamped(os.path.join(self.tmp, "out"))
+        _, _, root = self.run_convert(rows=rows)
+        before = core.read_bytes(self.tif(root, "b_01"))
+        self.put("b.czi", tc.czi(3))
+        failed, logs, _ = self.run_convert(rows=rows)
+        self.assertIn("ok 0, failed 2, already done 1", self.summary(logs))
+        self.assertEqual([core.read_bytes(p) for p in self.aside(root, "b_01")], [before])
+        self.assertEqual(self.record(root, "b_01")["status"], cv.STATUS_FAILED_NOT_CONVERTED)
+        failed, logs, _ = self.run_convert(rows=self.stamped(root))
+        self.assertIn("ok 2, failed 0, already done 1", self.summary(logs))
+        self.assertEqual(len(self.aside(root, "b_01")), 1)
+
+    def test_what_counts_as_changed(self):
+        p, t = self.src("a.czi"), 1_900_000_000 * 10 ** 9
+        os.utime(p, ns=(t, t))
+        seen = sc.stamp(p)
+        self.assertEqual(sc.changed_since_catalog(p, seen), "")
+        for seconds, changed in ((1, False), (2, False), (5, True), (3600, False), (-3600, False), (3601, False), (1800, True), (7200, True)):
+            with self.subTest(seconds=seconds):
+                os.utime(p, ns=(t, t + seconds * 10 ** 9))
+                self.assertEqual(bool(sc.changed_since_catalog(p, seen)), changed)
+        os.utime(p, ns=(t, t))
+        for then in (None, float("nan"), "", "of another kind"):              # a catalogue of 1.4.0 or earlier has no stamp
+            self.assertEqual(sc.changed_since_catalog(p, then), "")
+        with open(p, "ab") as fh:
+            fh.write(b"0")
+        os.utime(p, ns=(t, t))
+        self.assertIn("run catalog", sc.changed_since_catalog(p, seen))
+        self.assertEqual(sc.stamp(p + ".gone"), "")
+        self.assertEqual(sc.changed_since_catalog(p + ".gone", seen), "")
+
+    def test_the_pixel_files_of_a_vsi_count(self):
+        self.put("v.vsi", b"v" * 50)
+        names = [os.path.join("_v_", f"stack{k}", "frame_t_0.ets") for k in (1, 2)]
+        for n in names:
+            self.put(n, tc.ets())
+        seen = sc.stamp(self.src("v.vsi"))
+        self.assertEqual(sc.changed_since_catalog(self.src("v.vsi"), seen), "")
+        self.put(names[0], tc.ets())
+        self.assertIn("run catalog", sc.changed_since_catalog(self.src("v.vsi"), seen))
+        seen = sc.stamp(self.src("v.vsi"))
+        os.unlink(self.src(names[1]))
+        self.assertIn("run catalog", sc.changed_since_catalog(self.src("v.vsi"), seen))
+
+    def test_another_image_under_the_number(self):
+        row = dict(series=1, name="Series002", size_x=64, size_y=48, size_z=1, size_c=3, size_t=1)
+        info = {k: v for k, v in row.items() if k != "series"}
+        self.assertEqual(sc.other_image(info, row), "")
+        self.assertEqual(sc.other_image(dict(info, name="Series002 "), row), "")
+        self.assertEqual(sc.other_image(info, dict(row, name=float("nan"))), "")                          # no name in one of them
+        self.assertEqual(sc.other_image({"name": "Series002"}, row), "")                                  # no sizes known
+        for kw in (dict(name="Series001"), dict(size_x=65), dict(size_c=2), dict(size_t=4)):
+            with self.subTest(**kw):
+                self.assertIn("run catalog", sc.other_image(dict(info, **kw), row))
+
+    def test_a_replaced_file_is_found_before_the_later_steps(self):
+        _, _, root = self.run_convert()
+        wd, rows, logs = os.path.join(root, "_pipeline"), self.rows(root), []
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(logs, [])                                             # nothing is read when nothing is new
+        self.put("b.czi", self.whole["b.czi"])                                 # a new time, the same content
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.assertEqual(len(logs), 1)                                         # its SHA-256 is known from now on
+        self.put("b.czi", self.whole["b.czi"][:-40])                           # cut short: convert keeps the image of the whole file
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+        self.put("b.czi", tc.czi(3))
+        self.assertEqual(sorted(sc.replaced_sources(rows, wd, logs.append)), [(FOLDER, "b_01"), (FOLDER, "b_02")])
+        os.unlink(self.src("b.czi"))                                           # an archive without its source files stays in use
+        self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
+
+    def test_the_report_does_not_show_the_image_of_the_earlier_file(self):
+        _, _, root = self.run_convert()
+        wd = os.path.join(root, "_pipeline")
+        self.put("b.czi", tc.czi(3))
+        logs = []
+        with mock.patch("lmproc.report.build_reports", return_value={"series_failed": 0}) as build:
+            cli.run_steps(core.ns(), dict(core.CONVERT_CFG, output_root=root), wd, ["report"], core.VERSIONS,
+                          lambda *x, at=None: logs.append(" ".join(str(i) for i in x)))
+        said = [x for x in logs if x.startswith("WARNING: the source file of 2 image(s)")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"{FOLDER}/b_01, {FOLDER}/b_02", said[0])
+        table = sc.mark(report.read_catalog_csv(os.path.join(wd, "catalog_series.csv")), build.call_args.kwargs["replaced"])
+        self.assertEqual({d["_row"]["out_base"]: d["status"] for d in report._load_reports(table)},
+                         {"a_01": "ok", "b_01": cv.STATUS_RECORD_OF_ANOTHER, "b_02": cv.STATUS_RECORD_OF_ANOTHER})
 
 
 class TestMovedAsideInTheSameSecond(unittest.TestCase):

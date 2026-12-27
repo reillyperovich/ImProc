@@ -164,6 +164,7 @@ from .nd2_pixel_size import nd2_pixel_sizes
 from .oif_pixel_size import oif
 from .oir_pixel_size import oir
 from .pixel_size_corrections import ims_full_size, ims_level_halvings
+from .source_change import stamp
 from .tables import read_sessions, save_table
 from .verify import ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
@@ -1384,6 +1385,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
     n_unreadable = 0           # vendor files Bio-Formats could not open (not the documented stubs and headers)
     for n, (i, r) in enumerate(todo.iterrows(), 1):
         try:
+            seen = stamp(r.path)                  # before it is opened, so that a change from here on is found (lmproc/source_change.py)
             rows, facts = probe_file(r, cfg)
             for k_, v in facts.items():
                 files.at[i, k_] = v
@@ -1412,7 +1414,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
                          session_container=r.get("session_container", ""),
                          rel_in_session=r.get("rel_in_session", ""),
                          file_class=r.file_class, stem=os.path.splitext(r["name"])[0], ext=r.ext,
-                         payload_bytes=r.payload_bytes)
+                         payload_bytes=r.payload_bytes, source_stamp=seen)
                 x["series_class"] = x["series_class"] or r.file_class
                 srows.append(x)
         except Exception as e:  # recorded, never fatal
