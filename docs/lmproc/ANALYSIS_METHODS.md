@@ -45,7 +45,7 @@ Per converted series `<base>`, in `<session folder>/analysis/`:
 | `<base>__chNN_intensity.{pdf,png,csv,json}` | MIP panel (linear greyscale, calibrated scale bar) and histogram of the raw counts of all voxels, one per channel |
 | `<base>__intensity_stats.csv` | one row per channel and population (`all_voxels`, `mip`): n, minimum, maximum, mean, median, SD, percentiles, saturation value and fraction, background, Otsu threshold and mask statistics |
 | `<base>__z_profile.*` | z-stacks only: mean and 99th percentile of each plane against z (µm) |
-| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted. Not for a `.lif` whose wavelengths are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
+| `<base>__t_profile.*` | time series only: mean of each time point against time (s); bleaching ratio last/first, raw and background-subtracted. Not for a `.lif` whose wavelengths, or a `.czi` whose phases (axis H), are stored as time points (since 1.4.1; listed in `analysis_skipped.csv`) |
 | `<base>__rgb_histogram.*` | colour-camera (RGB) images: R, G and B histograms only |
 | `<base>__spectral_windows.*` | excitation lines and detection windows recorded in the vendor metadata (section 4) |
 | `<base>__emission_profile.*` | background-subtracted mean of each fluorescence channel at its detection-band centre (section 5) |
@@ -122,6 +122,8 @@ first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean 
 against the OME `Plane DeltaT` of its first plane (the one that was recorded first), or, in a file without `DeltaT`, against time
 point index × `TimeIncrement` (the label of the axis says which); bleaching ratio = last mean / first mean, raw and
 background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1).
+Bio-Formats counts the phases of a `.czi` (axis H, for example of structured illumination) as time points; such an image
+has no T profile and no bleaching ratio (since 1.4.1).
 
 **Channels that are not intensities.** Channels whose type is listed in `intensity.skip_channel_types`
 (`MeanArrivalTime`: Leica mean arrival time, unit s) are not analysed here; they are listed in `analysis_skipped.csv`

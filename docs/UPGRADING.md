@@ -91,6 +91,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 148 | LmProc `analyse` | [The label of the scale bar can be read in the figure](#148-the-label-of-the-scale-bar-can-be-read-in-the-figure) | | | larger letters on flat images; no bar where it does not fit |
 | 149 | LmProc `catalog`, `convert`, `verify` | [A divided `.czi` recording without one of its files](#149-a-divided-czi-recording-without-one-of-its-files) | 0 → 1 for such files; 0 → 2 with `python -m lmproc verify` | | such files have no output |
 | 150 | LmProc `convert`, `analyse`, `verify` | [Times of the planes of a `.czi` that are no times](#150-times-of-the-planes-of-a-czi-that-are-no-times) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version, and with `--steps convert` alone when its source file is not there | | no `DeltaT`, and another time axis, for such a time series |
+| 151 | LmProc `analyse` | [The phases of a `.czi` are no time course](#151-the-phases-of-a-czi-are-no-time-course) | | no `__t_profile` for a `.czi` with several phases | |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -922,6 +923,17 @@ numbers of the time points. `python -m lmproc verify` ends with a `FAIL` and exi
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. The images, the means and the bleaching ratios do not change. Correct a time axis that you have used. An image whose source file is not there now is not converted again: a `time_s` far below zero, or one
 value in all rows of a channel, in `<base>__t_profile.csv` shows it. `NaN` stands in the OME-TIFF only (`DeltaT="NaN"`): the tables and figures of such an image need no correction.
+
+### 151. The phases of a `.czi` are no time course
+
+**What changed.** A `.czi` with several phases (axis H in the list of its blocks, for example the exposures of structured illumination) has no time profile and no bleaching ratio (known issue 242). Bio-Formats counts the phases as time points, so 1.4.0 and earlier drew the mean of each phase
+"over time" and gave the last divided by the first as bleaching ratio. This holds also when the file has time points besides the phases, because the two are mixed on one axis.
+
+**What you see.** The first `analyse` over an earlier folder makes the figures of these images again without `<base>__t_profile.*`, says why in `run.log`, and moves the earlier files to `_superseded/`; until then the status of their analysis is `ANALYSIS_DRAWN_OTHERWISE`. A row in
+`analysis_skipped.csv` gives the reason. When the source file is not in its place any more after `catalog` of 1.4.1 has run, the number of phases is taken from the metadata that `convert` saved. The OME-TIFF, the PNGs (with `Tmax` in the name) and the other tables are the same as before.
+
+**What to do.** Run `analyse` and `report` again. Do not use time profiles and bleaching ratios of such images. An image whose source file is not there now is not in the new catalogue: it keeps its earlier `<base>__t_profile.*` files, and no message says so.
+`Information|Image|SizeH` above 1 in `meta/<base>.original_metadata.json` shows it, unless `Information|Image|SizeT` is the number of its time points. For a time course of a `.czi` with phases, export the calculated image from ZEN and convert that.
 
 # From 1.3.1 to 1.4.0
 

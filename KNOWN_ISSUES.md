@@ -387,11 +387,12 @@ Also in 1.4.0 and earlier.
 - What to do: when the reason is a missing package, install it and run `--steps convert --force` with `--match` for the file. Otherwise compare one plane with the program of the maker. For a file that never ends, stop the run, compare the file with the original, copy it again or
   name it in `exclude_files`, and start again. For a linked folder, give the place that it leads to under `sources`.
 
-#### 185. LmProc: the wavelengths of a Leica `.lif` wavelength scan are time points in the OME-TIFF
+#### 185. LmProc: the wavelengths of a Leica `.lif` wavelength scan, and the phases of a Zeiss `.czi`, are time points in the OME-TIFF
 
 - What happens: Bio-Formats has no dimension for wavelengths and gives them as time points (T), and so does the OME-TIFF. A PNG with `Tmax` in its name, and the words "MIP over Z and T" in a figure, then mean the maximum over the wavelengths.
+  The same holds for the phases of a `.czi` (axis H, for example of structured illumination): `size_t` is the number of phases times the number of time points.
 - What the user sees: a line of `run.log` and a row in `analysis_skipped.csv` name these images. No time profile and no bleaching ratio is made of them since 1.4.1.
-- What to do: for a spectrum, use the planes of the OME-TIFF in the order of the wavelengths.
+- What to do: for a spectrum, use the planes of the OME-TIFF in the order of the wavelengths. For the phases of a `.czi`, use the image that ZEN calculated from them.
 
 #### 207. Zeiss `.czi`: a channel of a mosaic can lie some pixels beside the others
 
@@ -958,6 +959,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   which Bio-Formats and ImProc do not read. These numbers stood in the OME-TIFF; the placeholder also stood as `time_s` and on the time axis in `<base>__t_profile.*`, and the figure was a vertical line. The time courses of a file with `NaN` were right. The images,
   the means and the bleaching ratios are right, and so is `TimeIncrement`, which such a file can state all the same (120.0158 s in the first). The planes have no times now when one of them is more than two days before the start or not a finite number, or when a time series has the same times at all time points
   (entry 150).
+- **242.** LmProc `analyse`, in all earlier releases: Bio-Formats counts the phases of a Zeiss `.czi` (axis H, for example the exposures of structured illumination) as time points, and `analyse` took them for a time course: `<base>__t_profile.*` and its two bleaching ratios are
+  along the phases. In a public file with one time point and 4 phases (Zenodo 7115828) the ratio was 0.278, and 0.0 for three channels of which only the first phase was recorded. Six of 110 public `.czi` files have several phases; analysed as time series were also 8059091 (5 phases) and
+  16419509 (13 phases at 14 time points, taken for 182 time points). Do not use these profiles and ratios. Such an image has no time profile now (entry 151). In the OME-TIFF the phases are still time points: see 185 above.
 - **209.** LmProc `catalog`, in all earlier releases: when a copy of a `.vsi` that was cut short lay in the sources beside the whole one, both with the same folders of pixel files, the one with the shorter path was taken for both. If that was the cut
   one, no image of the whole file was converted. In `catalog_files.csv` the cut file then has the class `unreadable` (exit code 1, but no line said that a whole copy was left out) or `header_only` with the reason
   "only cellSens thumbnail readable" (exit code 0 beside other files): look for rows `duplicate` whose `canonical_copy` has one of these two classes. When the cut file has the class `raw`, compare the number of images (232).

@@ -69,6 +69,7 @@ import json
 import math
 import os
 import re
+import struct
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -685,15 +686,37 @@ def _lif_dims(path: str, size: int, changed: int) -> list:
         return []
 
 
+def phases_of_czi(row: dict) -> str:
+    """time_axis_is_no_time for a .czi: its phases (axis H), from the list of its blocks, or, when the file is not there, from the metadata that
+    `convert` saved, in every version."""
+    from .czi_names import phases_and_times
+    points = int(_num(row.get("size_t")) or 1)
+    try:
+        n, times = phases_and_times(str(row["path"]), points)
+    except (ValueError, struct.error):                                       # the list cannot be read
+        return ""
+    except OSError:
+        try:
+            with open(os.path.join(meta_dir_of(row), row["out_base"] + ".original_metadata.json"), encoding="utf8") as fh:
+                stated = json.load(fh)["global"]
+            n, times = (int(_num(stated.get(f"Information|Image|Size{axis}")) or 1) for axis in "HT")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return ""
+        n, times = 1 if times == points else n, times > 1                    # a calculated image can state the phases that it was made of
+    return f"the {n} phases (axis H)" + (" and the time points" if times else "") if n > 1 else ""
+
+
 def time_axis_is_no_time(row: dict, occurrence: int = 0) -> str:
     """What the time points (T) of the OME-TIFF are, when they are no time points; else "". Since 1.4.1.
 
     Bio-Formats has five dimensions, and counts another one of a .lif as time points: the wavelengths of a wavelength scan (XY-lambda),
     or the lines of an XTY scan (verify.lif_axes_as_bioformats). `convert` records the dimensions of the image (since 1.2.0, when liffile
-    found it); else they are read from the .lif, when it is there."""
+    found it); else they are read from the .lif, when it is there. Of a .czi it counts the phases as time points (phases_of_czi)."""
     from . import naming as nm
     from .convert import recorded_conversion
     from .verify import lif_axes_as_bioformats
+    if file_type(row) == ".czi":
+        return phases_of_czi(row)
     if file_type(row) != ".lif":
         return ""
     dims = ((recorded_conversion(row)[1].get("verification") or {}).get("second_decoder") or {}).get("liffile_dims")
@@ -1131,7 +1154,7 @@ def drawn_otherwise(row: dict, acfg: dict, record: dict) -> str:
         entry = _f(row.get("lif_entry"))
         no_time = time_axis_is_no_time(row, int(entry) if entry else 0)
         if no_time:
-            out.append(f"its time profile and bleaching ratio are along {no_time} of the .lif, which are no time course")
+            out.append(f"its time profile and bleaching ratio are along {no_time} of the {file_type(row)}, which are no time course")
     for name in own_files(row, acfg, record, "__rgb_histogram", "", ".csv"):
         kind = name[len(str(row["out_base"])) + 2:-4]
         table = _table_of(row, acfg, kind)
@@ -1244,7 +1267,7 @@ def why_again(row: dict, acfg: dict) -> str:
             STATUS_OF_AN_EARLIER_READING: why_an_earlier_reading(record),
             STATUS_IN_FALSE_COLOURS: "version 1.4.0 or earlier drew its image panel, which has no scale bar, in false colours and not in "
                                      "grey (known issue 139)",
-            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185, or a setting of render was changed)",
+            STATUS_DRAWN_OTHERWISE: f"{detail} (known issue 185 or 242, or a setting of render was changed)",
             STATUS_FILES_MISSING: f"files that its record lists are gone: {detail}",
             STATUS_UNREADABLE: "its record cannot be read",
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
@@ -1681,12 +1704,12 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
             if zstack:
                 idx += _profile_figure("z", row, st, chans, per_ch, out_dir, base, acfg, versions, common_side, stats_rows)
             no_time = time_axis_is_no_time(row, lif_occurrence) if timeseries else ""
-            if no_time:                           # known issue 185: it was drawn as a time course, with a bleaching ratio
+            if no_time:                           # known issues 185 and 242: it was drawn as a time course, with a bleaching ratio
                 skipped.append(dict(series=base, kind="t_profile", channel="",
-                                    reason=f"no time course: the time points (T) of the OME-TIFF are {no_time} of the .lif, which "
+                                    reason=f"no time course: the time points (T) of the OME-TIFF are {no_time} of the {file_type(row)}, which "
                                            "Bio-Formats counts as time points; no bleaching ratio"))
                 log(f"analyse {row['out_folder']}/{base}: no time profile, because the time points (T) of its OME-TIFF are {no_time} "
-                    "of the .lif")
+                    f"of the {file_type(row)}")
             elif timeseries:
                 idx += _profile_figure("t", row, st, chans, per_ch, out_dir, base, acfg, versions, common_side, stats_rows)
 

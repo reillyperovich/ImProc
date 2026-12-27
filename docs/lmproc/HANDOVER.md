@@ -79,7 +79,7 @@ Read this first. Last updated 2026-12-23.
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
    | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
-   | `test_figures_as_documented` | 14 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
+   | `test_figures_as_documented` | 15 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
    | `test_left_out` | 10 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |

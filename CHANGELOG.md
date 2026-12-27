@@ -309,6 +309,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   such a FLIM image its figures.
 - **LmProc: times of the planes of a Zeiss `.czi` that are no times are left out** (known issue 241; UPGRADING, entry 150). A placeholder in the file gave every plane of a time series the same time, for example -63,891,976,353.559 s, in the OME-TIFF and in the
   time course of `analyse`, or `NaN` in the OME-TIFF. Such images of an earlier version are converted again. Also in all earlier releases.
+- **LmProc `analyse`: the phases of a Zeiss `.czi` were analysed as a time series**, with a time profile and a bleaching ratio along the phases (known issue 242; UPGRADING, entry 151). Such an image has no time profile now, and `analysis_skipped.csv` gives the reason. Also in all earlier
+  releases.
 - **SEmProc: the scale bar does not cover the scale of the microscope** (UPGRADING, entry 147): it is at the top right where the microscope drew its own scale into the image. New column `place` in `scale_bars.csv`.
 - LmProc `analyse`: a lifetime fit no longer ends with "array must not contain infs or NaNs" when one step of the search is no number (seen on one test machine). It goes on from its other starts. The error was named in `run.log`, and no lifetime was wrong.
 

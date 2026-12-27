@@ -10,7 +10,7 @@ What is tested (offline, no Java: small OME-TIFFs, conversion records and .lif f
     * the Otsu threshold of 32-bit whole numbers is made from the values that are there, and is that of 16-bit ones;
     * an image of one value is not said to have outliers; the label of the time axis names the source of the times; the phasor
       table names the response by which it was divided;
-    * a .lif whose wavelengths are stored as time points gets no time profile and no bleaching ratio, and is listed;
+    * a .lif whose wavelengths, and a .czi whose phases, are stored as time points gets no time profile and no bleaching ratio, and is listed;
     * the image panel of a member of a display group has the range of its PNG and says so; when `render` refuses the member,
       the panel says that it has its own range;
     * such figures of 1.4.0, and figures drawn with other render percentiles, are made again on the next run or named in run.log.
@@ -41,6 +41,7 @@ from lmproc import cli  # noqa: E402
 from lmproc import flim as F  # noqa: E402
 from lmproc import render as rd  # noqa: E402
 from test_analysis import VERSIONS, base_cfg, row_for, write_ome  # noqa: E402
+from test_czi_names import picture, write_czi  # noqa: E402
 
 GFP = [dict(index=0, name="GFP", role="FL", colour="green")]
 
@@ -231,6 +232,39 @@ class Wavelengths(Base):
                         os.rename(lif + "_", lif)
                     self.step(self.cfg, row)
                     self.assertFalse([f for f in os.listdir(folder) if f.startswith(base + "__t_profile")])
+
+
+class Phases(Base):
+    def test_no_time_profile_along_the_phases(self):
+        """Bio-Formats counts the phases (axis H) of a .czi as time points (known issue 242)."""
+        data = np.random.default_rng(8).integers(0, 900, (4, 16, 24)).astype(np.uint16)
+        for base, axes, words, *stated in (("phases", dict(H=4), "the 4 phases (axis H)"), ("both", dict(H=2, T=2), "the 2 phases (axis H) and the time points"),
+                                           ("times", dict(T=4), ""), ("calculated", dict(T=4), "", dict(T=4, H=3))):      # states the phases that it was made of
+            with self.subTest(base=base):
+                czi = os.path.join(self.tmp, base + ".czi")
+                write_czi(czi, [(picture(k), {a: k // (1 if a == "T" else 4 // n) % n for a, n in axes.items()}) for k in range(4)],
+                          "<Image>" + "".join(f"<Size{a}>{n}</Size{a}>" for a, n in (stated or [axes])[0].items()) + "</Image>")
+                row = self.image(base, data, "TYX", path=czi)
+                with open(os.path.join(an.meta_dir_of(row), base + ".original_metadata.json"), "w", encoding="utf8") as fh:
+                    json.dump({"global": {f"Information|Image|Size{a}": str(n) for a, n in (stated or [axes])[0].items()}, "series": {}}, fh)
+                for there in (True, False):               # else by the metadata that `convert` saved
+                    if not there:
+                        os.remove(czi)
+                    self.assertEqual(an.time_axis_is_no_time(row), words)
+                    with mock.patch.object(an, "time_axis_is_no_time", return_value=""):          # as 1.4.0
+                        acfg, folder, _ = self.analyse(row)
+                    made = [f for f in os.listdir(folder) if f.startswith(base + "__t_profile")]
+                    self.assertTrue(made)
+                    self.assertEqual(an.analysis_status(row, acfg)[0], an.STATUS_DRAWN_OTHERWISE if words else "ok")
+                    said = self.step(self.cfg, row)
+                    self.assertEqual([f for f in os.listdir(folder) if f.startswith(base + "__t_profile")], [] if words else made)
+                    with open(os.path.join(folder, base + "__analysis.json"), encoding="utf8") as fh:
+                        why = [x["reason"] for x in json.load(fh)["skipped"] if x["kind"] == "t_profile"]
+                    self.assertEqual(len(why), int(bool(words)))
+                    if words:
+                        self.assertIn(f"are along {words} of the .czi, which are no time course (known issue 185 or 242", said)
+                        self.assertIn(f"no time profile, because the time points (T) of its OME-TIFF are {words} of the .czi", said)
+                        self.assertIn(f"are {words} of the .czi", why[0])
 
 
 class Panels(Base):
