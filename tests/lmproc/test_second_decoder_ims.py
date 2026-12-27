@@ -615,6 +615,11 @@ class PixelSizeOfAnIms(unittest.TestCase):
             rows = VC.rows_of_sizes_not_given(src, first, {"axes": {"x": axis}, "tolerance_relative": 1e-6},
                                               {"checks": {"physical_size_um": {"x": {"read_back_um": um, "expected_um": None}}}})
             self.assertEqual([r["outcome"] for r in rows], ["FAIL: the unit is Pixel"] * said)
+        src.pixel_size_removed, axis = "", dict(axis, vendor_um=0.2)       # stated in the source, and only there
+        for um, said in ((0.2, "pass"), (0.4, "FAIL"), (None, "not compared: Bio-Formats gives none, and the file has none")):
+            rows = VC.rows_of_sizes_not_given(src, first, {"axes": {"x": axis}, "tolerance_relative": 1e-6},
+                                              {"checks": {"physical_size_um": {"x": {"read_back_um": um, "expected_um": None}}}})
+            self.assertEqual([(r["outcome"], r["source_value"]) for r in rows], [(said, "0.2")])
         sizes, check, rows = VC.expected_pixel_sizes("x.tif", src, level)              # no second reading: Bio-Formats
         self.assertEqual(([v["um"] for v in sizes.values()], check["outcome"], rows), (list(self.FULL), "not_checked", []))
 

@@ -490,10 +490,10 @@ def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
         row = dict(reader="source", source_value="", file_value=_fmt(found))
         if ax in wrong and (ax != "z" or info["size_z"] > 1) and V._same_size(found, wrong[ax][0]):
             rows.append({**row, "fact": f"pixel size {ax.upper()} (um) of an image for which none is known", "outcome": f"FAIL: {wrong[ax][1]}"})
-        elif ax not in wrong and found is not None and x.get("expected_um") is None and stated is not None:
-            same = V.relative_difference(found, stated) <= check["tolerance_relative"]
+        elif ax not in wrong and x.get("expected_um") is None and stated is not None:
+            same = found is not None and V.relative_difference(found, stated) <= check["tolerance_relative"]
             rows.append({**row, "fact": f"pixel size {ax.upper()} (um) that the source states", "source_value": _fmt(stated),
-                         "outcome": "pass" if same else "FAIL"})
+                         "outcome": "not compared: Bio-Formats gives none, and the file has none" if found is None else "pass" if same else "FAIL"})
     return rows
 
 
@@ -763,6 +763,12 @@ def main(argv=None) -> int:
             print(f"  FAIL {r['reader']}: {r['fact']}: source {r['source_value']} file {r['file_value']}")
         if rec["source_check"]["warning"]:
             print(f"  WARNING the source: {rec['source_check']['warning']}. Compare it with the file that the microscope saved")
+        second = rec["source_second_decoder"]
+        if not second["passed"]:                           # which formats have a second decoder: docs/lmproc/WORKFLOW.md, section 3.2, step 3 (e)
+            print(f"  pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: {second['reason']}")
+        for r in rec["rows"]:
+            if r["reader"] == "source" and r["fact"].startswith("pixel size ") and r["outcome"].startswith("not compared: Bio-Formats gives none"):
+                print(f"  {r['fact']}: {r['source_value']} um; the checked file has none")
         gaps = {r["outcome"].split("; ", 1)[-1] for r in rec["rows"] if r["fact"] == "channel names" and "not compared" in r["outcome"]}
         for text in sorted(gaps):
             print(f"  channel names: {text}")

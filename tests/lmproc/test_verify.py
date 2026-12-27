@@ -197,7 +197,8 @@ class VerifyStep(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(self.run_verify(write_copy(self.copy_path("alone"), self.data))[0], 0)
-        self.assertEqual(out.getvalue().count("NOT CONFIRMED: "), 2, out.getvalue())
+        self.assertEqual(out.getvalue().count("NOT CONFIRMED: "), 3, out.getvalue())
+        self.assertIn("pixels of the source: NOT CONFIRMED: they rest on Bio-Formats alone: no second decoder for .tif", out.getvalue())
         self.assertIn(f"pixel size X: NOT CONFIRMED: {META['PhysicalSizeX']:.6g} um rests on one reading of the source", out.getvalue())
         for unit, um in (("in", 25400.0), ("fm", 1e-9)):
             xml = (f'<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06"><Image ID="Image:0"><Pixels ID="Pixels:0" PhysicalSizeX="2" '

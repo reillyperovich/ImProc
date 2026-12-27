@@ -198,7 +198,7 @@ of 14; the picture is then darker than it could be.
 ### 86. `qa_full_run` and `verify` name what nothing confirmed
 
 **What changed.** `python -m lmproc.tools.qa_full_run` compares the PNGs that are there with those that `render` listed, and asks for every image whether a second reading of the file confirmed its pixel size. `python -m lmproc verify` prints a line
-`pixel size X: NOT CONFIRMED` where only one reading gives the size (known issue 141).
+`pixel size X: NOT CONFIRMED` where only one reading gives the size (known issue 141), and `pixels of the source: NOT CONFIRMED` where only Bio-Formats read the pixels (every format but `.lif`, `.nd2` and `.ims`).
 
 **What you see.** `qa_full_run` ends with exit code 1 when a PNG that `render` listed is gone, and names it. It names converted images without any PNG and images whose size nothing confirmed; the exit code stays 0 for these. `qa_summary.json` has the new
 keys `pixel_size_x_check`, `pixel_size_x_not_confirmed`, `png_listed_and_not_there` and `converted_series_without_png`. `verify` says `NOT VERIFIED` for an `.ims` without a calibration whose OME-TIFF has a pixel size all the same.
