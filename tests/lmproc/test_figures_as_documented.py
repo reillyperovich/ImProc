@@ -217,7 +217,8 @@ class Wavelengths(Base):
                     # a record of 1.4.0 lists the profile: the figures are made again, and without the .lif the run names them
                     self.edit(folder, base + "__analysis.json", lambda j: j["outputs"].append(base + "__t_profile.png"))
                     for ext in (".png", ".pdf"):
-                        open(os.path.join(folder, f"{base}__t_profile{ext}"), "wb").close()
+                        with open(os.path.join(folder, f"{base}__t_profile{ext}"), "wb") as fh:
+                            fh.write(b"a figure")                               # an empty file counts as missing
                     self.assertEqual(an.analysis_status(row, acfg)[0], an.STATUS_DRAWN_OTHERWISE)
                     self.assertIn("no time course", an.why_again(row, acfg))
                     if recorded:
