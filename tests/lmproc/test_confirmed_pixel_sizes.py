@@ -544,6 +544,13 @@ class ThroughTheCommandLine(unittest.TestCase):
         said = [x for x in log.splitlines() if "have another folder or name now" in x]
         self.assertEqual(len(said), 1, log)
         self.assertTrue(said[0].endswith(f": 2030-01-01_Xx_other/dated_wrongly -> {self.row['out_folder']}/{self.row['out_base']}"), said[0])
+        # the same with an image that this version converted: the time zone, a name in sessions.csv or the number of images in a .lif can change at any time
+        other("renamed_since", ".".join(map(str, cv.SIZES_COMPARED_SINCE)), source=rec["source"])
+        code, log = self.lmproc("convert", second_reading(0.5))
+        self.assertEqual(code, 0, log)
+        said = [x for x in log.splitlines() if "have another folder or name now" in x]
+        self.assertIn("WARNING convert: 2 image(s) that an earlier run converted", said[0])
+        self.assertIn(f"2030-01-01_Xx_other/renamed_since -> {self.row['out_folder']}/{self.row['out_base']}", said[0])
         self.assertIn("the pixel size of 2 image(s)", log)
         # the source file is there, and this Bio-Formats cannot read it: "put the source files back" was no help
         unreadable = self.src + ".ims"

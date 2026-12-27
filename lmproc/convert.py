@@ -1618,7 +1618,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
     series to convert, because their source file is not there any more or the image has another name or folder now. `catalog` reads
     source files only, so nothing in the run compares these images with anything. `not_compared`: an earlier version than
     SIZES_COMPARED_SINCE wrote the record, which says "ok", and no later one compared the size (note_compared_sizes); `wrong`: the record says STATUS_WRONG_PIXEL_SIZE;
-    `moved`: an earlier version wrote the record, and the catalogue holds the same image under another name, "earlier name -> name now" (its date was put right, for example); `unread`: like
+    `moved`: the catalogue holds the same image under another name, "earlier name -> name now", whichever version wrote the record (its date was put right, a name was confirmed, the .lif has more images now); `unread`: like
     `not_compared`, but the source file is in its place and the catalogue has no image of it (an .ims that another release of Bio-Formats had
     read, for example). rows: the whole catalogue."""
     def place(path, series):
@@ -1647,7 +1647,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                 continue
             if status == STATUS_WRONG_PIXEL_SIZE:
                 wrong.append(f"{folder}/{base}")
-            elif status == "ok" and early and (same or COMPARED_LATER not in rec):
+            elif status == "ok" and (same or early and COMPARED_LATER not in rec):
                 if same:
                     moved.append(f"{folder}/{base} -> {same[0]['out_folder']}/{same[0]['out_base']}")
                 elif os.path.isfile(lp(str(rec.get("source")))) and path_key(str(rec.get("source"))) not in with_images:
@@ -1686,8 +1686,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
                      "reason of catalog_files.csv. Their pixels, pixel sizes and scale bars can be wrong although their records say ok, and --force "
                      f"does not make them again. Compare them with the software of the microscope, or delete them with their pictures: {names(unread)}")
     if moved:
-        lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier version converted have another folder or name now, because their date, "
-                     "their place or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
+        lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
+                     "their place, their source file, a name in sessions.csv or a setting is another one than then. They are converted under the new name. The earlier files stay as they are, and no "
                      "step looks at them any more: use the new ones, and delete the earlier ones with their pictures when you have checked them (improc "
                      "verify then names the deleted files as MISSING): "
                      f"{names(moved)}")
