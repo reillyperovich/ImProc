@@ -113,6 +113,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   file is refused now. Also in all earlier releases. No public file of this kind is known.
 - LmProc: one colour snapshot whose rows are filled up made a whole `.lif` `unreadable` (known issue 177). The other images of the file are converted now, and the snapshot too.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
+- **LmProc: a source file that was changed or replaced between two steps gave pictures and records that mix two files, with the status `ok`.** `convert` refuses a file that changed after `catalog` read it ("run catalog"), and
+  `render`, `analyse` and `report` give an image of an earlier file the status `RECORD_OF_ANOTHER_SOURCE` until `convert` has run (known issue 142; UPGRADING, entry 123). Also in all earlier releases.
+- **The manifest could hold the path of a file, with the name of the user, when a picture was held open by another program.** It keeps the kind of error only (known issue 143). Also in all earlier releases.
+- **LmProc `analyse`: the LAS X lifetime maps of a FLIM z-stack were added over the planes**, so that five planes of 2.4 ns gave 12 ns, with the status `ok`. They are the mean of the planes now, weighted by the photons (known
+  issue 144; UPGRADING, entry 124). Also in all earlier releases.
+- **LmProc: a deconvolved cellSens file could get the date, the folder and the raw image of another file with the same name** in another folder. It takes the raw image beside it, else the only one that can be it, and a `WARNING` names
+  both files (known issue 145; UPGRADING, entry 125). Also in all earlier releases.
+- **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was missing**, with black or missing channels and the status `ok`; and an `.nd2` that is a TIFF inside and was cut short. Both are
+  refused now. A `.czi` that holds fewer channels, Z positions or time points than its metadata state gets a `WARNING` (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
+- **`python -m lmproc verify` said VERIFIED for an OME-TIFF that was compared with a source file that had been cut short.** It refuses such a source file (exit code 2), as `convert` does (known issue 163; UPGRADING, entry 103).
+- **LmProc took a fluorescence channel for transmitted light when its name also holds `trans`, `tl`, `phase` or `PH`**, for example `GFP trans-Golgi`. Such a channel is `UNKNOWN` now: grey, in no merge (known issue 167; UPGRADING,
+  entry 105). Also in all earlier releases.
+- **LmProc `analyse`: the histogram of a colour-camera image of more than 8 bits rose with the width of its bins**, up to 16 times too high at the bright end. It gives pixels per grey value now. The tables were right (known issue
+  168; UPGRADING, entry 106). Also in all earlier releases.
+- **LmProc `render`: members of a display group could stay on an earlier range without a message** when only some of them were rendered again. They are named now, and the exit code is 1 (known issue 169; UPGRADING, entry 107).
+- LmProc refuses display percentiles that are no range (they gave black PNGs), follows `render.time_mode`, and says when a changed `render.max_png_px` needs `convert --force`. `analyse` says in one `WARNING` when figures that are there
+  were made with other settings (known issues 122 and 169; UPGRADING, entry 107).
+- **SEmProc `analyse`: the smallest and largest value and the histogram of a micrograph with float values were cut to whole numbers.** Tables of 8- and 16-bit images do not change (known issue 170; UPGRADING, entry 108).
+- **SEmProc `report`: the methods text said that the files had been converted losslessly and verified when `convert` had not run or had failed for all of them**, gave the dates that were read as the dates of all micrographs, and left out
+  the chamber pressure of Zeiss micrographs in variable pressure (known issue 170; UPGRADING, entry 108).
+- **SEmProc left things out without a message**: all images of a Hitachi TIFF but the first (now a failed item), a micrograph whose Hitachi sidecar has an encoding that the configuration does not allow (now an error, and more sidecars are
+  read), linked folders below a source (now a warning), and some lines of vendor text (now in the OME-TIFF) (known issue 170; UPGRADING, entry 108).
+- LmProc `render`: line scans of one or two rows, and every further colour channel of an image, get their PNGs; a series that ends with an error has a row in `png_skipped.csv` and leaves no PNG that no table describes (known issue 171;
+  UPGRADING, entry 109).
 
 ## 1.4.0 - 2026-12-26
 

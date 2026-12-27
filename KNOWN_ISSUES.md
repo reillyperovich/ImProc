@@ -390,7 +390,7 @@ Also in 1.3.1 and earlier.
   in the annotation of an OME-TIFF (`construct_annotation`) stays that of the conversion after a change under `constructs`; the tables
   of `report`, the PNGs and the cover of a combined PDF have the new one. A PTU export that is put into its folder, or replaced, after the
   analysis is not noticed either: the lifetimes of the stored decay, or of the earlier export, stay.
-- What the user sees: `already analysed`, the status `ok` and exit code 0. Each `<figure>.json` states the settings that it was made with
+- What the user sees: since 1.4.1, one `WARNING analyse` in `run.log` names the images and the settings under `analysis:` and `render:` that differ; for the other cases above, nothing. The status stays `ok` and the exit code 0. Each `<figure>.json` states the settings that it was made with
   (`analysis_config`; for the FLIM figures `flim_config`), and `<base>__intensity_stats.csv` states the background (column
   `background_method`). The other tables do not, and `run_config.used.yaml` already holds the new setting.
 - What to do: after a change under `analysis:`, run `--steps analyse --force`; after a new PTU export the same, with `--match` for its image.
@@ -661,6 +661,32 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **177.** Leica `.lif`, in all earlier releases: when liffile refused the sizes of one image, as for a colour snapshot whose rows are filled up to a multiple of 4 bytes, the whole file was `unreadable` in `catalog_files.csv`, with exit code 1, and none of
   its images was converted. In two public files 13 good scans were left out so. The images are read one by one now.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
+- **142.** LmProc, in all earlier releases: no step noticed that a source file was changed or replaced between two steps, for example when images were added to a `.lif` after `catalog`, or when `sources` was set to another folder that holds the
+  same file names. Later steps then showed the earlier image under the name of the new file, or wrote the pixels of the present file under the names and channels of the earlier one, with the status `ok`. To find such images, run all steps of 1.4.1 once:
+  those whose source file is another one now are named and made again. A file that was changed between `catalog` and `convert`, and not again since, cannot be found that way: compare `name` in `meta/<base>.conversion.json`, under `series_info`, with
+  the column `name` of `catalog_series.csv`.
+- **143.** In all earlier releases, `improc_manifest.json` could hold an absolute path, with the name of the user, in `embedded: ... skipped (...)`, when another program held a PNG, TIFF or PDF open, mostly on Windows. Look for `skipped (` before you
+  share such a manifest.
+- **144.** `analyse`, in all earlier releases: the lifetime images of LAS X for a FLIM z-stack were added over the planes. The lifetimes in `__flim_lasx_mapstats.csv`, `lasx_meantau`, `lasx_components`, `lasx_tauhist` and `fastflim` are too long,
+  up to the number of planes, and the column `unit_check` says `mismatch`. The fits of ImProc itself are not concerned. Shown with a made image: no public `.lif` with such lifetime images was found.
+- **145.** LmProc, in all earlier releases: a deconvolved file or a cellSens projection took its date, its output folder and `raw_parent` from the first raw image of the same name in the session, whatever folder that was in. cellSens calls files
+  `Image_01`, `Image_02` and so on in every folder, so this happens. Compare `acq_local_date` and `raw_parent` of such rows in `catalog_series.csv` with those that `catalog` of 1.4.1 writes.
+- **162.** In all earlier releases, a missing file of a `.czi` recording that ZEN had divided into several files, and a cut `.nd2` that is a TIFF inside, were not noticed: channels or rows are black, or missing. None of 453 whole public `.czi` is refused
+  by the new check. No real divided recording with a missing file was found; the case was made from a public file.
+- **163.** `python -m lmproc verify`, in all earlier releases: it did not ask whether the source file is whole. `VERIFIED` against a cut file only says that both files hold the same zeros.
+- **167.** LmProc, in all earlier releases: channel names that hold a fluorophore and also a word for transmitted light (`GFP trans-Golgi`, `PH-GFP`) got the role `TL`: drawn as a grey transmitted-light picture, and in no merge by colour. See the column
+  `role` of `reports/channel_table.csv`.
+- **168.** `analyse`, in all earlier releases: `__rgb_histogram` of a colour-camera image with grey values above 1023 shows counts of bins that grow in width, without saying so; the bright end is too high. The tables are right. Images of 8 bits are not
+  concerned.
+- **169.** LmProc `render`, in all earlier releases: some changed settings under `render:` did nothing, or changed only a part of a display group, and no message said so. To find it, look in `display_ranges.csv` for members of one `display_group` with
+  different `lo` or `hi`. Percentiles in the wrong order gave black PNGs.
+- **170.** SEmProc, in all earlier releases. (1) `min`, `max` and `<id>__hist.csv` of a micrograph of type float32 or float64 hold whole numbers only. (2) The methods text states a lossless, verified conversion and the treatment of the data bar, whether or
+  not these steps ran; it gives the dates that were read as the dates of all micrographs; and it names the vacuum mode "Variable Pressure" without the pressure. (3) Of a Hitachi TIFF with several pages only the first was converted; a Hitachi
+  micrograph with some encodings of its sidecar was left out; vendor text that is not one line of key and value is in `reader_notes.csv` only. No table said so.
+  What stays: folders below a source that are symbolic links are not scanned; a warning names them now. And Hitachi dates are read as month/day/year: a computer set to day/month/year writes 12/03/2023 for 12 March, which is read as 3 December. When
+  another date of the same folder cannot be month/day/year, the methods text says so.
+- **171.** LmProc `render`, in all earlier releases: PNGs were missing for line scans of one or two rows (exit code 1) and for the second colour channel of an image (no message), and the PNGs that a series had made before an error stayed without a row in a
+  table.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same

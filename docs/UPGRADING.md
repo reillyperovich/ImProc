@@ -43,11 +43,21 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 99 | LmProc `convert` | [Tile scans and wavelength scans of a `.lif` are compared with the second decoder](#99-tile-scans-and-wavelength-scans-of-a-lif-are-compared-with-the-second-decoder) | 0 → 1 for an image that Bio-Formats reads wrongly | | such an image has no output; earlier ones that can be wrong are made again |
 | 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
+| 102 | LmProc `catalog`, `convert` | [Divided `.czi` recordings and `.nd2` files that are TIFF files inside](#102-divided-czi-recordings-and-nd2-files-that-are-tiff-files-inside) | 0 → 1 for such a file | | such a file has no output |
+| 103 | LmProc `verify` | [`python -m lmproc verify` looks at the source file first](#103-python--m-lmproc-verify-looks-at-the-source-file-first) | 0 → 2 for a source file that was cut short | | |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
+| 105 | LmProc `catalog`, `render` | [Channel names that can be read in two ways](#105-channel-names-that-can-be-read-in-two-ways) | | other PNG names for such a channel | the role `UNKNOWN` where it was `TL` |
+| 106 | LmProc `analyse` | [Histograms of colour-camera images of more than 8 bits](#106-histograms-of-colour-camera-images-of-more-than-8-bits) | | | such figures are made again; new column `drawn` |
+| 107 | LmProc `render`, `analyse` | [Settings under `render:` and `analysis:` that changed](#107-settings-under-render-and-analysis-that-changed) | 0 → 1 when members of a display group are on two ranges; 0 → 2 for percentiles in the wrong order or another word in `render.time_mode` | | new `WARNING` lines |
+| 108 | SEmProc | [Float micrographs, methods text, Hitachi files and linked folders](#108-float-micrographs-methods-text-hitachi-files-and-linked-folders) | 0 → 1 for a Hitachi TIFF with several images and for a sidecar that cannot be read | | other `min`, `max` and histograms for float micrographs; more vendor keys; other sentences in `METHODS_sem.md` |
+| 109 | LmProc `render` | [PNGs of thin line scans and of further colour channels](#109-pngs-of-thin-line-scans-and-of-further-colour-channels) | 1 → 0 for a line scan of one or two rows | `<base>__rgb_c1.png` for images with several colour channels | more PNGs |
 | 110 | LmProc `convert`, `verify` | [Times of `.oir` time series, and exposure times of `.czi` images](#110-times-of-oir-time-series-and-exposure-times-of-czi-images) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version | | other `DeltaT` and time axes for an `.oir`; another `ExposureTime` for a `.czi`, or none |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 | 122 | LmProc `render`, `analyse`, `report` | [No scale bar by a catalogue of an earlier version](#122-no-scale-bar-by-a-catalogue-of-an-earlier-version) | 0 → 1 without `catalog` over an output of 1.4.0 or before | | nothing is drawn until `catalog` and `convert` have run once |
+| 123 | LmProc | [Source files that change between two steps](#123-source-files-that-change-between-two-steps) | 0 → 1 for such a file | | `RECORD_OF_ANOTHER_SOURCE` where the tables said `ok`; new column `source_stamp` |
+| 124 | LmProc `analyse` | [Lifetime maps of FLIM z-stacks](#124-lifetime-maps-of-flim-z-stacks) | | | other lifetimes for such images |
+| 125 | LmProc `catalog` | [Dates and raw images of deconvolved files](#125-dates-and-raw-images-of-deconvolved-files) | | another folder, for a deconvolved file that had the date of another image | another `raw_parent` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -351,6 +361,21 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 
 **What to do.** Copy the file again from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
 
+### 102. Divided `.czi` recordings and `.nd2` files that are TIFF files inside
+
+**What changed.** They are checked for missing parts (known issue 162).
+
+**What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A `WARNING` for a `.czi` that holds fewer channels, Z positions or time points than its
+metadata state.
+
+**What to do.** Copy all files of the recording into one folder, and run all steps again.
+
+### 103. `python -m lmproc verify` looks at the source file first
+
+**What changed.** A source file that is not complete ends with exit code 2 and nothing is verified (known issue 163). A file that ends in zeros or was not closed gets a `WARNING` and a row.
+
+**What to do.** If you verified OME-TIFFs against copied files with an earlier version, run it once more.
+
 ### 104. SEmProc: micrographs whose grey values run from light to dark are refused
 
 **What changed.** A TIFF that says that 0 is white, or whose colour table runs from light to dark, is a failed item. Until now its negative was written (known issue 165).
@@ -358,6 +383,46 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 **What you see.** Exit code 1, and a row in `catalog/errors.csv`.
 
 **What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
+
+### 105. Channel names that can be read in two ways
+
+**What changed.** A channel whose name holds a fluorophore and also a word for transmitted light, such as `GFP trans-Golgi`, has the role `UNKNOWN` (known issue 167).
+
+**What you see.** Such a channel is drawn in grey and is in no merge; its PNGs have other names, and the earlier ones go to `png/_superseded/`.
+
+**What to do.** Give the channel a rule in the configuration if you want it in the merges, and run `catalog` and `render` again.
+
+### 106. Histograms of colour-camera images of more than 8 bits
+
+**What changed.** The curves are pixels per grey value. Earlier they were counts of bins that grow in width with the grey value (known issue 168).
+
+**What you see.** `analyse` makes such figures again and says so in `run.log`; their CSV has a new column `drawn`.
+
+**What to do.** Run all steps over the earlier folder, and replace such figures where you have used them.
+
+### 107. Settings under `render:` and `analysis:` that changed
+
+**What changed.** `render` with `--match` or `--limit` names the members of a display group that stay on an earlier range. `render.time_mode` is followed: with `first` there is no maximum over time. A changed `render.max_png_px` gets a `WARNING`
+with the command that applies it. `analyse` compares the settings of the figures that are there with those of the run, and names them in one `WARNING analyse` when they differ; nothing is made again by itself (known issues 122 and 169).
+
+**What to do.** Run `render` without `--match` and `--limit`. For the figures, run `--steps analyse --force`, with `--match` for some images.
+
+### 108. Float micrographs, methods text, Hitachi files and linked folders
+
+**What changed.** (1) `min`, `max` and the histogram of float micrographs hold the values of the image. (2) The methods text names only the steps that ran, says for how many micrographs no date was read, and gives the chamber pressure of Zeiss
+micrographs that were not recorded in high vacuum. (3) A Hitachi TIFF with several images is a failed item. A text file that begins with `[SemImageFile]` is always treated as a sidecar. Lines of vendor text that are no key of their own are kept
+as `<key> (line <number>)`. A folder below a source that is a link gets a warning; it is not scanned, as before (known issue 170).
+
+**What you see.** Exit code 1 and a row in `catalog/errors.csv` for (3), and perhaps more micrographs.
+
+**What to do.** Run all steps again for folders with float micrographs, or whose methods text you used. Save each image of a Hitachi TIFF as a file of its own with a sidecar of its own. For a sidecar that could not be read, add its encoding to
+`catalog.sidecar_encodings`, or leave the file out with `exclude_globs`. Give the folder that a link points to under `sources`.
+
+### 109. PNGs of thin line scans and of further colour channels
+
+**What you see.** PNGs that were missing (known issue 171); `png_skipped.csv` can have the variant `all` for a series that ended with an error.
+
+**What to do.** Run all steps once over an earlier output that holds such images.
 
 ### 110. Times of `.oir` time series, and exposure times of `.czi` images
 
@@ -412,6 +477,31 @@ Then run the quality-control steps again, with the sizes of the present files in
 
 Without the source files: do not run `catalog`, which finds no image then and leaves an empty catalogue. Set `render.scale_bar.enabled: false` in the configuration: `render`, `analyse` and `report` work and draw no scale bar. If you did run
 `catalog`, the images are still in `tif/`, `convert` names them, and the earlier catalogue is the newest `_pipeline/_superseded/<time>/catalog_series.csv` with rows; copy it back to `_pipeline/`.
+
+### 123. Source files that change between two steps
+
+**What changed.** `catalog` keeps the size and the time of change of each source file (new column `source_stamp` of `catalog_series.csv`). `convert` compares them, and the later steps compare the SHA-256 in the records (known issue 142).
+
+**What you see.** Exit code 1 and "run catalog" when a file was changed after `catalog`; the status `RECORD_OF_ANOTHER_SOURCE` for an image of an earlier file. No picture, figure or table is made of such an image. A file that was only copied again,
+with another time of change, needs `catalog` again too, because nothing shows that its content is the same.
+
+**What to do.** Run `--steps catalog,convert`, then the other steps. If you ever changed `sources` in one output folder, run all steps once.
+
+### 124. Lifetime maps of FLIM z-stacks
+
+**What changed.** The lifetime images of LAS X with several planes are averaged over the planes, weighted by the photons, in place of added (known issue 144).
+
+**What you see.** The notes of the figure give the number of planes. Figures of an earlier version are not made again by themselves.
+
+**What to do.** If your LAS X lifetime images have several planes in Z, or if `__flim_lasx_mapstats.csv` says `mismatch` in `unit_check`, run `--steps analyse,report --force --match "<name>"`, and replace the lifetimes that you used.
+
+### 125. Dates and raw images of deconvolved files
+
+**What changed.** The raw image of a deconvolved file is looked for in the folder of that file first (known issue 145).
+
+**What you see.** Some deconvolved files move to the folder of another day; `convert` names both places.
+
+**What to do.** Run all steps, compare, and then delete the earlier folder yourself if you do not need it.
 
 # From 1.3.1 to 1.4.0
 
