@@ -42,6 +42,7 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
+import test_core_failure_reporting as core  # noqa: E402
 from test_failed_conversions import RENDER_CFG, java_missing, series_row  # noqa: E402
 
 from lmproc import verify as V  # noqa: E402
@@ -621,6 +622,43 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual((rec["status"], rec["passed"], rec["decoder"]), ("not compared", None, "nd2"))
         rec = V.second_decoder_check("a.vsi", ".vsi", self.info, self.zct, self.bf)
         self.assertIn(".nd2: nd2", rec["reason"])
+
+
+class ConvertHandsOverTheNumberOfSeries(unittest.TestCase):
+    """An image or a position that one of the two readers does not give shows only when convert_series tells the second decoder how many
+    series Bio-Formats gives. No Java: convert_series on the stand-in source of test_core_failure_reporting, whose series all have the
+    name "img" and the same pixels."""
+
+    def convert(self, ext, n_series, opened):
+        class Source(core.FakeVendorSource):
+            series_count = n_series
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        row = dict(core.two_channel_row(d.name), path="source" + ext, ext=ext)
+        with core.bioformats_replaced() as cv, mock.patch.object(V, "_open_" + ext[1:], return_value=opened):
+            rep = cv.convert_series(Source(), row, core.CONVERT_CFG, {}, core.VERSIONS)
+        return rep, rep["verification"]["second_decoder"]
+
+    def test_the_positions_of_an_nd2(self):
+        """Known issue 176: up to 1.4.0 an .nd2 of which Bio-Formats gives one of five positions was converted with the status "ok"."""
+        frames, _ = nd2_frames([core.FakeVendorSource.DATA], 1, 2)
+        for n, status, second in ((5, "ok", "identical"), (1, "FAILED_VERIFICATION", "MISMATCH")):
+            with self.subTest(series=n):
+                rep, rec = self.convert(".nd2", n, StandInNd2(np.concatenate([frames] * 5), [{"P": p} for p in range(5)]))
+                self.assertEqual((rep["status"], rec["status"]), (status, second), rec)
+        self.assertIn("the file holds 5 position(s), and Bio-Formats gives 1", str(rep.get("reason")))
+
+    def test_the_images_of_one_name_in_a_lif(self):
+        """liffile gives only the last of two images of one name: up to 1.4.0 the first was compared with that one and refused."""
+        right = StandInImage(core.FakeVendorSource.DATA, "CYX", path="img")
+        other = StandInImage(255 - core.FakeVendorSource.DATA, "CYX", path="img")
+        rep, rec = self.convert(".lif", 2, StandInLif([right, other]))
+        self.assertEqual((rep["status"], rec["status"]), ("ok", "identical"), rec)
+        rep, rec = self.convert(".lif", 2, StandInLif([other]))                          # the first of the two is not in liffile
+        self.assertEqual((rep["status"], rec["status"]), ("ok", "not compared"), rec)
+        self.assertIn("gives 2 image(s) or tile(s) of the name 'img' and liffile 1", rec["reason"])
+        rep, rec = self.convert(".lif", 1, StandInLif([other]))
+        self.assertEqual((rep["status"], rec["status"]), ("FAILED_VERIFICATION", "MISMATCH"), rec)
 
 
 class ConvertRunsTheSecondDecoder(unittest.TestCase):

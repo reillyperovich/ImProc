@@ -904,6 +904,23 @@ class TestSecondDecodeCounted(unittest.TestCase):
                 self.assertTrue([x for x in logs if "already done 1" in x], logs)
                 self.assertTrue(self.counts(logs).endswith(": " + want), logs)
 
+    def test_the_run_names_the_images_that_were_not_compared(self):
+        """Known issue 184: up to 1.4.0 the log gave only the number of the images that rest on Bio-Formats alone."""
+        def said(logs):
+            return [x for x in logs if x.startswith("WARNING convert:") and "decoded by Bio-Formats alone" in x]
+        self.assertEqual(said(self.run_convert_step(force=True)[1]), [])          # a .vsi: there is no second decoder for it
+        self.row.update(path="source.nd2", ext=".nd2")
+        with mock.patch("lmproc.verify._open_nd2", side_effect=OSError("not an nd2 file")):
+            runs = [self.run_convert_step(force=True), self.run_convert_step()]   # converted now, and already done
+        self.assertEqual([calls for _, _, calls in runs], [["img"], []])
+        for failed, logs, _ in runs:
+            self.assertEqual(failed["convert"], 0, logs)
+            self.assertEqual(len(said(logs)), 1, logs)
+            self.assertIn("WARNING convert: 1 image(s) were decoded by Bio-Formats alone", said(logs)[0])
+            self.assertTrue(said(logs)[0].endswith(f": {self.row['out_folder']}/img"), said(logs))
+        self.set_second_decoder("identical")
+        self.assertEqual(said(self.run_convert_step()[1]), [])
+
     def test_failed_series_is_in_neither_count(self):
         wd = os.path.join(self.tmp, "_pipeline")
         write_catalog(wd, [dict(self.row, size_x=20, size_y=16, size_z=1, size_c=2, size_t=1)])

@@ -419,6 +419,27 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("WARNING", text)
 
+    def test_analyse_measures_the_others_when_one_source_is_gone(self):
+        """Exit code 1 of README.md, "the rest still ran": up to 1.4.0 one removed file ended the step analyse with a KeyError."""
+        base = Path(tempfile.mkdtemp(prefix="semproc_test_"))
+        src = base / "source"
+        synth.write_zeiss(src / "a.tif")
+        synth.write_zeiss(src / "b.tif", frame=synth.content(rows=256, cols=320, seed=9))
+        self.assertEqual(self.run_steps(base, src, "catalog,convert,analyse")[0], 0)
+        table = base / "work" / "analyse" / "image_quality.csv"
+        ids = {name: r["id"] for name, r in self.micro(base).items()}
+        before = {r["id"]: r for r in read_csv(table)}
+        for gone, stays in (("b.tif", "a.tif"), ("a.tif", "b.tif")):               # the first and the last row of the table
+            with self.subTest(gone=gone):
+                (src / gone).rename(base / gone)
+                code, text = self.run_steps(base, src, "catalog,analyse")
+                (base / gone).rename(src / gone)
+                self.assertEqual(code, 1, text)
+                rows = {r["id"]: r for r in read_csv(table)}
+                self.assertEqual({i: r["status"] for i, r in rows.items()}, {ids[gone]: "failed", ids[stays]: "ok"})
+                self.assertEqual(rows[ids[stays]], before[ids[stays]])
+                self.assertEqual([e["id"] for e in read_csv(base / "work" / "analyse" / "errors.csv")], [ids[gone]])
+
     def test_image_that_no_sidecar_names_is_left_out_with_a_warning(self):
         # As in a public TM3000 series: the sidecar b.txt was made by copying c.txt and still names c.tif.
         base = Path(tempfile.mkdtemp(prefix="semproc_test_"))

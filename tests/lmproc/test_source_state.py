@@ -675,6 +675,30 @@ class TestSourceChangedBetweenSteps(SourceCase):
         os.unlink(self.src("b.czi"))                                           # an archive without its source files stays in use
         self.assertEqual(sc.replaced_sources(rows, wd, logs.append), {})
 
+    def test_a_file_of_the_same_relative_path_in_another_source_folder(self):
+        """Up to 1.4.0 render, analyse and report took the image of src/b.czi for that of second/b.czi: the relative path was the same."""
+        def rows(folder):
+            out = self.rows(os.path.join(self.tmp, "out"))
+            for r in out:
+                r.update(root=os.path.join(self.tmp, folder), rel=os.path.basename(r["path"]), channels=channels)
+                r["path"] = os.path.join(r["root"], r["rel"])
+            return out
+        channels = json.dumps([dict(index=c, name=f"c{c}", role="FL", colour="green") for c in range(2)])
+        failed, _, root = self.run_convert(rows=rows("src"))
+        self.assertEqual(failed, 0)
+        wd, second = os.path.join(root, "_pipeline"), os.path.join(self.tmp, "second")
+        shutil.copytree(os.path.join(self.tmp, "src"), second)                 # with the times of the files
+        self.assertEqual(sc.replaced_sources(rows("second"), wd, self.fail), {})
+        with open(os.path.join(second, "b.czi"), "wb") as fh:
+            fh.write(tc.czi(3))                                                # the same name and size, another image
+        core.write_catalog(wd, rows("second"))
+        cfg, logs = dict(core.template_cfg(self.tmp), output_root=root, work_dir=wd), []
+        cli.run_steps(core.ns(), cfg, wd, ["render"], core.VERSIONS, lambda *x, at=None: logs.append(" ".join(str(i) for i in x)))
+        said = [x for x in logs if x.startswith("WARNING: the source file of 2 image(s) is not the file that was converted")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn(f"{FOLDER}/b_01, {FOLDER}/b_02", said[0])
+        self.assertEqual({f[:4] for f in os.listdir(os.path.join(root, FOLDER, "png")) if f.endswith(".png")}, {"a_01"})
+
     def test_the_report_does_not_show_the_image_of_the_earlier_file(self):
         _, _, root = self.run_convert()
         wd = os.path.join(root, "_pipeline")

@@ -289,6 +289,33 @@ class TestReadOnlyAndFailures(unittest.TestCase):
             errs = read_csv(Path(d) / "w" / "catalog" / "errors.csv")
             self.assertTrue(any("not supported" in e["message"] for e in errs))
 
+    def test_a_difference_that_only_the_second_reader_finds_fails(self):
+        """Known issue 188: up to 1.4.0 the files were read back only with tifffile, which writes them; the README promises two readers."""
+        with tempfile.TemporaryDirectory() as d:
+            src, w = Path(d) / "src", Path(d) / "w"
+            synth.write_zeiss(src / "a.tif")
+            synth.write_zeiss(src / "b.tif", frame=synth.content(seed=5))
+            cfg = str(H.write_config(Path(d) / "c.yaml", [src], w))
+            self.assertEqual(H.run_cli(["--config", cfg, "--steps", "catalog"])[0], 0)
+            bad = next(m["id"] for m in read_csv(w / "catalog" / "micrographs.csv") if m["relpath"] == "a.tif")
+            real = ometiff.readback.second_planes
+
+            def one_pixel_other(path, dtype):
+                planes = [np.array(p) for p in real(path, dtype)]
+                if bad in Path(path).name:
+                    planes[0][3, 4] ^= 1
+                return planes
+            with mock.patch.object(ometiff.readback, "second_planes", one_pixel_other):
+                code, _o, err = H.run_cli(["--config", cfg, "--steps", "convert"])
+            self.assertEqual(code, 1, err)
+            conv = {c["id"]: c for c in read_csv(w / "convert" / "conversion.csv")}
+            self.assertEqual({i: c["status"] == "ok" for i, c in conv.items()}, {i: i != bad for i in conv})
+            row = conv[bad]
+            self.assertEqual((len(conv), row["pixel_match"], row["pixel_sha256_readback"]), (2, "true", row["pixel_sha256_source"]))
+            self.assertNotEqual(row["pixel_sha256_readback_2"], row["pixel_sha256_source"])
+            self.assertIn("pixel SHA-256 of the read-back with Pillow differs from the source", row["message"])
+            self.assertEqual([e["id"] for e in read_csv(w / "convert" / "errors.csv") if e["severity"] == "error"], [bad])
+
     def test_a_hitachi_tiff_with_several_images_fails(self):
         """Only its first page was converted, with status ok and no message."""
         with tempfile.TemporaryDirectory() as d:

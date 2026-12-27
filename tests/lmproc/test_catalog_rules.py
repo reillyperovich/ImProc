@@ -35,6 +35,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -404,6 +405,29 @@ class TestParentImages(unittest.TestCase):
         got, said = self.found(["b/Image_01_decon.vsi"], {"p/day1/Image_01.vsi": 5, "p/day2/Image_01.vsi": 6},
                                copies={"p/day2/Image_01_decon.vsi": "b/Image_01_decon.vsi"})
         self.assertEqual((got, said), ([("p/day2/Image_01.vsi", 6, "")], ""))
+
+    def test_the_catalog_step_shows_the_rule_which_files_are_copies(self):
+        """Up to 1.4.0 a raw image that has a copy in another folder was not seen beside its deconvolution, which got the image of day1."""
+        top = os.path.realpath(self.cfg["config_dir"])
+        src = os.path.join(top, "raw")
+        days = {"p/day1/Image_01.czi": 5, "p/day2/Image_01.czi": 9, "b/Image_01.czi": 9, "p/day2/Image_01_decon.czi": 28}
+        for rel, day in days.items():
+            path = os.path.join(src, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write(f"pixels of day {day}")                               # two files of day 9: exact copies
+
+        def probe(r, _):
+            rel = os.path.relpath(r["path"], src).replace(os.sep, "/")
+            return [series_row(name=os.path.splitext(r["name"])[0], pixel_type="uint8", acquisition_date=f"2030-01-{days[rel]:02d}T19:00:00")], {}
+        said = []
+        with mock.patch.object(cat, "start_jvm"), mock.patch.object(cat, "probe_file", side_effect=probe):
+            res = cat.build_catalog(dict(self.cfg, sources=[src], output_root=os.path.join(top, "out")), log=said.append)
+        copy = res["files"].set_index("path").loc[os.path.join(src, "p", "day2", "Image_01.czi")]
+        self.assertEqual((copy.file_class, copy.canonical_copy), ("duplicate", os.path.join(src, "b", "Image_01.czi")))
+        child = res["series"].set_index("stem").loc["Image_01_decon"]
+        self.assertEqual((child.raw_parent, child.acq_local_date, child.date_source), (copy.canonical_copy, D(2030, 1, 9), "raw-parent"))
+        self.assertEqual([x for x in said if "WARNING" in x], [])
 
     def test_the_image_beside_it_cannot_be_used(self):
         got, _ = self.found(["p/day2/cells_decon.vsi"], {"p/day1/cells.vsi": 5}, unusable=["p/day2/cells.vsi"])

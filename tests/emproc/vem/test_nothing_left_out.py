@@ -216,6 +216,22 @@ class Mesh(Base):
             begin, end, _label = synth.volume_to_runs(vol)                   # runs over the ends of rows and slices
             self.assertEqual(mesh.first_voxel(begin, end, vol.shape[::-1]).tolist(), [i.min() for i in np.nonzero(vol)][::-1])
 
+    def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
+        """docs/emproc/vem/WORKFLOW.md, several sessions with one configuration: up to 1.4.0 the table of the second replaced the first."""
+        less = self.full.copy()
+        less[5, 5, 5] = 0                                                    # one voxel of 4800, which the comparison allows
+        a, b = (self.session(name, multis=[("seg", lab, {1: "cell"})]) for name, lab in (("monday", self.full), ("friday", less)))
+        synth.write_binary_stl(self.dir / "m.stl", self.box)
+        path = self.dir / "pipeline.yaml"
+        path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": a, "tag": "monday"},
+                                        "mesh": dict(multiroi_title="seg", label_name="cell", stl=str(self.dir / "m.stl"))}))
+        for extra in ([], ["--session", b, "--tag", "friday"]):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["--config", str(path), "--steps", "mesh", *extra]), 0)
+        for end, tag, voxels in (("", "monday", 4800), ("_friday", "friday", 4799)):
+            t = self.table(f"mesh/mesh_vs_voxels{end}.csv").set_index("measure").value
+            self.assertEqual((t["tag"], t["source_session"], int(t["voxel_count"])), (tag, f"{tag}.ORSSession", voxels))
+
     def test_two_labels_of_one_name_are_refused(self):
         lab = self.full.copy()
         lab[0, 0, 0] = 2

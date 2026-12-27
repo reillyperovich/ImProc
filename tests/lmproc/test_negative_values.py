@@ -26,6 +26,7 @@ import tempfile
 import unittest
 
 import numpy as np
+import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
@@ -36,6 +37,7 @@ from PIL import Image  # noqa: E402
 from lmproc import analysis as an  # noqa: E402
 from lmproc import convert as cv  # noqa: E402
 from lmproc import render as rd  # noqa: E402
+import test_analysis as ta  # noqa: E402
 from test_display_groups import FOLDER, render_cfg  # noqa: E402
 
 CHANNEL = [{"index": 0, "name": "GFP", "role": "FL", "colour": "green"}]
@@ -90,6 +92,38 @@ class TestTheNumbersOfAnalyse(unittest.TestCase):
         h.add(a)
         s = h.stats([1, 99])
         self.assertEqual((h.n, s["n"], s["min"], s["max"]), (a.size - 3, a.size - 3, -48, 47))
+
+
+    def test_the_tables_of_an_image_with_pixels_without_a_number(self):
+        """Known issue 137: up to 1.4.0 one pixel without a number in a floating-point image left the whole image without a table or figure."""
+        a = np.stack([np.stack([RAMP + 100 * t + 10 * z for z in range(3)]) for t in range(2)]).astype(np.float32)      # T Z Y X
+        a[0, 0, 3, 4] = a[1, 2, 40, 90] = np.nan                               # in one plane: the others have a number there
+        a[:, :, 7, 8] = np.nan                                                 # in every plane
+        for data, axes in ((a, "TZYX"), (a[0], "ZYX")):                        # the maximum over Z and T, and over Z
+            with self.subTest(axes=axes), tempfile.TemporaryDirectory() as tmp:
+                cfg = ta.base_cfg(tmp)
+                acfg = an.settings(cfg, ta.REPO)
+                acfg["intensity"]["projection"] = "z_and_t"
+                row = ta.row_for(tmp, "f", chans=CHANNEL)
+                ta.write_ome(row["out_tif"], data, axes, PhysicalSizeX=0.5, PhysicalSizeY=0.5, PhysicalSizeZ=2.0, TimeIncrement=1.0)
+                res = an.analyse_series(row, cfg, ta.VERSIONS, acfg)
+                self.assertEqual((res["status"], res["errors"]), ("ok", []))
+
+                def table(name):
+                    return pd.read_csv(os.path.join(an.analysis_dir(row, acfg), f"f__{name}.csv"))
+                stats = table("intensity_stats").set_index("population")
+                top = np.fmax.reduce(data.reshape(-1, *RAMP.shape))
+                for population, values in (("all_voxels", data), ("mip", top)):
+                    values = values[np.isfinite(values)].astype(np.float64)
+                    got = stats.loc[population]
+                    self.assertEqual((got.n_pixels, got["min"], got["max"]), (values.size, values.min(), values.max()), population)
+                    np.testing.assert_allclose((got["mean"], got["sd"]), (values.mean(), values.std()), rtol=1e-6, err_msg=population)
+                self.assertEqual(stats.loc["mip"].n_pixels, RAMP.size - 1)     # a number in any plane is not hidden by a NaN
+                for name, planes in (("z_profile", data.reshape(-1, 3, *RAMP.shape)[0]), ("t_profile", data)):
+                    if name == "z_profile" or axes == "TZYX":
+                        got, kept = table(name), [p[np.isfinite(p)].astype(np.float64) for p in planes]
+                        self.assertEqual(got.n_pixels.tolist(), [k.size for k in kept], name)
+                        np.testing.assert_allclose(got["mean"], [k.mean() for k in kept], rtol=1e-6, err_msg=name)
 
 
 class TestThePicture(unittest.TestCase):
