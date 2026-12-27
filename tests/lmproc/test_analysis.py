@@ -516,6 +516,58 @@ class TestCliAnalyse(unittest.TestCase):
         self.assertTrue(os.path.isdir(sup) and any(f.endswith("a1__ch00_intensity.png") for f in os.listdir(sup)))
 
 
+    def test_a_changed_setting_is_said(self):
+        """KNOWN_ISSUES 122: figures that are there keep the settings that they were made with. One WARNING names the series and the settings;
+        without a change, and for settings that change no figure of the image, there is none."""
+        import copy
+        from lmproc import cli
+        tmp = tempfile.mkdtemp()
+        cfg = base_cfg(tmp)
+        r = row_for(tmp, "a1", "raw/img.ims", chans=[dict(index=0, name="GFP", role="FL", colour="green")])
+        write_ome(r["out_tif"], np.arange(32 * 48, dtype=np.uint16).reshape(1, 32, 48), "CYX", PhysicalSizeX=0.25, PhysicalSizeY=0.25)
+        md = os.path.join(tmp, r["out_folder"], "meta")
+        os.makedirs(md, exist_ok=True)
+        with open(os.path.join(md, "a1.conversion.json"), "w") as fh:
+            json.dump({"status": "ok", "plane_sha256": ["x"]}, fh)
+        series, ns = pd.DataFrame([r]), argparse.Namespace(force=False, match=None, limit=None)
+
+        def warned(change=None, force=False):
+            now, logs = copy.deepcopy(cfg), []
+            for path, value in (change or {}).items():
+                *parents, last = path.split(".")
+                d = now
+                for k in parents:
+                    d = d.setdefault(k, {})
+                d[last] = value
+            ns.force = force
+            cli.run_analyse(ns, now, now["work_dir"], series, series, VERSIONS, logs.append)
+            return [x for x in logs if "other settings" in x]
+        self.assertEqual(warned(), [])
+        self.assertEqual(warned(), [])
+        percentile = {"analysis.intensity.background.unknown": {"method": "mip_percentile", "percentile": 50}}
+        for change, names in ((percentile, "analysis.intensity.background.unknown.percentile"),
+                              ({"render.fl_percentiles": (20, 80)}, "render.fl_percentiles"),
+                              ({"render.scale_bar": {"enabled": False}}, "render.scale_bar.enabled")):
+            with self.subTest(names=names):
+                said = warned(change)
+                self.assertEqual(len(said), 1)
+                self.assertIn(f"({names}): {r['out_folder']}/a1.", said[0])
+        self.assertEqual(warned({"analysis.flim": {"max_ram_gb": 2, "fit": {"n_workers": 1, "n_starts": 3}, "phasor": {"median_size": 5}},
+                                 "analysis.combined_dir": "all_pdfs", "render.fl_percentiles": (1, 99.99)}), [])       # no FLIM figure
+        self.assertEqual(warned(percentile, force=True), [])
+        self.assertEqual(warned(percentile), [])
+        self.assertEqual(len(warned()), 1)
+        # a record of 1.4.0 holds only whether its panels have a scale bar; one of 1.3.1 not even that
+        acfg = an.settings(cfg)
+        rec = an.analysis_record(r, acfg)
+        del rec["render_display"]["scale_bar"]
+        off = {**cfg, "render": {**cfg.get("render", {}), "scale_bar": {"enabled": False}}}
+        self.assertNotIn("render.scale_bar.enabled", an.other_settings(rec, cfg, acfg))
+        self.assertIn("render.scale_bar.enabled", an.other_settings(rec, off, acfg))
+        del rec["index"]
+        self.assertNotIn("render.scale_bar.enabled", an.other_settings(rec, off, acfg))
+
+
 class TestSelectTodo(unittest.TestCase):
     def test_match_and_match_base(self):
         """--match filters on source path, --match-base on out_base (both regex, case-insensitive)."""

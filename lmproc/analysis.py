@@ -1036,6 +1036,44 @@ def why_again(row: dict, acfg: dict) -> str:
             "ok": "its OME-TIFF is not the file that was analysed"}.get(status, f"its last analysis has the status {status}")
 
 
+# settings that change no figure: memory, worker processes and output folders
+NOT_IN_A_FIGURE = {"analysis.output_root", "analysis.combined_dir", "analysis.flim.max_ram_gb", "analysis.flim.fit.n_workers"}
+
+
+def shown_settings(cfg: dict) -> dict:
+    """The settings under `render:` that the image panels use, for the records."""
+    from . import scalebar
+    rc = cfg.get("render") or {}
+    return {**{k: rc.get(k) for k in ("fl_percentiles", "tl_percentiles")}, "scale_bar": scalebar.settings(rc)}
+
+
+def other_settings(record: dict, cfg: dict, acfg: dict) -> list:
+    """The settings that have another value now than when the figures of <base>__analysis.json (`record`) were made (KNOWN_ISSUES 122).
+    Only what both hold is compared: a setting that an earlier version did not have, or did not record, shows nothing. FLIM settings
+    count for an image with FLIM figures, those of the image panels for one with panels."""
+    from . import flim
+
+    def flat(d, name):
+        return {k: v for key, x in d.items() for k, v in flat(x, f"{name}.{key}").items()} if isinstance(d, dict) else {name: d}
+
+    def values(analysis, shown):
+        fc = flim.settings(analysis.get("flim") or {})
+        fc["ptu"]["search_dirs"] = bool(fc["ptu"]["search_dirs"])          # the exports can have been moved with the archive
+        return flat(json.loads(json.dumps({"analysis": {**analysis, "flim": fc}, "render": shown}, default=str)), "")
+    index = record.get("index") or []
+    shown = dict(record.get("render_display") or {})
+    if "scale_bar" not in shown and index:                                 # 1.4.0: only whether the panels have a bar
+        off = any("scale bars disabled" in str(x.get("notes")) for x in index)
+        shown["scale_bar"] = {"enabled": not off} if off or any(x.get("scale_bar_um") for x in index) else {}
+    was = values(record.get("analysis_config") or {}, shown)
+    now = values({k: v for k, v in acfg.items() if not k.startswith("_")}, shown_settings(cfg))
+    made = listed_outputs(record) or []
+    unused = tuple(start for start, used in ((".analysis.flim.", any("__flim_" in f for f in made)),
+                                             (".render.", any(f.endswith("_intensity.png") for f in made))) if not used)
+    return [k[1:] for k in was if k in now and None not in (was[k], now[k]) and was[k] != now[k]
+            and k[1:] not in NOT_IN_A_FIGURE and not k.startswith(unused)]
+
+
 def was_compared(record: dict) -> bool:
     """Whether `analyse` compared the OME-TIFF with its conversion record before it made these figures (since 1.3.1).
     record: <base>__analysis.json."""
@@ -1307,7 +1345,7 @@ def analyse_series(row: dict, cfg: dict, versions: dict, acfg: dict | None = Non
                    "software": versions, "lmproc_git_tree": versions.get("git_tree_lmproc"),
                    "analysis_config": {k: v for k, v in acfg.items() if not k.startswith("_")},
                    "analysis_config_file": acfg.get("_block_file"),
-                   "render_display": {k: cfg.get("render", {}).get(k) for k in ("fl_percentiles", "tl_percentiles")}}
+                   "render_display": shown_settings(cfg)}
 
     st = OmeStack(row["out_tif"])
     try:

@@ -25,7 +25,9 @@ analysed again when its `<base>__analysis.json` records status `ok` for the same
 digest of the plane SHA-256 list recorded at conversion, and, since 1.4.0, the same pixel size (in Y and Z only for an
 image with more than one row or Z plane) and channel names, for an image of a `.lif` the same SHA-256 of that file (the laser lines,
 the decays and the maps of LAS X are read from it), and when every file that it lists is there. `run.log` says why
-it is analysed again, and `--force` analyses it in any case. The files of the earlier analysis are first moved to
+it is analysed again, and `--force` analyses it in any case. A changed setting under `analysis:` or `render:` is no such reason: the
+figures and tables keep the setting that they were made with, and since 1.4.1 one `WARNING` in `run.log` names these series and
+settings. The files of the earlier analysis are first moved to
 `<folder>/_superseded/<UTC time>__<name>`, also those that are not made again (since 1.4.0; nothing is deleted or
 overwritten).
 

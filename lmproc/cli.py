@@ -1160,6 +1160,7 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     in_missing = set().union(*earlier_rows(os.path.join(rep, "spectral_missing.csv"), "series", known)[1])
     n_ok = n_skip = n_fail = n_aside = n_away = n_fields = n_blind = n_blind_proj = 0
     early = []                                    # rows that keep the tables of an earlier version
+    otherwise = {}                                # series that keep figures made with other settings -> these settings
     aside, there = {}, {}                         # folder -> what lies in its _superseded/, and in it itself, read once
     t0 = time.time()
     for r in todo.to_dict("records"):
@@ -1210,6 +1211,10 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
                 n_skip += 1
                 n_blind += unproven and not recorded_sha256(conv)
                 n_blind_proj += unproven and projection_unproven(r, conv)
+                try:
+                    otherwise[f"{r['out_folder']}/{base}"] = an.other_settings(rec, cfg, acfg)
+                except (ValueError, TypeError, AttributeError, KeyError):         # a record of another form shows nothing
+                    pass
                 if an.of_an_earlier_reading(r, acfg, rec):              # and not made again: an.KEPT_WHY
                     early.append(r)
                 for t, new in zip((idx, skipped, missing), rows_):
@@ -1315,6 +1320,13 @@ def run_analyse(a, cfg, wd, series, todo, versions, log):
     if n_blind_proj:
         log(f"analyse: the projections of {n_blind_proj} series could not be compared with what convert wrote: their conversion "
             "record holds no SHA-256 of them (written by 1.3.1 or earlier). `improc verify` compares them with the run manifests")
+    otherwise = {name: keys for name, keys in otherwise.items() if keys}
+    if otherwise:
+        keys, names = list(dict.fromkeys(k for ks in otherwise.values() for k in ks)), list(otherwise)
+        log(f"WARNING analyse: {len(names)} series that are already analysed keep figures and tables that were made with other settings "
+            f"than those of this run ({', '.join(keys[:8])}{', ...' if len(keys) > 8 else ''}): {', '.join(names[:20])}"
+            f"{', ...' if len(names) > 20 else ''}. Each <base>__analysis.json holds the settings of its figures. To make them again "
+            "with the present settings, run --steps analyse --force")
     for n, text in an.kept_texts(early):
         log(f"WARNING analyse: {n} series keep {text}")
     log(f"analyse: ok {n_ok}, failed {n_fail}, already analysed {n_skip}; rows of these series: {len(idx)} outputs, "
