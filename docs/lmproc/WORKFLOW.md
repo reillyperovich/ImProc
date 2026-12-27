@@ -606,7 +606,7 @@ the new conversion; one that is accepted is converted again and replaced when th
 of it, because the folder is named by what the names of the files have in common. It is converted under the new name, and the earlier files stay. `catalog`, `convert` and `report` name such images of an earlier run in a `WARNING`, and
 `<work_dir>/earlier_images.csv` lists all of them: `earlier_image`, `image_now` (folder and name), `image_now_status` and `earlier_folder_can_be_deleted`. An earlier image is in the table when the conversion records of the two hold the same
 SHA-256 of the source files or of the planes, or when there is no new image yet; `image_now_status` is `ok` only in the first case. An image of another recording whose source file has the same name counts as one whose source file is not in the catalogue.
-The last column is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the catalogue puts no image into it, so that nothing else is lost with the folder. `convert` moves the table to
+The last column is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the catalogue puts no image into it, so that nothing else is lost with the folder (a figure that you changed and saved under its own name is not noticed). `convert` moves the table to
 `_superseded/` when it begins and writes it at its end; `report` makes it anew; after `catalog` alone nothing in it is `True`. Without such images there is no table.
 
 PNGs and analysis files follow the image (since 1.4.0). `render` moves the PNGs of a series that this run did not make again

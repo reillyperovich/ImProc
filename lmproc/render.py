@@ -457,6 +457,19 @@ def save_png(path, arr, text: dict):
     _prov.embed_png(nm.lp(path), "lmproc", "render")      # iTXt chunk only; IDAT unchanged
 
 
+def made_of(path: str) -> str:
+    """The file name of the OME-TIFF from which `render` made a PNG, by the text in it; "" for any other file."""
+    limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None              # its own PNGs, of any size (max_png_px); only the text is read
+    try:
+        with Image.open(path) as im:
+            of = str(im.info.get("OME-TIFF") or "")
+    except (OSError, SyntaxError, ValueError):               # no PNG that can be read: not known to be of an image
+        return ""
+    finally:
+        Image.MAX_IMAGE_PIXELS = limit
+    return of.replace("\\", "/").rsplit("/", 1)[-1]
+
+
 class EarlierPngs:
     """The PNGs that earlier runs left in the PNG folders. Under the name of a series only the PNGs may stay that this
     run made for it: one of an image that is not verified any more, of a channel or a variant that the series no longer
@@ -480,17 +493,8 @@ class EarlierPngs:
         made = {os.path.basename(p) for p in made}
 
         def of_this_series(f, path):
-            if not (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png")) or f in made:
-                return False
-            limit, Image.MAX_IMAGE_PIXELS = Image.MAX_IMAGE_PIXELS, None      # its own PNGs, of any size (max_png_px); only the text is read
-            try:
-                with Image.open(path) as im:
-                    of = str(im.info.get("OME-TIFF") or "")
-            except (OSError, SyntaxError, ValueError):       # no PNG that can be read: not known to be of this series
-                return False
-            finally:
-                Image.MAX_IMAGE_PIXELS = limit
-            return of.replace("\\", "/").rsplit("/", 1)[-1] == os.path.basename(row["out_tif"])
+            return (f.startswith(row["out_base"] + "__") and f.lower().endswith(".png") and f not in made
+                    and made_of(path) == os.path.basename(row["out_tif"]))
         n, held = 0, []
         for f in self._names[folder]:
             p = nm.lp(os.path.join(folder, f))

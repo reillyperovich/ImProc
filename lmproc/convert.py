@@ -1708,34 +1708,54 @@ EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of a
 
 def _same_recording(rec: dict, other: dict) -> bool:
     """Whether two conversion records are those of one recording: the source files that were used, or all planes, have the same SHA-256. The name of
-    the source file does not show it: Image0001.oib of the next day has the same, also when it replaced the first one."""
+    the source file does not show it: Image0001.oib of the next day has the same, also when it replaced the first one. Images of one plane, or of planes that
+    are all the same, can be black: they must have the same time of acquisition, too."""
     files = [sorted(map(str, (x.get("source_used_files_sha256") or {}).values())) for x in (rec, other)]
     planes = [list(map(str, x.get("plane_sha256") or [])) for x in (rec, other)]
-    return any(bool(a) and a == b and all(len(sha) == 64 for sha in a) for a, b in (files, planes))
+    times = [str((x.get("series_info") or {}).get("acquisition_date")) for x in (rec, other)]
+    same_files, same_planes = (bool(a) and a == b and all(len(sha) == 64 for sha in a) for a, b in (files, planes))
+    return same_files or same_planes and (len(set(planes[0])) > 1 or times[0] == times[1])
 
 
 def _holds_only(folder: str, bases) -> bool:
-    """Whether every file below an output folder is the OME-TIFF, a record, a picture, a figure or a table of one of the images `bases`; earlier ones
-    in _superseded/ count, but no OME-TIFF there or in tif/_failed/: it can be the only one of another recording. False when a folder cannot be read."""
+    """Whether every file below an output folder is the OME-TIFF, a record, a picture, a figure or a table that ImProc made of one of the images `bases`;
+    earlier ones in _superseded/ count, but no OME-TIFF there or in tif/_failed/: it can be the only one of another recording. A PNG says in its text of which
+    OME-TIFF it was made; a figure or table has one of the names of `analyse`; the OME-TIFF has the size that its record states. False when a folder
+    cannot be read."""
+    from .combine import ALL_SUFFIX, is_product
+    from .naming import owner_of
+    from .render import made_of
+
     def stop(error):
         raise error
+
+    def ours(of, name, path):
+        if of in ("tif", "meta"):
+            ends = (".ome.tif",) if of == "tif" else (".conversion.json", ".original_metadata.json", ".proj.npz")
+            base = next((name[:-len(e)] for e in ends if name.endswith(e)), None)
+            if base not in bases or of == "meta":
+                return base in bases
+            with open(lp(os.path.join(folder, "meta", base + ".conversion.json")), encoding="utf8") as fh:
+                return json.load(fh).get("output_bytes") == os.path.getsize(path)
+        base = owner_of(name, bases)
+        if base is None or of not in ("png", "analysis", "analysis_ALL"):
+            return False
+        kind, ext = os.path.splitext(name[len(base) + 2:])
+        return (made_of(path) == base + ".ome.tif" if of == "png" else name == base + ALL_SUFFIX if of == "analysis_ALL" else
+                name == base + "__analysis.json" or ext in (".json", ".csv", ".pdf", ".png") and is_product(kind))
     try:
         for d, _, names in os.walk(lp(folder), onerror=stop, followlinks=True):
             of, *below = os.path.relpath(d, lp(folder)).split(os.sep)
             for name in names:
+                path = os.path.join(d, name)
                 if below == ["_superseded"] and of != "tif":
                     name = re.sub(r"^\d{8}T\d{6}Z(_\d+)?__", "", name)
                 elif below:
                     return False
-                if of in ("tif", "meta"):
-                    ends = (".ome.tif",) if of == "tif" else (".conversion.json", ".original_metadata.json", ".proj.npz")
-                    known = any(name.endswith(e) and name[:-len(e)] in bases for e in ends)
-                else:
-                    known = of in ("png", "analysis", "analysis_ALL") and any(name[:m.start()] in bases for m in re.finditer("(?=__)", name))
-                if not known:
+                if not ours(of, name, path):
                     return False
         return True
-    except OSError:
+    except (OSError, ValueError, AttributeError):
         return False
 
 
@@ -1798,7 +1818,8 @@ def outside_the_catalogue_lines(output_root: str, rows: list, converted: bool = 
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier run converted have another folder or name now, because their date, "
                      "their place, their source file, a name in sessions.csv or a setting is another one than then, or other files were put into their folder "
                      "or taken out of it. They are converted under the new name"
-                     + (f", but for {without} of them there is no new image yet (not converted by this run, failed or refused): keep the earlier one of each"
+                     + (f", but for {without} of them there is no new image yet (not converted by this run, failed or refused), and it can be another recording whose "
+                        "file has the same name: keep the earlier one of each"
                         if without else "")
                      + ". The earlier files stay as they are, and no step looks at them any more: use the new ones, and delete the earlier ones with their "
                      f"pictures and tables when you have checked them. {EARLIER_IMAGES} lists them all, and says which have a new image and which folder can be "

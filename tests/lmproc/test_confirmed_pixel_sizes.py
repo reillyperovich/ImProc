@@ -28,6 +28,8 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import yaml
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_cli_strict import filled  # noqa: E402
@@ -576,7 +578,7 @@ class ThroughTheCommandLine(unittest.TestCase):
 
     def earlier(self, folder, base, **other):
         """An image of 1.4.0 in this output folder; other: what its record has instead of the values of the image of now."""
-        for d, name, text in (("tif", base + ".ome.tif", ""), ("meta", base + ".conversion.json", json.dumps({**self.rec, "versions": {"lmproc": "1.4.0"}, **other}))):
+        for d, name, text in (("tif", base + ".ome.tif", ""), ("meta", base + ".conversion.json", json.dumps({**self.rec, "versions": {"lmproc": "1.4.0"}, "output_bytes": 0, **other}))):
             os.makedirs(os.path.join(self.cfg["output_root"], folder, d), exist_ok=True)
             with open(os.path.join(self.cfg["output_root"], folder, d, name), "w", encoding="utf8") as fh:
                 fh.write(text)
@@ -629,14 +631,45 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(table([dict(row, path="/src/new.czi", out_base="c", out_folder="old", out_tif=os.path.join(out, "old", "tif", "c.ome.tif"))]), [("ok", False)] * 2)
         for place, said in (("tif/_superseded/20260101T000000Z__a.ome.tif", False), ("tif/_failed/a.ome.tif", False), ("meta/refused.conversion.json", False), ("notes.txt", False),
                             ("analysis_AVG/a__average.pdf", False), ("png/of_mine/a__ch00.png", False), ("png/c__ch00.png", False), ("png/_superseded/20260101T000000Z_2__a__ch00.png", True),
-                            ("analysis/b__analysis.json", True), ("meta/a.proj.npz", True)):
+                            ("png/a__ch00_grey.png", True), ("png/a__s00_x__ch00.png", False), ("png/a__RoiSet.zip", False), ("png/a__drawn_by_me.png", False),
+                            ("analysis/b__analysis.json", True), ("analysis/b__t_profile.csv", True), ("analysis/b__my_counts.csv", False), ("analysis/b__t_profile.xlsx", False),
+                            ("analysis_ALL/a__analysis_ALL.pdf", True), ("analysis_ALL/a__notes.pdf", False), ("meta/a.proj.npz", True), ("tif/a.txt", False)):
             with self.subTest(place):
                 path = os.path.join(out, "old", *place.split("/"))
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 open(path, "wb").close()
+                if path.endswith(".png") and "by_me" not in path:               # `render` writes into a PNG of which OME-TIFF it was made
+                    text = PngInfo()
+                    text.add_text("OME-TIFF", "a__s00_x.ome.tif" if "s00" in path else os.path.join(out, "old", "tif", "a.ome.tif"))
+                    Image.new("L", (2, 2)).save(path, pnginfo=text)
                 self.assertEqual(table(), [("ok", said)] * 2)
                 os.remove(path)
         self.assertEqual(table(), [("ok", True)] * 2)
+        tif = os.path.join(out, "old", "tif", "a.ome.tif")
+        with open(tif, "w", encoding="utf8") as fh:                                 # it was saved again by somebody
+            fh.write("other")
+        self.assertEqual(table(), [("ok", False)] * 2)
+        open(tif, "w").close()
+        elsewhere = os.path.join(self.tmp, "a_folder_of_mine")                      # a folder behind a link is looked at, too
+        os.makedirs(elsewhere)
+        try:
+            os.symlink(elsewhere, os.path.join(out, "old", "png", "_superseded"), target_is_directory=True)
+        except (OSError, NotImplementedError):                                      # Windows without the right to make links
+            pass
+        else:
+            self.assertEqual(table(), [("ok", True)] * 2)
+            open(os.path.join(elsewhere, "notes.txt"), "w").close()
+            self.assertEqual(table(), [("ok", False)] * 2)
+            os.remove(os.path.join(out, "old", "png", "_superseded"))
+        real = os.scandir
+
+        def scandir(path="."):
+            if str(path).rstrip("/\\").endswith("png"):
+                raise PermissionError(13, "Permission denied", path)
+            return real(path)
+        self.assertEqual(table(), [("ok", True)] * 2)
+        with mock.patch("os.scandir", scandir):                                     # what is in a folder that cannot be read is not known
+            self.assertEqual(table(), [("ok", False)] * 2)
         # the new image was refused, or its OME-TIFF is not there
         os.rename(row["out_tif"], row["out_tif"] + ".away")
         self.assertEqual(table(), [("OUTPUT_MISSING", False)] * 2)
@@ -646,7 +679,8 @@ class ThroughTheCommandLine(unittest.TestCase):
         os.remove(cv.record_path(row))
         self.assertEqual(table(), [("NOT_RUN", False)] * 2)
         said = [x for x in cv.outside_the_catalogue_lines(out, [row])[0] if "have another folder or name now" in x]
-        self.assertIn("but for 2 of them there is no new image yet (not converted by this run, failed or refused): keep the earlier one of each. ", said[0])
+        self.assertIn("but for 2 of them there is no new image yet (not converted by this run, failed or refused), and it can be another recording whose file has the "
+                      "same name: keep the earlier one of each. ", said[0])
         self.assertTrue(said[0].endswith(f": old/a -> {now}, old/b -> {now}"), said[0])
 
     def test_another_recording_with_the_same_file_name_is_no_earlier_image(self):
@@ -657,6 +691,10 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.earlier("same_file", "a", source_used_files_sha256={"/elsewhere/image.ome.tif": next(iter(self.rec["source_used_files_sha256"].values()))}, plane_sha256=planes)
         self.earlier("same_planes", "a", source_used_files_sha256=files)
         self.earlier("no_hashes", "a", source_used_files_sha256={}, plane_sha256=[])
+        now_is = dict(self.rec, plane_sha256=["e" * 64] * 3, series_info={"acquisition_date": "2030-01-01T00:00:00"})
+        for day, planes_are, same in ("2030-01-01", ["e" * 64] * 3, True), ("2030-01-02", ["e" * 64] * 3, False), ("2030-01-01", ["e" * 10] * 3, False):
+            then = dict(source_used_files_sha256=files, plane_sha256=planes_are, series_info={"acquisition_date": day + "T00:00:00"})
+            self.assertEqual(cv._same_recording(then, dict(now_is, plane_sha256=planes_are)), same)             # all planes are black, or the hashes are none
         old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], [self.row])
         self.assertEqual((old, wrong, moved, unread), (["day1/a", "no_hashes/a"], [], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")], []))
         # two source folders hold a file of this name: the new image is that of the same recording, wherever its row stands
@@ -678,6 +716,12 @@ class ThroughTheCommandLine(unittest.TestCase):
             self.assertEqual(column(), [["ok", False]])
             self.lmproc("catalog,convert", second_reading(0.5), "--match", "none_of_them")
             self.assertEqual(column(), [["ok", False]])
+            self.assertEqual((self.lmproc("convert", second_reading(0.5))[0], column()), (0, [["ok", True]]))
+            folder = os.path.join(self.cfg["output_root"], "old")
+            os.rename(folder, folder + "_away"), shutil.move(folder + "_away", self.tmp)
+            self.lmproc("catalog", second_reading(0.5))                             # it is deleted: `catalog` alone leaves no table that names it
+            self.assertIsNone(column())
+            shutil.move(os.path.join(self.tmp, "old_away"), folder)
         for error, code in ((KeyboardInterrupt, 130), (RuntimeError, None)):
             with self.subTest(error):
                 self.assertEqual((self.lmproc("convert", second_reading(0.5))[0], column()), (0, [["ok", True]]))

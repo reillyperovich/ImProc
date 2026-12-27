@@ -956,14 +956,15 @@ what the names of the files have in common, so it can change with them, and the 
 
 **What you see.** One row for each image: `earlier_image` and `image_now`, both as folder and name; `image_now_status`, which is `ok` when the new image is there, and otherwise says why it is not, in the words of `conversion_log.csv` (`NOT_RUN`: not
 converted yet); and `earlier_folder_can_be_deleted`. This is `True` only when each image in the earlier folder has a new one with the status `ok`, the folder holds no other file, and the present catalogue puts no image into it. It is `False` for a
-folder with an image whose source file is gone or was refused, with an earlier OME-TIFF in `tif/_superseded/`, or with a file of your own, because these can be the only ones.
+folder with an image whose source file is gone or was refused, with an earlier OME-TIFF in `tif/_superseded/`, or with a file of your own, because these can be the only ones. A file of your own is known by its name, a PNG by the text in it that says from which OME-TIFF it was made, and an OME-TIFF by its size. A figure
+or table of ImProc that you changed and saved under its own name is not noticed.
 - Only the same recording counts as the same image: the two conversion records hold the same SHA-256 of the source files or of the planes. An image of another recording whose source file has the same name, `Image0001.oib` of another day for
-  example, is not in the table.
+  example, is not in the table once the new image is there. Before that, nothing shows which of the two it is: it is in the table, with `False`.
 - `convert` moves the table to `_superseded/` when it begins, and writes it again at its end, also with `--match` and `--limit`. A run that is stopped leaves none, and `improc verify` names it as `MISSING` until the next run. After `catalog` alone
   no folder has `True`. When there is no such image any more, there is no table.
 
 **What to do.** Look at the new images. Then delete the files of each `earlier_image` whose `image_now_status` is `ok` in its folder: `tif/<name>.ome.tif`, the files of this name in `meta/`, and those that begin with `<name>__` in `png/`, `analysis/` and
-`analysis_ALL/`. Delete a whole folder only where the last column says `True`. Keep every other earlier image. `improc verify` then names the deleted files as `MISSING`. To keep the folder of a session when files
+`analysis_ALL/`, but not those of another image in the folder whose longer name begins in the same way (`a__s00_Series_1__ch00_grey.png` belongs to the image `a__s00_Series_1`, not to `a`), and not your own files. Delete a whole folder only where the last column says `True`. Keep every other earlier image. `improc verify` then names the deleted files as `MISSING`. To keep the folder of a session when files
 are added later, write its description into `description_confirmed` in `sessions.csv`.
 
 # From 1.3.1 to 1.4.0
