@@ -234,6 +234,9 @@ def _projection(row: dict):
         raise ValueError(f"{os.path.basename(path)}: {why}: run convert, with the source file in its place")
     meta = json.loads(bytes(d["meta"]).decode())
     meta["channels"] = classified_again(meta["channels"])
+    if d["t0"].ndim == 4 and not any(c.get("role") == "RGB" for c in meta["channels"]):
+        # channel, Y, X, sample: an image in colour, of which `catalog` of 1.4.0 and earlier took the samples of a .lif for channels
+        meta["channels"] = [dict(index=i, name="RGB", role="RGB", colour=None, rule="rgb-camera") for i in range(len(d["t0"]))]
     return d, meta
 
 

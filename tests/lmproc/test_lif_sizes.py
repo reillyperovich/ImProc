@@ -13,6 +13,7 @@ How to run
     python -m unittest discover -s tests/lmproc -p test_lif_sizes.py -v    (repository root, environment lmproc; WithBioFormats needs Java)
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
+import hashlib
 import json
 import os
 import re
@@ -184,6 +185,33 @@ class WithBioFormats(unittest.TestCase):
         with Image.open(pngs[0]["png"]) as im:
             self.assertEqual(im.size, (24, 16))
             self.assertEqual([im.getpixel(xy) for xy in ((0, 0), (5, 0), (0, 7), (23, 15))], [(0, 0, 0), (0, 50, 0), (70, 0, 0), (150, 230, 0)])
+
+    def test_a_snapshot_that_an_earlier_version_converted_gets_its_picture(self):
+        """The conversion of 1.4.0 is complete, so `convert` does not repeat it; its projection still names three channels, and `render` ended
+        with an error at every run."""
+        from lmproc.convert import record_path, series_records
+        from lmproc.render import render_series
+        _rec, _xml, row, cfg = self.converted_image(colour_snapshot())
+        new = render_series(row, cfg, core.VERSIONS, [], [])[0][0]
+        with Image.open(new["png"]) as im:
+            want = np.asarray(im)
+        three = [dict(index=i, name=f"Ch{i + 1}", role="FL", colour=c, rule="lut") for i, c in enumerate(("red", "green", "blue"))]
+        path = series_records(os.path.dirname(record_path(row)), row["out_base"])[2]
+        with np.load(path) as d:
+            parts = {k: d[k] for k in d.files}
+        parts["meta"] = np.frombuffer(json.dumps({**json.loads(bytes(parts["meta"]).decode()), "channels": three}).encode(), np.uint8)
+        np.savez(path, **parts)
+        with open(record_path(row), encoding="utf-8") as fh:
+            record = json.load(fh)
+        with open(path, "rb") as fh:
+            record["projection"]["sha256"] = hashlib.sha256(fh.read()).hexdigest()
+        with open(record_path(row), "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        os.remove(new["png"])
+        pngs, _skipped = render_series({**row, "channels": json.dumps(three)}, cfg, core.VERSIONS, [], [])
+        self.assertEqual([p["png"] for p in pngs], [new["png"]])
+        with Image.open(pngs[0]["png"]) as im:
+            np.testing.assert_array_equal(np.asarray(im), want)
 
     def test_an_xt_scan_keeps_its_x(self):
         rec, xml = self.converted(XT)
