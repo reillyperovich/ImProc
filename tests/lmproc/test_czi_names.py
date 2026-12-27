@@ -22,6 +22,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
+from lmproc import complete                                             # noqa: E402
 from lmproc.catalog import why_not_opened                               # noqa: E402
 from lmproc.convert import czi_of_other_files                           # noqa: E402
 from lmproc.czi_names import ONE_COPY, WHAT_TO_DO, _look, other_recording, read_heads      # noqa: E402
@@ -134,6 +135,41 @@ class Names(unittest.TestCase):
         copies = [self.put("Copy.czi", [(picture(1), {})])]
         copies.append(self.copy(copies[0], "Copy (1).czi"))
         self.assertEqual([other_recording(p, copies) for p in copies], ["", ""])
+
+    def test_a_part_of_one_recording_that_is_missing(self):
+        """ZEN writes "Exp.czi" (part 0), "Exp (1).czi" (part 1) ...; Bio-Formats says nothing when it does not find one of them."""
+        info = "<Image><SizeC>4</SizeC><SizeT>1</SizeT></Image>"
+        def put(name, k, **more):
+            return self.put(name, [(picture(10 * k + c), {"C": 2 * k + c}) for c in (0, 1)], **{"part": k, "info": info, **more})
+        def found(path):
+            r = complete.check(path)
+            return r["outcome"], r["reason"] if r["outcome"] == "incomplete" else r["warning"]
+        first, second = put("Exp.czi", 0), put("Exp (1).czi", 1)
+        self.assertEqual([found(p) for p in (first, second)], [("complete", "")] * 2)
+        os.remove(first)
+        for other in (None, {"recording": b"\3"}, {"part": 5}):                          # none, or one that is not the first of this recording
+            if other:
+                put("Exp.czi", 0, **other)
+            outcome, why = found(second)
+            self.assertEqual(outcome, "incomplete", other)
+            self.assertIn("it is part 1 of a recording that was divided into several files, and the first of them, Exp.czi, is not beside it", why)
+        first = put("Exp.czi", 0)
+        for there in (True, False):                                                       # under a name that Bio-Formats does not look for; not there
+            os.rename(second, os.path.join(self.tmp, "Exp_1.czi")) if there else os.remove(os.path.join(self.tmp, "Exp_1.czi"))
+            outcome, why = found(first)                                                   # a recording that was stopped looks the same: no refusal
+            self.assertEqual(outcome, "complete")
+            self.assertIn("the file holds 2 of the 4 channels that its metadata state", why)
+        both = [(picture(c), {"C": c}) for c in range(4)]
+        whole = self.put("Exp.czi", both, info=info)
+        self.assertEqual(found(whole), ("complete", ""))
+        with open(whole, "r+b") as fh:                                                    # the list of blocks gives one to another part
+            data = fh.read()
+            at = data.index(b"DV", data.index(b"ZISRAWDIRECTORY"))
+            fh.seek(at + 14)
+            fh.write(struct.pack("<i", 1))
+        outcome, why = found(whole)
+        self.assertEqual(outcome, "incomplete")
+        self.assertIn("blocks of its image are in part 1, which is not beside it", why)
 
     def test_an_exact_copy_beside_the_parts_of_one_recording(self):
         """Bio-Formats reads one file for each number in brackets: the copy "Exp (1).czi" of the first part can take the place of "Exp(1).czi"."""

@@ -28,6 +28,8 @@ A part whose number an exact copy has taken is found by its name in the folder, 
 Not seen: two files that hold nothing but smaller copies are compared by time and size alone; and beside an exact copy the times of the
 planes can change places when the blocks of a time series do not state them.
 
+missing_parts(path) tells lmproc.complete whether files of a recording that ZEN divided are not there (since 1.4.1).
+
 Format: segments ZISRAWFILE, ZISRAWDIRECTORY and ZISRAWMETADATA as in lmproc/complete.py; an entry of the directory is 32 bytes and 20
 bytes for each axis (name, start, size, a number, stored size). Only the heads are read, no pixels, except to find copies.
 """
@@ -64,7 +66,8 @@ def read_heads(file) -> dict:
     recording, "times", "sizes": from the metadata, "tiles": {plane: [(x, y, width, height), ...]} and "numbers": {plane: {the number of
     each tile}} without smaller copies, "pyramid": whether there are smaller copies, "resampled": whether a tile is stored in another size than
     it has, "stored": {(width, height, stored width, stored height)} of all tiles, "blocks": the number of blocks in this
-    file, with the smaller copies, "stacked": whether a block holds several planes}."""
+    file, with the smaller copies, "others": the numbers of the other parts in which it names blocks, "stacked": whether a block holds several
+    planes}."""
     inside = isinstance(file, bytes)
     size = len(file) if inside else os.path.getsize(file)
     with io.BytesIO(file) if inside else open(file, "rb") as f:
@@ -73,7 +76,7 @@ def read_heads(file) -> dict:
             raise ValueError("not a whole .czi file")
         part, directory, metadata = struct.unpack_from("<iqq", head, 32 + 48)
         out = {"part": part, "recording": head[32 + 16: 32 + 32], "times": {}, "sizes": {}, "tiles": {}, "numbers": {},
-               "pyramid": False, "resampled": False, "stored": set(), "blocks": 0, "stacked": False}
+               "pyramid": False, "resampled": False, "stored": set(), "blocks": 0, "others": set(), "stacked": False}
         xml = metadata_xml(f, metadata, size)
         if xml:
             image = re.search(r"<Information>.*?<Image>(.*?)</Image>", xml, re.DOTALL)      # another, empty <Image> can come before
@@ -92,7 +95,11 @@ def read_heads(file) -> dict:
                 b = f.read(20)
                 start, n, _, stored_size = struct.unpack("<iifi", b[4:])
                 axes[b[:4].rstrip(b"\0")], stored[b[:4].rstrip(b"\0")] = (start, n), stored_size
-            out["blocks"] += struct.unpack_from("<i", entry, 14)[0] in (0, part)      # else it is in another file of the recording
+            its_part = struct.unpack_from("<i", entry, 14)[0]
+            if its_part in (0, part):
+                out["blocks"] += 1
+            else:                                                # it is in another file of the recording
+                out["others"].add(its_part)
             out["pyramid"] |= entry[22] != 0
             if entry[22] == 0:                                   # not a smaller copy (pyramid)
                 (x, w), (y, h) = axes.get(b"X", (0, 1)), axes.get(b"Y", (0, 1))
@@ -238,3 +245,43 @@ def other_recording(path: str, used: list) -> str:
         return (f"{as_one}, and one of them is damaged or could not be read ({e}). Copy that file again. If they are different recordings: "
                 f"{WHAT_TO_DO}")
     return ""
+
+
+def _what_is_missing(heads: list, first: str) -> tuple:
+    """missing_parts for the heads of the files of one recording; first: the name of the file that holds its part 0."""
+    there = {h["part"] for h in heads}
+    if 0 not in there:
+        return f"it is part {min(there)} of a recording that was divided into several files, and the first of them, {first}, is not beside it", ""
+    gone = sorted(set().union(*(h["others"] for h in heads)) - there)
+    if gone:
+        return (f"the recording was divided into several files: blocks of its image are in part {', '.join(map(str, gone[:8]))}"
+                f"{', ...' if len(gone) > 8 else ''}, which is not beside it"), ""
+    short = []
+    for axis, what in ("C", "channels"), ("Z", "Z positions"), ("T", "time points"):
+        held = {dict(plane).get(axis.encode(), 0) for h in heads for plane in h["tiles"]}
+        stated = max(int(h["sizes"].get(axis, 0)) for h in heads)
+        if 0 < len(held) < stated:
+            short.append(f"{len(held)} of the {stated} {what}")
+    return "", (f"the file holds {', '.join(short)} that its metadata state. The others can be in another file of the same recording "
+                f"({os.path.splitext(first)[0]} (1).czi, ...), or the recording was stopped" if short else "")
+
+
+def missing_parts(path: str) -> tuple:
+    """(why the file is incomplete, what to look at) of a .czi, each "" when there is nothing to say (for lmproc.complete.check).
+
+    ZEN can divide a recording into several files, "Exp.czi" (part 0), "Exp (1).czi" (part 1) ... Bio-Formats reads the parts that it finds
+    by their names. It does not say that others are missing: their planes are left out, or black. A part names itself so in its head.
+    The first file alone looks like a recording that was stopped, so its channels, Z positions and time points give only something to look
+    at. Scenes and tiles that are missing are not found. Files beside it are read only when the file does not hold everything itself."""
+    folder, name = os.path.split(os.path.abspath(path))
+    stem = os.path.splitext(name)[0]
+    first = stem[:stem.rindex("(")].rstrip() if NUMBER.search(stem) else stem
+    try:
+        heads = [read_heads(path)]
+        if any(_what_is_missing(heads, first)):
+            beside = [read_heads(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if n != name and n.lower().endswith(".czi") and (
+                      os.path.splitext(n)[0] == first or n.startswith((first + "(", first + " (")) and NUMBER.search(n))]
+            heads += [h for h in beside if one_recording(heads[0], h)]
+        return _what_is_missing(heads, first + ".czi")
+    except (OSError, ValueError, struct.error):
+        return "", ""                                            # a damaged file beside it is named by other_recording

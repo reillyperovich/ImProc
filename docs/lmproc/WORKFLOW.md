@@ -442,6 +442,10 @@ itself, without Java and by reading a few small parts of it:
   the place of its index, which its head gives (of a recording in several files, `name_00001` and so on, only for the `.oir`); `.vsi`:
   the tile table of every `.ets` file (below `_<stem>_` at any depth, also in a folder that is a link; names that
   begin with a dot are left out).
+* A `.czi` can be one of several files of one recording: `Exp.czi`, `Exp (1).czi` and so on (since 1.4.1). A later file without the
+  first one beside it, and a file whose list of blocks names a part that is not there, are *incomplete*. A file that holds fewer
+  channels, Z positions or time points than its metadata state is converted with a `WARNING` and `source_check_note`: the others
+  can be in a file that is missing, or the recording was stopped. Missing scenes and tiles are not found.
 * A `.vsi` keeps each of its image stacks in a folder `stack<number>` below `_<stem>_`. When none of them holds an `.ets`
   file, the `.vsi` is *not checked*, and `python -m lmproc.tools.check_sources` names it with the reason. When some hold one
   and others do not, a `WARNING` and the column `source_check_note` say how many: images can be missing (since 1.4.0).

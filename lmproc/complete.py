@@ -17,7 +17,8 @@ What is checked
                 compressed strip (LZW, Deflate) only that it begins inside the file and not with zeros: a file cut
                 inside its last compressed strip is NOT found;
          .czi   the positions of the subblock directory and of the metadata in the file header, the position of every
-                subblock in the directory, and the lengths of those that stand last in the file;
+                subblock in the directory, and the lengths of those that stand last in the file; since 1.4.1 also whether
+                the other files of a recording that was divided into several are there (lmproc/czi_names.py, missing_parts);
          .nd2   the signature and the position of the chunk map (the index) in the last 40 bytes; without them, the
                 chain of chunks from the first byte to the index or to the last byte;
          .ims   an Imaris file is an HDF5 file: its head (the superblock) gives the position where the data of the
@@ -64,6 +65,7 @@ import os
 import re
 import struct
 
+from .czi_names import missing_parts
 from .vsi_pixel_size import stacks_fault
 
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
@@ -509,6 +511,10 @@ def check(path: str) -> dict:
                 f"{', ...' if len(empty) > 5 else ''}): images can be missing")
         worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     fault = stacks_fault(path) if worst["outcome"] != INCOMPLETE else ""
+    if path.lower().endswith(".czi") and worst["outcome"] not in (INCOMPLETE, NOT_CHECKED):
+        fault, text = missing_parts(path)
+        if text:
+            worst["warning"] = f"{worst['warning']}. {text}" if worst["warning"] else text
     if fault:
         worst.update(outcome=INCOMPLETE, reason=fault, file=path)
     return worst
