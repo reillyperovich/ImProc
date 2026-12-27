@@ -203,7 +203,7 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
     for k, x in enumerate(lines):
         for add in (-1, 0, 1) if x.rel and x.time else (0,) if x.rel else ():
             of_file[_key(x, add)].append(k)
-        if x.rel and x.time:
+        if x.rel and x.time and not x.rel.lower().endswith(".lsm"):
             of_file[x.rel, x.series, None].append(k)                              # for a copy that has no time now, because its raw image is away
         if any(x.names):
             of_row[x.before][x.names] = None
@@ -244,9 +244,9 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
                     had[x.before, x.names, False] = None
                 if x.before in old and any(names(x.before)) and not (now in ours and x.now and any(own)):      # a person can have changed the row since
                     had[x.before, names(x.before), False] = None
-            if not compared:
+            if not any(x.rel == i.rel for x in compared):                       # one that was moved since 1.4.0 counts as new in the next run: said now, not then
                 had.update({(i.late, n, True): None for n in of_row.get(i.late, ())})
-                if blind and now in ours and (i.rel, i.series, now) not in in_last_run:
+                if not compared and blind and now in ours and (i.rel, i.series, now) not in in_last_run:
                     had[i.late, NOT_KNOWN, True] = None
         unsaid = [h for h in had if not says(text, *h, now)]
         if now in ours:
@@ -271,12 +271,15 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
         notes = {c: together(cell(r, c) for r in [now, *before]) for c in further}
         changed |= (any(own) and result != own) or any(cell(now, c) != x for c, x in notes.items())
         rewritten[now] = dict(zip(CONFIRMED, result)) | notes | {BEFORE_COLUMN: text}
+    if BEFORE_COLUMN not in t and not any(x[BEFORE_COLUMN] for x in rewritten.values()):      # an archive that 1.4.0 never saw
+        for x in rewritten.values():
+            del x[BEFORE_COLUMN]
     for ks in lines_of.values():
         used.update(ks)
     waiting = {x.before for k, x in enumerate(lines) if x.rel and k not in used}
     gone = {x.before for x in lines if x.rel} & old - set(here) - waiting
     changed |= any(any(names(r)) or any(cell(r, c) for c in further) for r in gone)
-    today = {k: i.now for i, ks in lines_of.items() for k in ks}
+    today = {k: i.now for own in (False, True) for i, ks in lines_of.items() for k in ks if (lines[k].rel == i.rel) is own}      # a copy in another folder does not take its place
     lines = [x._replace(now=today.get(k, x.now)) for k, x in enumerate(lines)]
     table = t.drop(index=[at[r] for r in gone])
     rows = {r: table.loc[at[r]].to_dict() if r in at else dict.fromkeys(table.columns, "") | dict(zip(("session", "date"), r)) for r in rewritten}

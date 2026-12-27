@@ -167,7 +167,7 @@ from collections import defaultdict
 
 import pandas as pd
 
-from improc.provenance import note_kept, written_whole
+from improc.provenance import again, note_kept, temporary_name, written_whole
 from . import __version__
 from . import channels as ch
 from . import complete
@@ -186,7 +186,7 @@ from .oir_pixel_size import oir
 from .pixel_size_corrections import OTHER_PIXELS, ims_full_size, ims_level_halvings
 from .plane_times import LSM_LATE
 from .source_change import stamp
-from .tables import read_sessions, save_table, with_folder_names
+from .tables import SessionsTableError, read_sessions, save_table, with_folder_names
 from .verify import NO_UNIT, ims_extent, relative_difference, screen_resolution
 from .vsi_pixel_size import vsi_pixel_sizes
 
@@ -1854,6 +1854,32 @@ def days_up_to_1_4_0(s: pd.DataFrame, tz: str) -> tuple:
     return days, lsm
 
 
+def as_shared(path: str, tmp: str) -> None:
+    """tmp gets the owner, the group and the rights of sessions.csv: what a group shares stays writable for all of them. Some network disks refuse to change them."""
+    if os.path.exists(path):
+        was = os.stat(path)
+        for owner in (was.st_uid, -1) if hasattr(os, "chown") else ():
+            with contextlib.suppress(OSError):
+                os.chown(tmp, owner, was.st_gid)
+                break
+        with contextlib.suppress(OSError):
+            shutil.copymode(path, tmp)
+
+
+def look_whether_files_can_be_made(folder: str, why: str = "") -> None:
+    """Before a run writes the list of the images or a copy of sessions.csv, which can only be made beside it: without them nothing else is written either."""
+    trial = temporary_name(os.path.join(folder, IMAGES_FILE))
+    try:
+        with open(trial, "xb"):
+            pass
+    except PermissionError as err:
+        raise SessionsTableError(f"{why}{folder}: because of Zeiss .lsm images, this run has to write files beside sessions.csv ({IMAGES_FILE}, a copy of the table; UPGRADING.md, "
+                                 f"entry 100), and you may make no file in that folder ({err.strerror}). sessions.csv and the catalogue are as before: let a person run catalog "
+                                 "who may make files there") from err
+    with contextlib.suppress(OSError):
+        again(lambda: os.remove(trial))
+
+
 def keep_a_copy(path: str) -> str:
     """Copies sessions.csv, as it is before names go to other rows, to a free name beside it, or finds the copy that is there. Returns the name."""
     stem, ext = os.path.splitext(path)
@@ -1862,6 +1888,7 @@ def keep_a_copy(path: str) -> str:
         if not os.path.exists(copy):
             with written_whole(copy) as tmp:
                 shutil.copyfile(path, tmp)
+                as_shared(path, tmp)
         if filecmp.cmp(path, copy, shallow=False):
             return os.path.basename(copy)
     raise OSError(f"{path}: no free name for a copy")
@@ -1878,25 +1905,37 @@ def keep_the_images(cfg: dict, log=print) -> None:
     table, _, _ = with_folder_names(table, sess_path, {x.before for x in last.images})
     seen = carry_the_names(table, [], last, read_images(seen_path, log), []).seen
     if seen is not None:
-        with written_whole(seen_path) as tmp:
-            seen.to_csv(tmp, index=False)
+        look_whether_files_can_be_made(cfg["config_dir"], "no image series was found in the sources, and the catalogue of the earlier version cannot be replaced yet. ")
+        write_list(seen, seen_path, sess_path)
 
 
 def write_sessions(table: pd.DataFrame, path: str) -> None:
-    """sessions.csv holds what a person wrote: a full disk or a run that is stopped leaves the table of before, never a part of the new one. A link stays a link."""
+    """sessions.csv holds what a person wrote: a full disk or a run that is stopped leaves the table of before, never a part of the new one. A link stays a link.
+    Where this user can write the table but make or replace no file of its folder, it is written in its place, as up to 1.4.0."""
     path = os.path.realpath(path) if os.path.islink(path) else path
     try:
         with written_whole(path) as tmp:
             table.to_csv(tmp, index=False)
-            if os.path.exists(path):
-                was = os.stat(path)
-                for owner in (was.st_uid, -1) if hasattr(os, "chown") else ():      # a table that a group shares stays writable for all of them
-                    with contextlib.suppress(OSError):
-                        os.chown(tmp, owner, was.st_gid)
-                        break
-                shutil.copymode(path, tmp)
-    except PermissionError:                           # a folder in which this user can write the table, but make no file
+            as_shared(path, tmp)
+    except PermissionError:
         table.to_csv(path, index=False)
+
+
+def write_list(seen: pd.DataFrame, path: str, sess_path: str, table: pd.DataFrame | None = None) -> None:
+    """IMAGES_FILE, and with table sessions.csv too. The list is whole on the disk, then the table is written, then the list gets its name: from then on the images
+    count as compared."""
+    ready = False
+    try:
+        with written_whole(path) as tmp:
+            seen.to_csv(tmp, index=False)
+            as_shared(sess_path, tmp)
+            if table is not None:
+                write_sessions(table, sess_path)
+            ready = True
+    except PermissionError:
+        if not ready:
+            raise
+        seen.to_csv(path, index=False)                # a folder in which this user can replace no file of another one
 
 
 def some_rows(rows: dict, n: int = 10) -> str:
@@ -2111,11 +2150,11 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     for path in [sess_path] + [seen_path] * new_list:
         if os.path.exists(path):
             open(path, "rb+").close()             # open in another program, or read-only: the run stops before something is written
+    if new_list or carried and carried.changed:
+        look_whether_files_can_be_made(cfg["config_dir"])
     copy = keep_a_copy(sess_path) if carried and carried.changed else ""
-    if new_list:                                  # it gets its name after the table is written: then the images have been compared
-        with written_whole(seen_path) as tmp:
-            carried.seen.to_csv(tmp, index=False)
-            write_sessions(prop, sess_path)
+    if new_list:
+        write_list(carried.seen, seen_path, sess_path, prop)
     else:
         write_sessions(prop, sess_path)
     if carried and (copy or carried.moved):
