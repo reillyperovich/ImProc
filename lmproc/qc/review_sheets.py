@@ -46,6 +46,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -196,17 +197,21 @@ def render_round1(WS: str, QC: str) -> list:
             sheet.save(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png")); strips = []
             _prov.embed_png(os.path.join(WS, "review", "sheets", f"sheet_{n:02d}.png"), "lmproc", "qc.review-sheets")
         pd.DataFrame(log).to_csv(os.path.join(WS, "review", "render_log.csv"), index=False)
-    _print_result(log)
+    _print_result(log, os.path.join(WS, "review", "sheets"), PER_SHEET)
     return log
 
 
-def _print_result(log):
-    """How many rows were drawn, and each reason for one that was not, or not whole, with its number of rows."""
+def _print_result(log, folder, per_sheet):
+    """How many rows were drawn, and each reason for one that was not, or not whole, with its number of rows. Then the sheets in
+    `folder` that are not of this run: an earlier draw had more images, and its last sheets are still there."""
     from collections import Counter
     bad = Counter(x["status"] for x in log if x["status"] != "ok")
     print("rendered", len(log), "errors", sum(bad.values()))
     for why, n in bad.most_common(5): print(f"  {n} x {why}")
     if len(bad) > 5: print(f"  and {len(bad) - 5} other reason(s): see the render log in review/")
+    ours = {f"sheet_{n:02d}.png" for n in range(1, -(-len(log) // per_sheet) + 1)}
+    old = sorted(f for f in os.listdir(folder) if re.fullmatch(r"sheet_\d{2,}\.png", f) and f not in ours)
+    if old: print(f"NOTE: {len(old)} sheet(s) of an earlier run in {folder} do not belong to this one. Their codes mean other images, and their scale bars can be wrong ones. Delete them: " + ", ".join(old))
 
 
 def render_round2(WS: str) -> list:
@@ -261,7 +266,7 @@ def render_round2(WS: str) -> list:
             sheet.save(os.path.join(out, f"sheet_{n:02d}.png")); strips = []
             _prov.embed_png(os.path.join(out, f"sheet_{n:02d}.png"), "lmproc", "qc.review-sheets")
         pd.DataFrame(log).to_csv(os.path.join(WS, "review", "render_log_round2.csv"), index=False)
-    _print_result(log)
+    _print_result(log, out, PER_SHEET)
     return log
 
 

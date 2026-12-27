@@ -112,7 +112,8 @@ uninformative.
 Each selected image receives a random code. Round-1 sheets show the expected channel auto-scaled, the same channel on
 the control scale (white = twice the pooled reference 99.9th percentile) and a merge; round 2 shows the channel and the
 merge of the fluorescence channels. An image so narrow or flat that nothing could be seen (a line scan) is stretched in
-that direction, and its scale bar says "(X)": it holds along X only. No item number, treatment, flag or date is printed; references are mixed in. The expected
+that direction, and its scale bar says "(X)": it holds along X only. The bar stands in the lower right corner of the square
+panel, so beside or below an image that is not square. No item number, treatment, flag or date is printed; references are mixed in. The expected
 channel is the one that the intensity flag rests on: of several expected channels, the one that gave the flag. A reference is
 shown in the channel in which the intensity flags compared it, on the control scale of that comparison, so that its row
 looks like that of a treated image; a reference that no image was compared with shows its green channel (else red, else the

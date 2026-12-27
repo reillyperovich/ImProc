@@ -70,7 +70,7 @@ Read this first. Last updated 2026-12-23.
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_earlier_sizes` | 6 | since 1.4.1: no scale bar on QC sheets from a size that an earlier version compared with nothing |
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
-   | `qc/test_review_and_averages` | 17 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
+   | `qc/test_review_and_averages` | 18 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
    | `qc/test_tables_and_counts` | 24 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
    | `test_channel_names` | 4 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 5 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |

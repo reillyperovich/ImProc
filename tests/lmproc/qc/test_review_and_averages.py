@@ -144,6 +144,22 @@ class TestRedLabelWithTransmittedLight(Study):
         y, x = 26 + (n % 6) * 304, 70 + 300 * column
         return a[y:y + 300, x:x + 300]
 
+    def test_sheets_of_an_earlier_longer_draw_are_named(self):
+        """They stay beside the new ones: the reader would score codes of other images, and see their former scale bars."""
+        self.assertEqual(self.select()[0], 0)
+        for a, b in (("render_list.csv", "render_list_round2.csv"), ("review_key_UNBLINDED.csv", "review_key_round2_UNBLINDED.csv")):
+            shutil.copy(os.path.join(self.review, a), os.path.join(self.review, b))
+        for number, name in ((1, "sheets"), (2, "sheets2")):
+            args, folder = ("review-sheets", "--round", str(number), "--work", self.work, "--qc", self.qc), os.path.join(self.review, name)
+            with self.subTest(round=number):
+                self.assertNotIn("earlier run", self.step(*args)[0])
+                for f in ("sheet_02.png", "sheet_113.png", "my_sheet_01.png"):
+                    with open(os.path.join(folder, f), "wb") as fh: fh.write(b"old")
+                out = self.step(*args)[0]
+                self.assertIn("NOTE: 2 sheet(s) of an earlier run", out)
+                self.assertIn("Delete them: sheet_02.png, sheet_113.png", out)
+                self.assertEqual(sorted(os.listdir(folder)), ["my_sheet_01.png", "sheet_01.png", "sheet_02.png", "sheet_113.png"])
+
     def test_channel_of_the_flag_on_its_own_scale_for_every_image(self):
         self.assertEqual(self.select()[0], 0)
         self.step("review-sheets", "--round", "1", "--work", self.work, "--qc", self.qc)
