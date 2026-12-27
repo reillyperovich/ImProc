@@ -6,7 +6,7 @@ tests/lmproc/qc/test_tables_and_counts.py -- the input tables and the counts of 
 Covered (known issues 180 to 182; each group fails with 1.4.0)
     * a word typed in another case, with a space or unknown (em_class, series_class, unit_role, channel_map_status, flim, control_tier,
       reference_class, visual_score, action ...) is refused by validate and by every step that reads the column, and so is an
-      item id with a space or in another case in control_items and parent_item;
+      item id with a space or in another case, and a family or treatment that differs so from the configuration;
     * a reference named twice, or a copy of a reference, is one reference;
     * an image without a date, organism or family is in the counts;
     * the visual score of an image reaches the projection of its duplicate; [] is no recorded excitation line;
@@ -143,6 +143,43 @@ class TestTypedWords(Base):
                 Path(self.qc, schema.T04).write_bytes(before)
         self.cell(schema.T04, "IT-05", "parent_item", "IT-77")                    # not in the table: a warning, as before
         self.assertIn("1 parent_item value(s) are not in the table", self.steps("validate"))
+
+    def test_an_item_id_in_the_other_tables_is_refused_in_the_same_way(self):
+        """'IT-04 ' in the table of scores: the bright image was "not supported by eye"; in table 03: it had no channels."""
+        pd.DataFrame([dict(dup_set=1, item_id="IT-02 ", keep_item="IT-01", action="duplicate", basis="x"),
+                      dict(dup_set=1, item_id="IT-03", keep_item="it-01", action="duplicate", basis="x")]).to_csv(os.path.join(self.qc, DUP), index=False)
+        txt = self.steps("dup-apply", rc=1)
+        self.assertIn(f"{DUP}: column item_id, 1 item id(s)", txt)
+        self.assertIn("IT-03 (row 3): 'it-01', write 'IT-01'", txt)
+        os.remove(os.path.join(self.qc, DUP))
+        for table, step in ((V1, "consolidate"), (schema.T03, "intensity-metrics")):
+            before = Path(self.qc, table).read_bytes()
+            self.cell(table, "IT-04", "item_id", "IT-04 ")
+            for txt in (self.steps("validate", rc=1), self.steps(step, rc=1)):
+                self.assertIn("'IT-04 ', write 'IT-04'", txt)
+            Path(self.qc, table).write_bytes(before)
+
+    def test_a_word_of_the_configuration_in_another_case_is_refused(self):
+        self.cfg = qc_synth.write_config(self.d, flim=dict(reference_rules={"construct-A": dict(mode="none")}))
+        self.cell(schema.T04, "IT-04", "ch_family", "LasX")
+        self.assertIn("IT-04 (row 5): 'LasX', write 'LASX'", self.steps("intensity-flags", rc=1))
+        self.cell(schema.T04, "IT-04", "treatment", "Construct-A ")
+        self.assertIn("'Construct-A ', write 'construct-A'", self.steps("validate", rc=1))
+        rc, txt = run("flim-flags", "all", "--qc", self.qc, "--out-dir", os.path.join(self.d, "flim"), "--config", self.cfg)
+        self.assertEqual(rc, 1, txt)
+        self.assertIn("flim.reference_rules of the configuration", txt)
+
+    def test_a_reference_that_is_not_in_the_table_is_named(self):
+        self.cell(schema.T04, "IT-04", "control_items", "IT-01,IT-02")                    # before: a traceback (KeyError)
+        r = subprocess.run([sys.executable, "-m", "lmproc.qc", "intensity-flags", "--qc", self.qc, "--config", self.cfg], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("control_items of IT-04 in 04_control_assignment.csv name 'IT-01,IT-02'", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_a_word_for_a_channel_without_fluorescence_is_named(self):
+        self.assertNotIn("em_class", self.steps("validate"))
+        self.cell(schema.T03, "IT-04", "em_class", "gren")
+        self.assertIn("used as channels without fluorescence: 'gren' (", self.steps("validate"))
 
     def test_texts_that_have_a_meaning_of_their_own_are_taken(self):
         self.cell(schema.T03, "IT-05", "em_class", "Transmitted")

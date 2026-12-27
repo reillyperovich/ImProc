@@ -371,6 +371,10 @@ def build(d: Data, x, E: int, opt: dict, loo: bool = False) -> dict:
     Erow = a.loc[E]
     other_rows = {int(c): a.loc[c] for c in a.index if c not in exp_all and c not in sec}
     assigned = list(dict.fromkeys(c for c in str(x.control_items).split(";") if c))      # one named twice is one image (since 1.4.1)
+    unknown = [c for c in assigned if c not in d.cai.index]
+    if unknown:                                 # up to 1.4.0 a traceback (KeyError)
+        raise SystemExit(f"intensity-flags: control_items of {iid} in 04_control_assignment.csv name '{unknown[0]}', which is no item_id of that table "
+                         "(ids are separated by ';'); nothing was written")
     out = dict(item_id=iid, E=E, E_name=Erow["name"], tier=tier, comp_class=cls, n_assigned=len(assigned),
                excluded=[], notes=[])
     want = {"plane": "plane", "stack": "stack", "projection": "stack", "deconvolved": "deconvolved"}[cls]

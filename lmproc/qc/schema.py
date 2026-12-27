@@ -298,8 +298,15 @@ WORDS = [
 
 
 # item ids typed by hand: 'IT-01; IT-02' names ' IT-02', which no step finds. Up to 1.4.0 dup-apply left such a copy in the list of
-# references, intensity-flags ended in a traceback, and an image with such a parent_item was evaluated on its own
-_ID_LISTS = ("control_items", "parent_item")
+# references, intensity-flags ended in a traceback, and an image with such a parent_item was evaluated on its own; an image whose id
+# stood so in a table of scores was "not reviewed", and one in table 03 had no channels
+_ID_COLUMNS = [(T04, "control_items"), (T04, "parent_item"), (T03, "item_id"), (_SCORE_TABLES[0], "item_id"), (_SCORE_TABLES[1], "item_id"),
+               ("duplicates/duplicate_sets.csv", "item_id"), ("duplicates/duplicate_sets.csv", "keep_item")]
+
+
+def _read_by(name, col, steps) -> bool:
+    """Does one of the steps read this column?"""
+    return any(c == col and set(u) & set(steps) for c, u, _ in TABLES[name]["columns"])
 
 
 def word_problems(tabs: dict, steps) -> list:
@@ -309,8 +316,7 @@ def word_problems(tabs: dict, steps) -> list:
     out = []
     for name, col, test in WORDS:
         df = tabs.get(name)
-        used = {s for c, u, _ in TABLES[name]["columns"] if c == col for s in u}
-        if df is None or col not in df.columns or not used & set(steps):
+        if df is None or col not in df.columns or not _read_by(name, col, steps):
             continue
         key = next((c for c in ("item_id", "code") if c in df.columns), None)
         bad = []
@@ -321,15 +327,16 @@ def word_problems(tabs: dict, steps) -> list:
         if bad:
             out.append((name, f"column {col}, {len(bad)} cell(s) with a word that is not known: {_examples(bad)}"))
     t04 = tabs.get(T04)
-    for col in _ID_LISTS if t04 is not None and "item_id" in t04 else ():
-        if col not in t04 or not {s for c, u, _ in TABLES[T04]["columns"] if c == col for s in u} & set(steps):
+    items = set(t04["item_id"].dropna().astype(str)) if t04 is not None and "item_id" in t04 else set()
+    near = {i.strip().lower(): i for i in items}
+    for name, col in _ID_COLUMNS if items else ():
+        df = tabs.get(name)
+        if df is None or not {col, "item_id"} <= set(df.columns) or not _read_by(name, col, steps):
             continue
-        items = set(t04["item_id"].dropna().astype(str))
-        near = {i.strip().lower(): i for i in items}
-        bad = [f"{i} (row {n}): '{x}', write '{near[x.strip().lower()]}'" for n, (v, i) in enumerate(zip(t04[col], t04["item_id"]), start=2)
+        bad = [f"{i} (row {n}): '{x}', write '{near[x.strip().lower()]}'" for n, (v, i) in enumerate(zip(df[col], df["item_id"]), start=2)
                for x in _ids(v) if x not in items and x.strip().lower() in near]
         if bad:
-            out.append((T04, f"column {col}, {len(bad)} item id(s) typed in another way than in item_id: {_examples(bad)}"))
+            out.append((name, f"column {col}, {len(bad)} item id(s) typed in another way than in item_id of {T04}: {_examples(bad)}"))
     return out
 
 
@@ -338,6 +345,24 @@ def unknown_classes(t04, cfg) -> list:
     allowed = set(cfg["vocabulary"]["reference_classes"]) | {cfg["vocabulary"]["positive_control_class"]}
     rc = t04["reference_class"].dropna()
     return sorted({str(v) for v in rc[~rc.isin(allowed)]})
+
+
+def config_words(t04, cfg, steps) -> list:
+    """Messages for the cells of table 04 that differ only in case or spaces from a word of the configuration with which a step compares
+    them: such a family got exposure-normalised thresholds that the configuration rules out, and such a treatment had no lifetime rule."""
+    plain = lambda s: " ".join(s.split()).lower()
+    out = []
+    for col, words, key, step in (("ch_family", cfg["intensity"]["families_without_exposure_normalisation"], "intensity.families_without_exposure_normalisation", "intensity-flags"),
+                                  ("treatment", cfg["flim"]["reference_rules"], "flim.reference_rules", "flim-flags")):
+        if step not in steps or not {col, "item_id"} <= set(t04.columns):
+            continue
+        known = [w for w in (words or ()) if isinstance(w, str)]
+        near = {plain(w): w for w in known}
+        bad = [f"{i} (row {n}): '{v}', write '{near[plain(v)]}'" for n, (v, i) in enumerate(zip(t04[col], t04["item_id"]), start=2)
+               if isinstance(v, str) and v not in known and plain(v) in near]
+        if bad:
+            out.append(f"column {col}, {len(bad)} cell(s) typed in another way than in {key} of the configuration: {_examples(bad)}")
+    return out
 
 
 # the steps that compare reference_class with the vocabulary of --config (the others only ask whether the cell is empty)
@@ -351,13 +376,14 @@ def refuse_words(qc: str, step: str, config=None) -> list:
     import pandas as pd
     from lmproc.qc.config import load_config
     tabs = {}
-    for name in dict.fromkeys(n for n, col in [w[:2] for w in WORDS] + [(T04, c) for c in _ID_LISTS]
-                              if any(c == col and step in u for c, u, _ in TABLES[n]["columns"])):
+    for name in dict.fromkeys(n for n, col in [w[:2] for w in WORDS] + _ID_COLUMNS + [(T04, "item_id")] if _read_by(n, col, (step,))):
         try:
             tabs[name] = pd.read_csv(os.path.join(qc, name), low_memory=False, dtype=ID_DTYPES)
         except Exception:                                       # the step reports it in its own words
             continue
     out = [f"{t}: {m}" for t, m in word_problems(tabs, (step,))]
+    if step in VOCABULARY_STEPS and T04 in tabs:
+        out += [f"{T04}: {m}" for m in config_words(tabs[T04], load_config(config), (step,))]
     if step in VOCABULARY_STEPS and "reference_class" in tabs.get(T04, ()):
         bad = unknown_classes(tabs[T04], load_config(config))
         if bad:
@@ -423,6 +449,12 @@ def validate(qc: str, steps=None, cfg=None) -> list:
             out.append(("ERROR", T03, f"item_id + channel repeated in {len(d)} row(s): {_examples(d['item_id'])}"))
         if "em_class" in t03 and not t03["em_class"].isin(FL_CLASSES).any():
             out.append(("WARNING", T03, "no channel has a fluorescence emission class (" + ", ".join(FL_CLASSES) + ")"))
+        if "em_class" in t03:                     # any text is allowed there, so that 'gren' cannot be refused: it is named
+            other = t03["em_class"].dropna().astype(str)
+            other = other[~other.isin(FL_CLASSES + ("transmitted", "none"))].value_counts()
+            if len(other):
+                out.append(("WARNING", T03, "em_class: channels with these words are used as channels without fluorescence: "
+                                            + _examples([f"'{w}' ({n} channel(s))" for w, n in other.items()], 12)))
         if "excitation" in t03:
             def _ok(s):
                 if not isinstance(s, str):
@@ -437,6 +469,7 @@ def validate(qc: str, steps=None, cfg=None) -> list:
                                             f"(treated as not recorded): {_examples(bad['item_id'])}"))
     out += [("ERROR", t, m) for t, m in word_problems(tabs, steps)]
     if t04 is not None:
+        out += [("ERROR", T04, m) for m in config_words(t04, cfg, steps)]
         if "reference_class" in t04:
             bad = unknown_classes(t04, cfg)
             if bad:
