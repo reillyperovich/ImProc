@@ -16,6 +16,7 @@ How to run
 Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -684,6 +685,32 @@ class ThroughTheCommandLine(unittest.TestCase):
                       "same name: keep the earlier one of each. ", said[0])
         self.assertTrue(said[0].endswith(f": old/a -> {now}, old/b -> {now}"), said[0])
 
+    def test_the_image_of_now_is_no_earlier_one_by_whichever_path(self):
+        """output_root was written as another path to the same folder, and `convert` or `report` ran without `catalog`: each image was the earlier one of itself, and
+        the folder of the only conversion was to be deleted. The same with a name in other capitals on a disk that does not tell them apart."""
+        self.converted("two_paths")
+        out, row, other = self.cfg["output_root"], self.row, self.row["out_folder"].swapcase()
+        self.assertNotEqual(other, row["out_folder"])
+        self.earlier(other, "a")                                                    # two folders, or one on Windows and macOS
+        self.assertEqual([(x["earlier_image"].casefold(), x["earlier_folder_can_be_deleted"]) for x in cv.outside_the_catalogue_lines(out, [row])[2]],
+                         [(f"{other}/a".casefold(), False)])
+        os.remove(os.path.join(out, other, "tif", "a.ome.tif"))
+        capitals = dict(row, out_folder=other, out_tif=os.path.join(out, other, "tif", row["out_base"] + ".ome.tif"))
+        with mock.patch.object(cv, "file_key", return_value=None):                  # a disk that gives the files no number
+            self.assertEqual(cv.outside_the_catalogue_lines(out, [capitals]), ([], 0, []))
+        link = os.path.join(self.tmp, "another_path")
+        try:
+            os.symlink(out, link, target_is_directory=True)
+        except (OSError, NotImplementedError):                                      # Windows without the right to make links
+            return
+        self.assertEqual(cv.outside_the_catalogue_lines(link, [row]), ([], 0, []))
+        if not os.path.exists(os.path.join(out, row["out_folder"].upper())):        # the catalogue has the name in capitals, the folder has not
+            os.symlink(os.path.join(out, row["out_folder"]), os.path.join(self.tmp, row["out_folder"].upper()), target_is_directory=True)
+            named = dict(row, out_folder=row["out_folder"].upper(), out_tif=os.path.join(self.tmp, row["out_folder"].upper(), "tif", row["out_base"] + ".ome.tif"))
+            self.assertEqual(cv.outside_the_catalogue_lines(out, [named]), ([], 0, []))
+            self.earlier(row["out_folder"], "a")
+            self.assertEqual([x["earlier_folder_can_be_deleted"] for x in cv.outside_the_catalogue_lines(out, [named])[2]], [False])
+
     def test_another_recording_with_the_same_file_name_is_no_earlier_image(self):
         """Image0001.oib of two days, one output folder: the only conversion of the first day was called the earlier image of the second, and its folder was to be deleted."""
         now, _ = self.converted("other_recording")
@@ -696,6 +723,9 @@ class ThroughTheCommandLine(unittest.TestCase):
         for day, planes_are, same in ("2030-01-01", ["e" * 64] * 3, True), ("2030-01-02", ["e" * 64] * 3, False), ("2030-01-01", ["e" * 10] * 3, False):
             then = dict(source_used_files_sha256=files, plane_sha256=planes_are, series_info={"acquisition_date": day + "T00:00:00"})
             self.assertEqual(cv._same_recording(then, dict(now_is, plane_sha256=planes_are)), same)             # all planes are black, or the hashes are none
+        for value, same in (0, False), (7, True):                                   # without a date, planes of zeros show nothing
+            its = dict(plane_sha256=[hashlib.sha256(bytes([value]) * 24).hexdigest()], series_info=dict(pixel_type="uint8", size_x=6, size_y=4))
+            self.assertEqual(cv._same_recording(dict(its, source_used_files_sha256=files), dict(its, source_used_files_sha256={"/b": "f" * 64})), same)
         old, wrong, moved, unread, *_ = cv.outside_the_catalogue(self.cfg["output_root"], [self.row])
         self.assertEqual((old, wrong, moved, unread), (["day1/a", "no_hashes/a"], [], [("same_file/a", now, "ok"), ("same_planes/a", now, "ok")], []))
         # two source folders hold a file of this name: the new image is that of the same recording, wherever its row stands

@@ -1703,6 +1703,16 @@ def never_recorded(record: dict) -> bool:
     return bool(second.get("planes_not_recorded")) or NEVER_RECORDED in str((record.get("source_check") or {}).get("warning"))
 
 
+def only_zeros(record: dict) -> bool:
+    """Whether every plane of a converted image holds nothing but zeros. record: that of its conversion."""
+    info = record.get("series_info") or {}
+    try:
+        size = BYTES_OF_A_SAMPLE[info["pixel_type"]] * int(info["size_x"]) * int(info["size_y"]) * int(info.get("rgb_channel_count") or 1)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return set(record.get("plane_sha256") or []) == {_sha256_of_zeros(size)}
+
+
 def planes_of_zeros(record: dict) -> str:
     """How many planes of a converted image hold nothing but zeros while others hold a picture, in words, or "" (since 1.4.1; known issue 231).
     record: that of its conversion.

@@ -172,6 +172,16 @@ def path_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def file_key(path: str):
+    """The file or folder itself (disk and number), so that two spellings of one place are one: a link, a mapped drive, capitals on a disk that does not
+    tell them apart. None when it is not there, or when its disk gives no number."""
+    try:
+        its = os.stat(lp(path))
+    except OSError:
+        return None
+    return (its.st_dev, its.st_ino) if its.st_ino else None
+
+
 CATALOGUE_OUTPUTS = "_catalogue_outputs"         # key of the configuration in the convert step: see failed_path_1_3_0
 
 
@@ -428,7 +438,8 @@ class BackgroundSave:
 # ---------------------------------------------------------------------------
 from .verify import (_UM_PER_UNIT, _no_name, _same_size, expected_physical_um,  # noqa: E402,F401
                      expected_pixel_facts, ome_xml_facts, ome_xml_write_check, pixel_sizes_written,
-                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, planes_of_zeros, second_decoder_check,
+                     ims_without_second_reader, lif_not_compared_and_in_doubt, lif_series_occurrence, nd2_not_compared_and_in_doubt, never_recorded, only_zeros, planes_of_zeros,
+                     second_decoder_check,
                      values_not_compared_and_in_doubt, verify_with_bioformats, verify_with_tifffile)
 from .verify import (NO_UNIT, ONE_UM, REMOVED_NO_LENGTH, REPLACED_ON_MISMATCH, SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED,  # noqa: E402
                      SIZE_MISMATCH, SIZE_NONE, SIZE_NOT_COMPARED, SIZE_REPLACED, bar_size_check, check_pixel_size)
@@ -1675,6 +1686,11 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
                 its.setdefault((files_of(rec), int(r["series"])), (r, status, rec))
         return its
 
+    @functools.lru_cache(maxsize=None)
+    def files_of_now():
+        """file_key of each OME-TIFF of the catalogue."""
+        return {file_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]} - {None}
+
     def part_of_czi(rec, tif, base):
         """Whether an image was made of files of a divided .czi that are all there, without another one that is there, too."""
         source = str(rec.get("source"))
@@ -1685,6 +1701,16 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
         if r.get("action") == "convert" and isinstance(r.get("out_tif"), str) and r["out_tif"]:
             now.setdefault(place(r["path"], r["series"]), []).append(r)
     known = {path_key(r["out_tif"]) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    names_of_now = {(str(r.get("out_folder")), str(r.get("out_base"))) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    in_small_letters = {(folder.casefold(), base.casefold()) for folder, base in names_of_now}
+
+    def is_of_now(folder, base, tif):
+        """Whether an OME-TIFF is that of an image of the catalogue, also when output_root is written in another way than there (a link, a mapped drive), or
+        when the disk does not tell capitals apart."""
+        if path_key(tif) in known or (folder, base) in names_of_now:
+            return True
+        key = file_key(tif)
+        return (folder.casefold(), base.casefold()) in in_small_letters if key is None else key in files_of_now()
     with_images = {path_key(str(r.get("path"))) for r in rows}
     old, wrong, moved, unread, interval, without_part, end = [], [], [], [], [], [], ".conversion.json"
     for folder in sorted(e.name for e in os.scandir(lp(output_root)) if e.is_dir()) if os.path.isdir(lp(output_root)) else []:
@@ -1692,7 +1718,7 @@ def outside_the_catalogue(output_root: str, rows: list) -> tuple:
         for name in sorted(n for n in os.listdir(lp(meta)) if n.endswith(end)) if os.path.isdir(lp(meta)) else []:
             base = name[:-len(end)]
             tif = os.path.join(output_root, folder, "tif", base + ".ome.tif")
-            if path_key(tif) in known or not os.path.exists(lp(tif)):
+            if not os.path.exists(lp(tif)) or is_of_now(folder, base, tif):
                 continue
             try:
                 with open(lp(os.path.join(meta, name)), encoding="utf8") as fh:
@@ -1733,12 +1759,12 @@ EARLIER_IMAGES = "earlier_images.csv"             # in work_dir: the images of a
 def _same_recording(rec: dict, other: dict) -> bool:
     """Whether two conversion records are those of one recording: the source files that were used, or all planes, have the same SHA-256. The name of
     the source file does not show it: Image0001.oib of the next day has the same, also when it replaced the first one. Images of one plane, or of planes that
-    are all the same, can be black: they must have the same time of acquisition, too."""
+    are all the same, can be black: they must have the same time of acquisition, too. Without a time, planes of zeros show nothing."""
     files = [sorted(map(str, (x.get("source_used_files_sha256") or {}).values())) for x in (rec, other)]
     planes = [list(map(str, x.get("plane_sha256") or [])) for x in (rec, other)]
     times = [str((x.get("series_info") or {}).get("acquisition_date")) for x in (rec, other)]
     same_files, same_planes = (bool(a) and a == b and all(len(sha) == 64 for sha in a) for a, b in (files, planes))
-    return same_files or same_planes and (len(set(planes[0])) > 1 or times[0] == times[1])
+    return same_files or same_planes and (len(set(planes[0])) > 1 or times[0] == times[1] and (times[0] != "None" or not only_zeros(rec)))
 
 
 def _holds_only(folder: str, bases) -> bool:
@@ -1785,16 +1811,19 @@ def _holds_only(folder: str, bases) -> bool:
 
 def earlier_images(output_root: str, rows: list, moved: list, converted: bool) -> list:
     """The rows of EARLIER_IMAGES for `moved` of outside_the_catalogue. The last column is True when the earlier folder can be deleted as a whole: each
-    image in it is one of `moved` with a new image, it holds no other file (_holds_only), and the catalogue puts no image into it. An image whose source
-    file is gone, was replaced or was refused can be the only one. converted: False after `catalog` alone, and then nothing is True."""
-    used = {path_key(os.path.dirname(os.path.dirname(r["out_tif"]))) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    image in it is one of `moved` with a new image, it holds no other file (_holds_only), and the catalogue puts no image into it, by whichever path and in
+    whichever capitals. An image whose source file is gone, was replaced or was refused can be the only one. converted: False after `catalog` alone, and then
+    nothing is True."""
+    folders = {os.path.dirname(os.path.dirname(r["out_tif"])) for r in rows if isinstance(r.get("out_tif"), str) and r["out_tif"]}
+    used = {of(f) for f in folders for of in (path_key, file_key)} - {None}
+    names = {str(r.get("out_folder")).casefold() for r in rows}
     found, delete = {}, {}
     for name, _, status in moved:
         folder, base = name.split("/", 1)
         found.setdefault(folder, {})[base] = status == "ok"
     for folder, bases in found.items():
         path = os.path.join(output_root, folder)
-        delete[folder] = converted and all(bases.values()) and path_key(path) not in used and _holds_only(path, bases)
+        delete[folder] = converted and all(bases.values()) and not {path_key(path), file_key(path)} & used and folder.casefold() not in names and _holds_only(path, bases)
     return [dict(earlier_image=name, image_now=now, image_now_status=status, earlier_folder_can_be_deleted=delete[name.split("/", 1)[0]])
             for name, now, status in moved]
 
