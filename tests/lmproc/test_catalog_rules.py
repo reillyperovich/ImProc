@@ -442,6 +442,16 @@ class TestParentImages(unittest.TestCase):
                 self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {raw: 30})[0], [self.NONE])
         self.assertEqual(self.found(["p/day2/cells_decon.vsi"], {"p/day2/cells.vsi": 28})[0], [("p/day2/cells.vsi", 28, "")])
 
+    def test_the_day_of_an_lsm_an_oif_or_an_oib_counts_too(self):
+        """These files give the clock of the microscope's computer and no UTC time (acq_utc is empty), so nothing was compared for them."""
+        for ext, more in ((".lsm", {}), (".oib", dict(acquisition_date=None)), (".oif", dict(acquisition_date=None))):
+            for day, parent in ((30, False), (28, True), (5, True)):
+                with self.subTest(ext, day=day):
+                    raw = "q/cells" + ext
+                    clock = {} if ext == ".lsm" else dict(enrich=json.dumps(dict(acquisition_local=f"2030-01-{day:02d} 19:00:00")))
+                    got = self.found(["p/day2/cells_decon.vsi"], {raw: (day, {**more, **clock})})[0]
+                    self.assertEqual(got, [(raw, day, "another session)") if parent else self.NONE])
+
     def test_two_formats_beside_it(self):
         got, _ = self.found(["p/a_decon.vsi"], {"p/a.czi": 5, "p/a.vsi": 6})
         self.assertEqual(got, [("p/a.vsi", 6, "")])

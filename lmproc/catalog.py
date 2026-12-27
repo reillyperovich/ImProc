@@ -1791,10 +1791,16 @@ class ParentImages:
         return rows[0] if len({r.acq_local_date for r in rows}) == 1 and rows[0].acq_local_date is not None else None
 
     @staticmethod
+    def _when(r):
+        """UTC; for an .lsm, .oif or .oib the clock of the microscope's computer, as if it were UTC."""
+        local = json.loads(r.enrich).get("acquisition_local") if isinstance(r.enrich, str) else None
+        return nm.parse_utc(r.acq_utc) or nm.parse_utc(r.acquisition_date) or nm.parse_utc(str(local).strip("'\" "))
+
+    @staticmethod
     def _fits(row, child, axes: str) -> bool:
         if any(getattr(row, f"size_{a}") != getattr(child, f"size_{a}") for a in axes):
             return False
-        a, b = nm.parse_utc(row.acq_utc), nm.parse_utc(child.acq_utc)
+        a, b = map(ParentImages._when, (row, child))
         return a is None or b is None or (a - b).total_seconds() < 86400          # a day: the clocks of two computers, and local times
 
     def find(self, child, stem: str) -> tuple:
