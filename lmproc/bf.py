@@ -459,14 +459,15 @@ class Source:
         self.reader.setId(path)
         if str(path).lower().endswith(".czi"):
             from .czi_names import other_recording
-            from .czi_tiles import tiles_left_out
+            from .czi_tiles import stored_in_another_size, tiles_left_out
             used, sizes = self.used_files(), []
             for i in range(int(self.reader.getSeriesCount())):
                 self.reader.setSeries(i)
                 if not self.reader.isThumbnailSeries():               # a picture of the label or of the whole slide
                     sizes.append((int(self.reader.getSizeX()), int(self.reader.getSizeY())))
             self.reader.setSeries(0)
-            other = other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
+            other = (other_recording(str(path), used) or tiles_left_out(str(path), used, sizes)
+                     or stored_in_another_size(str(path), used, int(self.reader.getImageCount())))
             if other:
                 self.close()
                 raise OtherRecording(other)

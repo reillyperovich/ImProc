@@ -86,6 +86,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the next day. Also in all earlier releases.
 - LmProc names every image that an earlier version converted and that has another folder or name now.
 - **LmProc: an Olympus `.oir` that was cut short was converted with planes missing or black, with the status `ok`** (known issue 161; UPGRADING, entry 101). Such a file is refused as incomplete now, like a `.lif` or `.czi`. Also in all earlier releases.
+- **LmProc: some `.czi` files with a calculated PALM image gave a picture with displaced rows**, with the status `ok`: those with more than two images, or without the mark of a localization microscope (known issue 175; UPGRADING, entry 112). Such a
+  file is refused now. Also in all earlier releases. No public file of this kind is known.
+- LmProc: one colour snapshot whose rows are filled up made a whole `.lif` `unreadable` (known issue 177). The other images of the file are converted now, and the snapshot too.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

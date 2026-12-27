@@ -1741,7 +1741,7 @@ def check_pixel_size(info: dict, vendor: dict | None, ext: str | None = None,
            "vendor_source": (vendor or {}).get("source"), "convention": (vendor or {}).get("convention"),
            "y_dimension": (vendor or {}).get("y_dimension"), "axes": {}}
     gaps, no_length = (vendor or {}).get("not_checked") or {}, dict((vendor or {}).get("no_length") or {})
-    screen = {ax: screen_resolution(info.get(f"physical_size_{ax}_um")) for ax in ("x", "y", "z")}
+    screen = {ax: screen_resolution(info.get(f"physical_size_{ax}_um")) or screen_resolution((vendor or {}).get(f"{ax}_um")) for ax in "xyz"}
     if screen["x"] or screen["y"]:
         no_length = {**{ax: why for ax, why in screen.items() if why}, **no_length}
     for ax in ("x", "y", "z"):

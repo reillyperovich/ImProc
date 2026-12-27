@@ -78,6 +78,12 @@ class WhatTheCheckSays(unittest.TestCase):
                     self.assertEqual(axes["z"]["outcome"], "not_checked")
                     self.assertEqual("resolution of a screen" in axes["x"]["reason"], outcome == "no_length")
 
+    def test_a_stated_size_that_is_the_resolution_of_a_screen_is_none_either(self):
+        """In a file whose unit Bio-Formats does not know, only the second reading has this number; the policy `vendor` wrote it."""
+        sizes = {"physical_size_x_um": 0.264583, "physical_size_y_um": 0.264583, "physical_size_z_um": 1.0}
+        axes = V.check_pixel_size(sizes, second_reading(25400 / 96)["vendor_pixel_size"], ".ims")["axes"]
+        self.assertEqual((axes["x"]["outcome"], axes["y"]["outcome"]), ("no_length", "no_length"))
+
     def test_the_smaller_levels_of_such_an_image_have_no_size_either(self):
         """An .ims gives each smaller level as an image of its own, with 2, 4 or 8 times the resolution of the screen."""
         from lmproc.catalog import ims_pixel_size

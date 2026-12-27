@@ -43,6 +43,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
+| 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -1435,6 +1436,15 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 **What you see.** Exit code 1, and a row in `catalog/errors.csv`.
 
 **What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
+
+### 112. A `.czi` with an enlarged image that Bio-Formats does not read as such is refused
+
+**What changed.** The calculated image of a localization microscope (PALM) covers, for example, 256 x 256 pixels of the camera and is stored with 2560 x 2560. Bio-Formats takes the stored size only when the file has the mark of such a microscope and
+at most two images. Otherwise it reads the first bytes as if the image were stored small, and the rows come out displaced (known issue 175).
+
+**What you see.** The file is `unreadable` in `catalog_files.csv`, with the reason (`a tile that covers ... pixels is stored with ... pixels`), and the exit code is 1. `convert` names the images that an earlier version made of such a file.
+
+**What to do.** Do not use those images. Export the calculated image from ZEN, or save each image of the file as a file of its own.
 
 ## What changes at a glance
 

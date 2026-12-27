@@ -38,15 +38,17 @@ XT = ((1, 24, "2.3e-006", "m"), (4, 16, "1.500000e-001", "s"))
 
 
 def colour_snapshot(name="photo", x=24, y=16):
-    """A picture of the screen in colour, as LAS AF stores it: 8-bit samples side by side, blue first. Red rises with y, green with x."""
+    """A picture of the screen in colour, as LAS AF stores it: 8-bit samples side by side, blue first. Red rises with y, green with x. Each row is
+    filled up to a multiple of 4 bytes."""
+    row = -(-3 * x // 4) * 4
     a = np.zeros((y, x, 3), "u1")
     a[..., 2], a[..., 1] = np.arange(y)[:, None] * 10, np.arange(x) * 10
     channels = "".join(f'<ChannelDescription DataType="0" ChannelTag="{tag}" Resolution="8" NameOfMeasuredQuantity="" Min="0.000000e+000" '
                        f'Max="2.550000e+002" Unit="" LUTName="" IsLUTInverted="0" BytesInc="{k}" BitInc="0" />' for k, tag in enumerate((3, 2, 1)))
     size = "".join(f'<DimensionDescription DimID="{d}" NumberOfElements="{n}" Origin="0.000000e+000" Length="{n:.6e}" Unit="Pixel" '
-                   f'BitInc="0" BytesInc="{b}" />' for d, n, b in ((1, x, 3), (2, y, 3 * x)))
+                   f'BitInc="0" BytesInc="{b}" />' for d, n, b in ((1, x, 3), (2, y, row)))
     return name, (f'<Data><Image TextDescription=""><ImageDescription><Channels>{channels}</Channels><Dimensions>{size}</Dimensions>'
-                  '</ImageDescription></Image></Data>'), a.tobytes()
+                  '</ImageDescription></Image></Data>'), np.pad(a.reshape(y, -1), ((0, 0), (0, row - 3 * x))).tobytes()
 
 
 def image(name, dims):
@@ -120,6 +122,25 @@ class WithBioFormats(unittest.TestCase):
         self.assertEqual([e["path"] for e in lif_entry_of_each_series(entries, infos)], ["a", "\u0394 tiles", "\u0394 tiles", "b"])
         for wrong in (infos[:3], infos[::-1], [*infos[:3], dict(infos[3], size_x=25)], [*infos[:3], dict(infos[3], name="c")]):
             self.assertEqual(lif_entry_of_each_series(entries, wrong), [])
+
+    def test_one_image_that_liffile_refuses_does_not_hide_the_others(self):
+        """Known issue 177: with a colour snapshot whose rows are filled up, the whole file was `unreadable`, and no image of it was converted."""
+        from lmproc.catalog import probe_file
+        lif.write_lif(self.path, [image("scan", METRES), colour_snapshot("photo", 25), image("last", METRES)])
+        rows, reason = probe_file(row_of(self.path), {})[:2]
+        self.assertEqual([r["name"] for r in rows], ["scan", "photo", "last"], reason)
+        sizes = [json.loads(r["enrich"])["vendor_pixel_size"] for r in rows]
+        self.assertEqual([round(v["x_um"], 9) if "x_um" in v else sorted(v["no_length"]) for v in sizes], [0.1, ["x", "y"], 0.1])
+
+    def test_two_images_of_one_name_are_not_compared_and_the_reason_is_true(self):
+        """liffile gives one of them only, and which one is not known."""
+        from lmproc.catalog import probe_file
+        wide = ((1, 24, "4.6e-006", "m"), (2, 16, "3.0e-006", "m"))
+        lif.write_lif(self.path, [image("a", METRES), image("b", METRES), image("a", wide)])
+        sizes = [json.loads(r["enrich"])["vendor_pixel_size"] for r in probe_file(row_of(self.path), {})[0]]
+        self.assertEqual(["x_um" in v for v in sizes], [False, True, False])
+        for v in (sizes[0], sizes[2]):
+            self.assertIn("2 image(s) or tile(s) of the name 'a', and liffile gives 1", v["not_checked"]["x"])
 
     def converted(self, dims):
         """(record of the conversion as text, OME-XML) of a .lif with one image, catalogued and converted."""

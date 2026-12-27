@@ -13,7 +13,8 @@ large the scene is. Three things go wrong:
   - Every release gives the stated size to the calculated image of a localization microscope (PALM). Such an image covers, for example, 256 x 256
     pixels of the camera, for which the file states the size, and is stored with 2560 x 2560 pixels, so a pixel of it is 10 times smaller.
     Bio-Formats gives an image the stored size only when the file says PALM and has at most two images and two blocks (`stored_sizes`);
-    otherwise an image has the size in camera pixels, for which the stated pixel size is right, whatever size its tiles are stored in.
+    otherwise an image has the size in camera pixels, for which the stated pixel size is right, but its rows are displaced, because the tile is
+    read as if it were stored in that size: lmproc.czi_tiles.stored_in_another_size refuses such a file (known issue 175).
 Every scale bar, and every length that somebody measures on the OME-TIFF, goes by this number (KNOWN_ISSUES 126 to 128).
 
 Usage:   sizes = CziPixelSizes(source)   source: an open lmproc.bf.Source; it is called there, before any step reads the metadata, and corrects it

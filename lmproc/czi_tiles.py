@@ -7,6 +7,9 @@ without a message. This happens when it finds no smaller copies of the image (py
   - the numbers of its Z planes or channels do not begin at 0 or have gaps, and there are as many tiles as Bio-Formats counts planes.
 Every later check compares with this reading. So Source refuses such a file.
 
+A second rule, stored_in_another_size, refuses a file with a tile that is stored larger or smaller than the place that it covers, where Bio-Formats
+does not go by the stored size.
+
 Usage:   reason = tiles_left_out(path, used, sizes)      used: Source.used_files(); sizes: [(width, height)] of each image that Bio-Formats
                                                          gives, without the pictures of the label and of the whole slide
 Returns: "" when an image is larger than one tile, or when no plane has several tiles; else what is wrong and what to do.
@@ -24,6 +27,24 @@ import struct
 from .czi_names import is_czi, read_heads
 
 PICTURES = "label image", "macro image"                            # the names that Bio-Formats gives the pictures of the label and of the whole slide
+
+
+def stored_in_another_size(path: str, used: list, images: int) -> str:
+    """Why the picture would be wrong (known issue 175; since 1.4.1): a tile that is no smaller copy is stored with another number of pixels than it
+    covers (the calculated image of a localization microscope), and Bio-Formats does not use the stored size (lmproc.czi_pixel_size.stored_sizes).
+    It then takes the first bytes of the tile as if they had the size that it covers, and the rows come out displaced. "" when that is not so."""
+    from .czi_pixel_size import stored_sizes
+    paths = [p for p in used if is_czi(p)] or [path]
+    try:
+        heads = [read_heads(p) for p in paths]
+    except (OSError, ValueError, struct.error):
+        return ""
+    if not any(h["resampled"] for h in heads) or stored_sizes(path, paths, images) != set():
+        return ""
+    w, h, sw, sh = next(t for x in heads for t in sorted(x["stored"]) if t[:2] != t[2:])
+    return (f"a tile that covers {w} x {h} pixels is stored with {sw} x {sh} pixels, and Bio-Formats reads such a tile only from a file of a "
+            "localization microscope (PALM) with at most two images; from this file it gives displaced rows. Export the image from ZEN "
+            "instead, or save each image of the file as a file of its own")
 
 
 def tiles_left_out(path: str, used: list, sizes: list) -> str:

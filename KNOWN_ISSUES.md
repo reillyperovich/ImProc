@@ -609,8 +609,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   scan. Their pixels are 81 to 268 times larger in the six public files that state it. They have no pixel size and no scale bar now (entry 76).
 - **128.** Zeiss `.czi`, in all earlier releases: the calculated image of a localization microscope (PALM) got the pixel size of the camera, with the status `ok`, so its pixel size and
   scale bar were too large: 10 times in one of three public files, 2.4 times in the two others. It has the right one now (entry 76). ImProc measures no lengths or areas; those that you
-  measured on such an OME-TIFF in another program are too large too (areas 100 and 5.5 times). Not concerned: the pixels, the image of the camera in the same file, and `.czi` files
-  without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
+  measured on such an OME-TIFF in another program are too large too (areas 100 and 5.5 times). Not concerned: the pixels of these files
+  (for files with more than two images see 175 below), the image of the camera in the same file, and `.czi` files without a PALM image (none of 314 public files from other data sets has a block that is stored enlarged).
   To correct a number without a new conversion: the right pixel size is the written one times `Information|Image|SizeX` in `meta/<base>.original_metadata.json` / `size_x` in
   `catalog_series.csv`; for Y with `SizeY` and `size_y`. Only for the PALM image, and not when the file has an entry `Information|Image|SizeM`: that is a mosaic, and its size is right.
 - **129.** `render` and `analyse`, in all earlier releases: on images less than 128 pixels high or wide, or more than 6 times as long as wide, the scale bar or its label could lie outside the picture, with no
@@ -683,6 +683,10 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit
   code 0 (0.12 % in a public example; a region wholly above the limit was empty). Both records are read now, and a region with one record on such a grid is named. Label images on such grids are refused, because the layout of their second table is not
   known (entry 81).
+- **175.** Zeiss `.czi`, in all earlier releases: Bio-Formats reads the calculated image of a localization microscope (PALM), which is stored enlarged, only from a file that has the mark of such a microscope and at most two images. From other files it
+  gives a picture with displaced rows, and ImProc wrote it with the status `ok`. Seen in files made for the test only. Such a file is refused by `catalog` now, and `convert` names the images of an earlier version (entry 112).
+- **177.** Leica `.lif`, in all earlier releases: when liffile refused the sizes of one image, as for a colour snapshot whose rows are filled up to a multiple of 4 bytes, the whole file was `unreadable` in `catalog_files.csv`, with exit code 1, and none of
+  its images was converted. In two public files 13 good scans were left out so. The images are read one by one now.
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

@@ -639,7 +639,10 @@ def lif_structure(path: str, cfg: dict | None = None) -> dict:
         for order, im in enumerate(images):
             rule, parent = lasx_derived_rule(im, names, dcfg, parents)
             mb = getattr(im, "memory_block", None)
-            dims, shape = tuple(im.dims), tuple(im.shape)
+            try:
+                dims, shape = tuple(im.dims), tuple(im.shape)
+            except ValueError:             # liffile refuses the sizes of this image (a colour snapshot with padded rows): the others are read
+                dims, shape = (), ()
             tiles = int(shape[dims.index("M")]) if "M" in dims and len(shape) == len(dims) else 1
             out.setdefault(im.path, []).append(dict(
                 shape=shape, dims=dims, chans=channel_props_of(im.xml_element),
@@ -977,8 +980,11 @@ def probe_file(row, cfg, src: Source | None = None) -> tuple[list, dict]:
                             c["rule"] += f";lif-tile({tile + 1} of {ent.get('tiles', 1)}; channel descriptions of tile 1)"
                 # no OME field is filled for a .lif; the vendor pixel size is only compared (convert)
                 stated = lif_by_place[s] if lif_by_place else ent
-                enrich = {"vendor_pixel_size": lif_size_of_series(stated["vendor_pixel_size"], info)} \
-                    if stated and stated.get("vendor_pixel_size") else {}
+                enrich = {"vendor_pixel_size": lif_size_of_series(stated["vendor_pixel_size"], info)
+                          if stated and stated.get("vendor_pixel_size") else
+                          {"source": "LAS X DimensionDescription (Length, NumberOfElements, Unit) read with liffile", "not_checked": dict.fromkeys(
+                              "xyz", f"the file holds {bf_count[key]} image(s) or tile(s) of the name {nmx!r}, and liffile gives {held}, so it is not "
+                                     "known which entry belongs to this one")}}
             else:
                 chans = ch.classify_generic(info)
                 enrich = {}

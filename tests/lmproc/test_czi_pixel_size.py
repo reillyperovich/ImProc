@@ -168,12 +168,14 @@ class PixelSize(unittest.TestCase):
                 self.assertEqual((first, second, none), ([40, right], [20, camera], {}))
                 self.assertEqual(sorted(changes), ["Pixels.PhysicalSizeX(corrected)", "Pixels.PhysicalSizeY(corrected)"])
                 self.assertIn("(the image is stored enlarged: 24 pixels as 72)", changes["Pixels.PhysicalSizeY(corrected)"])
-        # without the mark there is one image of the size of the camera, and with a third block Bio-Formats goes by the camera too. The second
-        # scene then has the size in which the tile of the first one is stored, and is right as it is
-        self.assertEqual(self.seen("no mark.czi", [palm(C=0), (picture(2), {"C": 1}, 0)], self.PALM.replace("true", "false")), [[20, camera, {}]])
+        # without the mark there is one image of the size of the camera, and with a third block Bio-Formats goes by the camera too. It then reads the
+        # tile, stored with 40 pixels in a row, as rows of 20, so the picture is displaced: refused (known issue 175)
         scenes = [palm(S=0, M=0), (picture(2, (72, 20)), {"S": 1, "M": 0, "X": 100}, 0), (picture(3, (72, 20)), {"S": 1, "M": 1, "X": 120}, 0)]
-        for xml in (self.PALM, ""):
-            self.assertEqual(self.seen("scenes.czi", scenes, xml), [[20, camera, {}], [40, camera, {}]])
+        three = [palm(C=0), (picture(2), {"C": 1}, 0), (picture(3), {"C": 2}, 0)]
+        for name, tiles, xml in (("no mark.czi", three[:2], self.PALM.replace("true", "false")), ("scenes.czi", scenes, self.PALM), ("scenes 2.czi", scenes, ""),
+                                 ("three channels.czi", three, self.PALM)):
+            with self.subTest(name), self.assertRaisesRegex(Exception, "covers 20 x 24 pixels is stored with 40 x 72 pixels.*displaced rows"):
+                self.seen(name, tiles, xml)
 
     def test_an_enlarged_image_of_which_the_file_does_not_tell_the_size(self):
         palm, camera = (picture(1, (72, 40)), {"C": 0, "X": (0, 20), "Y": (0, 24)}, 0), (picture(2, (72, 40)), {"C": 1}, 0)
