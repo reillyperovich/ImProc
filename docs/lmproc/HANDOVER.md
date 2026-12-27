@@ -19,8 +19,8 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,683 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,442 for the core package and 241 for `lmproc.qc`.
+5. Tests: 1,684 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 5 are skipped, and 6 more where symbolic links cannot be made): 1,443 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
@@ -91,7 +91,7 @@ Read this first. Last updated 2026-12-23.
    | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 16 | since 1.4.1: sentences of the public documents that had no test of their own |
    | `test_sessions_table` | 71 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it, and the confirmed names of `.lsm` images whose day is another one now |
-   | `test_vsi_pixel_size` | 13 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
+   | `test_vsi_pixel_size` | 14 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
    | `qc/test_averages_build` | 18 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 21 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
@@ -108,7 +108,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,683, `tests/emproc` 461
+6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,684, `tests/emproc` 461
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 

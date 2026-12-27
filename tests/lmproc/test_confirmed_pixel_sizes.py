@@ -198,14 +198,21 @@ class ThroughTheCommandLine(unittest.TestCase):
     def test_what_the_record_calls_confirmed_is_said_in_the_words_of_this_version(self):
         """1.4.0 did not say that the values of an .ims fix its size to 1 % only, and `report` repeated its words over an archive of 1.4.0."""
         more = "the values in the file fix the size to 1.2 % only"
-        for earlier, now, want in (((V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_CONFIRMED, more), (V.SIZE_CONFIRMED, more)),
-                                   ((V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_NOT_COMPARED, "no second reading"), (V.SIZE_CONFIRMED, "0.2 um")),
-                                   ((V.SIZE_NOT_COMPARED, "nothing"), (V.SIZE_CONFIRMED, more), (V.SIZE_CONFIRMED, more))):
-            for source, expected in (("bioformats", want), ("vendor", earlier)):                      # vendor: the present reading is the one that wrote it
-                with self.subTest(earlier=earlier, now=now, source=source), \
-                        mock.patch.object(cv, "recorded_conversion", return_value=("ok", {"verification": {"pixel_size_check": earlier}})), \
-                        mock.patch.object(cv, "written_size_now", return_value=({"x": {"source": source}}, now)), \
-                        mock.patch.object(cv, "bar_size_check", side_effect=lambda check, written: check):
+        confirmed, nothing, again = (V.SIZE_CONFIRMED, "0.2 um"), (V.SIZE_NOT_COMPARED, "h5py is not installed"), (V.SIZE_CONFIRMED, more)
+        unread = V.SIZE_NOT_COMPARED, f"{cv.READ_BY_AN_EARLIER_VERSION}. The step catalog of this version could not read it: h5py is not installed. It found: 0.2 um"
+        for by, earlier, later, now, want in ((None, confirmed, None, again, again), (None, nothing, None, again, again), ("1.4.1", confirmed, None, again, again),
+                                              ("1.4.1", confirmed, None, nothing, confirmed),
+                                              # `catalog` of this version could not read what 1.4.0 had read, which may have been wrong ...
+                                              (None, confirmed, None, nothing, unread),
+                                              # ... but an earlier run of this version had compared it, and its words stay
+                                              (None, confirmed, again, nothing, again)):
+            for source, expected in (("bioformats", want), ("vendor", earlier))[:1 if by is None and earlier is confirmed else 2]:       # vendor: the present reading wrote it
+                record = {"verification": {"pixel_size_check": {"says": earlier, "catalog_version": by}},
+                          **({cv.COMPARED_LATER: {"outcome": later[0], "note": later[1]}} if later else {})}
+                with self.subTest(by=by, earlier=earlier, later=later, now=now, source=source), \
+                        mock.patch.object(cv, "recorded_conversion", return_value=("ok", record)), \
+                        mock.patch.object(cv, "written_size_now", return_value=({"x": {"source": source}}, {"says": now})), \
+                        mock.patch.object(cv, "bar_size_check", side_effect=lambda check, written: check["says"]):
                     self.assertEqual(cv.recorded_bar_size_check({"catalog_version": "1.4.1"}), expected)
 
     def test_a_size_that_is_the_only_reading_of_the_file_is_not_called_confirmed(self):
@@ -220,7 +227,7 @@ class ThroughTheCommandLine(unittest.TestCase):
         self.assertEqual(code, 0, log)
         self.assertTrue(V._same_size(self.written(), 0.5))
         self.assertIn("confirmed by a second reading of the file 0, not compared 1", log)
-        self.assertIn("scale bars rest on one reading of it alone", log)
+        self.assertIn("scale bars rest on one reading of it, or on what an earlier version compared", log)
         self.assertEqual(cv.recorded_bar_size_check(self.row)[0], V.SIZE_NOT_COMPARED)
 
     def test_render_alone_names_the_sizes_that_nothing_confirmed(self):

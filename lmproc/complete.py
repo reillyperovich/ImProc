@@ -74,7 +74,7 @@ import re
 import struct
 
 from .czi_names import missing_parts
-from .vsi_pixel_size import stacks_fault
+from .vsi_pixel_size import ANOTHER_COPY, stacks_fault
 
 ZERO_RUN = 4096                       # bytes: a run of zeros at the end of a file from which on it is reported
 ZERO_LIMIT = 64 * 2 ** 20             # bytes: the run is counted up to here
@@ -515,6 +515,11 @@ def stack_folders(path: str) -> list:
         return []
     return sorted(os.path.join(d, n) for n in os.listdir(d) if re.fullmatch(r"(?i)stack\d+", n)
                   and os.path.isdir(os.path.join(d, n)))
+
+
+def why_not(reason: str) -> str:
+    """The words before the reason of a source file with the outcome "incomplete"; another choice where the file is whole and Bio-Formats cannot read it rightly."""
+    return f"the source file {'cannot be converted as it is' if ANOTHER_COPY in reason else 'is incomplete'}: {reason}"
 
 
 def check(path: str) -> dict:

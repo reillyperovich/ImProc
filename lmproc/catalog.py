@@ -510,7 +510,7 @@ def why_not_opened(path: str, error: Exception, log) -> str:
     said = str(error) if isinstance(error, (OtherRecording, UnfilledFile)) else ""        # what is wrong and what to do: not cut
     found = check_source(path)
     if found["outcome"] == complete.INCOMPLETE:
-        why = f"the source file is incomplete: {found['reason']}"
+        why = complete.why_not(found["reason"])
         log(f"INCOMPLETE {path}: {found['reason']}. {'It was not opened' if isinstance(error, UnfilledFile) else 'Bio-Formats cannot open it'}. "
             "Copy the file again from where it was first saved")
     elif found["outcome"] in complete.TO_LOOK_AT:
@@ -959,20 +959,24 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
     """The pixel size of a series of an .ims, for the check of the pixel size (lmproc.verify.check_pixel_size; after 1.3.1): the length of the
     image that the file states (`extent`: lmproc.verify.ims_extent) / the number of pixels that it states with it. Series 1 and higher are
     smaller resolution levels of the same image, whose size is 2^k times that of the full image (since 1.4.1; ImProc 1.4.0 divided the length by
-    the pixels of the level); where the file states no length, or h5py is not installed, that of series 0 (`first`) takes its place. A level that
+    the pixels of the level); where the file states no length, or h5py is not installed, that of series 0 (`first`) takes its place, and can only show that a level is wrong, not confirm it. A level that
     is not the full image halved has no exact size: one that is more than 5 % from the length / its pixels is wrong, and any other is "not
     checked". An image without a known size has none (ims_unknown_size)."""
     out = {"source": "Imaris DataSetInfo/Image, ExtMin and ExtMax", "convention": "length of the image / number of pixels", "not_checked": {}}
     level = info["series"] > 0
     for ax in "xyz":
         n, bf, size = info[f"size_{ax}"], info.get(f"physical_size_{ax}_um"), ims_full_size(extent, ax, first[f"size_{ax}"])
-        if size is None and level and first.get(f"physical_size_{ax}_um"):
+        unread = "" if size is not None else extent.get("reason") or "the file states no length for this axis"
+        if unread and level and first.get(f"physical_size_{ax}_um"):
             size, out["source"] = first[f"physical_size_{ax}_um"], "the full image (series 0): its pixel size"
         k = ims_level_halvings(extent, first, info, ax)
         if ax == "z" and first["size_z"] == 1 and extent.get("um_per_unit", 1) == 1:
             out["not_checked"][ax] = "a single plane"                  # in another unit the thickness is wrong by it
         elif size is None:
-            out["not_checked"][ax] = extent.get("reason") or "the file states no length for this axis"
+            out["not_checked"][ax] = unread
+        elif k is not None and unread and bf and relative_difference(size * 2 ** k, bf) <= 1e-6:
+            # both are values of Bio-Formats, which can be wrong together: only a difference says something
+            out["not_checked"][ax] = f"{unread}. It fits the pixel size that Bio-Formats gives for the full image, which was not confirmed either"
         elif k is not None:
             out[f"{ax}_um"] = size * 2 ** k
         else:
@@ -1541,7 +1545,7 @@ def build_catalog(cfg: dict, log=print) -> dict:
             if facts.get("only_thumbnails") and r.payload_bytes > r.bytes and dd.is_incomplete(r.path):
                 # a .vsi with its folder of pixel files, of which Bio-Formats gives nothing but the small overview
                 files.at[i, "file_class"] = "unreadable"
-                files.at[i, "reason"] = f"the source file is incomplete: {complete.check(r.path)['reason']}; only its overview picture can be read"
+                files.at[i, "reason"] = f"{complete.why_not(complete.check(r.path)['reason'])}; only its overview picture can be read"
                 log(f"INCOMPLETE {r.path}: {complete.check(r.path)['reason']}. Only its overview picture can be read. Copy the file again from "
                     "where it was first saved")
                 n_unreadable += 1

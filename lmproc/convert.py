@@ -956,6 +956,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
     # value is written over it, and the scale bar uses it). Every outcome is recorded under "pixel_size_check".
     ext = row.get("ext") if isinstance(row.get("ext"), str) and row.get("ext") else os.path.splitext(str(row["path"]))[1]
     px_check = check_pixel_size(info, enrich.get("vendor_pixel_size") if isinstance(enrich, dict) else None, ext)
+    px_check["catalog_version"] = None if of_an_earlier_catalogue(row) else str(row["catalog_version"])      # of the second reading
     px_check["policy"] = str((cfg.get("convert") or {}).get("on_pixel_size_mismatch", "refuse"))
     if px_check["outcome"] == "mismatch" and px_check["policy"] == "vendor":
         from ome.units import UNITS
@@ -1541,19 +1542,24 @@ def recorded_bar_size_check(row: dict) -> tuple | None:
     if status != "ok":
         return None
     written, now = written_size_now(row, rec)
-    recorded = bar_size_check((rec.get("verification") or {}).get("pixel_size_check"), written)
+    check, later = (rec.get("verification") or {}).get("pixel_size_check") or {}, rec.get(COMPARED_LATER) or {}
+    recorded = bar_size_check(check, written)
     filled = (written.get("x") or {}).get("source") == "vendor"          # Bio-Formats gave none: `now` is the reading that wrote it
     again = bar_size_check(now, written) if now is not None and not filled else recorded
     # confirmed both times: the words of this version also say how exactly the file fixes the size (known issue 151)
     said = again if recorded[0] in (SIZE_NOT_COMPARED, SIZE_CHECK_NOT_RECORDED) or recorded[0] == again[0] == SIZE_CONFIRMED else recorded
+    # the second reading of 1.4.0 could be wrong itself (.ims: UPGRADING, entries 95 and 96): log, tables, pictures and methods text all say so
     if said[0] == SIZE_CONFIRMED and of_an_earlier_catalogue(row):
-        # the second reading of 1.4.0 could be wrong itself (.ims: UPGRADING, entries 95 and 96): log, tables, pictures and methods text all say so
-        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}. It found: {said[1]}"
+        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}: run --steps catalog,convert with the source file. It found: {said[1]}"
+    if said is recorded and said[0] == SIZE_CONFIRMED and later.get("outcome"):          # what this version found when it could read the size
+        return later["outcome"], str(later.get("note"))
+    if said is recorded and said[0] == SIZE_CONFIRMED and not check.get("catalog_version"):
+        why = "no second reading in the catalogue" if again is recorded else again[1]
+        return SIZE_NOT_COMPARED, f"{READ_BY_AN_EARLIER_VERSION}. The step catalog of this version could not read it: {why}. It found: {said[1]}"
     return said
 
 
-READ_BY_AN_EARLIER_VERSION = ("only version 1.4.0 or earlier read the size a second time, and that reading can be wrong itself: run --steps catalog,convert with "
-                              "the source file")
+READ_BY_AN_EARLIER_VERSION = "only version 1.4.0 or earlier read the size a second time, and that reading can be wrong itself"
 
 
 def of_an_earlier_catalogue(row: dict) -> bool:
@@ -1598,8 +1604,8 @@ def pixel_size_lines(rows: list) -> tuple:
                      f"(convert.on_pixel_size_mismatch: ome): {names([x for x, _ in found[SIZE_MISMATCH]])}")
     alone = [x for x in found.get(SIZE_NOT_COMPARED, []) + found.get(SIZE_CHECK_NOT_RECORDED, []) if x[0] not in own_line]
     if alone:
-        lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file, so their "
-                     f"scale bars rest on one reading of it alone: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
+        lines.append(f"WARNING convert: the pixel size of {len(alone)} image(s) could not be confirmed by a second reading of the file with this version, "
+                     f"so their scale bars rest on one reading of it, or on what an earlier version compared: {names([x for x, _ in alone])}. Compare a scale bar with the software of the "
                      "microscope before you use it. The reason is in the column pixel_size_x_note of conversion_log.csv (step report)")
     if n_unread := sum(x in unread for x, _ in alone):
         lines.append(f"WARNING convert: for {n_unread} of these {len(alone)} image(s) this version made no second reading, because 1.4.0 or an earlier version wrote the "

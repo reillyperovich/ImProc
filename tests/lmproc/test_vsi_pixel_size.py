@@ -185,44 +185,47 @@ class Vsi(unittest.TestCase):
     def test_pages_of_the_same_size_are_not_told_apart(self):
         p = self.put(vsi([(158, 76, 1), (9, 9, 3), (158, 76, 1)], MASK))
         self.assertIn("2 pages have 158 x 76 pixels", self.sizes(p, (158, 76, 1, False))[0]["no_length"]["x"])
-        # an image whose pixels are in the .vsi itself has one page for each channel and plane
-        inside = [image(n, f"Layer {n}", None, (1.6125 * n, 1.6125 * n), page=n) for n in (1, 2)]
-        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], inside[0]), name="two.vsi")
-        self.assertEqual(self.sizes(p, (1360, 1024, 2, False))[0]["x_um"], 1.6125)
-        self.assertIn("2 of them with 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 3, False))[0]["no_length"]["x"])
-        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], *inside), name="two_images.vsi")
-        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 2, False))[0]["no_length"]["x"])
-        other = image(5, "Overview", (90, 90), (16.1, 16.1), copy=2)                 # the second page is the small copy of another image
-        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], inside[0], other), name="copy_page.vsi")
-        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 2, False))[0]["no_length"]["x"])
-        no_page = image(5, "Layer 2", None, (3.2, 3.2))                              # it states a pixel size, and not where its pixels are
-        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1), (1360, 1024, 1)], inside[0], no_page), name="no_page.vsi")
-        self.assertIn("2 pages have 1360 x 1024 pixels", self.sizes(p, (1360, 1024, 2, False))[0]["no_length"]["x"])
+        # one image whose pixels are in the .vsi itself
+        inside = image(1, "Layer 1", None, (1.6125, 1.6125), page=1)
+        p = self.put(vsi([(512, 386, 3), (1360, 1024, 1)], inside), name="one.vsi")
+        self.assertEqual((self.sizes(p, (1360, 1024, 1, False))[0]["x_um"], V.stacks_fault(p)), (1.6125, ""))
 
     def test_several_pictures_in_a_vsi_without_ets_files(self):
-        """Bio-Formats makes all pages behind a grey one channels of one image, and gives nothing of the pictures behind one in colour (KNOWN_ISSUES 258)."""
+        """Bio-Formats makes one image of them, also of different ones, or leaves some out (KNOWN_ISSUES 258): refused, whatever they are."""
         preview, grey, colour = (512, 386, 3), (400, 300, 1), (400, 300, 3)
         one, two = image(1, "Layer 1", None, (1.0, 1.0), page=1), image(2, "Layer 2", None, (2.0, 2.0), page=2)
-        copy = image(2, "Overview", None, (9.0, 9.0), copy=2)
-        for name, pages, images, said in (
-                ("smaller", (grey, (200, 150, 1)), (one, two), "400 x 300 pixels and 200 x 150)"), ("larger", (grey, (600, 450, 1)), (one, two), "600 x 450)"),
-                ("then colour", (grey, colour), (one, two), "400 x 300 in colour)"), ("small copy", (grey, (90, 60, 3)), (one, copy), "scrambled"),
-                ("third page", (grey, grey, (90, 60, 1)), (one,), "scrambled"), ("no list", (grey, (90, 60, 1)), (), "scrambled"),
-                ("two in colour", (colour, (200, 150, 3)), (one, two), "only the first"), ("same size", (colour, colour), (one, two), "only the first"),
-                ("grey behind colour", (colour, (90, 60, 1)), (one, two), "only the first"),
-                ("one", (grey,), (one,), ""), ("two channels", (grey, grey), (one,), ""), ("same size, grey", (grey, grey), (one, two), ""),
-                ("one in colour", (colour,), (one,), ""), ("colour and a copy", (colour, (90, 60, 3)), (one, copy), ""), ("preview", (), (), "")):
+        for name, pages, images, several in (
+                ("nothing", (), (), 0), ("grey", (grey,), (one,), 0), ("colour", (colour,), (one,), 0), ("no list", (grey,), (), 0),
+                ("channels, or two images", (grey, grey), (one,), 2), ("two images", (grey, grey), (one, two), 2), ("another size", (grey, (200, 150, 1)), (one, two), 2),
+                ("two in colour", (colour, colour), (one, two), 2), ("a small copy", (colour, (90, 60, 3)), (one,), 2), ("three, no list", (grey,) * 3, (), 3)):
+            data = vsi([preview, *pages], *images)
             with self.subTest(name):
-                p = self.put(vsi([preview, *pages], *images), name=name + ".vsi")
-                fault = V.stacks_fault(p)
-                self.assertEqual(bool(fault), bool(said), fault)
-                self.assertIn(said, fault)
-                self.assertEqual(complete.check(p)["outcome"] == "incomplete", bool(said))
-        # with a pixel folder Bio-Formats takes the images from there, and the pages are the small copies
+                p = self.put(data, name=name + ".vsi")
+                fault, found = V.stacks_fault(p), complete.check(p)
+                self.assertEqual(fault.startswith(f"the .vsi has no .ets file and holds {several} pictures behind its preview"), bool(several), fault)
+                self.assertEqual((bool(fault), found["outcome"] == "incomplete"), (bool(several),) * 2)
+                self.assertEqual(complete.why_not(fault).startswith("the source file cannot be converted as it is: "), bool(several))
+        # with a folder of pixel files Bio-Formats takes the images from there, and the pages are the small copies
         self.assertEqual(V.stacks_fault(self.put(vsi([preview, grey, (90, 60, 1)], image(1, "a", (887, 822), (1.0, 1.0), copy=1)), 1, name="stack.vsi")), "")
-        # refused by default; with convert.on_incomplete_source: convert the image has no size, because its later planes are not of this one
-        p = self.put(vsi([preview, grey, (200, 150, 1)], one, two), name="converted.vsi")
-        self.assertIn("1 of them with 400 x 300 pixels", self.sizes(p, (400, 300, 2, False))[0]["no_length"]["x"])
+        # refused by default; with convert.on_incomplete_source: convert an image of several pages has no size
+        p = self.put(vsi([preview, grey, grey], one), name="converted.vsi")
+        self.assertIn("2 pictures inside the .vsi in one image", self.sizes(p, (400, 300, 2, False))[0]["no_length"]["x"])
+
+    def test_the_pages_are_counted_in_every_kind_of_tiff(self):
+        """Little and big endian, TIFF and BigTIFF: the list of images is read from the first only, the number of pages from all."""
+        sizes = [(512, 386, 3), (400, 300, 1), (200, 150, 1)]
+        for order, version, offset, count in (("<", 42, "I", "H"), (">", 42, "I", "H"), ("<", 43, "Q", "Q"), (">", 43, "Q", "Q")):
+            head = (b"II" if order == "<" else b"MM") + struct.pack(order + "H", version) + (struct.pack(order + "HH", 8, 0) if version == 43 else b"")
+            data, at = b"", len(head) + struct.calcsize(order + offset)
+            for i, (w, h, samples) in enumerate(sizes):
+                fields = b"".join(struct.pack(order + "HH" + offset, tag, kind, 1) + struct.pack(order + "HI"[kind == 4], n).ljust(struct.calcsize(order + offset), b"\0")
+                                  for tag, kind, n in ((256, 4, w), (257, 3, h), (277, 3, samples)))
+                size = struct.calcsize(order + count) + len(fields) + struct.calcsize(order + offset)
+                data += struct.pack(order + count, 3) + fields + struct.pack(order + offset, at + len(data) + size if i < 2 else 0)
+            with self.subTest(order=order, version=version):
+                p = self.put(head + struct.pack(order + offset, at) + data, name="kind.vsi")
+                self.assertEqual(V.vsi_images(p)["pages"], sizes)
+                self.assertIn("holds 2 pictures behind its preview", V.stacks_fault(p))
 
     def test_pictures_and_hidden_files_beside_the_pixels_do_not_count(self):
         p = self.put(vsi(PAGES, OVERVIEW, SCAN_1), 1)

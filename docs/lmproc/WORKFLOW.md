@@ -75,7 +75,7 @@ knows (`undated.action: Hold`); a `timezone` that is not in the tz database; a f
 heading `analysis:` or has an unknown key; and FLIM settings that would have no effect (`phasor.harmonic` other than 1, or a `flim:` that is
 not below `analysis:`); and a run that cannot start (`run.log` not writable, the JVM
 does not start). After a change of the percentiles or of a display group under `render:`, `analyse` makes the finished figures again; after
-any other change it names them in `run.log`, with the settings that differ, and `--force` makes them again. A series that fails to convert, render or analyse does not stop the run (one exception: a damaged `.czi` stored with JPEG XR can end Java itself, and the run with it; not with `--jobs 2`; known issue 257); it is reported in
+any other change it names them in `run.log`, with the settings that differ, and `--force` makes them again. A series that fails to convert, render or analyse does not stop the run (one exception: a damaged `.czi` stored with JPEG XR can end Java itself, and the run with it; not with `--jobs 2` and more than one source file; known issue 257); it is reported in
 `run.log`, `conversion_log.csv` and `analysis_skipped.csv`, and the run then ends with exit code 1 (counts per step
 in `run.log`). Exit code 1 is also given for: a vendor file that Bio-Formats cannot open or a source folder that
 cannot be read (`catalog`; an empty LAS X project stub and a `.vsi` header without its pixel folder are documented
@@ -426,8 +426,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    `ExtMin`, `ExtMax` and `Unit`, read with h5py) / the number of pixels of the series, because Bio-Formats 8.0.0 can give
    a smaller resolution level the pixel size of the full image, can take the length of another image in the file, and
    takes a length in nanometres for micrometres (known issues 64 and 65). Where the file states no length, or h5py
-   is not installed, a smaller level is compared with the size of the image itself (series 0), and the image itself is not
-   checked. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
+   is not installed, a smaller level is compared with the size of the image itself (series 0): one that does not fit is a mismatch, and one that fits is not
+   confirmed, as the image itself is not. A `WARNING` at the end of the step gives the number of `.ims` files that are `ok` without this check or the
    second decode, also of those that 1.3.1 or earlier converted. An `.ims` whose unit is no
    length, such as `Pixel`, was never calibrated: the number is taken out of the metadata, the OME-TIFF has no pixel size,
    and there is no scale bar (`Pixels.PhysicalSize(removed)` in the enriched fields gives the reason). Since 1.4.1 each image of a

@@ -543,7 +543,7 @@ class PixelSizeOfAnIms(unittest.TestCase):
             self.assertEqual((full["outcome"], level["outcome"]), ("not_checked", "mismatch"))
             self.assertIn("h5py is not installed", full["axes"]["x"]["reason"])
             self.assertIn("series 0", level["vendor_source"])
-            self.assertEqual(self.outcomes(), ("not_checked", "ok"))
+            self.assertEqual(self.outcomes(), ("not_checked", "not_checked"))                # both are values of Bio-Formats: nothing is confirmed
         self.state((("", ""), (0, 2.4), (0, "nan")))                                       # one axis is stated
         full, level = self.checks(level=self.FULL)
         self.assertEqual([full["axes"][ax]["outcome"] for ax in "xyz"], ["not_checked", "ok", "not_checked"])

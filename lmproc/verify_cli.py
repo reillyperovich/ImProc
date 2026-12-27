@@ -557,7 +557,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     except OSError as err:
         raise Refused(f"--source {source}: cannot be read: {err}"[:400]) from None
     if found["outcome"] == complete.INCOMPLETE:
-        raise Refused(f"--source {source}: the source file is incomplete: {found['reason']}. Its planes can be wrong, so nothing was "
+        raise Refused(f"--source {source}: {complete.why_not(found['reason'])}. Its planes can be wrong, so nothing was "
                       "compared with them"[:700])
     before = _sha256_file(ome_tiff)
     try:

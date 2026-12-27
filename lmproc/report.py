@@ -616,8 +616,8 @@ def _size_text(s: dict) -> str:
         (SIZE_NOT_COMPARED, "not confirmed by a second value (the reason for each image is in the column pixel_size_x_note)"),
         (SIZE_CHECK_NOT_RECORDED, "converted by a version without this check"),
         (SIZE_NONE, "without a pixel size")) if n.get(k)]
-    return "" if not said else ("The pixel size in X was read a second time in the source file, without Bio-Formats. Of the "
-                                f"{sum(n.values())} OME-TIFFs: " + "; ".join(said) + " (conversion_log.csv). A wrong setting at the "
+    return "" if not said else ("The pixel size in X was compared with a second value that was read from the source file, where there was one. "
+                                f"Of the {sum(n.values())} OME-TIFFs: " + "; ".join(said) + " (conversion_log.csv). A wrong setting at the "
                                 "microscope cannot be found in this way. ")
 
 

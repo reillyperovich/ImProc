@@ -187,7 +187,7 @@ class MethodsText(unittest.TestCase):
         for r in rows:
             axis, written = checked[r["out_base"]]
             write_record(r, status="ok" if r["out_base"] != "e" else "FAILED_VERIFICATION", output=r["out_tif"], output_bytes=1,
-                         uncompressed_bytes=1, verification={"pixel_size_check": {"axes": {"x": axis}}}, physical_size_written={"x": written})
+                         uncompressed_bytes=1, verification={"pixel_size_check": {"catalog_version": "1.4.1", "axes": {"x": axis}}}, physical_size_written={"x": written})
         text = self.text()
         self.assertIn("Of the 4 OME-TIFFs: 1 confirmed; 1 replaced by the size that the file states, because Bio-Formats gave another one; "
                       "1 not confirmed by a second value (the reason for each image is in the column pixel_size_x_note); 1 without a pixel size (conversion_log.csv).", text)

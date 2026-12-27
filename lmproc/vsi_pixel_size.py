@@ -22,8 +22,9 @@ What it gives
 How a series finds its image
     A series with pixels in an .ets file: by the number of the stack folder of that file, never by its place in the list.
     A picture inside the .vsi: by the TIFF page that has its width, height and number of samples; the list says which page
-    belongs to which image. Several pages of one size count as channels of one image only when nothing in the list can mean another one. A page that holds the pixels themselves (the mask of the sample) has the size of its image. A page
-    that is a small copy of an image has none: the file does not state how much smaller it is.
+    belongs to which image. A page that holds the pixels themselves (the mask of the sample) has the size of its image. A page
+    that is a small copy of an image has none: the file does not state how much smaller it is. Nor has an image that Bio-Formats
+    makes of several pages (_pictures_fault).
     The .ets file must hold an image of this width and height, by its own statement or by the number of its tiles, so that a folder of
     another image, or of another recording with the same name, is noticed (tile_grid).
     What does not fit is never given a number: "no_length" leaves the pixel size out, "not_checked" says that nothing was compared.
@@ -67,6 +68,7 @@ import struct
 
 SOURCE = "the list of images in the .vsi"
 CONVENTION = "the size of one pixel, as the entry of the image stores it"
+ANOTHER_COPY = "another copy of it does not help"                 # jobs.py then gives no advice to copy it again
 MOST_FIELDS = 5_000_000                                          # a damaged file must not keep the program busy
 _HEAD, _FIELD = struct.Struct("<hhiqii"), struct.Struct("<IiIi")
 _SECOND, _VOLUME, _INLINE = 1 << 27, 1 << 28, 1 << 30
@@ -149,18 +151,21 @@ def _z_step(tree: _Tree, image: int) -> tuple:
 
 
 def _pages(data) -> list:
-    """(width, height, samples of a pixel, bits of a grey pixel) of every page of the TIFF file, in the order of the file; 0 bits for a page in colour."""
+    """(width, height, samples of a pixel) of every page of the TIFF file, in the order of the file; also of a BigTIFF file, or one in the other byte order."""
+    order, big = "<" if data[:2] == b"II" else ">", struct.unpack("<H" if data[:2] == b"II" else ">H", data[2:4])[0] == 43
+    offset, count, entry, value = ("Q", "Q", 20, 12) if big else ("I", "H", 12, 8)
     pages, seen = [], set()
-    at = struct.unpack_from("<I", data, 4)[0]
+    at = struct.unpack_from(order + offset, data, 8 if big else 4)[0]
     while at and at not in seen and len(pages) < 10_000:
         seen.add(at)
-        found, n = {277: 1, 258: 0}, struct.unpack_from("<H", data, at)[0]
-        for i in range(n):
-            tag, kind, _, value = struct.unpack_from("<HHII", data, at + 2 + 12 * i)
-            if tag in (256, 257, 258, 277):
-                found[tag] = value & 0xFFFF if kind == 3 else value
-        pages.append((found.get(256, 0), found.get(257, 0), found[277], found[258] if found[277] == 1 else 0))
-        at = struct.unpack_from("<I", data, at + 2 + 12 * n)[0]
+        found, n = {277: 1}, struct.unpack_from(order + count, data, at)[0]
+        first = at + struct.calcsize(order + count)
+        for i in range(min(n, 65535)):
+            tag, kind = struct.unpack_from(order + "HH", data, first + entry * i)
+            if tag in (256, 257, 277):
+                found[tag] = struct.unpack_from(order + {3: "H", 16: "Q"}.get(kind, "I"), data, first + entry * i + value)[0]
+        pages.append((found.get(256, 0), found.get(257, 0), found[277]))
+        at = struct.unpack_from(order + offset, data, first + entry * n)[0]
     return pages
 
 
@@ -172,6 +177,8 @@ def vsi_images(path: str) -> dict:
     try:
         with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
             if data[:4] != b"II*\0":
+                if data[:4] in (b"II+\0", b"MM\0*", b"MM\0+"):
+                    out["pages"] = _pages(data)
                 raise _Unknown("the file does not begin as a .vsi does")
             has_tree = len(data) >= 8 + _HEAD.size and _HEAD.unpack_from(data, 8)[0] == _HEAD.size
             out["pages"] = _pages(data)
@@ -294,21 +301,15 @@ def missing_stacks(path: str, images: list | None = None) -> list:
 
 
 def _pictures_fault(listed: dict) -> str:
-    """Why Bio-Formats would not give the pictures inside a .vsi without .ets files as they are, or "". It leaves the first page (the preview) and looks at
-    the second. When that one is grey, all further pages become channels of one image, also those of another size, whose pixels are then read in rows
-    of the wrong length; when it is in colour, the pictures behind it are not given at all (KNOWN_ISSUES 258)."""
-    pages = listed["pages"][1:]
-    own = {e["page"] for e in listed["images"] if e["page"] is not None}
-    other = next((p for p in pages if p != pages[0]), None)
-    if other and pages[0][2] == 1:
-        text = (f"its pictures are not of one kind ({pages[0][0]} x {pages[0][1]} pixels and {other[0]} x {other[1]}"
-                f"{' in colour' if other[2] > 1 else f', {pages[0][3]} and {other[3]} bits' if other[:2] == pages[0][:2] else ''}), and Bio-Formats "
-                "would put them into one image, in which the later ones are scrambled")
-    elif len(own) > 1 and pages and pages[0][2] > 1:
-        text = f"it holds the pixels of {len(own)} images, and Bio-Formats would give only the first, which is in colour"
-    else:
-        return ""
-    return f"the .vsi has no .ets file, {text}. Save or export each image as a file of its own with the software of the microscope"
+    """Why Bio-Formats may not give the pictures inside a .vsi without .ets files as they are, or "": there are several behind the first page, which is the
+    preview (KNOWN_ISSUES 258). It then makes one image of them, also of other images, of planes in Z or time, and of pages of another size or kind, whose pixels
+    are read wrongly; or it leaves some out. What it does depends on the kind of the pages and on fields of the list, and no file of a microscope was found
+    that shows which pages belong together: such a file is refused."""
+    n = len(listed["pages"]) - 1
+    return "" if n < 2 else (
+        f"the .vsi has no .ets file and holds {n} pictures behind its preview. Bio-Formats can leave some of them out, or make one image of them although they are "
+        f"different ones, and does not say so. The file itself is whole, and {ANOTHER_COPY}. Save or export each image as a file of its own with the software of "
+        "the microscope")
 
 
 def stacks_fault(path: str) -> str:
@@ -323,7 +324,7 @@ def stacks_fault(path: str) -> str:
         return (f"the .vsi names a place that lies behind its own end ({os.path.getsize(path)} bytes): it was cut short, and images would be missing "
                 "without a word. Copy the .vsi again")
     images = listed["images"]
-    if not images:                                               # also when the list could not be read: the pages alone show the first of the two faults
+    if not images:                                               # also when the list could not be read: the pages alone show most of it
         return "" if stack_files(path) else _pictures_fault(listed)
     folder = f"_{os.path.splitext(os.path.basename(path))[0]}_"
     missing, there = missing_stacks(path, images), stack_files(path)
@@ -393,15 +394,11 @@ def vsi_pixel_sizes(path: str, src, infos: list) -> list:
         # a picture inside the .vsi
         same = [n for n, p in enumerate(pages) if p[:3] == (*size, info["size_c"] if info.get("is_rgb") else 1)]
         named = [e for e in images if e["page"] in same]
-        # one page, or one for each channel and plane in Z of the only image of this size. Not when one of these pages can be another image: the small copy
-        # of one, or that of an entry that states a pixel size and does not say where its pixels are
-        others = any(x["copy_page"] in same or (x["x"] or x["y"]) and (x["width"], x["page"], x["copy_page"]) == (None,) * 3 for x in images)
-        planes = info.get("image_count") or 1
-        e = named[0] if len(named) == 1 and len(same) == planes and (planes == 1 or not others) else None
-        if e is not None:
-            out.append(_sizes(e, info["size_z"]))
-        elif len(same) < planes:
-            out.append(_none(f"{planes} pictures inside the .vsi in one image, {len(same)} of them with {size[0]} x {size[1]} pixels", "no_length"))
+        planes = info.get("image_count") or 1                    # several: only with convert.on_incomplete_source: convert (_pictures_fault)
+        if planes > 1:
+            out.append(_none(f"{planes} pictures inside the .vsi in one image: they can be different images", "no_length"))
+        elif len(named) == len(same) == 1:
+            out.append(_sizes(named[0], info["size_z"]))
         elif len(same) == 1:
             out.append(_none("a small picture of an image or of the whole file (page "
                              f"{same[0] + 1} of the .vsi), for which the file states no pixel size", "no_length"))
