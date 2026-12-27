@@ -252,6 +252,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **docs/PROVENANCE.md, "Sharing outputs", names all outputs that hold paths**, among them every OME-TIFF and every PNG of LmProc `render`, and says that the metadata of the microscope can hold a person's name (known issue 201). docs/INSTALL.md says how to install the Windows lock files exactly.
 - The documents name the nine formats that LmProc converts; "any other format that Bio-Formats reads" was not true (known issue 200).
 - Public sentences that promised more than the program does say what holds now: the exit code of files that end in zeros, the tracing of a picture that another program changed, the pixels drawn at full brightness, copies inside `.lif` files, the corrected metadata fields, "above control" with one fluorescence channel, and the lock files for Windows.
+- **LmProc: an Olympus `.oif` with a cut-short `.tif` in its folder was converted with black rows, with the status `ok`** (known issue 208; UPGRADING, entry 134). Every `.tif` file of the folder is checked now, and such an `.oif` is refused as
+  incomplete. Also in all earlier releases.
+- **LmProc: an `.nd2` that was cut just behind its images could give images of another width, height and number of channels**, with the status `ok` and the mark `not closed` (known issue 54; UPGRADING, entry 134). It is refused now. Also in
+  all earlier releases.
 
 ## 1.4.0 - 2026-12-26
 

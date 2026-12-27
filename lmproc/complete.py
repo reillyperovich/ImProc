@@ -29,7 +29,9 @@ What is checked
                 when some have one, "warning" says how many have not (the outcome stays that of the .ets files). Since
                 1.4.1 the list of images in the .vsi itself is read (lmproc/vsi_pixel_size.py): when the folder of one
                 of them is missing, or the folders are others than the list names, the outcome is "incomplete", because
-                Bio-Formats then gives images the size and the pixel size of others, without an error.
+                Bio-Formats then gives images the size and the pixel size of others, without an error;
+         .oif   since 1.4.1, every .tif file of its folder <name>.oif.files as .lsm: Bio-Formats fills what such a file lacks
+                with zeros, without an error. A .tif that is missing altogether is refused by Bio-Formats.
        A file that is shorter than its own numbers say, or that has no block where it names one, is "incomplete". An
        .nd2 whose chunks are all whole but that has no index is "not closed", as long as the chunk with the width, the
        height and the channels of its images (ImageAttributesLV) is there: the recording program did not finish it
@@ -41,7 +43,7 @@ What is checked
        attachments, do not count.
 
 What is not checked
-    Damage in the middle of a file, and pixel values. .oib and .oif have no check of kind 1: Bio-Formats
+    Damage in the middle of a file, and pixel values. .oib has no check of kind 1: Bio-Formats
     refused every damaged .oib in the tests or gave the right planes. Of an .oir that goes on in more files
     (name_00001, ...) only the first file is checked.
     A structure that this module does not know gives "not checked", never "incomplete": an unknown file is not refused.
@@ -465,11 +467,19 @@ def check_open(f, size: int, ext: str) -> dict:
 
 
 def pixel_files(path: str, not_listed: list) -> list:
-    """The .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
+    """The .tif files in the folder <name>.oif.files of an .oif; and the .ets files of a .vsi: every file below the folder _<name>_ whose name ends in .ets, in small or capital
     letters and at any depth (as lmproc.dedupe takes them); [] for every other file. A folder that is a link is looked
     into, once. A name that begins with a dot is left out, as Bio-Formats does: "._frame_t_0.ets" is what macOS writes
     beside a file on some disks, and holds no pixels. The error of a folder that cannot be listed goes to `not_listed`."""
     stem, ext = os.path.splitext(os.path.basename(path))
+    if ext.lower() == ".oif":
+        d = path + ".files"
+        try:
+            names = os.listdir(d) if os.path.isdir(d) else []
+        except OSError as e:
+            not_listed.append(e)
+            names = []
+        return sorted(os.path.join(d, n) for n in names if n.lower().endswith((".tif", ".tiff")) and not n.startswith("."))
     d = os.path.join(os.path.dirname(path), f"_{stem}_")
     if ext.lower() != ".vsi" or not os.path.isdir(d):
         return []
@@ -496,16 +506,17 @@ def stack_folders(path: str) -> list:
 
 
 def check(path: str) -> dict:
-    """Check the source file `path` (for a .vsi: its .ets files). See the module text for the result; "file" names the
+    """Check the source file `path` (for a .vsi its .ets files, for an .oif its .tif files). See the module text for the result; "file" names the
     file that the result is about. OSError when a file cannot be read or a folder of .ets files cannot be listed,
     unless another .ets file is incomplete: that is enough to say that the source is."""
     results, errors = [], []
     ets = pixel_files(path, errors)
+    tiff = ".lsm" if path.lower().endswith(".oif") else ""       # the .tif files of an .oif are read as an .lsm is
     for p in ets or [path]:
         try:
             size = os.path.getsize(p)
             with open(p, "rb") as f:
-                results.append(dict(check_open(f, size, os.path.splitext(p)[1].lower()), file=p))
+                results.append(dict(check_open(f, size, tiff if tiff and p in ets else os.path.splitext(p)[1].lower()), file=p))
         except OSError as e:
             errors.append(e)
     order = (INCOMPLETE, *TO_LOOK_AT, NOT_CHECKED, COMPLETE)     # the worst result stands for the source

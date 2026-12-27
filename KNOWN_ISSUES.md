@@ -432,6 +432,13 @@ Also in all earlier releases, without a message.
 - What the user sees: the end of the line is missing in the picture. The text `DisplayRange_label` in the PNG and `display_ranges.csv` hold all of it.
 - What to do: give the range in the legend of the figure, from `display_ranges.csv`.
 
+#### 209. LmProc `catalog`: a broken copy of a `.vsi` can hide the whole one
+
+- What happens: two copies of a cellSens recording lie in the source folders, and the `.vsi` file of one of them was cut short, while its `.ets` files are whole. `catalog` compares the `.ets` files, so both are the same recording. When the
+  broken copy comes first by its path, the whole one is listed as its `duplicate`, and nothing of the recording is converted. Also in all earlier releases.
+- What the user sees: the broken file is `unreadable` in `catalog_files.csv`, and the exit code is 1. No line says that a whole copy was left out for it.
+- What to do: remove the broken copy, or copy it again, and run all steps.
+
 ### vEmProc (volume EM)
 
 #### 187. vEmProc: what a step cannot find out by itself
@@ -539,8 +546,8 @@ Found after the release of 1.3.0. Also in 1.2.0, tried with one `.lif`, `.lsm` a
     `WARNING` and the line `convert: LOOK AT ...`, when it is cut exactly between two chunks, or when the zeros after
     its last whole chunk end before the next multiple of 4096 bytes: images at the end can then be missing, and
     nothing else says so. An `.nd2` with its index is not concerned;
-  - damage in the middle of a file is not looked for, and `.oib`, `.oif` and the other formats have no such
-    check. An `.ims` has one since 1.4.0 (UPGRADING, entry 41), and an `.oir` since 1.4.1 (entry 101).
+  - damage in the middle of a file is not looked for, and `.oib` and the other formats have no such check. An `.ims` has one
+    since 1.4.0 (UPGRADING, entry 41), and an `.oir` and an `.oif` since 1.4.1 (entries 101 and 134).
   - Since 1.4.0, `convert.on_suspect_source: refuse` leaves out the files that are marked `ends in zeros` or `not
     closed`, so that no such image has the status `ok` before somebody looked at it. The default stays `convert`, because
     about one in ten of the complete `.lif` above are marked.
@@ -853,6 +860,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **200.** LmProc `catalog`, in all earlier releases: files of microscope formats that LmProc does not read (`.lof`, `.dv`, `.zvi`, `.svs` and others) were left out with exit code 0, and only `catalog_files.csv` listed them, as `other`. A confirmed row of `sessions.csv` whose folder had been renamed was not used, and no message said so (entry 132).
 - **201.** docs/PROVENANCE.md, in all earlier releases: the section "Sharing outputs" named only some of the outputs that hold the paths of a run. When you have shared OME-TIFFs, PNGs or tables of ImProc, they hold the full path of each source file, and so often a user name.
 - **19.** `lmproc.qc references`, 1.2.0 to 1.4.0: the time of the run stood in `references.bib`, the `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, also with `--identical-bytes` (entry 133).
+- **208.** LmProc `convert`, in all earlier releases: an Olympus `.oif` keeps each plane in a `.tif` file of its folder. When one of them was cut short, Bio-Formats wrote zeros for the rows that it lacked, without an error, and the image got the
+  status `ok`. Each `.tif` file is checked now, and the `.oif` is refused when one is incomplete ([docs/UPGRADING.md](docs/UPGRADING.md), entry 134). A `.tif` file that is missing altogether was always refused.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same

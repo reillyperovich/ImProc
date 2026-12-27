@@ -490,6 +490,23 @@ class TestPaths(PathCase):
         self.assertEqual(co.check(v)["outcome"], "complete")
         self.assertEqual(len(co.pixel_files(v, [])), 2)
 
+    def test_the_tif_files_of_an_oif_are_checked(self):
+        """Bio-Formats writes zeros for the rows that a .tif of an .oif lacks, without an error: the .oif is incomplete then."""
+        v = self.put("a.oif", "[Version Info]\r\n".encode("utf-16"))
+        self.assertEqual(co.check(v)["outcome"], "not checked")                 # without its folder: Bio-Formats refuses it
+        self.put("a.oif.files/s_C001.pty", b"\xff\xfe")
+        self.put("a.oif.files/._s_C001.tif", b"\0\5\x16\7")                     # a side file of macOS
+        for name in ("s_C001Z001.tif", "s_C001Z002.TIF"):
+            self.put("a.oif.files/" + name, lsm(pages=1))
+        r = co.check(v)
+        self.assertEqual((r["outcome"], r["warning"]), ("complete", ""))
+        for cut in (0, 4, 60, len(lsm(pages=1)) - 1):
+            bad = self.put("a.oif.files/s_C001Z002.TIF", lsm(pages=1)[:cut])
+            r = co.check(v)
+            self.assertEqual((r["outcome"], r["file"]), ("incomplete", bad), cut)
+        self.put("a.oif.files/s_C001Z002.TIF", b"no TIFF, but as long as one" * 9)
+        self.assertEqual(co.check(v)["outcome"], "not checked")
+
     def test_the_side_files_of_macos_are_no_ets_files(self):
         v = self.put("a.vsi", b"II*\0" + pixels(300))
         self.put("_a_/stack1/frame_t_0.ets", ets())

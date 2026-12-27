@@ -100,7 +100,7 @@ environment; all others come from conda-forge (and `bftools` from bioconda).
 | `pandas` | 3.1.0 | 3.1.1 |
 | `tifffile` | 2026.3.3 | 2026.3.3 |
 | `imagecodecs` | 2026.3.6 | — |
-| `pillow` | 13.0.0 | — |
+| `pillow` | 13.0.0 | 13.0.0 |
 | `pyyaml` | 6.0.3 | 6.0.3 |
 | `matplotlib` | 3.11.2 | — |
 | `requests` | 2.34.2 | — |

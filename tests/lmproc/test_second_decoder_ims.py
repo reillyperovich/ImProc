@@ -683,7 +683,8 @@ class ConvertAnIms(unittest.TestCase):
         failed, logs = again("catalog", "convert", "render", "report", without=without)
         records, xml = {}, {}
         for unit in units:
-            hit = [os.path.join(r, f) for r, _, fs in os.walk(out) for f in fs if f.startswith(unit) and "_superseded" not in r]
+            # sorted: the order of a folder listing differs between computers, and the first level is the one meant
+            hit = sorted(os.path.join(r, f) for r, _, fs in os.walk(out) for f in fs if f.startswith(unit) and "_superseded" not in r)
             with open(next(f for f in hit if f.endswith(".conversion.json")), encoding="utf8") as fh:
                 records[unit] = json.load(fh)
             with tifffile.TiffFile(next(f for f in hit if f.endswith(".ome.tif"))) as tf:

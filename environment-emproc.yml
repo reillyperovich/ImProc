@@ -4,6 +4,8 @@
 # Use     : conda activate emproc   then, from the repository root,   python -m unittest discover -s tests/emproc -t .
 #           (tests/improc and tests/tools run here too, with -t .; tests/lmproc needs environment-lmproc.yml)
 # Notes   : matplotlib-base is needed only by docs/emproc/vem/make_workflow_figure.py.
+#           pillow (since 1.4.1) is the second reader of the TIFFs that emproc writes; environments made for 1.4.0 have it already, in
+#           this version, because matplotlib-base brings it.
 #           The full list of packages and builds of the environment in which the tests were last run
 #           (Windows, 64-bit) is environment-emproc.lock.txt. No GPU package is needed by this version.
 #           This file pins the DIRECT dependencies only. Transitive packages are resolved when the environment is
@@ -22,4 +24,5 @@ dependencies:
   - tifffile=2026.3.3
   - pyyaml=6.0.3
   - zstandard=0.25.0
+  - pillow=13.0.0
   - matplotlib-base=3.11.2

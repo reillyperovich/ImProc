@@ -74,6 +74,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 131 | `lmproc.tools.check_sources` | [`check_sources --out` beside the source files is refused](#131-check_sources---out-beside-the-source-files-is-refused) | 0 → 2 for `--out` in a folder that is checked | | |
 | 132 | LmProc `catalog` | [Files that LmProc does not read, and unused rows of `sessions.csv`, are named](#132-files-that-lmproc-does-not-read-and-unused-rows-of-sessionscsv-are-named) | | | `reason` in `catalog_files.csv` |
 | 133 | `lmproc.qc`, `improc quickstart` | [`--identical-bytes` leaves the time out of the reference tables](#133---identical-bytes-leaves-the-time-out-of-the-reference-tables) | | | with the switch, no time in the files of `references` |
+| 134 | LmProc `convert` | [An `.oif` or `.nd2` file that was cut short is refused in two more cases](#134-an-oif-or-nd2-file-that-was-cut-short-is-refused-in-two-more-cases) | 0 → 1 for such a file | | such a file has no output |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -701,6 +702,16 @@ with another time of change, needs `catalog` again too, because nothing shows th
 **What you see.** `"generated": null` in place of the time. Without the switch nothing changes.
 
 **What to do.** Nothing. The time is in `improc_manifest.json`.
+
+### 134. An `.oif` or `.nd2` file that was cut short is refused in two more cases
+
+**What changed.** Every `.tif` file in the folder `<name>.oif.files` of an `.oif` is compared with its own tables (known issue 208). An `.nd2` without its index is refused when the block with the width, the height and the channels of its images is
+missing too (known issue 54).
+
+**What you see.** `REFUSED_INCOMPLETE_SOURCE`, exit code 1 and an `ERROR` line that names the file and what is missing. The output of an earlier version goes to `_superseded/`. An `.oif` whose last pixels are black can get the mark `ends in zeros`, as
+other formats do.
+
+**What to do.** Copy the file again, for an `.oif` with its whole folder, from where it was first saved. `python -m lmproc.tools.check_sources <folder>` finds such files without a conversion.
 
 # From 1.3.1 to 1.4.0
 
