@@ -1867,6 +1867,21 @@ def keep_a_copy(path: str) -> str:
     raise OSError(f"{path}: no free name for a copy")
 
 
+def keep_the_images(cfg: dict, log=print) -> None:
+    """For a run that finds no image, because a disk is not connected for example: it replaces the catalogue of 1.4.0, the only record of which images stood in which
+    row of sessions.csv. The list of them is written before (lmproc.lsm_names); sessions.csv stays as it is, and the next run compares."""
+    sess_path, seen_path = (os.path.join(cfg["config_dir"], name) for name in ("sessions.csv", IMAGES_FILE))
+    last = last_catalogue(os.path.join(cfg["work_dir"], "catalog_series.csv"))
+    table = read_sessions(sess_path) if os.path.exists(sess_path) else pd.DataFrame()
+    if last is None or not last.old or table.empty:
+        return
+    table, _, _ = with_folder_names(table, sess_path, {x.before for x in last.images})
+    seen = carry_the_names(table, [], last, read_images(seen_path, log), []).seen
+    if seen is not None:
+        with written_whole(seen_path) as tmp:
+            seen.to_csv(tmp, index=False)
+
+
 def write_sessions(table: pd.DataFrame, path: str) -> None:
     """sessions.csv holds what a person wrote: a full disk or a run that is stopped leaves the table of before, never a part of the new one. A link stays a link."""
     path = os.path.realpath(path) if os.path.islink(path) else path
@@ -1895,6 +1910,7 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
     tz, sfx = cfg["timezone"], cfg["deconvolved_suffixes"]
     ucfg = cfg.get("undated") or {}
     if series.empty:
+        keep_the_images(cfg, log)
         return series
     s = series.copy()
     for col, default in (("series_class", ""), ("derived_rule", ""), ("parent_acquisition", "")):
@@ -2068,7 +2084,8 @@ def assign_dates_and_names(series: pd.DataFrame, cfg: dict, all_sessions=(), fil
         # run) are KEPT, never dropped: confirmations survive re-runs
         gone = old.merge(prop[["session", "date"]], on=["session", "date"], how="left", indicator=True)
         gone = gone[gone._merge == "left_only"].drop(columns="_merge")
-        prop["in_current_catalogue"], prop[VERSION_COLUMN] = True, __version__
+        prop["in_current_catalogue"] = True
+        prop[VERSION_COLUMN] = ["" if row in carried.not_compared else __version__ for row in zip(prop.session, prop.date)]
         if len(gone):
             unused = gone[[any(str(r.get(c) or "").strip() for c in conf_cols) for r in gone.fillna("").to_dict("records")]]
             if len(unused):

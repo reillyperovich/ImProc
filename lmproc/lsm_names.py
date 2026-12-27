@@ -24,6 +24,8 @@ another configuration with the same table). A row of 1.4.1 stays as it is when e
 moves to another folder after a run of 1.4.1 found it counts as new there. When IMAGES_FILE is gone or changed, an image that was not in this row in the last
 run opens it too, unless the row says already that this is not known. When the catalogue is one of 1.4.0 and a row of the session has a version, 1.4.0 was used
 again, another configuration has the same table, or the first run was stopped before it wrote the list: what the images had is not certain then (NOT_KNOWN).
+A run that finds no image at all replaces the catalogue too: it writes the list before that (catalog.keep_the_images). As long as neither the catalogue of before
+nor the run has an .lsm, there is nothing to compare: the rows of 1.4.0 keep no version, and the first .lsm in a session opens them.
 
 Nothing that a person wrote goes without a word: a row that goes leaves its names in BEFORE_COLUMN and the text of further columns in the new row (joined with
 "; "), and the caller keeps a copy of the table and logs the rows that got other names or were opened.
@@ -89,6 +91,7 @@ class Carried(NamedTuple):
     open: dict                                   # the same of the rows that have no confirmed names now
     changed: bool                                # names, or text in further columns, are not where they were
     seen: pd.DataFrame | None                    # the new IMAGES_FILE; None: as it was
+    not_compared: set = frozenset()              # rows of 1.4.0 that keep no version: there was no .lsm yet, neither now nor in the catalogue of before
 
 
 def true_times(t: pd.DataFrame, late: bool) -> list:
@@ -180,8 +183,8 @@ def carry_the_names(t: pd.DataFrame, images: list, last: Last | None, lines: lis
     old = set(at) - ours - marked
     concerned = ({row[0] for i in images if i.lsm for row in (i.now, i.late)} | {row[0] for x in lines if x.rel for row in (x.before, x.now or x.before)}
                  | (last.lsm if first else set()))
-    if not concerned:
-        return Carried(t, ours | marked, {}, {}, False, None)
+    if not concerned:                                                             # an .lsm that comes later finds rows of 1.4.0: nothing says what it had there
+        return Carried(t, ours | marked, {}, {}, False, None, old)
     blind = was is None or (not was and not first and any(cell(r, BEFORE_COLUMN) for r in at))
 
     # --- what each image had

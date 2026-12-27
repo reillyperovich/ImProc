@@ -406,10 +406,11 @@ What was confirmed in `sessions.csv` goes with the images to their new day, and 
 rows, and their images get the folder of the proposed names (with `Xx` for the organism when `naming.organisms` names none for them) and the status `TODO`. This can happen to a row that was right, because a row that you confirm again costs a minute and a wrong name does harm.
 
 - An image that is not there in the first run, on a disk that is not connected for example, is compared when it comes back. The row of its day can then lose its names, also when you have confirmed it in the meantime: when the image had other names, or none, and the row does not say so yet. Write the names again; they stay.
-- An image that is new after the first run gets the confirmed names of the row of its session and day, as in every version, unless the earlier version would have put it into a row with other names: then nothing is confirmed in the row any more, and the `WARNING` names it. If the new image shows another sample, put it into a session
-  folder of its own (step 3).
+- An image that is new after the first run gets the confirmed names of the row of its session and day, as in every version, unless the earlier version would have put it into a row with other names and the row does not say so yet, or the row is still one of the earlier version, whose images were not there until now: then nothing is confirmed in the
+  row any more, and the `WARNING` names it. If the new image shows another sample, put it into a session folder of its own (step 3).
+- While neither the last run of the earlier version nor a run of this one has found an `.lsm` image, there is nothing to compare: the rows of the earlier version keep their names, and `catalog_version` stays empty in them. The first `.lsm` image takes the names out of these rows of its session, once, with the same `WARNING`.
 - An image whose session folder was renamed, or that was moved to another one, before a run of this version had found it is known again by the name of its file and by its time (an image without a time only at its place). The column gives its names of before, but they are not confirmed for the new folder. An image that you
-  move later counts as new in its new folder: it gets the confirmed names of the row there, if there are any, and no message gives its names of before.
+  move later, or whose session folder you rename later, counts as new in its new folder: it gets the confirmed names of the row there, if there are any, and no message gives its names of before.
 
 The new column `confirmed_up_to_1.4.0` says what the images of a row had:
 
@@ -436,7 +437,7 @@ A row whose images all stand in other rows now is removed from the table: its na
    `improc verify` names their files as `MISSING` and ends with exit code 1; nothing else is wrong.
 5. Correct dates and times of `.lsm` images that you took from ImProc.
 
-Keep the list `lsm_names_up_to_1.4.0.csv` and the columns `catalog_version` and `confirmed_up_to_1.4.0` afterwards. Do not save the list with a spreadsheet program, which changes its days. When one of the two columns is missing, rows that you have confirmed lose their names in the next run, with the same `WARNING`: write the names again.
+Keep the list `lsm_names_up_to_1.4.0.csv` and the columns `catalog_version` and `confirmed_up_to_1.4.0` afterwards. Do not save the list with a spreadsheet program, which changes its days. When one of the two columns is missing, rows that you have confirmed can lose their names in the next run, with the same `WARNING`: write the names again.
 When the list is missing or was changed, a row that you have confirmed can lose its names when another image comes into it, and an image for which nothing was confirmed can get the names of its row: put the copy of the list back. Do not put `sessions_up_to_1.4.0.csv` in the place of `sessions.csv`:
 names that the `WARNING` took out can be confirmed again then. Do not run 1.4.0 or earlier with the same `config_dir` again: it files the images under the wrong days, and in the next run of this version rows that you have confirmed can lose their names.
 

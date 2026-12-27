@@ -221,7 +221,7 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         else:
             s = run()
         os.makedirs(self.cfg["work_dir"], exist_ok=True)                                  # as build_catalog leaves it
-        s.assign(**({} if version == "1.4.0" else {"catalog_version": version})).to_csv(self.last, index=False)
+        (pd.DataFrame() if s.empty else s.assign(**({} if version == "1.4.0" else {"catalog_version": version}))).to_csv(self.last, index=False)
         return s, "\n".join(said)
 
     def table(self):
@@ -598,6 +598,67 @@ class TestTheDayOfAnLsmChanged(unittest.TestCase):
         for run in (1, 2):
             now, said = self.names(rows)
             self.assertEqual((set(now.values()), "(before: 2021-11-18: Cd root; 2021-11-19: nothing)" in said), ({""}, run == 1), said)
+
+    def test_a_run_in_which_no_image_is_there(self):
+        """The disk is not connected in the first run, or in a later one: the catalogue of 1.4.0 is replaced by a table without rows, and the list knows the images."""
+        for first, then in ((), ["Ab leaf", "Cd root"]), ([0], ["Ab leaf", "Cd root"]), ([1], ["", ""]):
+            with self.subTest(f"first {first}"):
+                clock, names = (("18 08", "19 15"), {18: "Ab leaf", 20: "Cd root"}) if then[0] else (("18 08", "18 15"), {18: "Ab leaf", 19: "Cd root"})
+                rows = self.tokyo(*clock, names=names)
+                with open(self.path, "rb") as fh:
+                    before = fh.read()
+                for _ in range(2):
+                    self.assertEqual(self.names(rows[:0]), ({}, ""))
+                    with open(self.path, "rb") as fh:
+                        self.assertEqual(fh.read(), before)
+                if first:
+                    now, said = self.names(rows.drop(index=first))
+                    self.assertEqual((list(now.values()), "have no confirmed names now" in said), ([["Cd root"], ["Ab leaf"]][first[0]], False), said)
+                    self.assertEqual(self.names(rows[:0]), ({}, ""))
+                for run in (1, 2):
+                    now, said = self.names(rows)
+                    self.assertEqual((list(now.values()), "have no confirmed names now" in said), (then, run == 1 and "" in then), said)
+                self.start_again()
+
+    def test_an_image_that_is_new_after_the_first_run(self):
+        """It gets the names of its row, but not when 1.4.0 would have put it into a row with other names and the row does not say so, and not in a row that waits."""
+        rows = self.tokyo("18 15", "19 08", names={19: "Cd root"})
+        n = self.images({"exp1": ["2021-11-19T08:30:00"]}).assign(path="R/exp1/n.lsm", rel="exp1/n.lsm", stem="n")
+        self.assertEqual(self.names(rows[:1])[0], {"exp1/0.lsm": "Cd root"})
+        now, said = self.names(pd.concat([rows[:1], n], ignore_index=True))                  # the row of the 19th waits for 1.lsm
+        self.assertEqual((now, "exp1 on 2021-11-19 (before: " in said), ({"exp1/0.lsm": "Cd root", "exp1/n.lsm": ""}, True), said)
+        self.start_again()
+        rows = self.tokyo("18 08", "18 15", names={18: "Ab leaf", 19: "Cd root"})
+        n = self.images({"exp1": ["2021-11-18T16:00:00"]}).assign(path="R/exp1/n.lsm", rel="exp1/n.lsm", stem="n")
+        self.names(rows)
+        self.confirm({("exp1", "2021-11-18"): "Gh bud"})
+        now, said = self.names(pd.concat([rows, n], ignore_index=True))                      # the row says already that images of it had "Cd root"
+        self.assertEqual((set(now.values()), "WARNING" in said), ({"Gh bud"}, False), said)
+
+    def test_a_session_without_an_lsm_until_now(self):
+        """Neither the catalogue of 1.4.0 nor the runs since then have an .lsm: nothing is compared, and the rows stay rows of 1.4.0 until the first one comes."""
+        self.cfg["timezone"] = "Asia/Tokyo"
+        czi = pd.concat([self.images({"exp1": [f"2021-11-{d}T03:00:00"]}).assign(path=f"R/exp1/{d}.czi", rel=f"exp1/{d}.czi", ext=".czi", stem=str(d)) for d in (18, 19, 20)],
+                        ignore_index=True)
+        n = self.images({"exp1": ["2021-11-18T15:00:00"]})                                  # stood under the 19th
+        for lsm_before in (True, False):
+            with self.subTest(lsm_before=lsm_before):
+                self.catalogue(pd.concat([czi[:2], n], ignore_index=True) if lsm_before else czi[:2], "1.4.0")
+                self.confirm({("exp1", "2021-11-18"): "Ab leaf", ("exp1", "2021-11-19"): "Cd root"})
+                self.catalogue(czi[:2], "1.4.0")                                            # its disk was away in the last run of 1.4.0
+                self.assertEqual(self.names(czi[:2]), ({"exp1/18.czi": "Ab leaf", "exp1/19.czi": "Cd root"}, ""))
+                self.names(czi)
+                self.assertEqual(self.table().catalog_version.tolist(), ["", "", cat.__version__])
+                self.confirm({("exp1", "2021-11-20"): "Ef stem"})
+                self.assertFalse(os.path.exists(os.path.join(self.cfg["config_dir"], "lsm_names_up_to_1.4.0.csv")))
+                for run in (1, 2):
+                    now, said = self.names(pd.concat([czi, n], ignore_index=True))
+                    self.assertEqual(list(now.values()), ["", "", "Ef stem", ""], said)
+                    self.assertEqual(("exp1 on 2021-11-18 (before: " in said, "exp1 on 2021-11-19 (before: " in said), (run == 1, run == 1), said)
+                self.confirm({("exp1", "2021-11-18"): "Ab leaf", ("exp1", "2021-11-19"): "Cd root"})
+                now, said = self.names(pd.concat([czi, n], ignore_index=True))
+                self.assertEqual((list(now.values()), "WARNING" in said), (["Ab leaf", "Cd root", "Ef stem", "Ab leaf"], False), said)
+                self.start_again()
 
     def test_an_image_without_names_that_comes_back(self):
         """Nothing was confirmed in its session up to 1.4.0. The row was confirmed since then, for the other image."""

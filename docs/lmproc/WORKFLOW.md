@@ -267,7 +267,7 @@ Reads the source folders (read-only) and the existing `<config_dir>/sessions.csv
    not there in the first run are compared when they come back, with the list `lsm_names_up_to_1.4.0.csv` ([UPGRADING.md](../UPGRADING.md), entry 100). Keep
    these columns and this list. An image that is added later gets the confirmed names of the row of its session and day, as before, unless 1.4.0 would have
    put it into a row with other names: then nothing is confirmed in the row any more and the WARNING names it. Run `catalog` once before you write names: a table
-   that was written by hand before the first run counts as one of 1.4.0, and its rows with `.lsm` images have to be confirmed once more.
+   that was written by hand before the first run counts as one of 1.4.0, and all its rows for sessions with `.lsm` images have to be confirmed once more.
    Since 1.4.1 a table that a spreadsheet program has saved is read too: with semicolons or tabs between the cells, and with
    dates in another form when they can be only one day (`run.log` lists them). A date that can be two days (`1/5/2030`) or none, two
    confirmed rows for one session and date that differ, and a table that is not UTF-8 stop the run with exit code 1 before any file
