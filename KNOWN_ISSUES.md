@@ -56,6 +56,12 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
 
 - The same: ImProc 1.4.0 and earlier wrote planes at the wrong Z position and wavelength; since 1.4.1 such an image fails. Also seen in a file made for the test only.
 
+#### 166. Several images of a `.lif` with the same name have no channel names
+
+- liffile, from which ImProc takes the names, gives one of them only, and which one is not known. Up to 1.4.0 the first one could get the dyes of the last, or be left out as a duplicate of it ([docs/UPGRADING.md](docs/UPGRADING.md), entry 99). No
+  image of 11,941 in public files is concerned.
+- What to do: rename one of them in LAS X.
+
 #### 151. Olympus `.oif` and `.oib`: the pixel size of a strongly zoomed image has few digits
 
 - FluoView writes the pixel size with three decimals, in µm, and cuts the rest. ImProc and Bio-Formats can only give what the file states, so the true pixel size can be up to
@@ -616,6 +622,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   (exit code 1): two of 816 public micrographs had a wrong bar by it, 2.5 and 1.6 times. All other files as the microscope wrote them were right. Every size is compared with a second value now (entry 80).
 - **135.** SEmProc, in all earlier releases: after `catalog` was run again with another setting, and `convert` or `render` left out, the table, the OME-TIFF and the drawn bar could hold different sizes, with exit code 0. `render` stops
   for such a micrograph now, and `report` compares the three (entry 80).
+- In part: **136.** vEmProc, in all earlier releases: `mrc` listed 0, a negative number or the 1 Å of a missing size as voxel size without a word; `truez` passed when header and sidecar disagreed; `traced` gave slice numbers to label frames on a grid
+  that is tilted against Z; `morpho.compare_session` and `export-compare` did not compare the grids. Such sizes are left empty or named now (column `voxel_size_note`), and what cannot be placed or compared is named (entry 81). What stays open: an MRC
+  header holds its size once, so a wrong but plausible size cannot be found. Compare it with the record of the acquisition.
 - **137.** Signed and floating-point images (background-subtracted, deconvolved, ratio and difference images), in all earlier releases: values below 0 were drawn as 0 in the PNGs and in the image panels of
   `analyse`, and `display_ranges.csv` gave a wrong range, with the status `ok`. One pixel without a number (NaN) made the PNG black and stopped `analyse` for the image. The OME-TIFFs and the measured numbers were right. The pictures of a
   camera or a detector hold no such values (entry 82).
@@ -656,6 +665,9 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
 - **172.** SEmProc, in all earlier releases: the Zeiss field "model-NN-NN" was split at its last hyphen, so the tables and `METHODS_sem.md` gave the first two digits of the serial number to the name of the model. All 40 older instruments in the
   public files are written so (entry 80).
+- **173.** vEmProc, in all earlier releases: Dragonfly stores the voxels of a region above voxel 4,294,967,295 of the grid in a second record, which was not read. Voxel count, volume and range of slices of such a region were too small, with exit
+  code 0 (0.12 % in a public example; a region wholly above the limit was empty). Both records are read now, and a region with one record on such a grid is named. Label images on such grids are refused, because the layout of their second table is not
+  known (entry 81).
 - In part: **5** (a second reading of the pixel size for every microscope format). What stays open is above.
 
 ## Closed in 1.4.0

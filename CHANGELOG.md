@@ -68,9 +68,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: tile scans and wavelength scans in a Leica `.lif` are compared with the second decoder** (known issues 159 and 160; UPGRADING, entry 99). They were left out, and Bio-Formats 8.0.0 gives wrong pixels for tiles whose width is no
   multiple of 4 pixels and for colour tiles that are stored red first, and puts the planes of a wavelength scan at several Z positions in wrong places when it is stored wavelength by wavelength. Such images fail now. Also in 1.2.0 to 1.4.0, and
   in the earlier releases, which had no second decoder. No image of 623 public `.lif` files is concerned.
+- LmProc: of several images with the same name in one `.lif`, none gets the channel names, colours or laser windows of another one any more, and none is left out as its duplicate (known issue 166; UPGRADING, entry 99). Their channels have no name. No
+  image of 11,941 in public files is concerned.
 - LmProc: line scans over time in a `.lif` are no longer refused.
 - SEmProc: a micrograph stored as WhiteIsZero, or with a colour table that runs from light to dark, came out as its negative, without a message (known issue 165; UPGRADING, entry 104). It is a failed item now, with the reason. Files of SmartSEM with
   their usual grey table are not concerned.
+- **vEmProc: a region (ROI) of Dragonfly on a grid of more than 2³² voxels lost voxels**, because a second record of the file was not read (known issue 173; UPGRADING, entry 81). In a public example 0.12 % of a region were missing; a region that lies
+  wholly above the limit was empty. Also in all earlier releases.
+- **vEmProc names voxel sizes that are none** (zero, below zero, not a number, or the 1 Å that programs write when they know no size), compares the two sizes that a Dragonfly object holds, and refuses what contradicts itself (known issue 136;
+  UPGRADING, entry 81). Up to 1.4.0 `truez` passed with any distance between the slices.
 - LmProc with a Bio-Formats 9.0.0 of your own: the scenes of some `.czi` files got another pixel size than the file states (known issue 126).
 
 ## 1.4.0 - 2026-12-26

@@ -23,6 +23,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 77 | LmProc `render`, `analyse`, `lmproc.qc` | [Scale bars lie wholly in the picture](#77-scale-bars-lie-wholly-in-the-picture) | | | another place of the bar, or none, on flat, narrow and very small images; other contact sheets |
 | 78 | LmProc `convert`, `render`, `report`, `verify` | [Every pixel size is confirmed or named, and wrong ones of earlier versions are made again](#78-every-pixel-size-is-confirmed-or-named-and-wrong-ones-of-earlier-versions-are-made-again) | 1 when an image with a wrong size cannot be made again | | new columns, a new status, new lines in `run.log`; no scale bar where the file states no length |
 | 80 | SEmProc | [Pixel sizes are confirmed, or named](#80-semproc-pixel-sizes-are-confirmed-or-named) | 0 → 1 where a file contradicts itself, and with `report` where table, OME-TIFF and bar differ | | no size and no bar for a cropped, resized or renamed picture; column `calibration_basis`; other `instrument` and `serial` for older Zeiss instruments |
+| 81 | vEmProc | [Voxel sizes and large regions](#81-vemproc-voxel-sizes-and-large-regions) | 0 → 1 where sizes or grids contradict each other, and for label images above 2³² voxels | | new columns; other numbers for regions on grids of more than 2³² voxels |
 | 82 | LmProc `convert`, `render`, `analyse` | [Values below 0 and pixels without a number are drawn as they are](#82-values-below-0-and-pixels-without-a-number-are-drawn-as-they-are) | 1 when `render` runs alone over such images of an earlier version | | other PNGs and display ranges for signed and floating-point images with such values; column `not_finite_px` |
 | 83 | LmProc `render` | [Colour-camera images of more than 8 bits are drawn on their full range](#83-colour-camera-images-of-more-than-8-bits-are-drawn-on-their-full-range) | | | another `__rgb.png`, and another `hi` and `range_source` in `display_ranges.csv` |
 | 84 | LmProc `analyse` | [Intensity figures without a scale bar have a grey image panel](#84-intensity-figures-without-a-scale-bar-have-a-grey-image-panel) | | | such figures are made again |
@@ -116,6 +117,16 @@ version in them.
 
 **What to do.** Run `--steps all` again on finished archives: SEmProc makes every OME-TIFF and picture again. Read the names in the warnings, and compare these images with the bar in the picture before you measure. Replace the pictures of images that
 get another size now, or none.
+
+### 81. vEmProc: voxel sizes and large regions
+
+**What changed.** Known issues 136 and 173. New columns: `voxel_size_note` in `mrc_headers.csv`, and `voxel_x_nm`, `voxel_y_nm` and `voxel_z_nm` at the end of `morphometrics.csv`. An MRC size of 0 is an empty cell now.
+
+**What you see.** Warnings that name files and objects. `session-read`, `traced`, `truez`, `mesh`, `export-compare` and `morpho` can end with exit code 1 where they passed before: when two sizes of one object, or the header and the sidecar,
+contradict each other, when two grids are not the same, when several objects have the title that you named, and for a label image on a grid of more than 2³² voxels.
+
+**What to do.** Run the steps again on finished sessions, first of all where an image has more than 4,294,967,296 voxels (nx × ny × nz in `session_index_objects.csv`): `session-read`, `morpho` and `traced`. Compare the sizes that a warning names with
+the record of the acquisition.
 
 ### 82. Values below 0 and pixels without a number are drawn as they are
 
@@ -1371,7 +1382,7 @@ compare the two folders with the entries below in hand.
 **What changed.** `convert` compares every tile of a tile scan, every plane of a wavelength scan and line scans over time with liffile, as it does with the other images of a `.lif` (known issues 159 and 160). 1.2.0 to 1.4.0 left the first two out
 and accepted them (`not compared`), and refused line scans.
 
-**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again. When its pixels are wrong, it ends with
+**What you see.** `identical` in `second_decoder` of the conversion record. An image of an earlier version that can be wrong is named in `run.log` (`NOT ACCEPTED AS DONE`) and converted again, and so is one that has the channel names of another image of the same name (known issue 166). When its pixels are wrong, it ends with
 `FAILED_VERIFICATION` and exit code 1, and its earlier files are in `_superseded/`.
 
 **What to do.** Run all steps over the earlier output folder, with the source files in their place. Do not use the OME-TIFF, the pictures or the numbers of an image that fails, and replace them where you have used them.
