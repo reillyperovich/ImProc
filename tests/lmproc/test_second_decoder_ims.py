@@ -12,7 +12,7 @@ Purpose
     disagreement fails and names the plane with both digests, also when it is found before a decode error; that
     each compressed chunk is read once whatever order the planes are listed in; that chunks the file never
     stored are counted (HDF5 gives them as zeros without an error, so two readers agree there); and that a file
-    the two readers cut differently, another data type, a missing h5py, a missing compression filter and a file
+    the two readers cut differently, a missing h5py, a missing compression filter and a file
     h5py cannot open are recorded as "not compared" (never as passed).
 Inputs
     no Imaris file and no Java: small files of the Imaris 5.5 layout are written here with h5py into a temporary
@@ -244,12 +244,19 @@ class SecondDecodeIms(unittest.TestCase):
             self.assertEqual(V.ims_chunks_not_stored(d, (5, 6, 7)), (3 * 2 * 2 - 1, 3 * 2 * 2))
             self.assertEqual(V.ims_chunks_not_stored(d, (1, 4, 4)), (0, 1))
 
-    def test_another_data_type_is_not_paired(self):
-        write_ims(self.path, self.data.astype(np.uint8))
+    def test_another_data_type_is_compared_by_its_values(self):
+        """Known issue 196: passed as "not compared" up to 1.4.0, also when -500 came out as 65036."""
+        write_ims(self.path, self.data.astype(np.int32))
         rec = V.second_decode_ims(self.path, self.info, self.zct, self.bf)
-        self.assertEqual(rec["status"], "not compared")
-        self.assertIsNone(rec["passed"])
-        self.assertIn("other data types", rec["reason"])
+        self.assertEqual((rec["status"], rec["data_types"]), ("identical", "h5py int32, Bio-Formats uint16: the values are compared"))
+        low = self.data.astype(np.int16)
+        low[0, 0, 0, 0, :2] = -500, -1
+        write_ims(self.path, low)
+        same_bytes = [hashlib.sha256(low[t, c, z].tobytes()).hexdigest() for z, c, t in self.zct]
+        rec = V.second_decode_ims(self.path, self.info, self.zct, same_bytes)
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("2 value(s) of the file are others in the output: it holds int16 by h5py, and Bio-Formats gives uint16", rec["reason"])
+        self.assertNotIn("not compared", rec["reason"])
 
     def test_an_image_of_another_size_than_the_file_states_fails(self):
         # Bio-Formats 8.0.0 takes X and Y from the last attribute of the file with these names: a second, smaller data

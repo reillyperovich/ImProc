@@ -348,7 +348,9 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    from. When the file holds other numbers of planes, time points, positions, pixels or values per pixel than Bio-Formats gives, the
    series fails (since 1.4.1, known issue 176). Recorded as `not compared`, with the reason: a recording that was stopped, so that its loops state more
    than it holds; a loop other than T, position and Z; several RGB channels in one file, whose order in Bio-Formats is not
-   known; another data type; and a file that nd2 cannot open or decode. The record names the pairing
+   known; and a file that nd2 cannot open or decode. When nd2 or h5py finds another data type in the file than Bio-Formats gives, the
+   values are compared (`data_types` names both types), and the series fails when a value is another one, as a negative number that
+   comes out as a large one (since 1.4.1, known issue 196). The record names the pairing
    (`match` `position`, `channel_pairing`) and the sizes nd2 gives (`nd2_sizes`); a differing plane is listed with
    `nd2_sha256`. For an Imaris `.ims` (since 1.4.0), h5py (Python, on the HDF5 library; see the end of this section) reads
    the planes of resolution level 0 from the HDF5 datasets that the Imaris 5.5 layout names
@@ -361,8 +363,7 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    have the size of the data sets either, a `WARNING` says that a part of the image can be missing. A time point or
    channel without a data set was never recorded (the acquisition was stopped, also inside a time point): its planes must
    be zeros, are counted in `planes_not_recorded` and named in a `WARNING`, and the other planes are compared. Also
-   recorded as `not compared`, with the reason: every series but the first (the smaller resolution levels), another data
-   type than that of Bio-Formats, a layout that is not this one, a compression filter that is not installed, and a file
+   recorded as `not compared`, with the reason: every series but the first (the smaller resolution levels), a layout that is not this one, a compression filter that is not installed, and a file
    that h5py cannot read. The record holds the sizes (`ims_sizes`), the filters, and how many chunks of the image the file
    holds (`chunks_in_planes`) and does not hold (`chunks_not_stored`). HDF5 gives the fill value, as a rule 0, for a chunk
    that was never written, and so does Bio-Formats: the two agree on such planes. When there is one, a `WARNING` in

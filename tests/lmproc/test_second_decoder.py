@@ -401,12 +401,16 @@ class SecondDecodeNd2(unittest.TestCase):
         self.assertEqual((bad["plane"], bad["zct"]), (3, [1, 1, 0]))
         self.assertEqual((bad["bioformats_sha256"], bad["nd2_sha256"]), (self.bf[3], sha(other[1, 1])))
 
-    def test_byte_order_does_not_matter_and_another_data_type_is_not_paired(self):
+    def test_byte_order_does_not_matter_and_another_data_type_is_compared_by_its_values(self):
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.astype(">u2")))
         self.assertEqual(rec["status"], "identical")
-        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.view(np.int16)))
-        self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
-        self.assertIn("data types", rec["reason"])
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf, nd=self.nd(self.data.astype(np.int32)))
+        self.assertEqual((rec["status"], rec["data_types"]), ("identical", "nd2 int32, Bio-Formats uint16: the values are compared"))
+        low = self.data.astype(np.int16)
+        low[0, 0, 0, :2] = -500, -1                              # Bio-Formats: the same bytes, taken for 65036 and 65535
+        rec = V.second_decode_nd2("x.nd2", self.info, self.zct, [sha(low[z, c].astype("u2")) for z, c, t in self.zct], nd=self.nd(low))
+        self.assertEqual((rec["status"], rec["passed"]), ("MISMATCH", False))
+        self.assertIn("2 value(s) of the file are others in the output: it holds int16 by nd2, and Bio-Formats gives uint16", rec["reason"])
         rec = V.second_decode_nd2("x.nd2", self.info, self.zct, self.bf[:-1], nd=self.nd())
         self.assertEqual((rec["status"], rec["passed"]), ("not compared", None))
         self.assertIn("5 Bio-Formats digest(s)", rec["reason"])

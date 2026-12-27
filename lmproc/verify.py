@@ -1081,6 +1081,23 @@ def nd2_plane(frame, layout: dict, c: int):
     return fr[c] if layout["shape"][3] > 1 else fr[c, :, :, 0]
 
 
+def in_the_type_of(pl: np.ndarray, dtype: np.dtype) -> tuple:
+    """A plane as the second reader gives it, in the data type that Bio-Formats gives, and how many of its values this type cannot hold (known
+    issue 196). Two readers can agree on every byte and not on the values: int16 -500 has the bytes of uint16 65036."""
+    pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
+    if pl.dtype == dtype:
+        return pl, 0
+    with np.errstate(invalid="ignore", over="ignore"):
+        out = pl.astype(dtype)
+        kept = ((out == pl) & ((out < 0) == (pl < 0))) | ((out != out) & (pl != pl))      # NaN stays NaN
+    return out, int(pl.size - np.count_nonzero(kept))
+
+
+def other_values(n: int, got: np.dtype, want: np.dtype, reader: str) -> str:
+    return (f"{n:,} value(s) of the file are others in the output: it holds {got} by {reader}, and Bio-Formats gives {want}, "
+            "which cannot hold them (a negative number becomes a large one)")
+
+
 def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None, max_listed: int = 20, n_series: int | None = None) -> dict:
     """Decode the planes of one series of a .nd2 with the nd2 package and compare their SHA-256 with `bf_hashes`
     (the digests of the same planes as Bio-Formats decodes them, C order, RGB samples interleaved; zct: the
@@ -1092,9 +1109,9 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or the file holds another number of planes, time points, positions, pixels or samples
-          than Bio-Formats gives (nd2_disagrees; no plane is listed);
-      status "not compared", passed None, with the reason: the planes are not paired (nd2_layout), the readers give
-          other data types, or nd2 cannot open or decode the file ("exception" holds its text). A disagreement found
+          than Bio-Formats gives (nd2_disagrees; no plane is listed), or values that the data type of Bio-Formats cannot hold
+          (in_the_type_of; with two data types the values are compared, and "data_types" names both);
+      status "not compared", passed None, with the reason: the planes are not paired (nd2_layout), or nd2 cannot open or decode the file ("exception" holds its text). A disagreement found
           before such an exception still fails."""
     import time
     t0 = time.time()
@@ -1130,18 +1147,17 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
         if len(zct) != len(bf_hashes):
             return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
         if got_dtype != want_dtype:
-            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, nd2 "
-                                f"{got_dtype}), so the planes are not paired"))
+            rec["data_types"] = f"nd2 {got_dtype}, Bio-Formats {want_dtype}: the values are compared"
         bad = []
-        n = 0
+        n = lost = 0
         cached = (None, None)                    # (frame index, frame): the channels of one frame are read once
         try:
             for i, (z, c, t) in enumerate(zct):
                 idx = layout["frames"][(int(z), int(t))]
                 if cached[0] != idx:
                     cached = (idx, f.read_frame(idx))
-                pl = np.ascontiguousarray(nd2_plane(cached[1], layout, int(c)))
-                pl = pl.astype(pl.dtype.newbyteorder("="), copy=False)
+                pl, k = in_the_type_of(np.ascontiguousarray(nd2_plane(cached[1], layout, int(c))), want_dtype)
+                lost += k
                 digest = hashlib.sha256(pl.tobytes()).hexdigest()
                 n += 1
                 if digest != bf_hashes[i]:
@@ -1158,6 +1174,8 @@ def second_decode_nd2(path: str, info: dict, zct: list, bf_hashes: list, nd=None
             return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
                         mismatched_planes=bad[:max_listed],
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and nd2")
+        if lost:
+            return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, got_dtype, want_dtype, "nd2"))
         return done(status="identical", passed=True, planes=n)
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
@@ -1451,10 +1469,11 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
       status "identical", passed True: every plane gives the same digest, with the same data type;
       status "MISMATCH", passed False: at least one plane differs (each listed with its index, Z, C, T and both
           digests, at most `max_listed`), or Bio-Formats gives an image of another size than the file states
-          (ims_size_verdict; no plane is listed);
+          (ims_size_verdict; no plane is listed), or the file holds values that the data type of Bio-Formats cannot hold
+          (in_the_type_of; with two data types the values are compared, and "data_types" names both);
       status "not compared", passed None, with the reason: h5py is not installed; a data set needs a compression
           filter that this HDF5 cannot use (hdf5plugin not installed, for example); the two readers do not cut
-          the file alike (ims_layout); they give other data types; or h5py cannot open or decode the file
+          the file alike (ims_layout); or h5py cannot open or decode the file
           ("exception" holds its text). A disagreement found before such an exception still fails.
     A time point or channel that Bio-Formats gives and the file has no data set for was never recorded. Bio-Formats
     gives zeros for its planes; they are counted in "planes_not_recorded", with a "warning", and are not among "planes".
@@ -1533,8 +1552,7 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
         if len(zct) != len(bf_hashes):
             return done(reason=f"{len(zct)} plane(s) named but {len(bf_hashes)} Bio-Formats digest(s) given")
         if layout["dtype"] != want_dtype:
-            return done(reason=(f"the two readers give other data types (Bio-Formats {want_dtype}, h5py "
-                                f"{layout['dtype']}), so the planes are not paired"))
+            rec["data_types"] = f"h5py {layout['dtype']}, Bio-Formats {want_dtype}: the values are compared"
         # Planes are read channel by channel and time point by time point, in slabs of whole chunks along Z (at most
         # IMS_SLAB_BYTES), so that every compressed chunk is decoded once whatever order Bio-Formats lists the
         # planes in; the digests are then compared in Bio-Formats' order. When one layer of chunks is larger than that
@@ -1553,15 +1571,16 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                 + ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
                 + " (counted from 0). They are zeros in the output"))
             zeros = hashlib.sha256()                   # of a plane of zeros, in parts of 1 MiB
-            for k in range(0, plane_bytes, 2 ** 20):
-                zeros.update(bytes(min(2 ** 20, plane_bytes - k)))
+            as_given = sizes["Y"] * sizes["X"] * want_dtype.itemsize
+            for k in range(0, as_given, 2 ** 20):
+                zeros.update(bytes(min(2 ** 20, as_given - k)))
             made_up = [dict(plane=i, zct=[int(v) for v in zct[i]], bioformats_sha256=bf_hashes[i], h5py_sha256=None)
                        for key in absent for _, i in sorted(by_key.pop(key)) if bf_hashes[i] != zeros.hexdigest()]
             if made_up:
                 return done(status="MISMATCH", passed=False, n_mismatched=len(made_up), mismatched_planes=made_up[:max_listed],
                             reason=f"Bio-Formats gives pixels for {len(made_up)} plane(s) that the file does not hold")
         digests = [None] * len(zct)
-        error = None
+        error, lost = None, 0
         try:
             for key in sorted(by_key):
                 d = layout["data"][key]
@@ -1580,8 +1599,9 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
                     for y0 in range(0, sizes["Y"], band):
                         slab = np.asarray(d[z0: z1, y0: min(y0 + band, sizes["Y"]), : sizes["X"]])
                         for z, i in planes:
-                            pl = np.ascontiguousarray(slab[z - z0])
-                            running[i].update(pl.astype(pl.dtype.newbyteorder("="), copy=False).tobytes())
+                            pl, k = in_the_type_of(np.ascontiguousarray(slab[z - z0]), want_dtype)
+                            lost += k
+                            running[i].update(pl.tobytes())
                         del slab
                     for i, h in running.items():
                         digests[i] = h.hexdigest()
@@ -1603,6 +1623,8 @@ def second_decode_ims(path: str, info: dict, zct: list, bf_hashes: list, h5=None
             return done(status="MISMATCH", passed=False, planes=n, n_mismatched=len(bad),
                         mismatched_planes=bad[:max_listed],
                         reason=f"{len(bad)} of {n} plane(s) decode differently in Bio-Formats and h5py")
+        if lost:
+            return done(status="MISMATCH", passed=False, planes=n, reason=other_values(lost, layout["dtype"], want_dtype, "h5py"))
         return done(status="identical", passed=True, planes=n)
     except Exception as err:
         text = f"{type(err).__name__}: {err}"[:300]
