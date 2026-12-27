@@ -516,7 +516,10 @@ def check_config(cfg: dict, repo: str, where: str = "configuration") -> dict:
                                 "into a source folder")
                 break
     if isinstance(cfg.get("render"), dict):
-        from .render import check_display_groups
+        from .render import TIME_MODES, check_display_groups
+        mode = cfg["render"].get("time_mode") or TIME_MODES[0]
+        if mode not in TIME_MODES:
+            problems.append(f"'render.time_mode' is {mode!r}; valid values: {', '.join(TIME_MODES)}")
         problems += check_display_groups(cfg["render"].get("display_groups"))
         for key in ("fl_percentiles", "tl_percentiles"):
             v = cfg["render"].get(key)
@@ -908,12 +911,12 @@ def run_steps(a, cfg, wd, steps, versions, log):
 
     if "render" in steps:
         from .convert import projection_unproven, recorded_conversion
-        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, member_id, members_on_another_range,
+        from .render import (GROUP_SKIP_VARIANT, NOT_VERIFIED_VARIANT, EarlierPngs, averaged_otherwise, member_id, members_on_another_range,
                              plan_display_groups, render_series)
         set_aside_changed(["display_ranges.csv", "png_skipped.csv", "scale_bars.csv", "scale_bar_missing.csv"], wd, log,
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
-        earlier, n_aside, not_moved = EarlierPngs(), 0, []
+        earlier, n_aside, not_moved, other_size = EarlierPngs(), 0, [], []
         n_png = n_rfail = n_rskip = n_rmiss = n_gskip = n_blind = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
@@ -937,7 +940,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
                     alls += s_
                     n_rskip += sum(1 for x in s_ if x.get("variant") == NOT_VERIFIED_VARIANT)
                     n_gskip += sum(1 for x in s_ if x.get("variant") == GROUP_SKIP_VARIANT)
-                    n_blind += bool(made) and projection_unproven(r, recorded_conversion(r)[1])
+                    rec = recorded_conversion(r)[1]
+                    n_blind += bool(made) and projection_unproven(r, rec)
+                    if made and averaged_otherwise(rec, cfg["render"].get("max_png_px")):
+                        other_size.append(f"{r['out_folder']}/{r['out_base']}")
                 except FileNotFoundError as e:
                     from .render import conversion_status
                     cst = conversion_status(r)
@@ -989,6 +995,10 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING render: {len(no_number)} image(s) hold pixels without a finite number (NaN or infinite). They are left out of the "
                 "display range; NaN is drawn black. How many: column not_finite_px of display_ranges.csv: "
                 + ", ".join(no_number[:20]) + (f", and {len(no_number) - 20} more" if len(no_number) > 20 else ""))
+        if other_size:
+            log(f"WARNING render: the PNGs of {len(other_size)} image(s) have the size of the render.max_png_px with which they were converted, "
+                "not that of the configuration now. For the new size, run `--steps convert,render --force` for them (--match-base): "
+                + ", ".join(other_size[:20]) + (f", and {len(other_size) - 20} more" if len(other_size) > 20 else ""))
         if n_rskip:
             log(f"render: {n_rskip} series NOT rendered because their conversion is not verified (png_skipped.csv)")
         if n_gskip:

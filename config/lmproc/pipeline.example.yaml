@@ -122,9 +122,10 @@ render:
   # floor maps near black and sparse bright structures are not clipped.
   fl_percentiles: [1.0, 99.99]
   tl_percentiles: [0.5, 99.5]
-  # Time series: render the first time point and the maximum over time.
+  # Time series: 'first_and_max' renders the first time point and the maximum over time, 'first' the first time point only.
   time_mode: 'first_and_max'
-  # Planes larger than this (longest side, px) are block-averaged for PNG only.
+  # Planes larger than this (longest side, px) are block-averaged for PNG only. `convert` does it: after a change of this value,
+  # images that are converted already get PNGs of the new size with `--steps convert,render --force`.
   max_png_px: 8192
   # Named merges. Each lists display colours; every FL channel of a listed colour is included.
   # A merge is skipped (and the reason recorded) if any listed colour is absent.

@@ -416,6 +416,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    point and, for time series, over Z and T. Planes whose longer side exceeds `render.max_png_px` are block-averaged by
    an integer factor (for the PNGs only). The factor is never larger than the shorter side, so
    the PNG of a line scan with very few rows can be longer than `max_png_px` (since 1.4.1; up to 1.4.0 it had no PNG).
+   An image that is converted already keeps its factor when `max_png_px` is changed: `render`
+   names it in a `WARNING` (since 1.4.1), and `--steps convert,render --force` gives it the new size.
 
 Writes `<output_root>/<folder>/tif/<base>.ome.tif` and, in `<folder>/meta/`: `<base>.conversion.json` (status,
 `output_bytes` and `output_sha256` of the OME-TIFF as it was left, verification, plane map `plane_zct`, `plane_sha256`, enriched fields, `physical_size_written` (per axis the pixel
@@ -691,7 +693,7 @@ every FL channel alone in its colour and in grey, TL and UNKNOWN channels in gre
 camera images once (`rgb`): 8-bit values as they are; for more bits per sample, 0 to 2^bits − 1 is drawn as 0 to 255, for red,
 green and blue alike (up to 1.4.0 the values were cut at 255, known issue 138). The bits are those that the source file states; when it
 states none, the fewest of 8, 10, 12, 14 and 16 that hold the image. Floating-point samples: 0 to the highest value. The first stored row is at the top; Imaris draws it at the bottom (known issue 112). FLIM_AUX channels are not rendered. Time series give a first-time-point (`__t0`)
-and a maximum-over-time (`__Tmax`) version.
+and a maximum-over-time (`__Tmax`) version; with `render.time_mode: first` (since 1.4.1) only the first.
 
 **Scale bar on every PNG** (`render.scale_bar`). Calibration: OME `PhysicalSizeX` as written into the OME-TIFF × the
 PNG block-averaging factor (X because the bar is horizontal). A difference of X and Y above

@@ -85,6 +85,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 
 import numpy as np
@@ -240,6 +241,20 @@ def pixel_type(row: dict):
             return (json.load(fh).get("series_info") or {}).get("pixel_type")
     except (OSError, ValueError):
         return None
+
+
+TIME_MODES = ("first_and_max", "first")        # render.time_mode; the first is the default
+
+
+def averaged_otherwise(rec: dict, max_px) -> bool:
+    """True when `convert` averaged the image for its PNGs by another factor than render.max_png_px asks for now (rec: its
+    conversion record). `render` cannot change that: the projection holds the averaged pixels."""
+    info, f = rec.get("series_info") or {}, (rec.get("projection") or {}).get("bin_factor")
+    try:
+        sides = int(info["size_x"]), int(info["size_y"])
+        return int(f) != max(1, min(math.ceil(max(sides) / int(max_px)), *sides))
+    except (KeyError, TypeError, ValueError):     # not in the record, or no max_png_px in the configuration
+        return False
 
 
 def _range_channels(chans):
@@ -530,8 +545,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
         raise FileNotFoundError(f"no conversion record of {base}")
     d, pmeta = _projection(row)
     chans = pmeta["channels"]
+    tags = [t for t in ("t0", "tmax") if t in d.files and (t == "t0" or rc.get("time_mode") != "first")]
     if display is not None:
-        why = display.get("skip") or _member_problem(display, chans, d.files, pixel_type(row))
+        why = display.get("skip") or _member_problem(display, chans, tags, pixel_type(row))
         if why:
             return [], [dict(base=base, variant=GROUP_SKIP_VARIANT, reason=why)]
     label_on = bool(rc.get("label_display_range", False))
@@ -554,7 +570,7 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     bars_missing = [] if bars_missing is None else bars_missing
     out_dir = row["out_png_dir"]
     os.makedirs(nm.lp(out_dir), exist_ok=True)
-    stacks = [("t0", d["t0"])] + ([("tmax", d["tmax"])] if "tmax" in d.files else [])
+    stacks, timeseries = [(t, d[t]) for t in tags], "tmax" in d.files
     pngs, skipped = [], []
     common = {"Source": row["path"], "Series": str(row["series"]), "OME-TIFF": row["out_tif"],
               "Software": f"lmproc {versions.get('lmproc')} (git {versions.get('git_commit')})",
@@ -568,9 +584,9 @@ def render_series(row: dict, cfg: dict, versions: dict, bars: list | None = None
     extra = {}                  # channel index -> how its range was set (display_ranges.csv, DisplayRange text)
 
     for tag, P in stacks:
-        sfx = "" if len(stacks) == 1 else ("__t0" if tag == "t0" else "__Tmax")
+        sfx = "" if not timeseries else ("__t0" if tag == "t0" else "__Tmax")
         proj_txt = ("MIP over Z" if pmeta["size_z"] > 1 else "single plane") + \
-            ("" if tag == "t0" else " and T") + (", first time point" if tag == "t0" and len(stacks) > 1 else "")
+            ("" if tag == "t0" else " and T") + (", first time point" if tag == "t0" and timeseries else "")
         if binf > 1:
             proj_txt += f"; {binf}x{binf} block-averaged for display"
 
