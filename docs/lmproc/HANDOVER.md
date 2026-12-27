@@ -19,15 +19,15 @@ Read this first. Last updated 2026-12-23.
    Reference tables of published lifetimes and spectra ship in `lmproc/qc/references/`.
 4. Configuration: `config/lmproc/pipeline.example.yaml` (placeholders only) and the parameter blocks
    `config/lmproc/blocks/analysis.yaml` and `flim.yaml`, identical to the module `DEFAULTS` (checked by tests).
-5. Tests: 1,552 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
-   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 1,316 for the core package and 236 for `lmproc.qc`.
+5. Tests: 1,574 unit tests on synthetic inputs only (`python -m unittest discover -s tests/lmproc`), all passing
+   (on Windows 1 is skipped, and 2 more where symbolic links cannot be made): 1,333 for the core package and 241 for `lmproc.qc`.
 
    | Module | Tests | Covers |
    |---|---|---|
-   | `test_catalog_rules` | 36 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
+   | `test_catalog_rules` | 37 | sample-annotation windows, content duplicates and canonical copy, exclusion walk, LAS X derived series, own LIF channels, scale bars, undated series, image names that leave no output name, a session folder called NA |
    | `test_catalog_formats` | 38 | duplicate rules per format (`.vsi`, `.lif`/`.lifext`, `.oif`), excluded files, hash cache, missing-pixel table, FluoView sidecars, channels and dates, exact LIF nesting, sessions |
    | `test_flim` | 30 | decay model, fits, the two solutions with one curve, tail fits, phasor calibration, satellite, sub-bin rule, streaming, defaults = `flim.yaml`; the whole of `analyse_lif_flim` with and without a PTU export, and with regions drawn in LAS X |
-   | `test_analysis` | 22 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
+   | `test_analysis` | 23 | resume and `--force`, `--match`/`--match-base`, z-stacks, time series, RGB, uncalibrated images, figure metadata, exact percentiles, saturation, Otsu, LIF and cellSens bands, emission profile, FLIM hook records |
    | `test_csmip` | 14 | channel-name inheritance of cellSens projections |
    | `test_cli_config` | 10 | placeholder, missing-key and repository-path refusals, relative `config_dir`, block-file location, template = code defaults, organism names |
    | `test_lmproc` | 12 | channel roles (LIF dye first, cellSens names), dates and naming, merge and display range, and the Bio-Formats round trip with a forced verification failure (both skipped without Java) |
@@ -70,33 +70,34 @@ Read this first. Last updated 2026-12-23.
    | `test_quickstart` | 1 | the LmProc arm of `python -m improc quickstart` |
    | `qc/test_earlier_sizes` | 6 | since 1.4.1: no scale bar on QC sheets from a size that an earlier version compared with nothing |
    | `qc/test_published_promises_qc` | 5 | since 1.4.1: sentences of the QC documents that had no test of their own |
-   | `qc/test_review_and_averages` | 18 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
-   | `qc/test_tables_and_counts` | 24 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
+   | `qc/test_review_and_averages` | 20 | since 1.4.1: blinded sheets and averaged documents of studies with other labels and several expected channels |
+   | `qc/test_tables_and_counts` | 25 | since 1.4.1: words, item ids, copies and empty cells in the input tables, and the counts made from them |
    | `test_channel_names` | 4 | since 1.4.1: channel names that hold a fluorophore and also a word for transmitted light |
    | `test_colour_camera` | 5 | since 1.4.1: PNGs of colour-camera images of 8 to 16 bits |
    | `test_config_values` | 24 | since 1.4.1: words, types and nested keys of a configuration, the file named in `analysis_config`, and settings that had no effect |
-   | `test_confirmed_pixel_sizes` | 30 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
+   | `test_confirmed_pixel_sizes` | 31 | since 1.4.1: what is said of the pixel size behind each scale bar: confirmed, not compared or put right; images of earlier versions with another size are made again or named |
    | `test_czi_pixel_size` | 7 | since 1.4.1: the pixel size that a `.czi` states for each of its images, PALM images and photos of the label included |
    | `test_display_settings` | 5 | since 1.4.1: `render.max_png_px` and `render.time_mode` do what they say, or say why not |
-   | `test_drawn_bars` | 20 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
-   | `test_figures_as_documented` | 11 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
+   | `test_drawn_bars` | 22 | since 1.4.1: every kind of scale bar measured in the pixels of the finished pictures, and its label |
+   | `test_figures_as_documented` | 14 | since 1.4.1: the figures of `analyse` against ANALYSIS_METHODS.md: bins, thresholds, axes, the range of the image panel |
    | `test_left_out` | 10 | since 1.4.1: what `catalog` leaves out is named: folders, links, excluded paths, undated images, unfinished files |
    | `test_lif_sizes` | 10 | since 1.4.1: no pixel size where a `.lif` states no length; the size of a `.lif` against its length |
    | `test_lsm_pixel_size` | 17 | since 1.4.1: the pixel size that an `.lsm` states |
-   | `test_methods_text` | 8 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
+   | `test_methods_text` | 9 | since 1.4.1: the methods text and `summary.json` say what was done in this archive, and no more |
    | `test_nd2_pixel_size` | 5 | since 1.4.1: the pixel size of an `.nd2` against the package nd2, and images that were never calibrated |
-   | `test_negative_values` | 9 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
+   | `test_negative_values` | 10 | since 1.4.1: negative grey values and pixels without a number in projections, display ranges and PNGs |
    | `test_oif_pixel_size` | 27 | since 1.4.1: the pixel size that an `.oif` or `.oib` states |
    | `test_oir_pixel_size` | 17 | since 1.4.1: the pixel size that an `.oir` states |
-   | `test_pixel_size_corrections` | 17 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
+   | `test_pixel_size_corrections` | 18 | since 1.4.1: smaller levels of an `.ims`, the planes of Andor Fusion, `.ims` without a known size, and `.nd2` with a former calibration |
    | `test_published_promises` | 16 | since 1.4.1: sentences of the public documents that had no test of their own |
    | `test_sessions_table` | 12 | since 1.4.1: `sessions.csv` after a spreadsheet program has saved it |
    | `test_vsi_pixel_size` | 12 | since 1.4.1: the images, pixel sizes and stack folders that a `.vsi` lists; missing folders |
-   | `qc/test_averages_build` | 16 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
+   | `qc/test_averages_build` | 18 | since 1.4.1: averaged documents: one for each group, with the reference values, ratios and lifetimes of the flags |
    | `qc/test_marks_copies_and_no_flim` | 21 | since 1.4.1: marked images, copies, and studies without lifetimes, decays or a file of decisions |
    | `qc/test_published_promises_references` | 3 | since 1.4.1: sentences of the QC documents about references and flags that had no test of their own |
    | `test_published_promises_analysis` | 11 | since 1.4.1: sentences of the documents about `render`, `analyse` and FLIM that had no test of their own |
-   | `test_published_promises_sources` | 2 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
+   | `test_published_promises_sources` | 3 | since 1.4.1: sentences of the documents about source files, `convert` and `verify` that had no test of their own |
+   | `test_cut_copies` | 5 | since 1.4.1: a whole file beside a copy of it that was cut short: the whole one is converted, and a cut `.vsi` alone is named |
    | `qc/test_rules` | 14 | evidence and intensity rules, excitation lines, duplicate application, pixel hash, bootstrap and seeds, page layout, scale bar |
    | `qc/test_schema_cli` | 11 | input-table validator, configuration, command line |
    | `qc/test_lifetime_references` | 10 | lifetime rules (single-pulse fit, phasor, prediction region, permutation test) and reference tables (columns, DOIs, offline use) |
@@ -107,7 +108,7 @@ Read this first. Last updated 2026-12-23.
 
    `tests/tools` holds 54: 20 of the private-reference check and the installation check, 23 of the evaluation scripts in
    `paper/`, 6 of the README, 3 of the release metadata and 2 of the numbers of known issues and UPGRADING entries that the texts name.
-6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,552, `tests/emproc` 452
+6. Whole repository at 1.4.1, each arm in its own pinned environment: `tests/lmproc` 1,574, `tests/emproc` 456
    (2 skipped: optional Bio-Formats and `mrcfile` tests), `tests/improc` 216 (1 skipped), `tests/tools` 54; and the wheel
    installed from outside the clone (`tools/check_install.py`).
 
