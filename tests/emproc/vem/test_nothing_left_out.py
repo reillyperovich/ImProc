@@ -456,6 +456,16 @@ class ConfigurationAndNames(Base):
         Config({"work_dir": str(project), "inventory": {"roots": [str(project / "mrc" / "deeper")]}, "mrc": {}})
         Config({"work_dir": str(project), "inventory": {"roots": [str(project / "mrc")]}})        # the step mrc is not configured
 
+    def test_a_tag_that_no_file_name_can_hold_is_refused(self):
+        path = self.dir / "pipeline.yaml"
+        path.write_text(yaml.safe_dump({"work_dir": str(self.work), "session": {"path": self.session()}, "session_index": {}}))
+        for tag, expected in (("5/12", 2), ("fr:1", 2), ("a\\b", 2), ("", 2), (" ", 2), ("friday 5.12-a_1", 0)):
+            err = io.StringIO()
+            with self.subTest(tag=tag), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["--config", str(path), "--steps", "session-index", "--tag", tag]), expected)
+                self.assertEqual("cannot be a part of a file name" in err.getvalue(), expected == 2)
+        self.assertTrue((self.work / "session_index" / "session_index_objects_friday 5.12-a_1.csv").is_file())
+
     def test_the_tables_of_two_sessions_stay_and_say_whose_they_are(self):
         lab, more = labels(), labels()
         more[6] = more[5]

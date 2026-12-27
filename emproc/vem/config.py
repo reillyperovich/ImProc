@@ -125,6 +125,10 @@ class Config:
             raise ConfigError(f"{self._where}: the file must hold a YAML mapping (key: value pairs) at the top level")
         self.data = data
         self._session_override, self._tag_override = session, tag
+        # --tag is a part of file names (since 1.4.1 of every table of a session): said before anything is computed.
+        if tag is not None and (not tag.strip() or tag != tag.strip() or re.search(r'[\\/:*?"<>|\x00-\x1f]', tag)):
+            raise ConfigError(f"--tag {tag!r} cannot be a part of a file name: use letters, digits, '-', '_', '.' and spaces "
+                              "between them")
         self._validate_layout()
 
     # ------------------------------------------------------------------ validation

@@ -48,7 +48,7 @@ can be used on several saved versions of a session. Since 1.4.1 the tables of `s
 `traced` and `mesh` of such a run have `_<tag>` at the end of their names, as those of `session-read` have in every run, and all of these tables say in `tag` and
 `source_session` which session they describe. Up to 1.4.0 the second session replaced the tables of the first. Without `--tag`
 the tag is made from the file name: two session files of the same name in different folders need a `--tag` each, or the tables of the
-second replace those of the first. After each step the elapsed time and the peak memory of the process
+second replace those of the first. A `--tag` that no file name can hold, such as `5/12`, is refused (exit code 2). After each step the elapsed time and the peak memory of the process
 are printed (measured values).
 
 ## 3. Steps
