@@ -1614,7 +1614,7 @@ def outside_the_catalogue_lines(output_root: str, rows: list) -> tuple:
                      f"delete these images with their pictures: {names(wrong)}")
     if old:
         lines.append(f"WARNING convert: the pixel size of {len(old)} image(s) that an earlier version converted was not compared with anything: "
-                     f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, entries 76 to 110). Put "
+                     f"{why}. Their pixel sizes and scale bars can be wrong although their records say ok (UPGRADING.md, \"From 1.4.0 to 1.4.1\"). Put "
                      f"the source files back and run all steps, or compare a scale bar with the software of the microscope: {names(old)}")
     if moved:
         lines.append(f"WARNING convert: {len(moved)} image(s) that an earlier version converted have another folder or name now, because their date, "
