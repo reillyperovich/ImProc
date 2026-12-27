@@ -58,6 +58,10 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 123 | LmProc | [Source files that change between two steps](#123-source-files-that-change-between-two-steps) | 0 → 1 for such a file | | `RECORD_OF_ANOTHER_SOURCE` where the tables said `ok`; new column `source_stamp` |
 | 124 | LmProc `analyse` | [Lifetime maps of FLIM z-stacks](#124-lifetime-maps-of-flim-z-stacks) | | | other lifetimes for such images |
 | 125 | LmProc `catalog` | [Dates and raw images of deconvolved files](#125-dates-and-raw-images-of-deconvolved-files) | | another folder, for a deconvolved file that had the date of another image | another `raw_parent` |
+| 126 | all | [Manifests of earlier runs that are gone](#126-manifests-of-earlier-runs-that-are-gone) | `improc verify`: 0 → 1 when `_superseded/` was deleted | | new field `replaces` in the manifest |
+| 127 | LmProc `catalog` | [Small colour images are converted](#127-small-colour-images-are-converted) | | an image that was the only one of its file gets the number of its series in its name | more images |
+| 128 | LmProc `catalog`, `convert` | [`.czi` files that are not numbered from 0](#128-czi-files-that-are-not-numbered-from-0) | 0 → 1 for such a file | | such a file has no output |
+| 129 | LmProc `convert` | [Data types in `.ims` and `.nd2` files](#129-data-types-in-ims-and-nd2-files) | 0 → 1 for an image whose values Bio-Formats changed | | |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -366,7 +370,7 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 **What changed.** They are checked for missing parts (known issue 162).
 
 **What you see.** `REFUSED_INCOMPLETE_SOURCE` with the name of the missing file. What an earlier version made of such a file is moved to `_superseded/`. A `WARNING` for a `.czi` that holds fewer channels, Z positions or time points than its
-metadata state.
+metadata state, and for one that was stopped within a stack, with the number of planes that were never recorded and are black.
 
 **What to do.** Copy all files of the recording into one folder, and run all steps again.
 
@@ -502,6 +506,38 @@ with another time of change, needs `catalog` again too, because nothing shows th
 **What you see.** Some deconvolved files move to the folder of another day; `convert` names both places.
 
 **What to do.** Run all steps, compare, and then delete the earlier folder yourself if you do not need it.
+
+### 126. Manifests of earlier runs that are gone
+
+**What changed.** A manifest names the one that it replaces, and `python -m improc verify` looks for it (known issue 193).
+
+**What you see.** `MISSING  manifest` and exit code 1 when `_superseded/` was deleted.
+
+**What to do.** Keep `_superseded/`, or run all steps once with `--force`.
+
+### 127. Small colour images are converted
+
+**What changed.** Only the overview pictures of `.vsi` files and the pictures of the label and the slide of `.czi` files are left out (known issue 194).
+
+**What you see.** New images, and other names for images that were the only one of their file. A `WARNING` names both names.
+
+**What to do.** Run all steps, and then delete the earlier files that the `WARNING` names.
+
+### 128. `.czi` files that are not numbered from 0
+
+**What changed.** They are refused (known issue 195).
+
+**What you see.** `unreadable` in `catalog_files.csv` with "do not run from 0". `convert` names the images that an earlier version made of such a file.
+
+**What to do.** Export the image from ZEN, or save it as a new file, and convert that one. Do not use the earlier image.
+
+### 129. Data types in `.ims` and `.nd2` files
+
+**What changed.** The second decode compares the values also when the data types differ (known issue 196).
+
+**What you see.** `FAILED_VERIFICATION` for images with values that Bio-Formats changed. `convert` makes images of an earlier version that were not compared for this reason again.
+
+**What to do.** Export such an image from its own program in a data type without negative numbers.
 
 # From 1.3.1 to 1.4.0
 

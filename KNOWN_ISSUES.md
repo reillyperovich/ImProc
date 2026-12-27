@@ -673,7 +673,8 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **145.** LmProc, in all earlier releases: a deconvolved file or a cellSens projection took its date, its output folder and `raw_parent` from the first raw image of the same name in the session, whatever folder that was in. cellSens calls files
   `Image_01`, `Image_02` and so on in every folder, so this happens. Compare `acq_local_date` and `raw_parent` of such rows in `catalog_series.csv` with those that `catalog` of 1.4.1 writes.
 - **162.** In all earlier releases, a missing file of a `.czi` recording that ZEN had divided into several files, and a cut `.nd2` that is a TIFF inside, were not noticed: channels or rows are black, or missing. None of 453 whole public `.czi` is refused
-  by the new check. No real divided recording with a missing file was found; the case was made from a public file.
+  by the new check. No real divided recording with a missing file was found; the case was made from a public file. Nothing said either that planes
+  of a recording that was stopped within a stack are black because they were never recorded: 1 to 28 planes in 8 of 1,893 public `.czi`. Leave them out of measurements over time or Z.
 - **163.** `python -m lmproc verify`, in all earlier releases: it did not ask whether the source file is whole. `VERIFIED` against a cut file only says that both files hold the same zeros.
 - **167.** LmProc, in all earlier releases: channel names that hold a fluorophore and also a word for transmitted light (`GFP trans-Golgi`, `PH-GFP`) got the role `TL`: drawn as a grey transmitted-light picture, and in no merge by colour. See the column
   `role` of `reports/channel_table.csv`.
@@ -688,6 +689,14 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   another date of the same folder cannot be month/day/year, the methods text says so.
 - **171.** LmProc `render`, in all earlier releases: PNGs were missing for line scans of one or two rows (exit code 1) and for the second colour channel of an image (no message), and the PNGs that a series had made before an error stayed without a row in a
   table.
+- **193.** `python -m improc verify`, in all earlier releases: it did not notice that manifests of earlier runs were gone. After `_superseded/` was deleted, its `OK` held for the files of the last run only. In an output whose last manifest was written by 1.4.0
+  or before, it still cannot notice this.
+- **194.** LmProc `catalog`, in all earlier releases: an 8-bit colour image of at most 1,024 pixels on a side was taken for a small overview picture in every format, and was not converted, with exit code 0. To find them, look in `catalog_series.csv` for
+  `skip:thumbnail` in the column `action` with an extension other than `.vsi` and `.czi`. One public `.lif` holds such a snapshot.
+- **195.** LmProc, in all earlier releases: in a `.czi` whose Z planes, channels or time points do not run from 0, such as a part that was cut out of a longer recording, Bio-Formats gives a black plane for every number that is missing, loses the time points beyond
+  the count, and gives the names of the channels to the wrong ones; the status was `ok`. `convert` names such images. Shown with files made for the test: none of 1,893 public `.czi` whose lists of planes were read has such numbers.
+- **196.** LmProc, in all earlier releases: when the second decoder found another data type in an `.ims` or `.nd2` than Bio-Formats gave, no value was compared and the image passed. An `.ims` with values from -500 on came out with 65036. To find such images,
+  look in `conversion_log.csv` for `not compared` with "other data types". `convert` makes them again. Shown with a file made for the test; no public file with this fault was found.
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same

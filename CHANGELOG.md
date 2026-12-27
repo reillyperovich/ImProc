@@ -121,7 +121,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: a deconvolved cellSens file could get the date, the folder and the raw image of another file with the same name** in another folder. It takes the raw image beside it, else the only one that can be it, and a `WARNING` names
   both files (known issue 145; UPGRADING, entry 125). Also in all earlier releases.
 - **LmProc converted a `.czi` recording that ZEN had divided into several files when one of the files was missing**, with black or missing channels and the status `ok`; and an `.nd2` that is a TIFF inside and was cut short. Both are
-  refused now. A `.czi` that holds fewer channels, Z positions or time points than its metadata state gets a `WARNING` (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
+  refused now. A `.czi` that holds fewer channels, Z positions or time points than its metadata state gets a `WARNING`, and so does one that was stopped within a stack: it says how many planes are black because they were never recorded (known issue 162; UPGRADING, entry 102). Also in all earlier releases.
 - **`python -m lmproc verify` said VERIFIED for an OME-TIFF that was compared with a source file that had been cut short.** It refuses such a source file (exit code 2), as `convert` does (known issue 163; UPGRADING, entry 103).
 - **LmProc took a fluorescence channel for transmitted light when its name also holds `trans`, `tl`, `phase` or `PH`**, for example `GFP trans-Golgi`. Such a channel is `UNKNOWN` now: grey, in no merge (known issue 167; UPGRADING,
   entry 105). Also in all earlier releases.
@@ -137,6 +137,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   read), linked folders below a source (now a warning), and some lines of vendor text (now in the OME-TIFF) (known issue 170; UPGRADING, entry 108).
 - LmProc `render`: line scans of one or two rows, and every further colour channel of an image, get their PNGs; a series that ends with an error has a row in `png_skipped.csv` and leaves no PNG that no table describes (known issue 171;
   UPGRADING, entry 109).
+- **`python -m improc verify` said OK after the folder `_superseded/` with the manifests of earlier runs had been deleted**, although it could no longer check the files of these runs. It names the missing manifest now, with exit code 1 (known
+  issue 193; UPGRADING, entry 126). Also in all earlier releases.
+- **LmProc `catalog` left out small colour images** (8-bit colour, at most 1,024 pixels on a side, for example a camera snapshot in a `.lif`) with exit code 0. They are converted like any other (known issue 194; UPGRADING, entry 127). Also in
+  all earlier releases.
+- **LmProc gave black planes, lost time points and exchanged channel names for a `.czi` whose planes are not numbered from 0**, with the status `ok`. Such a file is refused now, and `convert` names the images that an earlier version made of one
+  (known issue 195; UPGRADING, entry 128). Also in all earlier releases.
+- **LmProc: negative numbers in an Imaris `.ims` or a Nikon `.nd2` could come out as large ones, with the status `ok`**, when Bio-Formats gave another data type than the file holds. The values are compared now, and such an image fails (known
+  issue 196; UPGRADING, entry 129). Also in all earlier releases.
 
 ## 1.4.0 - 2026-12-26
 
