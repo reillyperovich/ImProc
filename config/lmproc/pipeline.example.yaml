@@ -119,7 +119,7 @@ render:
   # Linear display range per channel from percentiles of the 2-D image that is rendered
   # (Z max-projection). Recorded per PNG in display_ranges.csv and in the PNG text chunks.
   # PNGs are for viewing; analysis uses the OME-TIFF. FL 1/99.99: the camera offset / noise
-  # floor maps near black and sparse bright structures are not clipped.
+  # floor maps near black, and bright structures that cover more than 0.01 % of the image are not clipped.
   fl_percentiles: [1.0, 99.99]
   tl_percentiles: [0.5, 99.5]
   # Time series: 'first_and_max' renders the first time point and the maximum over time, 'first' the first time point only.

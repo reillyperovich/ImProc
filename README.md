@@ -41,13 +41,16 @@ fit carries a quality flag ([docs/lmproc/FLIM_METHODS.md](https://github.com/rei
 - A configuration with an unfilled `<placeholder>`, an unknown key or an unknown step name is refused before
   anything starts.
 - Exit codes: `0` everything requested succeeded and was verified; `1` at least one item failed or could not be
-  verified (the rest still ran); `2` command line or configuration refused, nothing started. The cases known not
-  to follow this rule yet are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/KNOWN_ISSUES.md).
+  verified (the rest still ran); `2` command line or configuration refused, nothing started. Two cases end with `0` and a
+  `WARNING`, because the file cannot tell whether it is whole: a file that ends in zeros (such as a `.lif` or `.lsm` whose copy was
+  broken off; whole files can end so, too) and an `.nd2` that was never closed. Their last images can be black: look at the files that the
+  last lines of `convert` name (`convert.on_suspect_source: refuse` leaves them out, with exit code `1`). The other cases known not to follow the rule yet are listed in [KNOWN_ISSUES.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/KNOWN_ISSUES.md).
 - The tests generate their own synthetic inputs and run offline; no microscope data are needed.
 - Every run of `python -m lmproc`, `python -m lmproc.qc`, `python -m emproc.vem` and `python -m emproc.sem` writes
   `improc_manifest.json`, listing each output file with its SHA-256 alongside the tool version and a hash of the
-  settings used, so a figure or table can be traced back to the run that produced it (of the lmproc tools, only
-  `qa_full_run` writes one); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
+  settings used, so a figure or table can be traced back to the run that produced it as long as it is the file that ImProc
+  wrote: a program that crops, saves or converts it drops the record, so keep the original beside an edited figure (of the
+  lmproc tools, only `qa_full_run` writes a manifest); `python -m improc verify <folder>` checks a folder against it later. The record embedded in every PNG,
   OME-TIFF and PDF names the run that wrote it (run identifier and start time). With `--identical-bytes` (or
   `IMPROC_IDENTICAL_BYTES=1`), two runs of one version on the same input with the same settings write the same
   bytes into every data file instead. Pixel data and table values are never altered: see [docs/PROVENANCE.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/PROVENANCE.md) for every field recorded, and for
@@ -115,10 +118,12 @@ environment; all others come from conda-forge (and `bftools` from bioconda).
 | `zstandard` | — | 0.25.0 |
 | `matplotlib-base` | — | 3.11.2 |
 
-Every package and build of an environment in which the tests passed is recorded in its lock file:
+Every package and build of an environment in which tests passed is recorded in a lock file, whose first lines say which tests and when:
 [environment-lmproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-lmproc.lock.txt) and [environment-emproc.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.lock.txt)
 (Windows, 64-bit), [environment-lmproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-lmproc.linux-64.lock.txt) and
-[environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The environment files
+[environment-emproc.linux-64.lock.txt](https://github.com/reillyperovich/ImProc/blob/v1.4.0/environment-emproc.linux-64.lock.txt) (Linux, x86-64). The two Windows files
+are older: that of emproc is of 1.0.0, that of lmproc of 1.2.0, with `h5py` added by hand later. The tests of every change run on
+Windows and Linux in environments that are made anew from the environment files. Those
 pin the direct dependencies only, so an environment created later can get newer indirect packages than a lock file
 records; [docs/INSTALL.md](https://github.com/reillyperovich/ImProc/blob/v1.4.0/docs/INSTALL.md) says how to reproduce a locked environment exactly. A pip installation
 declares lower bounds instead of exact versions, and a zarr below 3.5 and a phasorpy below 0.8 (`pyproject.toml`); it is not the tested route. A test

@@ -45,7 +45,8 @@ uninformative.
 * **Criteria.** c1: in-mask mean of the expected channel above the maximum of the reference images. c2: fraction of
   mask pixels above the 99.9th percentile of the pooled reference pixels larger than in any single reference image.
   c3: ratio of the expected channel to every other evaluable fluorescence channel above the ratio in every reference.
-* **Decision.** "above control" = c1 and c2 and c3 with matched settings. "candidate" = c3 met but absolute evidence
+* **Decision.** "above control" = c1 and c2 and c3 with matched settings. Where no other fluorescence channel can be compared,
+  there is no c3: c1 and c2 decide alone, and the reason says "ratio not evaluable". "candidate" = c3 met but absolute evidence
   absent, not permitted by the tier, or met only on exposure-normalised signal. "not above control" = c3 evaluated and
   not met (also when c1 and c2 are met; such images are "borderline"). "not assessable" with a stated reason otherwise.
 * **Thresholds are control maxima.** With fewer than three references the bound is labelled as a maximum of n images,

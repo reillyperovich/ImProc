@@ -34,7 +34,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
 | Two series never share an output file | Output names are made unique without regard to case before anything is converted; if they cannot be, `catalog` stops. A conversion record counts for a series only when it names that series' own source file and series number, in every step (`RECORD_OF_ANOTHER_SOURCE` otherwise, section 3.2, "Whose files these are") |
 | Re-running is safe | A series whose verified OME-TIFF exists with the recorded size and SHA-256, and whose source files were not replaced, is skipped; `analyse` skips a series whose analysis records `ok` for the same OME-TIFF and, since 1.4.0, the same `.lif`; `--force` redoes them. A file that would be replaced is moved to `_superseded/` first; tables of an earlier run are copied to `<work_dir>/_superseded/<UTC time>/` |
-| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed |
+| The same pixels are converted once | Duplicates are found by content (SHA-256 of every pixel-bearing file, of the pixel files alone, of LIF memory blocks or of decoded planes), not by name; one canonical copy is converted and the others are listed. Images inside `.lif` files are compared only when name, time and size agree; every other pair is kept, so a copy under another image name is converted too |
 | No date is invented | Acquisition dates come from the file metadata (UTC converted to the configured time zone); undated series inherit only from their parent acquisition or a single-date container, otherwise they are held (`hold:NODATE`) and listed |
 | Every PNG says how large it is | Every PNG carries a calibrated scale bar, or is listed in `scale_bar_missing.csv` with the reason; a calibration is never assumed |
 | Nothing is guessed silently | Unrecognised channels are `UNKNOWN` (grey, never merged); unreadable folders are listed in `access_denied.csv`; every series or figure not made is listed with its reason |
@@ -297,7 +297,8 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    Fields Bio-Formats left empty are filled from vendor keys the catalogue parsed: channel names, display colours,
    physical pixel size, acquisition date, and a meaningful image name in place of a generic one. Non-empty fields are
    never overwritten, with these exceptions (and a pixel size replaced on a mismatch only where the configuration asks
-   for it, step 3 (f)): since 1.4.1 **a pixel size that is no length** is taken out, in every format, and **the pixel size of some `.czi` images** is corrected or taken out (step 3 (f)). **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
+   for it, step 3 (f)): since 1.4.1 **a pixel size that is no length** is taken out, in every format, and **the pixel size of some `.czi` images** is corrected or taken out (step 3 (f)); the image name that cellSens gives to every image of a kind (`macro image`) is
+   replaced by a meaningful one. **cellSens emission wavelengths.** Bio-Formats 8.0.0 maps the vendor list
    `Channel Wavelength Value #1..k`, which cellSens writes for fluorescence channels only, onto channels 0..k−1; when a
    transmitted-light channel comes first, every wavelength is shifted by one channel. When the length of the vendor
    list equals the number of non-TL channels, the list is re-assigned to those channels in order and the TL channel's
@@ -741,8 +742,9 @@ Pixels without a finite number (NaN, infinite) do not count for the range; NaN i
 `display_ranges.csv` has their number (`not_finite_px`, a column that is there only when an image holds any). One linear display range per channel and
 projection, shared by every PNG of that image so that a channel looks the same alone and in merges: lo, hi =
 percentiles of the projection (`render.fl_percentiles` 1 / 99.99 for FL and UNKNOWN, `render.tl_percentiles`
-0.5 / 99.5 for TL; since 1.4.1 each must be two numbers with 0 <= lo < hi <= 100, else the run is refused with exit code 2); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black while
-sparse bright structures are not clipped. Merge = additive RGB of v × colour, clipped to [0, 1], × 255.
+0.5 / 99.5 for TL; since 1.4.1 each must be two numbers with 0 <= lo < hi <= 100, else the run is refused with exit code 2); v = clip((x − lo)/(hi − lo), 0, 1), no gamma. With 1 / 99.99 a camera offset maps near black, and
+bright structures that cover more than 0.01 % of the image are not clipped; the brightest 0.01 % of the pixels (26 of 512 x 512) are
+drawn at full brightness, and `display_ranges.csv` has their share (`saturated_fraction`). Merge = additive RGB of v × colour, clipped to [0, 1], × 255.
 
 Variants (`render.merges`; a variant whose colours are absent is not made and is listed in `png_skipped.csv`):
 `merge_all` (every FL channel + TL), `merge_noTL`, `green_red`, `green_magenta`, `green_magenta_red`, `red_magenta`;
