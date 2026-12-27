@@ -917,7 +917,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
                           ROWS_AWAY.format("render"))
         allp, alls, bars, nobars, pngs = [], [], [], [], []
         earlier, n_aside, not_moved, other_size = EarlierPngs(), 0, [], []
-        n_png = n_rfail = n_rskip = n_rmiss = n_gskip = n_blind = 0
+        n_png = n_rfail = n_rskip = n_gskip = n_blind = 0
         # display groups (render.display_groups): ranges of each group's reference, from every series to convert
         # (a reference need not be selected by --match to lend its range)
         groups = (cfg.get("render") or {}).get("display_groups") or {}
@@ -930,7 +930,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         try:
             for r in todo.to_dict("records"):
                 done.add((str(r["out_folder"]), str(r["out_base"])))
-                made, converted, n_skipped = [], True, len(alls)
+                made, converted, failed_, n_skipped, n_bars, n_nobars = [], True, None, len(alls), len(bars), len(nobars)
                 try:
                     # render_series makes no PNG for a conversion that failed verification (one row, variant "all"),
                     # nor for a member of a display group that cannot be rendered on its group's range
@@ -951,20 +951,21 @@ def run_steps(a, cfg, wd, steps, versions, log):
                         log(f"render: no PNG of {r['out_base']} (not converted: it has no conversion record)")
                         converted = False
                     else:                             # recorded as converted, yet a file is missing: a failure
-                        log(f"render ERROR {r['out_base']}: conversion recorded as {cst} but {e!r}"[:400])
-                        alls.append(dict(base=r["out_base"], variant="all",
-                                         reason=f"render failed: conversion recorded as {cst} but {e!r}"[:400]))
-                        n_rfail += 1
-                        n_rmiss += 1
+                        failed_ = f"conversion recorded as {cst} but {e!r}"
                 except Exception as e:
-                    log(f"render ERROR {r['out_base']}: {e!r}"[:400])
+                    failed_ = repr(e)
+                if failed_:                       # no PNG of an unfinished series is a current one, and no table has a row of it
+                    log(f"render ERROR {r['out_base']}: {failed_}"[:400])
+                    alls.append(dict(base=r["out_base"], variant="all", reason=f"render failed: {failed_}"[:400]))
                     n_rfail += 1
+                    made = []
+                    del bars[n_bars:], nobars[n_nobars:]
                 n_png += len(made)
                 pngs += made
                 for x in alls[n_skipped:]:
                     x["out_folder"] = r["out_folder"]
                 if converted:                         # png/ keeps, under the name of the series, only what was made now
-                    n, held = earlier.set_aside(r, made)
+                    n, held = earlier.set_aside(r, made, look_again=bool(failed_))
                     n_aside += n
                     not_moved += [f"{r['out_folder']}/{f}" for f in held]
         except Exception:                         # not after Ctrl+C: PNGs are noted with the tables that describe them
@@ -980,7 +981,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             save_table(new, fp)
             if name == "display_ranges.csv":
                 apart = members_on_another_range(groups, conv_rows, {"/".join(x) for x in done}, new.to_dict("records"))
-        log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rmiss - n_gskip} variants not applicable; "
+        log(f"render: {n_png} PNGs; {len(alls) - n_rskip - n_rfail - n_gskip} variants not applicable; "
             f"scale bar on {len(bars)} PNGs, none on {len(nobars)} (scale_bar_missing.csv)")
         along_x = sorted({f"{x['out_folder']}/{x['base']}" for x in bars if holds_along_x_only(x)})
         if along_x:
@@ -1015,7 +1016,8 @@ def run_steps(a, cfg, wd, steps, versions, log):
             log(f"WARNING render: the earlier PNG {f} is not a current output and could not be moved to "
                 "png/_superseded/ (is it open in another program?); do not use it")
         if n_rfail:
-            log(f"render: {n_rfail} series FAILED (run.log; a missing file is also listed in png_skipped.csv)")
+            log(f"render: {n_rfail} series FAILED (run.log; png_skipped.csv, variant 'all'). They have no PNG in png/: those of an earlier "
+                "run, and those made before the error, are in png/_superseded/")
         failed["render"] = n_rfail + n_gskip + sum(map(len, apart.values()))
 
     if "analyse" in steps or "analyze" in steps:

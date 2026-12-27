@@ -528,7 +528,8 @@ the new conversion; one that is accepted is converted again and replaced when th
 
 PNGs and analysis files follow the image (since 1.4.0). `render` moves the PNGs of a series that this run did not make again
 to `png/_superseded/`: those of a series that is not verified any more, of a channel or a variant that it no longer has,
-and those on another range than its display group's. Since 1.4.1 `convert` itself moves the PNGs, the analysis files and the combined PDF of an image together with its earlier OME-TIFF, before it converts the image again. `analyse` moves `<base>__analysis.json` and then every file under the
+and those on another range than its display group's. When `render` stops at a series with an error (a full disk, for example), the PNGs
+that it had made of it go there too, and `png_skipped.csv` has a row with the reason (since 1.4.1). Since 1.4.1 `convert` itself moves the PNGs, the analysis files and the combined PDF of an image together with its earlier OME-TIFF, before it converts the image again. `analyse` moves `<base>__analysis.json` and then every file under the
 name of the series that has a name of `analyse` to `analysis/_superseded/` before it analyses the series again or when the
 series is not verified any more; a series whose analysis ends with an error gets the status `FAILED` in
 `<base>__analysis.json`, and no combined PDF is made of it. A series that is analysed already for the same OME-TIFF, and

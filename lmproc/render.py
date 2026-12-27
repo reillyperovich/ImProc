@@ -460,15 +460,15 @@ class EarlierPngs:
         self._names = {}                         # folder -> names, read once (a folder can hold thousands)
         self._aside = {}                         # folder -> convert.superseded_names, also read once
 
-    def set_aside(self, row: dict, made=()) -> tuple:
+    def set_aside(self, row: dict, made=(), look_again: bool = False) -> tuple:
         """Move the PNGs of this series that are not in `made` (paths) to png/_superseded/; nothing is deleted. A PNG
         belongs to the series when it says so: its text "OME-TIFF" names the file of this series. Every other file
         stays. Returns (number moved, [names that could not be moved]). A PNG of the series that is not there and lies in
         png/_superseded/ from an earlier run is noted for the manifest of this run: a run that was stopped can have moved
-        it (improc.provenance.note_absent)."""
+        it (improc.provenance.note_absent). `look_again`: read the folder again, for the PNGs of this run too."""
         from .convert import move_aside, note_absent, superseded_names
         folder = row["out_png_dir"]
-        if folder not in self._names:
+        if look_again or folder not in self._names:
             self._names[folder] = dict.fromkeys(os.listdir(nm.lp(folder)) if os.path.isdir(nm.lp(folder)) else ())
             self._aside[folder] = superseded_names(folder)
         made = {os.path.basename(p) for p in made}

@@ -423,6 +423,38 @@ class CommandLine(Base):
         self.assertEqual(code, 0)
         self.assertNotIn("WARNING render", self.log_of(cfg))
 
+    def test_a_series_that_fails_after_some_pngs_leaves_none_and_is_listed(self):
+        # up to 1.4.0 the PNGs made before the error stayed in png/ without a row in display_ranges.csv, and png_skipped.csv was empty
+        whole, calls = rd.save_png, []
+
+        def full_disk(path, arr, text):
+            calls.append("sample__" in path)
+            if calls[-1] and sum(calls) == 3:
+                raise OSError(28, "No space left on device")
+            whole(path, arr, text)
+
+        def table(name):
+            with open(os.path.join(self.out, "_pipeline", name), newline="", encoding="utf8") as fh:
+                return list(csv.DictReader(fh))
+        for earlier in (False, True):                    # without PNGs of an earlier run, and with them
+            with self.subTest(earlier=earlier):
+                shutil.rmtree(self.out, ignore_errors=True)
+                rows = self.series()
+                if earlier:
+                    self.assertEqual(self.run_render(rows, {})[0], 0)
+                del calls[:]
+                with mock.patch.object(rd, "save_png", side_effect=full_disk):
+                    code, skipped, cfg = self.run_render(rows, {})
+                self.assertEqual(code, 1)
+                self.assertEqual([(r["out_folder"], r["base"]) for r in skipped if r["variant"] == "all"], [(FOLDER, "sample")])
+                self.assertIn("No space left", [r["reason"] for r in skipped if r["variant"] == "all"][0])
+                there = {f for f in os.listdir(os.path.join(self.out, FOLDER, "png")) if f.endswith(".png")}
+                self.assertTrue(there and all(f.startswith("control__") for f in there), there)
+                for name in ("display_ranges.csv", "scale_bars.csv"):
+                    self.assertEqual({os.path.basename(r["png"]) for r in table(name)}, there, name)
+                aside = os.listdir(os.path.join(self.out, FOLDER, "png", "_superseded"))
+                self.assertGreaterEqual(sum("__sample__" in f for f in aside), 2)
+
     def test_the_identical_bytes_switch_of_the_main_command_line(self):
         # the switch --identical-bytes, through `python -m lmproc`: by default every PNG carries the run keys of its
         # run and run.log says the switch is off; with --identical-bytes the record holds no run key, and run.log and
