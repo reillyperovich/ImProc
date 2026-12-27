@@ -60,7 +60,9 @@ DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     order on disk when every plane is found by its Z, C and T index, creator string, RGB sample layout, BigTIFF,
     a SignificantBits attribute left out while the source uses every bit of the pixel type, the name of the image,
     sub-resolutions).
-    Anything else that differs fails.
+    Any other difference in a fact named under PURPOSE fails. DeltaT and ExposureTime of the planes fail only where the source
+    proves them (REFERENCE); of the other formats one that differs is listed and named in a line. Not looked at: the positions of the
+    stage, the aperture, the gain, the pinhole and every other setting of the microscope.
 
 LAYOUTS THAT `convert` NEVER WRITES
     handled:  sub-resolution pyramids in SubIFDs (only the full resolution is compared, and the record says so);
@@ -498,6 +500,25 @@ def rows_of_sizes_not_given(src, info: dict, check: dict, ver: dict) -> list:
     return rows
 
 
+def bits_of_the_source(src, series: int, ome_tiff: str, want: dict) -> list:
+    """Bio-Formats writes 16 significant bits for an image of 12 bits in many .czi files (KNOWN_ISSUES 100), although it reads the 12 in the
+    source. A file that holds this number is right: it becomes the expected one in `want`, and a row says so. Else no row, and nothing changes."""
+    import tifffile
+    try:
+        with tifffile.TiffFile(ome_tiff) as tf:
+            there = V.ome_xml_facts(tf.ome_metadata or "")["significant_bits"]
+        src.reader.setSeries(series)
+        stated = int(src.reader.getBitsPerPixel())
+    except Exception:                                      # no OME-XML, or a damaged one: other checks say so
+        return []
+    usual = (want or {}).get("significant_bits")
+    if usual is None or there is None or there == usual or there != stated:
+        return []
+    want["significant_bits"] = stated
+    return [dict(reader="source", fact="significant bits that the source states", source_value=_fmt(stated), file_value=_fmt(there),
+                 outcome=f"pass; Bio-Formats writes {usual} into an OME-TIFF")]
+
+
 def second_reading(source: str, src, info: dict, zct: list, hashes: list) -> dict:
     """The record of the second decoder of `convert` (lmproc.verify.second_decoder_check) on the planes of the source. Up to 1.4.0 only an .ims
     had it here, and only with an untested release of Bio-Formats: an OME-TIFF with the mixed stacks of KNOWN_ISSUES 176 was `verified`."""
@@ -518,6 +539,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
     for what, p in (("--source", source), ("--ome-tiff", ome_tiff)):
         if not os.path.isfile(p):
             raise Refused(f"{what} {p}: no such file")
+    if os.path.samefile(source, ome_tiff):
+        raise Refused(f"--source and --ome-tiff are the same file ({ome_tiff}): there is nothing to compare")
     try:                                                   # Bio-Formats can give zeros for what a source file does not hold
         found = complete.check(source)
     except OSError as err:
@@ -566,6 +589,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+        bits_row = bits_of_the_source(src, series, ome_tiff, want_facts)
         times = other_times(ome_tiff, src, series)
         lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
         described = _describe(src, series)
@@ -621,8 +645,9 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
             + [dict(reader=second["decoder"] or "second decoder", fact="planes of the source, by a second reader", source_value="", file_value="",
                     outcome="pass" if second["passed"] else f"not compared: {second['reason']}")]
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
-            + [dict(reader="source", fact=f"{field} (s) of plane {plane}", source_value=_fmt(right), file_value=_fmt(found), outcome="FAIL")
-               for field, plane, right, found in times]
+            + [dict(reader="source", fact=f"{field} (s) of {plane}", source_value=_fmt(right), file_value=_fmt(there), outcome=outcome)
+               for field, plane, right, there, outcome in times]
+            + bits_row
             + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + _rows_of_the_description(described, ome_tiff, source)
@@ -777,6 +802,9 @@ def main(argv=None) -> int:
         for r in rec["rows"]:                              # not what the file leaves out: nothing in it is unchecked then
             if r["reader"] == "OME-XML" and r["outcome"].startswith("not compared") and "the file states none" not in r["outcome"]:
                 print(f"  {r['fact']}: {r['outcome']}" + (f"; source {r['source_value'] or 'none'} file {r['file_value']}" if r["file_value"] else ""))
+        for r in rec["rows"]:                              # times of the planes that nothing proves
+            if r["reader"] == "source" and r["outcome"].startswith("not compared: differs"):
+                print(f"  {r['fact']}: {r['outcome']}; source {r['source_value']} file {r['file_value']}")
         stated = {r["fact"].split(" (um)")[0] for r in rec["rows"] if r["reader"] == "source"}
         for r in rec["rows"]:                              # a size that somebody put in, or that no reader of the source gives
             axis = r["fact"].split(" (um)")[0]

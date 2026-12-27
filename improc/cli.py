@@ -484,6 +484,7 @@ def verify(args) -> int:
     if not counts["files"]:                        # manifests of runs that only moved files: nothing was checked
         print("python -m improc verify: the manifest(s) list no file: nothing to check", file=sys.stderr)
         return 2
+    alone = []
     if os.path.isdir(pv.long_path(str(target))):   # no manifest, nothing to compare with: said, and no difference
         notes: list = []
         every = find_manifests(target, True)[0]
@@ -511,7 +512,7 @@ def verify(args) -> int:
           f"{counts['missing']} missing; {counts['record_changed']} run-record file(s) changed (not counted)"
           + (f"; {counts['earlier']} file(s) checked against an earlier run's manifest" if counts["earlier"] else "")
           + (f"; {left_out} superseded manifest(s) not checked (--include-superseded)" if left_out else "")
-          + (": OK" if not bad else ": DIFFERENCES FOUND"))
+          + (": DIFFERENCES FOUND" if bad else f": OK for the files checked; {len(alone)} file(s) NOT CHECKED" if alone else ": OK"))
     return 1 if bad else 0
 
 

@@ -779,7 +779,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
             + (f" and {len(names) - 10} more" if len(names) > 10 else ""))
     if a.limit:                                   # --limit 0 (or none) = no limit
         todo = todo.head(a.limit)
-    alone = "catalog" not in steps and set(steps) & {"convert", "render", "analyse", "analyze"}
+    alone = "catalog" not in steps and set(steps) & {"convert", "render", "analyse", "analyze", "report"}
     place = place_outside(todo, cfg["output_root"]) if alone and cfg.get("output_root") else ""
     if place:
         log(f"STOPPED: the catalogue in {wd} gives {place} as the place of converted images, and that is not in output_root "

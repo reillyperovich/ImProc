@@ -1134,12 +1134,13 @@ def analysis_record(row: dict, acfg: dict) -> dict:
 
 
 def missing_files(row: dict, acfg: dict, record: dict) -> list:
-    """The files that <base>__analysis.json lists and that are not in the analysis folder. A figure is listed as its PNG
-    and is there only with its PDF, which the combined PDF is made of."""
+    """The files that <base>__analysis.json lists and that are not in the analysis folder, or are empty (0 bytes, as a copy that was
+    stopped leaves them). A figure is listed as its PNG and is there only with its PDF, which the combined PDF is made of."""
     folder = analysis_dir(row, acfg)
     listed = [f for f in listed_outputs(record) or [] if f]
     pdfs = [os.path.splitext(f)[0] + ".pdf" for f in listed if f.lower().endswith(".png")]
-    return [f for f in dict.fromkeys(listed + pdfs) if not os.path.exists(os.path.join(folder, f))]
+    return [f for f in dict.fromkeys(listed + pdfs)
+            if not os.path.exists(os.path.join(folder, f)) or not os.path.getsize(os.path.join(folder, f))]
 
 
 def analysis_status(row: dict, acfg: dict) -> tuple:

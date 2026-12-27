@@ -124,6 +124,12 @@ def write_record(row, **rec):
     return p
 
 
+def stand_in(row, size=100):
+    """An OME-TIFF with the number of bytes that its record says: `report` takes another size for another file."""
+    with open(row["out_tif"], "wb") as fh:
+        fh.truncate(size)
+
+
 def read_bytes(path):
     with open(path, "rb") as fh:
         return fh.read()
@@ -1679,7 +1685,7 @@ class TestReport(unittest.TestCase):
                 rows.append(r)
             write_record(rows[0], status="ok", output=rows[0]["out_tif"], output_bytes=100, uncompressed_bytes=200,
                          verification={"second_decoder": {"status": "not compared"}})
-            open(rows[0]["out_tif"], "wb").close()             # only a series whose OME-TIFF is there counts as ok
+            stand_in(rows[0])             # only a series whose OME-TIFF is there counts as ok
             write_record(rows[1], status="FAILED_VERIFICATION", output_bytes=100, uncompressed_bytes=200,
                          output=os.path.join(os.path.dirname(rows[1]["out_tif"]), "_failed", "failed_img.ome.tif"))
             write_catalog(wd, rows)
@@ -1732,7 +1738,7 @@ class TestReport(unittest.TestCase):
                 written = {"physical_size_written": {ax: dict(um=size[b], source="x") for ax in "xyz"}} if b in size else {}
                 write_record(r, status="ok", output=r["out_tif"], output_bytes=100, uncompressed_bytes=200,
                              verification={}, **written)
-                open(r["out_tif"], "wb").close()
+                stand_in(r)
             write_catalog(cfg["work_dir"], rows)
             pd.DataFrame([dict(path=r["path"], file_class="raw", bytes=1, payload_bytes=1, reason="",
                                converted_copy="") for r in rows]).to_csv(
@@ -1768,7 +1774,7 @@ class TestReport(unittest.TestCase):
                              pixel_type="uint16", ext=".lif", series_class="raw")
                     write_record(r, status=st, output=r["out_tif"], output_bytes=1, uncompressed_bytes=2,
                                  **({} if v is None else {"versions": v}))
-                    open(r["out_tif"], "wb").close()
+                    stand_in(r, 1)
                     os.makedirs(r["out_png_dir"], exist_ok=True)             # without a PNG there is no sentence about Pillow (186)
                     open(os.path.join(r["out_png_dir"], f"img_{i}__ch00_GFP_grey.png"), "wb").close()
                     rows.append(r)
@@ -1809,7 +1815,7 @@ class TestReport(unittest.TestCase):
                 write_record(r, status="FAILED_VERIFICATION" if name == "failed.nd2" else "ok", output=r["out_tif"],
                              output_bytes=100, uncompressed_bytes=200)
                 if name != "failed.nd2":
-                    open(r["out_tif"], "wb").close()           # only a series whose OME-TIFF is there counts as ok
+                    stand_in(r)           # only a series whose OME-TIFF is there counts as ok
                 rows.append(r)
             write_catalog(wd, rows)
             pd.DataFrame([dict(path=p, file_class="raw", bytes=1, payload_bytes=1, reason="", converted_copy="")

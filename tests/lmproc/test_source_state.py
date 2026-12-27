@@ -894,7 +894,7 @@ class TestReportColumns(unittest.TestCase):
             core.write_record(rows[4], **ok)                                 # records of 1.3.0; "old" was looked at again
             core.write_record(rows[5], **ok)
             for k in (0, 1, 2, 4, 5):                                        # only a series whose OME-TIFF is there
-                open(rows[k]["out_tif"], "wb").close()                       # counts as converted ok
+                core.stand_in(rows[k], 1)                                # counts as converted ok
             os.makedirs(cfg["work_dir"], exist_ok=True)
             cli.write_source_checks(os.path.join(cfg["work_dir"], "source_checks.csv"),
                                     [dict(path=rows[k]["path"], outcome="ends in zeros", reason="3", warning="zeros now")

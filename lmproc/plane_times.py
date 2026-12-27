@@ -34,9 +34,11 @@ Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src
          times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
          times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
                                              known; the text says why
-         other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file)] of the first plane in an OME-TIFF of series s of an
-                                             .oir or .czi that has another time than in src; [] when there is none, or when the
-                                             OME-XML cannot be read
+         other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file, outcome)] for DeltaT and ExposureTime: the first
+                                             plane in an OME-TIFF of series s that has another time than in src (a FAIL for DeltaT of an .oir and
+                                             ExposureTime of a .czi, whose times are proved; else "not compared", with both values), and the
+                                             number of planes for which the file, unlike src, states none (OME does not ask for them); [] when
+                                             there is neither, or when the OME-XML cannot be read
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
@@ -187,23 +189,35 @@ def times_in(xml: str, field: str = "DeltaT") -> dict:
 def other_times(ome_tiff: str, src, s: int) -> list:
     """See the head of this module."""
     import tifffile
-    field = {".oir": "DeltaT", ".czi": "ExposureTime"}.get(os.path.splitext(str(src.path))[1].lower())
-    if not field:
-        return []
+    judged = {".oir": "DeltaT", ".czi": "ExposureTime"}.get(os.path.splitext(str(src.path))[1].lower())
     try:
         with tifffile.TiffFile(ome_tiff) as tf:
-            found = times_in(tf.ome_metadata or "<OME/>", field)
+            xml = tf.ome_metadata or "<OME/>"
+        found = {field: times_in(xml, field) for field in ("DeltaT", "ExposureTime")}
     except (OSError, SyntaxError, TypeError, ValueError):                            # damaged: other checks of the file say so
         return []
     src.reader.setSeries(s)
-    right = {tuple(int(v) for v in src.reader.getZCTCoords(p)): seconds(getattr(src.meta, "getPlane" + field)(s, p))
-             for p in range(int(src.meta.getPlaneCount(s)))}
-    last = max([v for v in right.values() if v is not None], default=0.0) if field == "DeltaT" else 0.0
-    for at, time in right.items():
-        there = found.get(at)
-        if (there is not None and s in src.times_corrected) if time is None else there is None or not same(time, there, last):
-            return [(field, f"Z {at[0]}, C {at[1]}, T {at[2]}", time, there)]
-    return []
+    at = [tuple(int(v) for v in src.reader.getZCTCoords(p)) for p in range(int(src.meta.getPlaneCount(s)))]
+    out = []
+    for field, file_has in found.items():
+        get = getattr(src.meta, "getPlane" + field)
+        right = {place: seconds(get(s, p)) for p, place in enumerate(at)}
+        last = max([v for v in right.values() if v is not None], default=0.0) if field == "DeltaT" else 0.0
+        other, left_out = None, 0                                    # the first plane with another time; planes without one in the file
+        for place, time in right.items():
+            there = file_has.get(place)
+            if time is None:
+                differs = there is not None and field == judged and s in src.times_corrected
+            else:
+                left_out += there is None
+                differs = there is not None and not same(time, there, last)
+            if differs and other is None:
+                other = (field, "plane Z {}, C {}, T {}".format(*place), time, there,
+                         "FAIL" if field == judged else "not compared: differs, but another program can count or round these times otherwise")
+        out += [other] if other else []
+        if left_out:
+            out.append((field, f"{left_out} of {len(right)} planes", None, None, "not compared: the file states none"))
+    return out
 
 
 def same(a: float, b: float, last: float = 0.0) -> bool:

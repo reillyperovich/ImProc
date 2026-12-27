@@ -955,6 +955,8 @@ def ims_pixel_size(info: dict, extent: dict, first: dict) -> dict:
             f"{part:.1f} % larger or smaller in {ax.upper()}" for ax, part in unsure.items())
     if unknown:
         out["no_length"] = {ax: ("a smaller copy of the full image, whose " if level else "") + why for ax, why in unknown.items()}
+    if extent.get("no_length_unit"):               # "Pixel": an image that 1.3.1 converted holds the number as micrometres, and is made again
+        out["no_length"] = dict.fromkeys("xyz", extent["reason"])
     return out
 
 

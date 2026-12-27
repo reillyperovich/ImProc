@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), HERE]
 
 from lmproc import report as rp  # noqa: E402
-from test_core_failure_reporting import VERSIONS, converted_row, template_cfg, write_catalog, write_record  # noqa: E402
+from test_core_failure_reporting import VERSIONS, converted_row, template_cfg, write_catalog, stand_in, write_record  # noqa: E402
 
 OWN = dict(range_source="own percentiles", percentiles="[1.0, 99.99]", role="FL")
 PLAIN = "a linear display range per channel set to the 1.0th-99.99th percentile for fluorescence and the 0.5th-99.5th percentile for " \
@@ -58,7 +58,7 @@ class MethodsText(unittest.TestCase):
                 write_record(r, status=status, output=r["out_tif"], output_bytes=size, uncompressed_bytes=size,
                              writer={"compression": f"zlib/Deflate level {level} (lossless)"})
                 if status == "ok":
-                    open(r["out_tif"], "wb").close()
+                    stand_in(r, size)
                     os.makedirs(r["out_png_dir"], exist_ok=True)
                     for k in range(n_png):
                         open(os.path.join(r["out_png_dir"], f"{base}__ch0{k}_GFP_grey.png"), "wb").close()

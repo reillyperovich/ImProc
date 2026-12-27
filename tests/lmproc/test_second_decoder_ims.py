@@ -707,6 +707,21 @@ class ConvertAnIms(unittest.TestCase):
         self.assertIn('PhysicalSizeX="0.1"', xml["um"])
         self.assertEqual(set(self.bars.base), {"um"})
 
+    def test_an_image_without_calibration_that_an_earlier_version_converted(self):
+        """1.3.1 took the numbers of an .ims in the unit "Pixel" for micrometres. 1.4.1 kept that at first, and drew a scale bar again."""
+        from lmproc import bf, catalog
+        with mock.patch.object(bf.Source, "_remove_pixel_size", return_value=""), \
+                mock.patch.object(catalog, "ims_pixel_size", return_value={"source": "", "convention": "", "not_checked": dict.fromkeys("xyz", "as in 1.3.1")}):
+            _, logs, rec, _, xml = self.run_steps({"Pixel": 1.25})
+        self.assertEqual((rec["Pixel"]["status"], 'PhysicalSizeX="1.25"' in xml["Pixel"], set(self.bars.base)), ("ok", True, {"Pixel"}), logs)
+        failed, logs = self.again("catalog", "convert", "render")
+        self.assertEqual(sum(failed.values()), 0, logs)
+        self.assertTrue([x for x in logs if "NOT ACCEPTED AS DONE" in x and "is no unit of length" in x], logs)
+        self.assertEqual(len(pd.read_csv(os.path.join(self.work_dir, "scale_bars.csv"))), 0)               # no PNG has a bar
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 1")], logs)
+        failed, logs = self.again("catalog", "convert", "render")                                       # and the new one stays
+        self.assertTrue([x for x in logs if x.startswith("convert: ok 0, failed 0, already done 1")], logs)
+
     def test_a_new_file_in_a_finished_folder(self):
         """`convert` adds the SHA-256 of the new file to source_hashes.csv. The steps after it in the same run must take this row as their own:
         1.4.1 said at first that a run was stopped, threw the row away and read the new file a second time."""

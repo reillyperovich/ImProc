@@ -61,6 +61,7 @@ from .verify import SIZE_CHECK_NOT_RECORDED, SIZE_CONFIRMED, SIZE_MISMATCH, SIZE
 # Statuses of the tables for a series without a record, or whose record says "ok" or cannot be used; no record holds them.
 # The last is lmproc.convert.STATUS_RECORD_UNREADABLE.
 STATUS_OUTPUT_MISSING = "OUTPUT_MISSING"
+STATUS_OUTPUT_CHANGED = "OUTPUT_CHANGED"
 STATUS_NOT_RUN = "NOT_RUN"
 _WHY = {
     STATUS_NOT_RUN: "no record of a conversion: `convert` has not run for this series, was stopped before its end, or ended "
@@ -70,6 +71,8 @@ _WHY = {
                               "catalog, if the file was changed)",
     STATUS_OUTPUT_MISSING: "the record says ok, but the OME-TIFF is not there: run convert (if it ended with an error, run.log "
                            "names it), or put the file back",
+    STATUS_OUTPUT_CHANGED: "the record says ok, but the OME-TIFF has another number of bytes than `convert` verified (a copy that was stopped, "
+                           "or another file): run convert, or put the file back",
     STATUS_RECORD_UNREADABLE: "conversion.json cannot be read: run convert",
     STATUS_WRONG_PIXEL_SIZE: "an earlier version wrote a wrong pixel size (status_reason names the axis; in X the scale bar is wrong, "
                              "too): run convert (it needs the source file)",
@@ -79,10 +82,13 @@ _WHY = {
 def conversion_status(row: dict) -> tuple:
     """(status, record) of a series, as the tables of the run show them: those of the conversion record that names this
     source and series (lmproc.convert.recorded_conversion; None without one); a record "ok" whose OME-TIFF is not there
-    gives (OUTPUT_MISSING, {})."""
+    gives (OUTPUT_MISSING, {}), and one whose OME-TIFF has another size than the record says (OUTPUT_CHANGED, {}). The bytes
+    themselves are not compared here: `convert`, `analyse` and `improc verify` do that."""
     status, rec = recorded_conversion(row)
     if status == "ok" and not os.path.exists(nm.lp(row["out_tif"])):
         return STATUS_OUTPUT_MISSING, {}
+    if status == "ok" and rec.get("output_bytes") not in (None, os.path.getsize(nm.lp(row["out_tif"]))):
+        return STATUS_OUTPUT_CHANGED, {}
     return status, rec
 
 

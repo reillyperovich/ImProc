@@ -327,8 +327,8 @@ def compare_pixel_facts(want: dict | None, got: dict, harmless: dict | None = No
 # converters wrote, whose image file directories need not follow the plane order of the source)
 # ---------------------------------------------------------------------------------------------------------------
 # Differences that do not change the image. The verify step reports them by class and they never fail the check;
-# anything not in this list that differs fails. Each entry states why the class cannot change a pixel or a
-# compared fact.
+# any other difference in a fact that it compares fails (docs/lmproc/WORKFLOW.md, section 3.8, names what it does not
+# compare). Each entry states why the class cannot change a pixel or a compared fact.
 HARMLESS_CLASSES = {
     "compression": "lossless compression of the stored planes: the planes are compared after decoding",
     "tiling": "tiles or strips of another size: the planes are compared after decoding, as whole planes",

@@ -29,6 +29,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -576,6 +577,48 @@ class VerifyStep(unittest.TestCase):
         code, got = facts(lambda x: re.sub(r' (Color|EmissionWavelength|EmissionWavelengthUnit)="[^"]*"', "", x))
         self.assertEqual((code, got["channel colours"], got["emission wavelengths (nm)"]),
                          (0, "not compared: the file states none", "not compared: the file states none"))
+
+    def test_the_times_of_the_planes(self):
+        """Up to 1.4.0 other times were neither compared nor named. They are proved for .oir and .czi only (test_plane_times), so here one that
+        differs is listed and named, and one that the file leaves out, which OME allows, is listed."""
+        def times(factor):
+            def change(xml):
+                planes = "".join(f'<Plane TheZ="{i // 2}" TheC="{i % 2}" TheT="0" DeltaT="{1.5 * i * factor}" ExposureTime="0.25"/>' for i in range(6))
+                return re.sub(r"<Plane [^>]*/>", "", xml).replace("</Pixels>", planes + "</Pixels>")
+            return rewrite_description(write_copy(self.copy_path(f"times{factor}"), self.data), change)
+        source = times(1)
+        out = io.StringIO()
+        for checked, code, said, row in ((times(1.0), 0, "", None), (times(60), 0, "DeltaT (s) of plane Z 0, C 1, T 0: not compared: differs",
+                                                                     ("1.5", "90.0")),
+                                         (write_copy(self.copy_path("no_times"), self.data), 0, "", ("", ""))):
+            out.truncate(0)
+            with contextlib.redirect_stdout(out):
+                got, _, rows = self.run_verify(checked, source=source)
+            found = [r for r in rows if r["fact"].startswith(("DeltaT", "ExposureTime"))]
+            self.assertEqual((got, said in out.getvalue(), "DeltaT" in out.getvalue()), (code, True, bool(said)), out.getvalue())
+            self.assertEqual([(r["source_value"], r["file_value"]) for r in found[:1]], [row] if row else [], found)
+        self.assertEqual({(r["fact"], r["outcome"]) for r in found}, {(f"{f} (s) of 6 of 6 planes", "not compared: the file states none")
+                                                                      for f in ("DeltaT", "ExposureTime")})
+
+    def test_the_bits_that_the_source_states(self):
+        """KNOWN_ISSUES 100: Bio-Formats writes 16 significant bits for .czi images of 12, although it reads the 12: a file with 12 is right."""
+        from lmproc import bf
+        real = bf.Source.pixel_facts
+
+        def sixteen(src, s):
+            return dict(real(src, s), **({"significant_bits": 16} if str(src.path) == self.source else {}))
+        for bits, code in ((12, 0), (16, 0), (14, 1)):
+            f = rewrite_description(write_copy(self.copy_path(f"stated{bits}"), self.data),
+                                    lambda x, b=bits: x.replace('SignificantBits="12"', f'SignificantBits="{b}" '))
+            with mock.patch.object(bf.Source, "pixel_facts", sixteen):
+                got, _, rows = self.run_verify(f)
+            self.assertEqual((got, [r["source_value"] for r in rows if r["fact"] == "significant bits that the source states"]),
+                             (code, ["12"] if bits == 12 else []), self.failed(rows))
+
+    def test_the_file_compared_with_itself(self):
+        code, rec, _ = self.run_verify(self.source)
+        self.assertEqual(code, 2)
+        self.assertIn("are the same file", rec["reason"])
 
     def test_the_emission_wavelengths_of_a_vsi_are_listed_and_not_judged(self):
         from lmproc import verify_cli
