@@ -79,6 +79,11 @@ are printed (measured values).
   prediction holds, noise is slice-dependent and shared between neighbouring slices, which matters for denoising
   (see `DENOISING_EVALUATION.md`). The spacing table lists every sidecar found by `inventory` and the configured
   `truez.interpolation_xml`; identical copies are counted once, so the table is not empty when a sidecar is configured.
+  A sidecar names only the physical slices that a virtual slice needs. Since 1.4.1 `physical_dz_nm_*` count a distance only
+  where the two slices are neighbours (one virtual slice blends them, or their slice numbers follow each other), and
+  `n_physical_dz_left_out` says how many do not. Before, median, `p95` and `max` could be several times too large when the
+  virtual spacing was about twice the milled one or more. Wide steps are named more often than narrow ones, so with irregular
+  milling and a coarse virtual spacing the median is still an upper estimate.
   Since 1.4.1 the step fails when the slice spacing of the MRC header and of the sidecar differ by more than 1 %.
   If more than 1 % of the pixels inside the valid region are zero in any slice (zero padding left in the crop), the
   noise values are biased and the step fails (exit code 1) after writing its tables.

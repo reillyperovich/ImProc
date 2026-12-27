@@ -114,6 +114,48 @@ class MrcAndSidecarTests(unittest.TestCase):
         # the blend recorded in the sidecar reproduces the weights cycle 1, 0.2, 0.4, 0.6, 0.8
         np.testing.assert_allclose(ip["w"][:5], [1.0, 0.2, 0.4, 0.6, 0.8], atol=1e-6)
 
+    def test_milled_spacing_when_the_sidecar_names_only_some_slices(self):
+        # Slices milled every 5 nm, with one gap of 48 nm between slices 30 and 31 (as in a public Atlas series). Virtual
+        # slices every 25 nm name two neighbours each time; the 15 nm between two such pairs is no milling step.
+        z = np.arange(1, 101) * 0.005
+        z[30:] += 0.043
+        names = [f"D:\\run\\slice_{i + 1:05d}_z={v:.4f}um.tif" for i, v in enumerate(z)]
+        for spacing, left_out in ((0.005, 0), (0.025, True)):
+            blocks = []
+            for v in np.arange(z[0], z[-1], spacing):
+                i = min(int(np.searchsorted(z, v + 1e-9, side="right")) - 1, len(z) - 2)
+                w = 1 - (v - z[i]) / (z[i + 1] - z[i])
+                blocks.append(f"<VirtualSlice><Z>{v:.6f}</Z><File1Fraction>{w:.6f}</File1Fraction><SourceFile1>{names[i]}"
+                              f"</SourceFile1><SourceFile2>{names[i + 1]}</SourceFile2></VirtualSlice>")
+            path = self.dir / f"coarse_{spacing}_interpolation.xml"
+            path.write_text("<I>" + "\n".join(blocks) + "</I>", encoding="utf-8")
+            ip = parse_interpolation_xml(path)
+            self.assertEqual(sorted(set(np.round(ip["physical_dz_um"] * 1000, 6))), [5.0, 48.0])
+            self.assertEqual(ip["n_dz_left_out"] > 0, bool(left_out))
+            self.assertEqual(len(ip["physical_dz_um"]) + ip["n_dz_left_out"], len(ip["physical_z_um"]) - 1)
+
+    def test_which_distances_are_single_milling_steps(self):
+        def steps(pairs):
+            path = self.dir / "pairs_interpolation.xml"
+            path.write_text("".join(f"<VirtualSlice><Z>0</Z><File1Fraction>1</File1Fraction><SourceFile1>{a}</SourceFile1>"
+                                    f"<SourceFile2>{b}</SourceFile2></VirtualSlice>" for a, b in pairs), encoding="utf-8")
+            ip = parse_interpolation_xml(path)
+            return [round(v * 1000, 6) for v in ip["physical_dz_um"]], ip["n_dz_left_out"]
+
+        def name(number, z_nm, stem="slice"):
+            return f"{stem}_{number:05d}_z={z_nm / 1000:.4f}um.tif"
+        # names without a number: only the blended pairs are known to be neighbours
+        self.assertEqual(steps([("z=0.0000um.tif", "z=0.0050um.tif"), ("z=0.0200um.tif", "z=0.0250um.tif")]), ([5.0, 5.0], 1))
+        # pure slices (no second file): only the numbers show it; number 3 is not named
+        self.assertEqual(steps([(name(1, 0), ""), (name(2, 5), ""), (name(4, 15), "")]), ([5.0], 1))
+        # a slice that was never saved: the two beside it are blended, so this is one step of the data
+        self.assertEqual(steps([(name(1, 0), name(2, 5)), (name(2, 5), name(4, 15))]), ([5.0, 10.0], 0))
+        # a number that belongs to several slices is no slice number
+        self.assertEqual(steps([(name(1, 0, "run"), name(1, 5, "run")), (name(2, 20, "run"), name(2, 25, "run"))]), ([5.0, 5.0], 1))
+        # a slice taken twice at one position keeps both numbers
+        self.assertEqual(steps([(name(1, 0), ""), (name(2, 5), ""), (name(3, 5), ""), (name(4, 10), "")]), ([5.0, 5.0], 0))
+        self.assertEqual(steps([("img0.tif", "img1.tif")]), ([], 0))
+
     def test_sidecar_without_slices(self):
         path = self.dir / "empty_interpolation.xml"
         path.write_text("<Interpolation></Interpolation>", encoding="utf-8")

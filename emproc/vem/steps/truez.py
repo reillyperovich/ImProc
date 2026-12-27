@@ -29,7 +29,13 @@ Inputs (configuration section `truez`)
 Outputs (<work_dir>/truez/)
     z_interpolation_summary.csv   one row per distinct sidecar: xml, n_virtual_slices,
                                   n_physical_files, virtual_dz_nm, physical_dz_nm_median / p05 /
-                                  p95 / max, z_span_um, source_dir
+                                  p95 / max, z_span_um, source_dir, n_physical_dz_left_out.
+                                  n_physical_files counts the slices that the sidecar names: only some, where
+                                  the virtual spacing is coarser than the milled one. physical_dz_nm_* are
+                                  single milling steps (since 1.4.1). Before, distances across unnamed slices
+                                  counted too: all four values, the median included, could be several times
+                                  too large. Wide steps are named more often than narrow ones, so with
+                                  irregular milling and a coarse virtual spacing the median is an upper estimate
     noise_vs_blend.csv            per virtual slice: virtual_slice, w, predicted_factor, sigma,
                                   src1, src2
     noise_regimes.csv             per noise regime: first_slice, last_slice, n, sigma_median,
@@ -63,7 +69,8 @@ from emproc.vem.noise import noise_sigma
 from emproc.vem.steps.mrc import inventory_table
 
 SUMMARY_COLUMNS = ["xml", "n_virtual_slices", "n_physical_files", "virtual_dz_nm", "physical_dz_nm_median",
-                   "physical_dz_nm_p05", "physical_dz_nm_p95", "physical_dz_nm_max", "z_span_um", "source_dir"]
+                   "physical_dz_nm_p05", "physical_dz_nm_p95", "physical_dz_nm_max", "z_span_um", "source_dir",
+                   "n_physical_dz_left_out"]
 DZ_TOLERANCE = 0.01        # largest relative difference between the slice spacing of the MRC header and of the sidecar
 ZERO_FRACTION_MAX = 0.01   # largest zero-pixel fraction inside the crop of any slice that counts as "no padding"
 REGIME_COLUMNS = ["first_slice", "last_slice", "n", "sigma_median", "spearman_rho", "p_value",
@@ -85,7 +92,15 @@ def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
         seen.add(digest)
         ip = parse_interpolation_xml(path)
         dv = np.diff(ip["virtual_z_um"]) * 1000.0      # nm
-        dp = np.diff(ip["physical_z_um"]) * 1000.0     # nm
+        dp = ip["physical_dz_um"] * 1000.0             # nm
+        if ip["n_dz_left_out"]:
+            print(f"{os.path.basename(path)}: {ip['n_dz_left_out']} of {len(ip['physical_z_um']) - 1} distances between the physical "
+                  "slices that it names are left out of physical_dz_nm: other milled slices, which it does not name, may lie between")
+        if not len(dp):
+            print(f"{os.path.basename(path)}: no milled slice spacing, because its source files "
+                  + ("name fewer than two positions (z=<number>um)" if len(ip["physical_z_um"]) < 2 else
+                     "do not show which slices are neighbours"))
+            dp = np.array([np.nan])
         rows.append(dict(xml=os.path.basename(path), n_virtual_slices=len(ip["w"]),
                          n_physical_files=ip["n_physical_files"],
                          virtual_dz_nm=round(float(np.median(dv)), 3),
@@ -94,7 +109,7 @@ def summarise_xmls(inv: pd.DataFrame, extra=()) -> pd.DataFrame:
                          physical_dz_nm_p95=round(float(np.percentile(dp, 95)), 2),
                          physical_dz_nm_max=round(float(dp.max()), 2),
                          z_span_um=round(float(np.ptp(ip["virtual_z_um"])), 3),
-                         source_dir=ip["source_dir"]))
+                         source_dir=ip["source_dir"], n_physical_dz_left_out=ip["n_dz_left_out"]))
     return pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
 
 
