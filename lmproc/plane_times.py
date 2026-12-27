@@ -1,36 +1,66 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Reilly J. Perovich
-"""The time between two time points (OME: Pixels.TimeIncrement) of Olympus .oif and .oib and of Zeiss .lsm images, put right with the times of
-the planes (OME: Plane.DeltaT), which the microscope wrote for each plane.
+"""The times of the planes (OME: Plane.DeltaT) of Olympus .oir images, and the time between two time points (OME: Pixels.TimeIncrement) of Olympus
+.oif and .oib and of Zeiss .lsm images, put right with the times that the microscope wrote. And the exposure times (OME: Plane.ExposureTime) of
+Zeiss .czi images.
 
 Bio-Formats (8.0.0) gives another number than the time that passed:
+  - a time series of an .oir gets the time that one scan needs as the time between two time points, also when the microscope waited in between
+    (2.2 s for 10 s; right only when no interval was set). The file holds the time of each frame: that is taken here, for all planes of the time
+    point the time of its first frame, counted from the first time point, also when it is a stack. A time point after the last one of the image
+    is one in which the recording was stopped. When a frame has no time, or when it does not fit the date and time of the same frame, the
+    planes get no time;
   - an image with one time point gets 1 s: in an .oif or .oib as a placeholder (also a line scan, whose times are its rows), in an .lsm because the
     settings hold a time also when no time series was made;
   - a time series of an .oif or .oib gets the duration / (n - 1), but the duration that the file states is n times the time between two time points
     (1 % too long for 100 time points, a factor of 2 for two);
   - a time series of an .lsm gets the time that was set, not the time that it took (20 s for 20.8 s, 0 s for "as fast as possible").
-Here an image with one time point gets none. A time series gets the mean time between its time points, or none when they are not at equal
+Here an image with one time point gets no time between time points. A time series gets the mean one, or none when the time points are not at equal
 intervals. A plane of an .oif or .oib without a time of its own gets the number of the plane in seconds from Bio-Formats: that is left out, too.
+An .oir has no time between time points in Bio-Formats, and gets none here.
 
 The day and the time of an .lsm (OME: Image.AcquisitionDate) are 5 hours later in Bio-Formats (8.0.0) than in the file, which counts the days from
 1899-12-30 (lmproc.lsm_pixel_size, START): the zero of its conversion (loci.common.DateTools.MICROSOFT_EPOCH) is 5 hours off. They are put right when
 they differ by exactly that, so that a version of Bio-Formats without the fault stays as it is. The file does not say which clock it means; like the
 times of the other formats, it is taken as UTC.
 
+An exposure time of a .czi is 1000 times too long in Bio-Formats 8.0.0, which gives a number in milliseconds as seconds. It is also taken from the
+settings of the experiment, which list the tracks that were switched off too, so that a channel can get the time of another one. The file records a time
+for each channel of the image (Information/Image/Dimensions/Channels/Channel/ExposureTime, in nanoseconds): that is taken here in place of the
+one that Bio-Formats gives. A channel for which the file records none, or whose planes have different times in Bio-Formats, gets none, and one
+for which Bio-Formats gives none stays without.
+
 Usage:   changes = correct_times(src)        src: lmproc.bf.Source; corrects src.meta. {series: {OME field: what was changed}}
+         times = czi_exposures(path)         [the exposure time of each channel in seconds, or None] that a .czi records. ValueError as below
+         times = oir_times(files, n)         the times of the n time points of an .oir and its further files, in seconds. ValueError: they are not
+                                             known; the text says why
+         other_times(ome_tiff, src, s)       [(OME field, plane, time in src, time in the file)] of the first plane in an OME-TIFF of series s of an
+                                             .oir or .czi that has another time than in src; [] when there is none, or when the
+                                             OME-XML cannot be read
 Credit:  Reilly Perovich, https://orcid.org/0009-0002-2767-9060
 """
 from __future__ import annotations
 
 import datetime as dt
+import io
+import os
+import re
+import struct
+import xml.etree.ElementTree as ET
 
 UNEQUAL = 0.1                               # two time points further from the mean interval than this share of it: no equal intervals
 LSM_LATE = dt.timedelta(hours=5)            # by this much the date that Bio-Formats gives for an .lsm is too late
 SAME = 1e-6                                 # relative: the two numbers are the same
+CLOCK = 0.1                                 # seconds: the time of a frame and its date, which is written to 0.001 s, agree
+HEAD, FRAME, LAST_KIND = 96, 1, 5           # of an .oir: bytes of the head, the type of a block with the text of a frame, the largest type
 
 
 def correct_times(src) -> dict:
     """Corrects the metadata of every series, and says what was changed: {series: {OME field: text}}."""
+    if str(src.path).lower().endswith(".oir"):
+        return correct_oir(src)
+    if str(src.path).lower().endswith(".czi"):
+        return correct_czi(src)
     from java.lang import Double
     from ome.units import UNITS
     from ome.units.quantity import Time
@@ -108,3 +138,185 @@ def seconds(t):
     from ome.units import UNITS
     v = None if t is None else t.value(UNITS.SECOND)
     return None if v is None else float(v.doubleValue())
+
+
+def correct_oir(src) -> dict:
+    """correct_times for an .oir."""
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    out, m = {}, src.meta
+    for s in range(src.series_count):
+        src.reader.setSeries(s)
+        n = int(src.reader.getSizeT())
+        point = [int(src.reader.getZCTCoords(p)[2]) for p in range(int(m.getPlaneCount(s)))] if n > 1 else []      # the time point of each plane
+        was = {t: seconds(m.getPlaneDeltaT(s, p)) for p, t in reversed(list(enumerate(point)))}
+        if not was:
+            continue
+        try:
+            times, why = oir_times(src.used_files(), n), "the time that the microscope wrote into the first frame of each time point"
+        except (OSError, TypeError, ValueError, struct.error) as e:
+            times, why = None, f"{e}"[:200]
+        if times and not any(was[t] is None or not same(was[t], times[t], times[-1]) for t in was):
+            continue
+        for p, t in enumerate(point):
+            m.setPlaneDeltaT(Time(Double(times[t]), UNITS.SECOND) if times else None, s, p)
+        before = shown([was[t] for t in sorted(was)])
+        if times:
+            out[s] = {"Plane.DeltaT(corrected)": f"{before} -> {shown(times)}: {why}"}
+        elif set(was.values()) != {None}:
+            out[s] = {"Plane.DeltaT(removed)": f"{before}: {why}"}
+    src.reader.setSeries(0)
+    return out
+
+
+def times_in(xml: str, field: str = "DeltaT") -> dict:
+    """{(z, c, t): seconds} of the planes of the first image of an OME-XML text; None for a time in a unit that is not known."""
+    from .verify import _S_PER_UNIT
+    out = {}
+    for _, e in ET.iterparse(io.BytesIO(xml.encode("utf-8"))):
+        tag = e.tag.rsplit("}", 1)[-1]
+        if tag == "Plane" and e.get(field) is not None:
+            unit = _S_PER_UNIT.get(e.get(field + "Unit", "s"))
+            out[tuple(int(e.get(f"The{ax}")) for ax in "ZCT")] = unit and float(e.get(field)) * unit
+        elif tag == "Pixels":
+            break
+    return out
+
+
+def other_times(ome_tiff: str, src, s: int) -> list:
+    """See the head of this module."""
+    import tifffile
+    field = {".oir": "DeltaT", ".czi": "ExposureTime"}.get(os.path.splitext(str(src.path))[1].lower())
+    if not field:
+        return []
+    try:
+        with tifffile.TiffFile(ome_tiff) as tf:
+            found = times_in(tf.ome_metadata or "<OME/>", field)
+    except (OSError, SyntaxError, TypeError, ValueError):                            # damaged: other checks of the file say so
+        return []
+    src.reader.setSeries(s)
+    right = {tuple(int(v) for v in src.reader.getZCTCoords(p)): seconds(getattr(src.meta, "getPlane" + field)(s, p))
+             for p in range(int(src.meta.getPlaneCount(s)))}
+    last = max([v for v in right.values() if v is not None], default=0.0) if field == "DeltaT" else 0.0
+    for at, time in right.items():
+        there = found.get(at)
+        if (there is not None and s in src.times_corrected) if time is None else there is None or not same(time, there, last):
+            return [(field, f"Z {at[0]}, C {at[1]}, T {at[2]}", time, there)]
+    return []
+
+
+def same(a: float, b: float, last: float = 0.0) -> bool:
+    """Whether two times are the same. last: the last one of a time series, whose settings can hold more decimals than its frames."""
+    return abs(a - b) <= SAME * max(abs(a), abs(b), last)
+
+
+def shown(times: list) -> str:
+    return ", ".join("none" if t is None else f"{t:g}" for t in times[:4]) + (" ..." if len(times) > 4 else "") + " s"
+
+
+def oir_times(files: list, n: int) -> list:
+    """See the head of this module."""
+    first = {}                                                       # {number of the time point: (time in s, date) of its first frame}
+    for text in (t for path in files for t in oir_frames(str(path))):
+        point = re.search(rb'\bid="(?:[a-su-z]\d+)*t(\d+)(?:[a-z]\d+)*_', text)
+        if not point:
+            continue                                                 # not a frame of a time series, such as a reference image
+        at = re.search(rb"axisType>\s*TIMELAPSE\s*<[^<>]*>\s*<[^<>]*position>\s*([^<\s]+)", text)
+        date = re.search(rb"creationDateTime>\s*([^<\s]+)", text)
+        if not at or not date:
+            raise ValueError("a frame in the file has no time")
+        now = float(at[1]) / 1000, dt.datetime.fromisoformat(date[1].decode("ascii", "replace"))
+        first[int(point[1])] = min(now, first.get(int(point[1]), now), key=lambda v: v[0])
+    points = [first[k] for k in sorted(first)]
+    if len(points) not in (n, n + 1) or max(first) - min(first) != len(points) - 1:
+        raise ValueError(f"the file holds frames of {len(points)} time points, and the image has {n}")
+    del points[n:]                                                   # the recording was stopped in this one, which is not in the image
+    times = [round(at - points[0][0], 9) for at, _ in points]
+    if any(not b > a for a, b in zip(times, times[1:])):
+        raise ValueError("the times of the frames do not increase")
+    if any(abs((date - points[0][1]).total_seconds() - t) > CLOCK for t, (_, date) in zip(times, points)):
+        raise ValueError("the times of the frames do not fit their dates")
+    return times
+
+
+def oir_frames(path: str):
+    """The text (XML) of each frame of one file of an .oir. The blocks lie one behind the other: length, type, content."""
+    with open(path, "rb", buffering=512) as f:
+        head, size = f.read(HEAD), os.path.getsize(path)
+        if len(head) < HEAD or not head.startswith(b"OLYMPUSRAWFORMAT"):
+            raise ValueError("a file does not begin as an .oir file")
+        index, = struct.unpack_from("<Q", head, 40)                  # the place of the list of blocks; not there when the recording broke off
+        at, end = HEAD, index if HEAD <= index < size else size
+        while at + 8 <= end:
+            f.seek(at)
+            length, kind = struct.unpack("<II", f.read(8))
+            if kind > LAST_KIND or (kind, length) == (0, 0) or at + 8 + length > size:
+                raise ValueError("a block of the file is damaged")
+            if kind == FRAME:
+                yield f.read(length)
+            at += 8 + length
+
+
+def correct_czi(src) -> dict:
+    """correct_times for a .czi: the exposure times."""
+    from java.lang import Double
+    from ome.units import UNITS
+    from ome.units.quantity import Time
+    from .czi_tiles import PICTURES
+    out, m, recorded, why = {}, src.meta, None, ""
+    for s in range(src.series_count):
+        src.reader.setSeries(s)
+        planes = int(m.getPlaneCount(s))
+        given = [seconds(m.getPlaneExposureTime(s, p)) for p in range(planes)]
+        if not any(v is not None for v in given):
+            continue
+        if recorded is None:
+            try:
+                recorded = czi_exposures(str(src.path))
+            except (OSError, ValueError, struct.error) as e:
+                recorded, why = [], f"the exposure times in the file cannot be read ({e})"[:200]
+        channel = [int(src.reader.getZCTCoords(p)[1]) for p in range(planes)]
+        picture, changes = str(m.getImageName(s)) in PICTURES, {}
+        for c in sorted(set(channel)):
+            was = {v for v, k in zip(given, channel) if k == c and v is not None}
+            now = recorded[c] if c < len(recorded) else None
+            if not was:
+                continue
+            if picture:
+                now, no = None, "no exposure time of this picture is known"
+            elif len(recorded) != max(channel) + 1:
+                now, no = None, why or f"the file records exposure times of {len(recorded)} channels, and the image has {max(channel) + 1}"
+            elif len(was) > 1:
+                now, no = None, "the planes of the channel have different exposure times"
+            else:
+                no = "the file records no exposure time for this channel"
+            if now is not None and same(now, *was):
+                continue
+            for p, k in enumerate(channel):
+                if k == c and given[p] is not None:
+                    m.setPlaneExposureTime(None if now is None else Time(Double(now), UNITS.SECOND), s, p)
+            before = shown(sorted(was))
+            changes[f"Plane.ExposureTime[C{c}]({'removed' if now is None else 'corrected'})"] = (
+                f"{before}: {no}" if now is None else f"{before} -> {shown([now])}: the exposure time that the file records for this channel")
+        if changes:
+            out[s] = changes
+    src.reader.setSeries(0)
+    return out
+
+
+def czi_exposures(path: str) -> list:
+    """See the head of this module."""
+    from .czi_names import metadata_xml
+    with open(path, "rb") as f:
+        head = f.read(112)
+        if not head.startswith(b"ZISRAWFILE") or len(head) < 112:
+            raise ValueError("not a whole .czi file")
+        xml = metadata_xml(f, struct.unpack_from("<q", head, 92)[0], os.path.getsize(path))
+    try:
+        channels = ET.fromstring(xml.strip("\0 \r\n")).findall("Metadata/Information/Image/Dimensions/Channels/Channel")
+    except ET.ParseError as e:
+        raise ValueError(f"the metadata are no XML: {e}") from e
+    times = [c.findtext("ExposureTime") for c in channels]
+    times = [float(t) / 1e9 if t and t.strip() else None for t in times]
+    return [t if t and 0 < t < float("inf") else None for t in times]

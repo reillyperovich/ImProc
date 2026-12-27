@@ -39,13 +39,15 @@ REFERENCE
     state but the file does (a channel name, a pixel size and its unit, a time increment) is listed as not
     compared, with the value in the file: it neither passes nor fails. Values that `convert` takes from the
     vendor metadata where Bio-Formats has none (catalogue rules for some formats) are not used by this step.
-    Three exceptions. Bio-Formats 8.0.0 can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
+    Four exceptions. Bio-Formats 8.0.0 can give a wrong pixel size (KNOWN_ISSUES 64, 65, 128, 146, 147): where it differs
     from the one that `catalog` reads in the file without Bio-Formats, the stated size is expected (expected_pixel_sizes).
     An image that has the size of Bio-Formats on an axis that is no length, or for which the file states none, fails
     (rows_of_sizes_not_given; KNOWN_ISSUES 127, 132, 133). Bio-Formats can give
     the channels of a confocal .lif the names of other channels (KNOWN_ISSUES 101): expected are those of the setting in the
     file (lmproc/lif_channels.py). Where that setting does not confirm them, or Bio-Formats gives no name at all, the names
-    are not compared, and a line says so.
+    are not compared, and a line says so. DeltaT of an .oir time series and ExposureTime of a .czi are compared with the times
+    that the file itself records (lmproc/plane_times.py; KNOWN_ISSUES 93, 104, 105): another time fails, and so does one that
+    Bio-Formats gives and the file does not prove.
 
 DIFFERENCES THAT DO NOT CHANGE THE IMAGE
     Reported by class and never a failure: lmproc.verify.HARMLESS_CLASSES (compression, tiling, strip layout, plane
@@ -88,6 +90,7 @@ from . import __version__, complete
 from . import verify as V
 from .bf import ends_after_ctrl_c
 from .czi_photos import cut_photo
+from .plane_times import other_times
 
 EXIT_VERIFIED, EXIT_NOT_VERIFIED, EXIT_REFUSED = 0, 1, 2
 CSV_COLUMNS = ["reader", "fact", "source_value", "file_value", "outcome"]
@@ -420,6 +423,7 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
         written, size_check, size_rows = expected_pixel_sizes(source, src, info)
         want_px = {ax: v["um"] for ax, v in written.items()}
         want_facts = V.expected_pixel_facts(src.pixel_facts(series), written)
+        times = other_times(ome_tiff, src, series)
         lif = src.lif_channels.get(series) or {}           # a .lif: see lmproc.bf.Source._correct_lif_channels
     names = list(info["ome_channel_names"])
     no_name = "the source has no name for them"
@@ -471,6 +475,8 @@ def verify_file(source: str, series: int, ome_tiff: str) -> dict:
             + [dict(reader="source", fact="the source file is whole", source_value=found["outcome"], file_value="",
                     outcome=f"not compared: {found['warning']}")] * bool(found["warning"])
             + size_rows + rows_of_sizes_not_given(src, info, size_check, ver)
+            + [dict(reader="source", fact=f"{field} (s) of plane {plane}", source_value=_fmt(right), file_value=_fmt(found), outcome="FAIL")
+               for field, plane, right, found in times]
             + _rows_of("tifffile", ver, info, names, want_px, no_name)
             + _rows_of("Bio-Formats", ver_bf, info, names, want_px, no_name)
             + [dict(reader="Bio-Formats", fact="OME-XML valid against the OME schema", source_value="",

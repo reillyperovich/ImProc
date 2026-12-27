@@ -904,7 +904,7 @@ def convert_series(src: Source, row: dict, cfg: dict, source_hashes: dict, versi
         filled.update(src.czi_pixel_sizes.changes.get(s, {}))
     if getattr(src, "pixel_size_corrections", None):         # an .ims or .nd2 (lmproc/pixel_size_corrections.py)
         filled.update(src.pixel_size_corrections.get(s, {}))
-    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib or .lsm (lmproc/plane_times.py)
+    filled.update((getattr(src, "times_corrected", None) or {}).get(s, {}))          # an .oif, .oib, .oir or .lsm (lmproc/plane_times.py)
     # check of the pixel size against the vendor metadata (lmproc/verify.py, check_pixel_size): the Bio-Formats value
     # against the value the catalogue read from the vendor metadata. On a mismatch, convert.on_pixel_size_mismatch
     # decides: refuse (default; the result is not verified), ome (the Bio-Formats value stays) or vendor (the vendor
@@ -1681,6 +1681,36 @@ def lif_other_names_shown(row: dict) -> bool:
                 and ([c.get("name") or None for c in now] != [c.get("name") or None for c in then]
                      or any(has_the_name_before(x, c, rec.get("enriched")) for c, x in enumerate(then))))
     except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def other_times_in_file(row: dict) -> bool:
+    """True for a converted series that has other times than its source file states, or times that the file does not prove, because an earlier version
+    wrote those of Bio-Formats: a time series of an .oir without the pauses between two scans (KNOWN_ISSUES 105), or a .czi with wrong exposure times
+    (KNOWN_ISSUES 93, 104). False when the source file is not there: nothing can be compared then."""
+    import struct
+    import tifffile
+    from .plane_times import czi_exposures, oir_times, same, times_in
+    status, rec = recorded_conversion(row)
+    czi = str(row["path"]).lower().endswith(".czi")
+    files = [row["path"]] if czi else list(recorded_sources(row)) or [row["path"]]
+    n = int((rec.get("series_info") or row).get("size_t") or 0)
+    if (status != "ok" or not (czi or n > 1) or any(k.startswith(("Plane.DeltaT", "Plane.ExposureTime")) for k in rec.get("enriched") or {})
+            or not all(map(os.path.exists, files))):
+        return False
+    try:
+        with tifffile.TiffFile(lp(row["out_tif"])) as tf:
+            times = times_in(tf.ome_metadata or "<OME/>", "ExposureTime" if czi else "DeltaT")
+        if not times:
+            return False
+        try:
+            right = czi_exposures(row["path"]) if czi else oir_times(files, n)
+        except (TypeError, ValueError, struct.error):                               # the file does not prove its times
+            return True
+        at = 1 if czi else 2                                                        # the place of C and of T in (z, c, t)
+        last = 0.0 if czi else right[-1]
+        return any(v is None or k[at] >= len(right) or right[k[at]] is None or not same(v, right[k[at]], last) for k, v in times.items())
+    except (OSError, SyntaxError, TypeError, ValueError):                           # the OME-XML is damaged
         return False
 
 

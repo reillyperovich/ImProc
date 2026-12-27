@@ -276,20 +276,6 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   `_superseded/` from `<qc>/intensity/` to another folder, and run the three steps once more without `--out`
   (`intensity-metrics` with `--force`).
 
-#### 93. Zeiss `.czi`: the exposure time can be another one than the file records for the channel
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats (8.0.0, and also 9.0.0), outside ImProc's control.
-- What happens: Bio-Formats takes the exposure times from the settings of the experiment, not those that the file records for each
-  channel. The settings list every track, also those that were switched off, so the times are shifted when a track before was off.
-  In one public file the channels were recorded with 40, 50 and 40 ms, and Bio-Formats gives 320, 15 and 40. The setting can
-  also differ from the time that was used. 101 of 314 public `.czi` files have both the settings and the recorded times; in 18
-  of them the numbers differ. The images are right.
-- What the user sees: wrong values, with no message, in `ExposureTime` of the OME-XML and in the column `exposure_s` of the tables of
-  `analyse`. The unit is wrong too (entry 104).
-- What to do: as in entry 104.
-
 #### 103. LmProc `convert`: the saved vendor metadata lack entries of lists, such as detector gains and laser lines
 
 Found after the release of 1.3.1. Also in 1.3.1 and earlier.
@@ -309,39 +295,6 @@ Found after the release of 1.3.1. Also in 1.3.1 and earlier.
   file itself (up to 1.3.1 with the fault of entry 102 below), and so is the gain of the detector where the file names it beside the
   channel, as most files of LAS X 4. Some older files (112 images of 15 of the 95 public `.lif` files) store the setting as a
   `HardwareSettingList`, which `analyse` does not read: `spectral_missing.csv` says so. Read other settings in the program of the vendor.
-
-#### 104. Zeiss `.czi`: the exposure time is given in seconds, but the number is in milliseconds
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.3.0.
-- What happens: Bio-Formats 8.0.0 names the unit second for exposure times that the settings of the experiment hold in
-  milliseconds. They are 1000 times too long. This concerns every `.czi` of a camera whose settings hold exposure times: 104 of
-  314 public files. The images are right.
-- What the user sees: an exposure time of 100 ms as `ExposureTime="100.0" ExposureTimeUnit="s"` in the OME-XML and as 100 in
-  `exposure_s` of `<base>__spectral_windows.csv` (`analyse`), with no message. If you copied such a time into an input table of
-  `lmproc.qc`, its values per second are 1000 times too small.
-- What to do: do not use the exposure times of a `.czi` from these places. The recorded ones are in
-  `meta/<base>.original_metadata.json`, under `global`: `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in the order of
-  the channels, and without a number when the image has one channel. They are in nanoseconds, so 100 ms is 100000000. Correct the
-  input table of `lmproc.qc` where needed, and run its steps again. Where the entry is missing, read the time in ZEN. Converting
-  again changes nothing in this release. A newer Bio-Formats is planned for a later one.
-
-#### 105. Olympus `.oir`: the time between two time points is too short when an interval was set
-
-Found after the release of 1.3.1. Also in 1.3.1 and earlier.
-
-- A fault of Bio-Formats 8.0.0, outside ImProc's control. Fixed in Bio-Formats 8.1.0.
-- What happens: Bio-Formats 8.0.0 takes the time that one scan needs for the time from one time point to the next. When the
-  microscope waited between the scans, the times are too short, by any factor. In one of the two public `.oir` time series that
-  were tried, a scan took 10 s and one was made every 20 s: the times are 0, 10, 20 and 30 s, and 0, 20, 40 and 60 s are right. In the
-  other one no interval was set, and the times are right. The images are right.
-- What the user sees: wrong values, with no message, in `DeltaT` of the OME-XML, in `time_s` of `<base>__t_profile.csv` and on the
-  time axis of that figure (`analyse`). The bleaching ratios do not depend on them.
-- What to do: compare the times with the interval that was set. It is in `meta/<base>.original_metadata.json`, under `series`: find the
-  number N for which `axis axis #N` is `TIMELAPSE`; `axis step #N` is the interval in seconds, and `0.0` means that none was set.
-  Time point t (from 0) was recorded t times this interval after the first. Converting again changes nothing in this release.
-  A newer Bio-Formats is planned for a later one.
 
 #### 106. Olympus `.vsi`: the time points have no times
 
@@ -684,6 +637,14 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
 - **158.** Imaris `.ims`, in all earlier releases: a program that makes an `.ims` from pictures without a pixel size states the number of pixels as the length, so the image had 1 µm in X, Y and Z, and a scale bar.
   In 3 of 132 public files, all three with this value on all axes, no size is known. It is left out now (entry 98). No microscope file in the public data has a true size of exactly 1 µm in X and Y: 0 of
   1,357 images in 940 files, and 0 of 753 `.nd2`, 243 `.oir` and 410 `.lsm` whose metadata alone were read.
+- **93**, **104.** Zeiss `.czi`, in all earlier releases: the exposure times of the channels were 1000 times too long (100 ms as 100 s) in every file of a camera whose settings hold exposure times: 239 of 805 public files, of which only
+  the metadata were read. In 45 of these 239 they were also those of another track or setting (40, 50 and 40 ms as 320, 15 and 40 s). Bio-Formats 8.0.0 takes the milliseconds of the settings as seconds, and counts the tracks that were switched off too.
+  The images are right. `ExposureTime` of the OME-TIFF and `exposure_s` of the tables of `analyse` are now the times that the file records for each channel (230 of the 239), or empty when it does not record one time for every plane of the
+  channel, or when Bio-Formats gives none for the channel (entry 110). If you copied an exposure time of a `.czi` into an input table of `lmproc.qc`, its values per second were
+  1000 times too small, or wrong by another factor: correct the table, and run its steps again.
+- **105.** Olympus `.oir`, in all earlier releases: when the microscope waited between the scans of a time series, the times of the planes were too short, by any factor (0, 10, 20 and 30 s for 0, 20, 40 and 60 s in a public file; 2.2 s for 10 s in
+  another one), because Bio-Formats 8.0.0 takes the time of one scan for the time between two scans. So were `time_s` of `<base>__t_profile.csv` and the time axis of that figure. The images and the bleaching ratios are right. All planes of a
+  time point now have the time that the microscope wrote into the first frame of that time point (entry 110); the planes of a stack were recorded one after the other, which `DeltaT` does not show.
 - **161.** Olympus `.oir`, in all earlier releases: a file that was cut short (a copy that stopped) was converted without a message, and planes were missing or black. In a public file with 20 planes, half of the file gave 10 planes, 9 of them right.
   `convert` refuses such a file now (entry 101). Of a recording that goes on in more files (`name_00001`), only the first is checked.
 - **165.** SEmProc, in all earlier releases: the OME-TIFF and the PNGs of a micrograph that is stored as WhiteIsZero, or with an inverted colour table, are its negative. The stored numbers are right (entry 104).
@@ -1270,9 +1231,9 @@ In 1.1.0: entry 4. In 1.0.1: entry 16.
   `recA`), it can be compared with the other one, and its conversion then fails. A new name in LAS X, with Latin letters only, avoids all this.
 - Entries 25 to 27 are faults of Bio-Formats 8.0.0, the decoder that this release pins, and are outside ImProc's control: ImProc
   can find such a fault (by the second decoder, the schema check or a read error) and refuse the
-  series, but it cannot decode the file correctly in its place. So are entries 93 and 103 to 106 on the metadata: no check finds
+  series, but it cannot decode the file correctly in its place. So are entries 103 and 106 on the metadata: no check finds
   them, and nothing corrects them. So are entries 107 and 110: the files that they name are
-  refused, but no check finds the four faults of 110 that are open. What entries 100 and 101 name is corrected from what the source file states.
+  refused, but no check finds the four faults of 110 that are open. What entries 93, 100, 101, 104 and 105 name is corrected from what the source file states.
 - Only `convert` compares a source file with the one that was converted. `--steps analyse` without `convert` takes the laser lines, the
   detectors and the decays (FLIM) of a `.lif` from the file that lies under its path at that time, also with `--force`. After a `.lif` was replaced
   by another one, or saved again by LAS X, run all steps: since 1.4.0 `analyse` then makes the figures of its images again, also when only its

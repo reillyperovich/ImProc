@@ -5,7 +5,7 @@ earlier version, each with what you see and what to do. Additions that leave an 
 tools, new optional settings) are in [CHANGELOG.md](../CHANGELOG.md) only. What is still open is in
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 110). It says what to do with images that an earlier version converted.
+- From 1.4.0: read [From 1.4.0 to 1.4.1](#from-140-to-141) (entries 76 to 112). It says what to do with images that an earlier version converted.
 - From 1.3.1: read [From 1.3.1 to 1.4.0](#from-131-to-140) (entries 35 to 57 and 70 to 75).
 - From 1.3.0: read [From 1.3.0 to 1.3.1](#from-130-to-131) (entries 27 to 34) first.
 - From 1.2.0: read [From 1.2.0 to 1.3.0](#from-120-to-130) (entries 17 to 26) first.
@@ -44,6 +44,7 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 100 | LmProc `catalog`, `convert` | [The date and time of a Zeiss `.lsm` are 5 hours earlier than before](#100-the-date-and-time-of-a-zeiss-lsm-are-5-hours-earlier-than-before) | | another day, and so another folder, for images of the last 5 hours of a day | other dates and times |
 | 101 | LmProc `convert` | [An `.oir` file that was cut short is refused](#101-an-oir-file-that-was-cut-short-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 104 | SEmProc `catalog` | [Micrographs whose grey values run from light to dark are refused](#104-semproc-micrographs-whose-grey-values-run-from-light-to-dark-are-refused) | 0 → 1 for such files | | no output for them |
+| 110 | LmProc `convert`, `verify` | [Times of `.oir` time series, and exposure times of `.czi` images](#110-times-of-oir-time-series-and-exposure-times-of-czi-images) | 0 → 1 with `python -m lmproc verify` for such an image of an earlier version | | other `DeltaT` and time axes for an `.oir`; another `ExposureTime` for a `.czi`, or none |
 | 112 | LmProc `catalog`, `convert` | [A `.czi` with an enlarged image that Bio-Formats does not read as such is refused](#112-a-czi-with-an-enlarged-image-that-bio-formats-does-not-read-as-such-is-refused) | 0 → 1 for such a file | | such a file has no output |
 | 113 | LmProc `convert` | [An `.nd2` that Bio-Formats cuts otherwise than the file says is refused](#113-an-nd2-that-bio-formats-cuts-otherwise-than-the-file-says-is-refused) | 0 → 1 for such a file | | such an image has no output |
 | 122 | LmProc `render`, `analyse`, `report` | [No scale bar by a catalogue of an earlier version](#122-no-scale-bar-by-a-catalogue-of-an-earlier-version) | 0 → 1 without `catalog` over an output of 1.4.0 or before | | nothing is drawn until `catalog` and `convert` have run once |
@@ -357,6 +358,24 @@ image that belongs to another day now is converted into its new folder; a `WARNI
 **What you see.** Exit code 1, and a row in `catalog/errors.csv`.
 
 **What to do.** Use the file as the microscope software wrote it. If an earlier result came from such a file, its OME-TIFF and PNGs show light and dark exchanged: replace them.
+
+### 110. Times of `.oir` time series, and exposure times of `.czi` images
+
+**What changed.**
+- `.oir`: `DeltaT` of the planes of a time series is the time that the microscope wrote into the frames, counted from the first time point (known issue 105). Bio-Formats 8.0.0 gives multiples of the time that one scan takes, so the times were too short
+  when the microscope waited between the scans. All planes of one time point, also those of a stack, have the time at which it began. When the frames do not hold their times, or these do not fit the dates of the frames, the planes get no `DeltaT`.
+- `.czi`: `ExposureTime` of the planes is the time that the file records for the channel (known issues 93 and 104). Bio-Formats 8.0.0 gives the milliseconds in the settings of the experiment as seconds, and also counts the tracks that were switched
+  off. When the file records no time for the channel, or the planes of a channel have different times, they get none. Where Bio-Formats gave no exposure time, there is still none, also when the file records one.
+
+**What you see.**
+- `Plane.DeltaT(corrected)`, `Plane.ExposureTime[C0](corrected)` and so on, or `(removed)`, with the old and the new times or the reason, in `reports/metadata_corrections.csv`.
+- For an `.oir` with pauses, another `time_s` in `<base>__t_profile.csv`, and another time axis in its figure. For a `.czi`, another `exposure_s` in the tables of `analyse`, or an empty one.
+- Images that an earlier version converted stay as they are. While their source files are there, `convert` names them in a `WARNING`, and `python -m lmproc verify` ends with a `FAIL` and exit code 1 for them.
+
+**What to do.** Run `--steps catalog,convert --match "[.](oir|czi)$" --force` over the earlier output folder, then the other steps. The pixels do not change, so images, scale bars and intensities stay as they were. Correct a time course of an `.oir` that you
+have used. If you copied exposure times of `.czi` images into an input table of `lmproc.qc`, replace them and run its steps again. An image whose source file is not there now is not named. Its right times are in
+`meta/<base>.original_metadata.json`: for a `.czi`, under `global`, `Information|Image|Channel|ExposureTime #1`, `#2` and so on, in nanoseconds, in the order of the channels (without a number when there is one channel); for an `.oir`, under `series`,
+`axis step #N` with the number N for which `axis axis #N` is `TIMELAPSE`, the interval that was set, in seconds (`0.0`: none was set, and the earlier times are right).
 
 ### 112. A `.czi` with an enlarged image that Bio-Formats does not read as such is refused
 

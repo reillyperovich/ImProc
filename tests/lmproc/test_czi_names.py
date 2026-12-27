@@ -33,22 +33,24 @@ def segment(name: str, body: bytes) -> bytes:
     return name.encode().ljust(16, b"\0") + struct.pack("<qq", room, len(body)) + body.ljust(room, b"\0")
 
 
-def write_czi(path, tiles, info="", part=0, recording=b"\1", before=""):
+def write_czi(path, tiles, info="", part=0, recording=b"\1", before="", notes=(), xml=""):
     """tiles: [(array of uint16, or (Y, X, 3) of uint8 for blue, green and red, {axis: start or (start, size)}, 2 for a smaller copy)]; info: XML in <Information>; before: XML ahead of it;
-    part, recording: see read_heads. The stored size of a tile is that of its array."""
+    part, recording: see read_heads; notes: the metadata (XML) of each tile; xml: all the
+    metadata of the file, in place of info and before. The stored size of a tile is that of its array."""
     out, entries = bytearray(32 + 512), []
-    for a, at, *smaller in tiles:
+    for (a, at, *smaller), note in itertools.zip_longest(tiles, notes, fillvalue=""):
         axes = {"X": (0, a.shape[1]), "Y": (0, a.shape[0])}
         stored = {k: n for k, (_, n) in axes.items()}
         axes.update({k: v if isinstance(v, tuple) else (v, stored.get(k, 1)) for k, v in at.items()})
         entry = b"DV" + struct.pack("<iqii", 1 if a.ndim == 2 else 3, len(out), part, 0) + bytes([*(smaller or [0]), 0, 0, 0, 0, 0]) + struct.pack("<i", len(axes))
         entry += b"".join(k.encode().ljust(4, b"\0") + struct.pack("<iifi", *v, 0.0, stored.get(k, v[1])) for k, v in axes.items())
         data = a.astype("<u2" if a.ndim == 2 else "u1").tobytes()
-        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", 0, 0, len(data)) + entry).ljust(256, b"\0") + data)
+        out += segment("ZISRAWSUBBLOCK", (struct.pack("<iiq", len(note), 0, len(data)) + entry).ljust(256, b"\0") + note.encode() + data)
         entries.append(entry)
     directory = len(out)
     out += segment("ZISRAWDIRECTORY", struct.pack("<i", len(entries)).ljust(128, b"\0") + b"".join(entries))
-    metadata, xml = len(out), f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>".encode()
+    metadata = len(out)
+    xml = (xml or f"<ImageDocument><Metadata>{before}<Information>{info}</Information></Metadata></ImageDocument>").encode()
     out += segment("ZISRAWMETADATA", struct.pack("<ii", len(xml), 0).ljust(256, b"\0") + xml)
     head = struct.pack("<iiii", 1, 0, 0, 0) + (recording * 16)[:16] + b"\2" * 16 + struct.pack("<iqqiq", part, directory, metadata, 0, 0)
     out[: 32 + 512] = segment("ZISRAWFILE", head.ljust(512, b"\0"))

@@ -482,7 +482,7 @@ class Source:
         from .pixel_size_corrections import correct_pixel_sizes
         self.pixel_size_corrections = correct_pixel_sizes(self)  # of an .ims or .nd2; corrects self.meta
         self.times_corrected = {}
-        if str(path).lower().endswith((".oif", ".oib", ".lsm")):
+        if str(path).lower().endswith((".czi", ".oif", ".oib", ".oir", ".lsm")):
             from .plane_times import correct_times
             self.times_corrected = correct_times(self)           # corrects self.meta
 

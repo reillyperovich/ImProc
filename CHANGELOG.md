@@ -79,6 +79,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **LmProc: the time between the time points of an `.oif`, `.oib` or `.lsm` was not the time that passed** (`TimeIncrement` in the OME-TIFF; known issue 152; UPGRADING, entry
   92; new module `lmproc/plane_times.py`): 1 % too long for 100 time points of an `.oib`, 4 to 5 % too short in five public `.lsm`, and 1 s in images with one time point. It is now the mean of the times
   between the planes. The time of each plane was right, and so are the time courses of `analyse`.
+- **LmProc: the times of the planes of an `.oir` time series are those of the microscope** (known issue 105; UPGRADING, entry 110). When the microscope waited between the scans, `DeltaT` in the OME-TIFF and the time axis of the time courses of
+  `analyse` were too short, by any factor. All planes of a time point have the time at which it began. Also in all earlier releases.
+- **LmProc: the exposure times of a Zeiss `.czi` are those that the file records for each channel** (known issues 93 and 104; UPGRADING, entry 110). They were 1000 times too long, and could be those of another channel. Where the file does not
+  record one time for the channel, or Bio-Formats gives none, there is none. Also in all earlier releases.
 - **SEmProc compares every pixel size with a second value of the file**, names those that nothing confirms, and gives no size and no scale bar where a file contradicts itself or was cropped or resized after it was saved (known issues
   134 and 135; UPGRADING, entry 80). Earlier releases drew a wrong bar for such edited files, with the status `ok`. On 816 public micrographs 789 sizes are confirmed, and all but two are those of 1.4.0.
 - SEmProc: the model and the serial number of older Zeiss instruments were split at the wrong place in the tables and in the methods paragraph (known issue 172; UPGRADING, entry 80).

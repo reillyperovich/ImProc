@@ -786,7 +786,7 @@ def run_steps(a, cfg, wd, steps, versions, log):
         from . import jobs as _jobs
         from .complete import TO_LOOK_AT
         from .convert import (CATALOGUE_OUTPUTS, czi_of_one_tile, czi_of_other_files, ims_not_compared, lif_not_compared,
-                              lif_other_names_shown, path_key, pixel_size_lines, second_decode_counts)
+                              lif_other_names_shown, other_times_in_file, path_key, pixel_size_lines, second_decode_counts)
         from .dedupe import add_hash_row, check_hash_table, hash_rows as read_hash_rows
         from .jobs import convert_file, run_jobs
         from .verify import h5py_installed
@@ -893,6 +893,16 @@ def run_steps(a, cfg, wd, steps, versions, log):
                 + ", ".join(shown[:20]) + (", ..." if len(shown) > 20 else "")
                 + '. Run --steps catalog,convert --match "[.]lif$" --force, then the other steps: they give the names that the '
                   "file states, and none where it does not confirm them")
+        for ext, what in ((".oir", "the times of the planes (DeltaT) in {} .oir time series of an earlier version are not those that the microscope wrote, "
+                                   "or the file does not prove them. A pause between two scans is left out in them (known issue 105), also in the "
+                                   "time axis of the time course (t_profile)"),
+                          (".czi", "the exposure times in {} .czi image(s) of an earlier version are not those that the file records, mostly 1000 times "
+                                   "too long (known issues 93 and 104). So is exposure_s in the tables of analyse")):
+            other = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(ext) for r in records
+                     if other_times_in_file(r)]
+            if other:
+                log(f"WARNING convert: {what.format(len(other))}: " + ", ".join(other)
+                    + f'. Run --steps catalog,convert --match "[.]{ext[1:]}$" --force, then the other steps (UPGRADING.md, entry 110)')
         czi = [f"{r['out_folder']}/{r['out_base']}" for path, records in files if path.lower().endswith(".czi") for r in records
                if czi_of_other_files(r)]
         if czi:

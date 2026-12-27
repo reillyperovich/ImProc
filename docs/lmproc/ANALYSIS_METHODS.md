@@ -115,7 +115,7 @@ capture the threshold. Flagged statistics are reported, not hidden.
 **Z and T profiles.** Z-stacks: mean and the `intensity.z_profile_percentile` (99th) percentile of each plane at the
 first time point, against z = plane index × `PhysicalSizeZ`. Time series: mean over all planes of each time point
 against the OME `Plane DeltaT` of its first plane; bleaching ratio = last mean / first mean, raw and
-background-subtracted. For some `.oir` files these times are too short ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 105).
+background-subtracted. The times of an `.oir` are those that the microscope wrote into the frames (since 1.4.1).
 
 **Channels that are not intensities.** Channels whose type is listed in `intensity.skip_channel_types`
 (`MeanArrivalTime`: Leica mean arrival time, unit s) are not analysed here; they are listed in `analysis_skipped.csv`
@@ -164,8 +164,8 @@ centre ± width/2; dichroic names match `spectral.cellsens_dichroic_regex`. A ba
 distinct band-pass of the channel's group contains that channel's OME `EmissionWavelength` (after the correction made
 by `convert`, see [WORKFLOW.md](WORKFLOW.md), section 3.2); it is then marked `band_confidence = inferred_validated`,
 otherwise it is listed as missing. cellSens does not record laser lines; they are listed as missing (an OME
-`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is wrong
-([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), 93 and 104).
+`ExcitationWavelength` is used if present). Exposure per channel = OME `Plane ExposureTime`; that of a `.czi` is the
+time that the file records for the channel (since 1.4.1), and empty when Bio-Formats gives none for it.
 
 **Other formats.** OME `ExcitationWavelength` (line) and `EmissionWavelength` (a single value without band edges, so
 the band is listed as missing).

@@ -28,7 +28,7 @@ control: [qc/METHODS.md](qc/METHODS.md) and [qc/INPUT_SCHEMA.md](qc/INPUT_SCHEMA
 | Sources are never modified | Source folders are only read; `output_root` is always excluded from the scan; every output goes under `output_root`, `work_dir` or `config_dir`, which the command line refuses inside the repository and inside a source folder |
 | A converted image is proven lossless | Each plane is hashed (SHA-256) as Bio-Formats decodes it; the written OME-TIFF is read back by tifffile and by Bio-Formats, and every plane hash, the plane count, dimensions, dtype, channel names and pixel sizes must match; for a Leica `.lif`, a Nikon `.nd2` or an Imaris `.ims` source, a second decoder (liffile, nd2, h5py) decodes every plane again and must give the same hash |
 | Vendor metadata are kept | The reader runs with original-metadata population on; every vendor key/value that Bio-Formats returns is an OME `OriginalMetadata` annotation and is also written to `<base>.original_metadata.json`; Bio-Formats loses some entries of lists, for example the gain of all detectors but one and most laser lines (known issue 103) |
-| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; a non-empty field is corrected in these cases only (section 3.2): cellSens emission wavelengths, when the channel counts match; since 1.4.0 the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 the pixel size of some `.czi` images, which is corrected or taken out (step 3 (f)), the time between the time points of an `.lsm`, `.oif` or `.oib`, and the date and time of an `.lsm` (`lmproc.plane_times`); a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
+| Metadata changes are explicit | OME fields are filled only where Bio-Formats left them empty; a non-empty field is corrected in these cases only (section 3.2): cellSens emission wavelengths, when the channel counts match; since 1.4.0 the dye names and excitation wavelengths of confocal `.lif` images; since 1.4.1 the pixel size of some `.czi` images, which is corrected or taken out (step 3 (f)), the time between the time points of an `.lsm`, `.oif` or `.oib`, the date and time of an `.lsm`, the times of the planes of an `.oir` time series, and the exposure times of a `.czi` (`lmproc.plane_times`); a pixel size is written over the Bio-Formats value only with `convert.on_pixel_size_mismatch: vendor`, after the two values differ (section 3.2, step 3 (f)); every change is listed in the sidecar (`enriched`) and in `metadata_corrections.csv` |
 | The OME-XML is valid | The OME-XML is validated against the OME schema (Bio-Formats `OMEXMLService`) before the file is accepted |
 | An incomplete source is not converted | Before `convert` lets Bio-Formats open a `.lif`, `.lsm`, `.czi`, `.nd2`, `.vsi`, `.ims` or (since 1.4.1) `.oir`, the positions and lengths that the file itself holds are compared with its size (section 3.2, "Incomplete source files"); a file that is shorter than it says is refused. A file that Bio-Formats cannot open is `unreadable` in `catalog` and is never converted. This does not find every damaged file ([KNOWN_ISSUES.md](../../KNOWN_ISSUES.md), entry 54) |
 | A failed file cannot pass as good | A file that fails any check is put into `tif/_failed/` and gets `status: FAILED_VERIFICATION`; a file that an earlier conversion left under the good name is moved to `_superseded/`. `render`, `analyse` and the combined PDF skip a series whose conversion record is not `ok` and list it with that status (`png_skipped.csv`, `analysis_skipped.csv`, `qa_combined_pdfs.csv`) |
@@ -293,7 +293,12 @@ For every series with `action == convert` (after `--match`, `--match-base`, `--l
    another laser (`LightSourceSettings`, with its attenuation) is taken out. Where the file
    does not show which channel is which, for example in an image that LAS X computed, the values of Bio-Formats are left out.
    Each change is listed (`Name(corrected)`, `ExcitationWavelength(corrected)`, `LightSourceSettings(removed)`), `lif_channel_check` in the
-   conversion record says how the channels were read, and `run.log` has a line `note`. A provenance record (source path,
+   conversion record says how the channels were read, and `run.log` has a line `note`. **Times** (`lmproc/plane_times.py`, since 1.4.1;
+   known issues 93, 104, 105, 152 and 164). `DeltaT` of the planes of an `.oir` time series is the time in the first frame of the time point,
+   counted from the first one, and only when it fits the date of that frame to 0.1 s. `ExposureTime` of a `.czi` is the one under
+   `Information/Image/Dimensions/Channels` of the file (nanoseconds), and only when their number is that of the channels. The time between two
+   time points of an `.lsm`, `.oif` or `.oib` is the mean of the times between the planes. What the file does not prove is left out, and
+   each change is listed (`Plane.DeltaT(corrected)`, `Plane.ExposureTime[C0](removed)`). A provenance record (source path,
    SHA-256 of every source file, versions, time, sample annotation, channel-name inheritance) is embedded as an OME
    `CommentAnnotation` (namespace `lmproc/provenance`).
 2. **Pixels.** Bio-Formats decodes each plane; the bytes are hashed (SHA-256 in C order) and written by tifffile:
@@ -940,7 +945,9 @@ SHA-256 before and after the run is recorded and must be equal.
    that the source does not state but the file does (a channel name, a pixel size and its unit, a time
    increment) is listed as not compared, with the value in the file: it neither passes nor fails. Since 1.4.1 a pixel size fails
    where the source gives no size for that axis: Y of a line scan (it is time), a photo of the slide in a `.czi` with the size of the scan
-   (known issue 127), a file that was never calibrated, the resolution of a screen. The number of
+   (known issue 127), a file that was never calibrated, the resolution of a screen. Since 1.4.1 also `DeltaT` of an `.oir` time series and
+   `ExposureTime` of a `.czi` are compared, with the times that the file itself records (section 3.2, step 1): another time fails, and so does one
+   that Bio-Formats gives and the file does not prove. The number of
    channels is still compared, and a value that the source states must be in the file, the same. The check of the
    write (3.2 (d)) does not apply, because the text given to the other writer is not known. The OME-XML of the file
    is validated against the OME schema (Bio-Formats `OMEXMLService`).
