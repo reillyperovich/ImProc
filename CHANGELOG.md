@@ -244,12 +244,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - LmProc `convert` names an image of an earlier version whose source file is in its place but cannot be read any more, for example an LZ4-compressed `.ims` that another release of Bio-Formats had turned into zeros. The `WARNING` says that
   its pixels, too, can be wrong, and that `--force` does not help.
 - LmProc `convert`: an `.ims` image that is refused because Bio-Formats gives it another number of pixels than the file holds says so in the reason.
-- **LmProc: the XML of an image file could make Java open a network connection**, against what README.md says, when it named a web address as its document type. Java asks for no address any more (known issue 197; UPGRADING, entry 130). Also in all earlier releases.
+- **LmProc: the XML of an image file could make Java open a network connection**, against what README.md says, when it named an address in a network as its document type. Java asks for no http, https or ftp address any more (known issue 197, also for shared folders on Windows; UPGRADING, entry 130). Also in all earlier releases.
 - SEmProc `render`: when writing the PNGs of an image fails, for example on a full disk, none of them stays (known issue 198). Also in all earlier releases.
 - `python -m lmproc.tools.check_sources --out` refuses a folder that is checked, or one inside it (known issue 199; UPGRADING, entry 131). In 1.3.1 and 1.4.0.
 - **LmProc `catalog` names the files of microscope formats that it does not read** (for example `.lof`, `.dv`, `.zvi`, `.svs`), and the confirmed rows of `sessions.csv` that fit no session any more (known issue 200; UPGRADING, entry 132). Also in all earlier releases.
 - `--identical-bytes` holds for `python -m lmproc.qc references` and for `python -m improc quickstart`, too (known issue 19; UPGRADING, entry 133).
-- **docs/PROVENANCE.md, "Sharing outputs", names all outputs that hold paths**, among them every OME-TIFF and every PNG of LmProc, and says that the metadata of the microscope can hold a person's name (known issue 201). docs/INSTALL.md says how to install the Windows lock files exactly.
+- **docs/PROVENANCE.md, "Sharing outputs", names all outputs that hold paths**, among them every OME-TIFF and every PNG of LmProc `render`, and says that the metadata of the microscope can hold a person's name (known issue 201). docs/INSTALL.md says how to install the Windows lock files exactly.
 - The documents name the nine formats that LmProc converts; "any other format that Bio-Formats reads" was not true (known issue 200).
 - Public sentences that promised more than the program does say what holds now: the exit code of files that end in zeros, the tracing of a picture that another program changed, the pixels drawn at full brightness, copies inside `.lif` files, the corrected metadata fields, "above control" with one fluorescence channel, and the lock files for Windows.
 

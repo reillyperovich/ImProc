@@ -672,11 +672,11 @@ with another time of change, needs `catalog` again too, because nothing shows th
 
 ### 130. No network connection through an image file
 
-**What changed.** Java is started with a proxy that leads nowhere, so that no web address in the XML of an image is asked for (known issue 197).
+**What changed.** Java is started with a proxy that leads nowhere and looks up no name of a computer, so that no address (http, https or ftp) in the XML of an image is asked for (known issue 197).
 
-**What you see.** Nothing.
+**What you see.** Nothing for ordinary files. A file whose XML names such an address can be `unreadable` now, when it could be read before only because the address answered.
 
-**What to do.** Nothing. If you open an image of a person whom you do not trust with an earlier version, do it without a network.
+**What to do.** Nothing. If you open an image of a person whom you do not trust with an earlier version, or on Windows, do it without a network.
 
 ### 131. `check_sources --out` beside the source files is refused
 
