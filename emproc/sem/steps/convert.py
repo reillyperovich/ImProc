@@ -14,8 +14,9 @@ Purpose
     A micrograph without a vendor pixel size is converted without PhysicalSize (calibration =
     missing); that is reported, not guessed. The same holds for a micrograph whose pixel size the
     catalog step refused because it contradicts the stored field width (calibration =
-    refused_mismatch). The column `calibration` otherwise names where the value came from:
-    vendor, field_width or pixel_size_accepted (see catalog.on_calibration_mismatch).
+    refused_mismatch) or because the sidecars of its copies state different sizes (refused_sidecars).
+    The column `calibration` otherwise names where the value came from: vendor, field_width or
+    pixel_size_accepted (see catalog.on_calibration_mismatch).
 Inputs
     catalog/micrographs.csv, catalog/metadata_long.csv, the source files
 Outputs (<work_dir>/convert/)
@@ -33,7 +34,7 @@ import os
 
 from emproc.sem import ometiff
 from improc import provenance as _prov   # provenance record in the OME-XML (docs/PROVENANCE.md)
-from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to
+from emproc.sem.steps._common import Errors, need_table, read_frame, rel_to, warn_earlier_files
 from emproc.sem.tables import file_sha256, num, pixel_sha256, write_csv
 
 COLUMNS = ["id", "source_file", "out_file", "rows", "cols", "dtype", "pixel_sha256_source",
@@ -120,6 +121,8 @@ def run(cfg) -> int:
             row["message"] = msg[:300]
             errors.add(m["file"], msg, id_=rid)
         rows.append(row)
+    warn_earlier_files(errors, tif_dir, "*.ome.tif", {f"{r['id']}.ome.tif" for r in rows if r["status"] == "ok"},
+                       "OME-TIFFs", "conversion.csv")
     write_csv(out_dir / "conversion.csv", sorted(rows, key=lambda d: d["id"]), COLUMNS)
     errors.write(out_dir / "errors.csv")
     print(f"convert: {sum(r['status'] == 'ok' for r in rows)} of {len(rows)} converted and verified")

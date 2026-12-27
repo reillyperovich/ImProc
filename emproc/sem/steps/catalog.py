@@ -7,7 +7,7 @@ Purpose
     Walk the source folders (read-only, sorted), recognise micrographs by signature only, never
     by file name:
       * Zeiss SmartSEM: a TIFF whose first page carries tag 34118 (CZ_SEM). A multi-page TIFF with
-        that tag is listed as zeiss_multiframe and left to vEmProc.
+        that tag is listed as zeiss_multiframe and skipped with a warning (it is a stack, not a micrograph).
       * Hitachi: a .txt file whose first line is [SemImageFile] and whose ImageName exists in the
         same folder; that image is the micrograph (TIFF only in this release; BMP/JPEG are listed as
         failed items so that they are not lost silently).
@@ -38,7 +38,6 @@ from __future__ import annotations
 import fnmatch
 import logging
 import os
-import re
 from pathlib import Path
 
 from emproc.sem import databar, fields, hitachi, zeiss
@@ -47,6 +46,7 @@ from emproc.sem.tables import file_sha256, pixel_sha256, write_csv
 
 TIFF_EXT = {".tif", ".tiff"}
 SIDECAR_EXT = {".txt"}
+PICTURE_EXT = TIFF_EXT | {".bmp", ".jpg", ".jpeg"}
 ID_DIGITS = 12
 # Acquisition keys that must be identical for a Hitachi annotated / _raw pair (image-processing
 # keys such as ImgEnhance, EdgeEnhance, NoiseRejection may differ between the two files).
@@ -62,6 +62,7 @@ META_COLUMNS = ["id", "vendor", "order", "section", "key", "label", "value", "nu
 MISSING_COLUMNS = ["id", "field", "reason"]
 DATABAR_COLUMNS = ["id", "method", "kind", "present", "first_row", "band_last_row", "rows", "valid_rows", "band_value", "reason"]
 NOTE_COLUMNS = ["id", "file", "note"]
+SIZE_KEYS = ("PixelSize", "DataSize", "FOV", "Magnification")       # sidecar keys that decide the pixel size
 
 
 def _walk(cfg, errors: Errors) -> list[dict]:
@@ -119,6 +120,11 @@ class _TifffileMessages(logging.Handler):
         return False
 
 
+def _entries_text(sc: dict) -> str:
+    """The entries of a sidecar as one text, to compare two of them."""
+    return "\n".join(f"{e['section']}|{e['key']}={e['raw']}" for e in sc["entries"])
+
+
 def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
     """Set kind/vendor; return candidates [{rec, vendor, sidecar}] in file order."""
     import tifffile
@@ -145,12 +151,15 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                                       f"is skipped: {f['note']}", "warning")
                 continue
             if is_sem and n_pages > 1:
-                f["kind"], f["vendor"], f["note"] = "zeiss_multiframe", "zeiss", f"{n_pages} pages: left to vEmProc"
+                f["kind"], f["vendor"], f["note"] = "zeiss_multiframe", "zeiss", f"{n_pages} pages: not converted"
+                errors.add(f["file"], f"SmartSEM TIFF with {n_pages} pages: not a single micrograph, so it is skipped "
+                                      "(no OME-TIFF, no picture, no pixel size)", "warning")
             elif is_sem:
                 f["kind"], f["vendor"] = "zeiss_tiff", "zeiss"
             else:
                 f["kind"] = "tiff_other"
     sidecars = {}
+    named_like = {}                                 # (folder, stem) -> the sidecar with this name, whatever it names
     for f in files:
         if Path(f["file"]).suffix.lower() not in SIDECAR_EXT:
             continue
@@ -169,36 +178,67 @@ def _classify(files: list[dict], cfg, errors: Errors) -> list[dict]:
                 errors.add(f["file"], f"[SemImageFile] sidecar could not be read: {err}")
                 continue
             f["kind"], f["vendor"] = "hitachi_sidecar", "hitachi"
+            named_like[Path(f["file"]).parent, Path(f["file"]).stem] = f["file"]
             if sc["image"] is None:
                 f["kind"], f["note"] = "hitachi_sidecar_orphan", "ImageName not found in the folder"
-                errors.add(f["file"], "sidecar names an image that is not in its folder", "warning")
+                errors.add(f["file"], "sidecar names an image that is not in its folder" if any(
+                    e["key"] == "ImageName" and e["raw"] for e in sc["entries"]) else
+                    "sidecar without the key ImageName: it cannot be paired with an image, which is skipped", "warning")
                 continue
             sidecars[f["file"]] = sc
-    claimed: dict[str, str] = {}
+    claims: dict[str, list[str]] = {}               # image -> the sidecars that name it, in path order
     for sfile, sc in sidecars.items():
-        img = str(sc["image"])
-        if img not in by_path:
+        if str(sc["image"]) not in by_path:
             by_path[sfile]["note"] = "image excluded by exclude_globs"
             errors.add(sfile, "the image named by this sidecar is excluded by exclude_globs", "warning")
             continue
+        claims.setdefault(str(sc["image"]), []).append(sfile)
+    claimed: dict[str, str] = {}
+    pictures = {(Path(p).parent, Path(p).stem) for p in by_path if Path(p).suffix.lower() in PICTURE_EXT}
+    unclear: dict[str, str] = {}                    # image -> why no sidecar can be taken for it
+    for img, by in claims.items():
         rec = by_path[img]
-        if img in claimed:
-            errors.add(img, f"image claimed by two sidecars ({claimed[img]}, {sfile})")
-            continue
-        claimed[img] = sfile
+        # The sidecar that names the image and has its name is the right one. Where the sidecar with its name names
+        # another image, the files were renamed, and no metadata (pixel size, sample, voltage) can be trusted: up to
+        # 1.4.0 the image then got those of the other micrograph, with status ok.
+        own = named_like.get((Path(img).parent, Path(img).stem), by[0])
+        claimed[img] = own if own in by else by[0]
+        for sfile in by:
+            if sfile != claimed[img]:
+                errors.add(img, f"image claimed by two sidecars ({claimed[img]}, {sfile})")
+        if own not in by:
+            unclear[img] = (f"the sidecar {Path(own).name} has the name of this image but names another one, and "
+                            f"{Path(by[0]).name} names this one: the files were renamed, so it is not known which metadata "
+                            "belong to the image. Give image and sidecar their names back (ImageName in the sidecar)")
+        elif len(by) > 1 and Path(claimed[img]).stem != Path(img).stem and len({_entries_text(sidecars[x]) for x in by}) > 1:
+            unclear[img] = (f"{len(by)} sidecars with different contents name this image, and none has its name: it is not "
+                            "known which metadata belong to the image")
+        elif Path(claimed[img]).stem != Path(img).stem and (Path(img).parent, Path(claimed[img]).stem) in pictures:
+            unclear[img] = (f"the only sidecar that names this image is {Path(claimed[img]).name}, and an image with the name of "
+                            "that sidecar lies beside it: the files were renamed, so it is not known which metadata belong to "
+                            "the image. Correct ImageName in the sidecar")
+        elif Path(claimed[img]).stem != Path(img).stem:
+            errors.add(img, f"read with the sidecar {Path(claimed[img]).name}, which names this image but has another "
+                            "name: check that the two belong together", "warning")
         if rec["vendor"] == "zeiss":
             errors.add(img, "image carries a CZ_SEM tag and is named by a Hitachi sidecar: vendor conflict")
             rec["note"] = "vendor conflict"
             continue
-        rec["vendor"], rec["kind"], rec["note"] = "hitachi", "hitachi_image", f"sidecar {Path(sfile).name}"
-        by_path[sfile]["note"] = f"image {Path(img).name}"
+        rec["vendor"], rec["kind"], rec["note"] = "hitachi", "hitachi_image", f"sidecar {Path(claimed[img]).name}"
+        by_path[claimed[img]]["note"] = f"image {Path(img).name}"
+    for f in files:                                 # a micrograph whose own sidecar names another file is left out: say so
+        own = named_like.get((Path(f["file"]).parent, Path(f["file"]).stem))
+        if f["kind"] == "tiff_other" and own:
+            f["note"] = f"left out: no sidecar names it; {Path(own).name} names another image or none"
+            errors.add(f["file"], f"left out (no OME-TIFF, no picture): the sidecar with its name, {Path(own).name}, names "
+                                  "another image or none (ImageName), and no other sidecar names this one", "warning")
     cands = []
     for f in files:
         if f["kind"] == "zeiss_tiff":
             cands.append({"rec": f, "vendor": "zeiss", "sidecar": None})
         elif f["kind"] == "hitachi_image":
             cands.append({"rec": f, "vendor": "hitachi", "sidecar": sidecars[claimed[f["file"]]],
-                          "sidecar_file": claimed[f["file"]]})
+                          "sidecar_file": claimed[f["file"]], "unclear": unclear.get(f["file"])})
     return cands
 
 
@@ -221,6 +261,8 @@ def _make_ids(shas: list[tuple[str, str]]) -> dict[str, str]:
 def _read_one(cand: dict, cfg, notes: list) -> dict:
     """Pixels, data bar, metadata and normalised fields of one representative file."""
     rec, vendor = cand["rec"], cand["vendor"]
+    if cand.get("unclear"):
+        raise ValueError(cand["unclear"])
     if Path(rec["file"]).suffix.lower() not in TIFF_EXT:
         raise ValueError(f"image format {Path(rec['file']).suffix} is not supported (TIFF only)")
     frame = read_frame(rec["file"])
@@ -235,7 +277,7 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         db = {"present": None, "kind": "", "first_row": None, "band_last_row": None, "rows": None, "valid_rows": rows,
               "band_value": None, "reason": "databar.method is none: not run", "method": "none"}
     out["databar"] = db
-    meta = []
+    meta, frame_note = [], ""
     if vendor == "zeiss":
         z = zeiss.read_zeiss(rec["file"])
         for i, u in enumerate(z["unnamed"]):
@@ -245,13 +287,13 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         for e in z["entries"]:
             meta.append({"order": base + e["order"], "section": "CZ_SEM", "key": e["key"], "label": e["label"],
                          "value": e["raw"], "number": e["number"], "unit": e["unit"]})
-        values = {e["key"]: e["raw"] for e in z["entries"]}
+        values = {f"_unnamed_{i:02d}": u for i, u in enumerate(z["unnamed"])}      # keys as in metadata_long.csv
+        values.update((e["key"], e["raw"]) for e in z["entries"])
         out["metadata_parser"], out["metadata_encoding"] = z["parser"], ""
         notes += z["anomalies"]
-        store = values.get("dp_image_store", "")
-        m = re.fullmatch(r"\s*(\d+)\s*\*\s*(\d+)\s*", store)
-        if m and (int(m.group(1)), int(m.group(2))) != (cols, rows):
-            notes.append(f"Store resolution {store!r} differs from the frame {cols} x {rows}")
+        raster = fields.stored_raster(vendor, values)
+        if raster and raster != (cols, rows):
+            frame_note = f"Store resolution {values['dp_image_store']!r} differs from the frame {cols} x {rows}"
     else:
         sc = cand["sidecar"]
         for e in sc["entries"]:
@@ -261,14 +303,37 @@ def _read_one(cand: dict, cfg, notes: list) -> dict:
         values = hitachi.entry_map(sc["entries"])
         out["metadata_parser"], out["metadata_encoding"] = "sidecar_lines", sc["encoding"]
         notes += sc["anomalies"]
-        m = re.fullmatch(r"\s*(\d+)\s*[xX]\s*(\d+)\s*", values.get("DataSize", ""))
-        if m and (int(m.group(1)), int(m.group(2))) != (cols, rows):
-            notes.append(f"DataSize {values.get('DataSize')!r} differs from the frame {cols} x {rows}")
+        raster = fields.stored_raster(vendor, values)
+        if raster and raster != (cols, rows):
+            frame_note = f"DataSize {values.get('DataSize')!r} differs from the frame {cols} x {rows}"
+    if frame_note:
+        notes.append(frame_note)
+    out["frame_note"] = frame_note
     norm, missing = fields.normalise(vendor, values, rows, cols, tolerance=cfg.get("catalog", "calibration_tolerance"))
     out.update(norm)
     out["meta"], out["missing"], out["values"] = meta, missing, values
     out["n_vendor_keys"] = len(meta)
     return out
+
+
+def _as_number(text: str):
+    """(number, unit) of a sidecar value, so that 12.5 and 12.50000 are one value; the text itself when it is none."""
+    number, unit = zeiss.split_value(text)
+    return text if number is None else (float(number), unit)
+
+
+def _sidecars_disagree(group: list[dict]) -> str:
+    """'' or the reason why no pixel size can be used: the sidecars of byte-identical copies of an image state different
+    sizes."""
+    stated = set()
+    for sc in (c["sidecar"] for c in group if c["sidecar"]):
+        values = hitachi.entry_map(sc["entries"])
+        stated.add(tuple(values.get(k, "") for k in SIZE_KEYS))
+    if len({tuple(_as_number(v) for v in key) for key in stated}) < 2:
+        return ""
+    return ("the sidecars of the copies of this image state different sizes ("
+            + "; ".join(", ".join(f"{k}={v}" for k, v in zip(SIZE_KEYS, key) if v) for key in sorted(stated))
+            + "): no pixel size is used. Keep the sidecar that belongs to the image")
 
 
 def run(cfg) -> int:
@@ -312,7 +377,7 @@ def run(cfg) -> int:
             continue
         for k in fields.METADATA_FIELDS + ["serial_raw", "pixel_size_source_key", "calibration_check", "calibration_rel_diff",
                                            "pixel_size_header_nm", "pixel_size_field_width_nm", "calibration_decision",
-                                           "calibration_tolerance", "pixel_size_scaling",
+                                           "calibration_tolerance", "pixel_size_scaling", "calibration_basis",
                                            "rows", "cols", "dtype", "pixel_sha256", "n_vendor_keys",
                                            "metadata_parser", "metadata_encoding"]:
             row[k] = info.get(k)
@@ -321,13 +386,30 @@ def run(cfg) -> int:
         # pixels are not in doubt) but without calibration, and the run ends with exit code 1.
         refused = fields.apply_calibration_policy(row, cfg.get("catalog", "on_calibration_mismatch"))
         if refused:
-            errors.add(r["file"], refused, id_=rid)
+            errors.add(r["file"], refused + (f". {info['frame_note']}: the image was cropped or resized after it was saved"
+                                            if info["frame_note"] else ""), id_=rid)
             info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:calibration_mismatch"),
                                                         ("pixel_size_y_nm", "refused:calibration_mismatch")])
+        disagree = _sidecars_disagree(group)
+        if disagree:
+            row.update(pixel_size_x_nm=None, pixel_size_y_nm=None, calibration_decision="refused_sidecars")
+            errors.add(r["file"], disagree, id_=rid)
+            info["missing"] = sorted(info["missing"] + [("pixel_size_x_nm", "refused:sidecars_disagree"),
+                                                        ("pixel_size_y_nm", "refused:sidecars_disagree")])
+        elif info["frame_note"] and row["calibration_decision"] in ("field_width", "pixel_size_accepted"):
+            errors.add(r["file"], f"{info['frame_note']}: the pixel size taken by catalog.on_calibration_mismatch "
+                                  f"({row['pixel_size_x_nm']:g} nm) holds only if the image was "
+                       + ("resized, not cropped" if row["calibration_decision"] == "field_width" else
+                          "cropped, not resized"), "warning", id_=rid)
+        # A size that nothing could be compared with is used, but never without a word: a warning per micrograph
+        # (errors.csv, summary.md) and a line of the step. So is a micrograph that gets no scale bar.
+        unchecked = fields.unchecked_text(row)
+        if unchecked:
+            errors.add(r["file"], unchecked, "warning", id_=rid)
         db = info["databar"]
         row.update(databar_present=db["present"], databar_first_row=db["first_row"],
                    databar_rows=db["rows"], valid_rows=db["valid_rows"],
-                   missing_fields=fields.missing_column(info["missing"]), status="ok", message="")
+                   missing_fields=fields.missing_column(info["missing"]), status="ok", message=unchecked)
         db_rows.append({"id": rid, **{k: db.get(k) for k in DATABAR_COLUMNS if k != "id"}})
         for m in info["meta"]:
             meta_rows.append({"id": rid, "vendor": rep["vendor"], **m})
@@ -337,7 +419,8 @@ def run(cfg) -> int:
             note_rows.append({"id": rid, "file": r["file"], "note": n})
         if row["calibration_check"] == "mismatch":
             note_rows.append({"id": rid, "file": r["file"],
-                              "note": f"pixel size and stored field width differ by {row['calibration_rel_diff']:.4%}"
+                              "note": f"pixel size and field width ({row['calibration_basis']}) differ by "
+                                      f"{row['calibration_rel_diff']:.4%}"
                                       f" (decision: {row['calibration_decision']})"})
         if len(group) > 1:
             for c in group:
@@ -360,6 +443,12 @@ def run(cfg) -> int:
             for i, row in enumerate(rows_):
                 dup_rows.append({"set_id": f"P{pix_no:05d}", "kind": "pixels", "sha256": psha, "id": row["id"],
                                  "file": row["file"], "role": "first" if i == 0 else "same_pixels"})
+            sizes = {float(row["pixel_size_x_nm"]) for row in rows_ if row["pixel_size_x_nm"]}
+            if len(sizes) > 1 and max(sizes) > min(sizes) * (1 + 1e-9):      # an edited copy beside the original, for one
+                for row in rows_:
+                    errors.add(row["file"], f"{len(rows_)} files hold these pixels, with different pixel sizes in their metadata ("
+                               + ", ".join(f"{s:g}" for s in sorted(sizes)) + " nm): at most one can be right (set "
+                               f"P{pix_no:05d} of duplicates.csv)", "warning", id_=row["id"])
     # Hitachi annotated / _raw twins
     twin_rows = []
     by_id = {row["id"]: row for row in micro}
@@ -391,4 +480,16 @@ def run(cfg) -> int:
     print(f"catalog: {len(files)} files, {len(cands)} micrograph files, {len(micro)} unique "
           f"({n_ok} read), {len(twin_rows)} twin candidates, "
           f"{sum(1 for r in errors.rows if r['severity'] == 'error')} errors")
+    for line in fields.calibration_lines(micro):
+        print("catalog: " + line)
+    for start, what in (("read with the sidecar", "image(s) read with a sidecar of another name that names them"),
+                        ("files hold these pixels", "image(s) whose pixels another file holds with another pixel size")):
+        named = sorted({r["file"] for r in errors.rows if start in r["message"]})
+        if named:
+            print(f"catalog: WARNING: {len(named)} {what} (reasons in catalog/errors.csv): "
+                  f"{fields.names_text([{'file': Path(f).name} for f in named])}")
+    left = [f for f in files if str(f.get("note") or "").startswith("left out")]
+    if left:
+        print(f"catalog: WARNING: {len(left)} image(s) left out, because the sidecar with their name names another image "
+              f"(reasons in catalog/errors.csv): {fields.names_text(left)}")
     return 1 if errors.failed else 0

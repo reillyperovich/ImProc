@@ -169,7 +169,8 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     width_nm = w * dpx
     L, in_range = choose_bar(width_nm, fractions, series)
     bar_px = int(round(L / dpx))
-    facts.update(display_pixel_size_nm=dpx, field_width_display_um=width_nm / 1000.0, bar_length_nm=L,
+    # the field of the picture is the field of its source columns: the last reduced column may stand for fewer than k
+    facts.update(display_pixel_size_nm=dpx, field_width_display_um=region.shape[1] * px_nm / 1000.0, bar_length_nm=L,
                  bar_label=bar_label(L), bar_px=bar_px, bar_fraction=L / width_nm,
                  bar_drawn_length_nm=bar_px * dpx, bar_rel_error=(bar_px * dpx - L) / L, in_range=in_range)
     s = max(1, int(round(min(h, w) / 400)))
@@ -190,4 +191,8 @@ def render_valid(region: np.ndarray, lo: float | None, hi: float | None, px_nm: 
     facts["drawn"] = True
     if not in_range:
         facts["reason"] = "no series value inside scale_bar_fraction; the largest value below the maximum is used"
+    if abs(facts["bar_rel_error"]) > 0.01:
+        facts["reason"] += (("; " if facts["reason"] else "")
+                            + f"the bar is {bar_px} whole pixels: {abs(facts['bar_rel_error']) * 100:.1f} % "
+                            f"{'longer' if facts['bar_rel_error'] > 0 else 'shorter'} than its label says")
     return img, facts

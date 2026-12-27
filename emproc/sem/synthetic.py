@@ -55,7 +55,7 @@ ZEISS_ENTRIES = [
     ("DP_STAGE_BIAS_HIGH", "Beam deceleration", "Off"),
     ("DP_CRYO_STAGE_FITTED", "Cryo stage fitted", "No"),
     ("AP_IMAGE_PIXEL_SIZE", "Image Pixel Size", "12.50 nm"),
-    ("AP_PIXEL_SIZE", "Pixel Size", "12.50 nm"),
+    ("AP_PIXEL_SIZE", "Pixel Size", "3.906 nm"),          # on a 1024-pixel raster: 4.000 um / 1024
     ("AP_WIDTH", "Width", "4.000 \u00b5m"),
     ("AP_HEIGHT", "Height", "3.200 \u00b5m"),
     ("AP_MAG", "Mag", "1.00 K X"),
@@ -83,13 +83,15 @@ ZEISS_ENTRIES = [
     ("SV_OPERATOR", "Operator", ""),
     ("SV_SAMPLE_ID", "Sample ID", ""),
 ]
-UNNAMED = ["0", "0", "0", "1.250000e-08", "1.000000e+02"]
+UNNAMED = ["0", "0", "0", "3.906250e-09", "1.000000e+02"]      # the fourth: metres per pixel of a 1024-pixel raster
 
 
-def czsem_bytes(overrides: dict | None = None, drop: tuple = (), extra: list | None = None) -> bytes:
-    """CZ_SEM tag bytes. overrides: KEY -> value text; drop: KEYs left out; extra: added (KEY, label, value)."""
+def czsem_bytes(overrides: dict | None = None, drop: tuple = (), extra: list | None = None,
+                unnamed: tuple | None = None) -> bytes:
+    """CZ_SEM tag bytes. overrides: KEY -> value text; drop: KEYs left out; extra: added (KEY, label, value);
+    unnamed: the leading unnamed lines (default UNNAMED)."""
     overrides = overrides or {}
-    lines = list(UNNAMED)
+    lines = list(UNNAMED if unnamed is None else unnamed)
     for key, label, value in ZEISS_ENTRIES + list(extra or []):
         if key in drop:
             continue

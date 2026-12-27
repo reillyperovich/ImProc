@@ -31,13 +31,26 @@ source-relative path with `/`).
 | kind | signature |
 |---|---|
 | `zeiss_tiff` | TIFF whose first page carries tag 34118 (CZ_SEM), one page |
-| `zeiss_multiframe` | same, more than one page — listed, left to vEmProc |
+| `zeiss_multiframe` | same, more than one page: listed and skipped with a warning |
 | `hitachi_sidecar` | `.txt` whose first non-empty line is `[SemImageFile]` and whose `ImageName` exists in the same folder |
 | `hitachi_image` | the image named by such a sidecar (TIFF in this release; BMP/JPEG are failed items) |
 | `hitachi_sidecar_orphan` | sidecar whose image is absent (warning) |
 | `text_unreadable` | `.txt` that cannot be opened, so it may be a sidecar that was not recognised (warning in `errors.csv`) |
 | `zeiss_tag_unreadable` | TIFF whose tag 34118 tifffile could not read and dropped (for example a value beyond the end of a truncated file); the tifffile message is in `note` (warning in `errors.csv`) |
-| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`: warning in `errors.csv`) |
+| `tiff_other`, `tiff_unreadable`, `other` | everything else (`tiff_unreadable`, and a `tiff_other` whose own sidecar names another image: warning in `errors.csv`) |
+
+**Which sidecar belongs to an image (Hitachi).** The sidecar that names the image in `ImageName`. When several do,
+the one that also has the name of the image is used, and the others are errors (exit code 1); until 1.4.0 the
+first in alphabetical order was used. When the sidecar with the image's own name names another image, or when
+several with different contents name it and none has its name, the files were renamed, and the micrograph is
+`failed`: its pixel size, sample and voltage cannot be known. Byte-identical images whose sidecars state different
+sizes get no pixel size (`refused_sidecars`). When the only sidecar that names an image has another name, and an
+image with that other name lies beside it, the image is `failed` too; when no such image lies there, the sidecar is
+used and a warning names the image. All of this since 1.4.1.
+
+**Same pixels, two sizes.** Files that differ but hold the same pixels are listed in `duplicates.csv` and all of them
+are converted. When their pixel sizes differ (an edited copy beside its original), a warning names them: at most one
+of the sizes can be right (since 1.4.1).
 
 A source file that cannot be read (`tiff_unreadable`, `text_unreadable`, `zeiss_tag_unreadable`) is skipped with a
 warning in `errors.csv`: it is not processed, and the warning does not change the exit code (the maintainer's
@@ -74,14 +87,15 @@ identical; image-processing keys (ImgEnhance, EdgeEnhance, NoiseRejection, …) 
 source_index, relpath, folder, n_vendor_keys, metadata_parser, metadata_encoding,
 pixel_size_source_key, calibration_check, calibration_rel_diff, pixel_size_header_nm,
 pixel_size_field_width_nm, calibration_decision, status, message, calibration_tolerance,
-pixel_size_scaling`; the last two since 1.2.0).
+pixel_size_scaling, calibration_basis`; `calibration_tolerance` and `pixel_size_scaling` since 1.2.0,
+`calibration_basis` since 1.4.1).
 
 | field | Zeiss key (unit as stored) | Hitachi key (documented unit) |
 |---|---|---|
 | instrument / serial (+ `serial_raw` verbatim) | `sv_serial_number`: instrument = text before the LAST `-`, serial = text after it (TODO: unconfirmed convention); no `-` → instrument blank (format_unknown), serial = whole value | `InstructName` / `SerialNumber` |
 | software_version | `sv_version` | `SemVersion` |
 | date / time | `ap_date` (`DD Mon YYYY`) / `ap_time` | `Date` (MM/DD/YYYY, TODO confirm) / `Time` |
-| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
+| pixel_size_x_nm (= y) | `ap_image_pixel_size`; if that key is absent, `ap_pixel_size`, which SmartSEM defines for a 1024-pixel raster: the pixel size of the stored image is then that value × 1024 / columns (e.g. 5.825 nm on a 512-column frame = 11.65 nm), and `pixel_size_scaling` reads `ap_pixel_size x 1024 / <columns>`. The columns are those of the raster that the header names (`dp_image_store`), not of the frame, so a cropped copy is noticed (since 1.4.1). Since 1.2.0; 1.1.0 used the value as stored, so the cross-check reported `mismatch` on any frame not 1024 wide (`KNOWN_ISSUES.md` 12) | `PixelSize` (nm), never scaled |
 | field_width_um / height | `ap_width` / `ap_height` | `FOV` (unit in the value) / not recorded |
 | magnification | `ap_mag` (`X`, `K X`) | `Magnification` |
 | accelerating_voltage_kv | `ap_actualkv` | `AcceleratingVoltage` (`NNN Volt`) |
@@ -105,15 +119,28 @@ the field name. `missing_fields.csv` gives every blank field with its reason (`a
 `unit_unknown:…`, `format_unknown:…`, `not_recorded_by_vendor`, `not_applicable:…`); the
 `missing_fields` column leaves out the last two. **The pixel size is never derived from the
 magnification.** Calibration cross-check: pixel size × columns (rows) against the stored field
-width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when no
-field width is stored. The tolerance is the setting `catalog.calibration_tolerance` (a fraction; default 0.005
+width (height); `calibration_check = mismatch` above the tolerance, `ok` at or below it, `not_checked` when the
+file holds no second value. The column `calibration_basis` names the second value. Where no field width is stored
+it is, since 1.4.1:
+
+* Zeiss: the fourth unnamed value of the tag (metres per pixel of a 1024-column raster) × 1024, or `ap_pixel_size` × 1024;
+* Hitachi: `PixelSize` × the columns of `DataSize`, which must be 127 mm / `Magnification` (164 mm for the TM3000), the
+  width of the photograph for which Hitachi defines the magnification. In 451 public files of four models this
+  holds within 0.06 %, and the bar in the picture agrees. The pixel size is compared with it, never taken from it.
+
+A frame whose columns differ from the raster that the header names was cropped or resized after it was saved: it reads
+`mismatch`. Where only the rows differ and no field height is stored, it reads `not_checked`: the data bar may have been
+cut off (the size is right) or the picture squeezed (it is right for X only). A pixel size of zero, below zero, or outside 1 pm to 1 mm is no pixel size. An `ok` cannot show that a
+picture was cut out and enlarged back to its first raster: only the bar in the picture can. **Whatever is
+`not_checked` or has no size is a warning** in `errors.csv`, on the screen (with the names) and in `summary.md`; the
+exit code stays 0. The tolerance is the setting `catalog.calibration_tolerance` (a fraction above 0 and at most 0.1; default 0.005
 = 0.5 %, the value of 1.1.0); the value used is written to the column `calibration_tolerance` of every row and
 to `report/run_info.json`. TODO: the reason for 0.5 % is not recorded; the rounding of the stored values is far
 smaller (5.825 nm and 5.965 µm in the public case of `paper/README.md`: at most 0.009 % per value), and the
 false-refusal and false-acceptance rates at 0.5 % have not been measured. Both candidate values are kept in
 every row: `pixel_size_header_nm` (the header key, scaled as above for `ap_pixel_size`) and
-`pixel_size_field_width_nm` (field width / columns). A micrograph without a stored field width is not checked
-against its data bar either: `databar.py` finds the bar but does not read its length or label, and reading the
+`pixel_size_field_width_nm` (field width / columns). No micrograph is checked
+against its data bar: `databar.py` finds the bar but does not read its length or label, and reading the
 label needs text recognition, which is not a dependency (TODO).
 
 **A mismatch is never resolved silently** (since 1.1.0; key `catalog.on_calibration_mismatch`). The two
@@ -131,7 +158,15 @@ is listed in `catalog/errors.csv`, and `pixel_size_x_nm` appears in `missing_fie
 `refused:calibration_mismatch`. A micrograph whose two values agree is not affected by the key, and reads
 `calibration_decision = vendor`. The report counts each decision and names it in the methods paragraph.
 Choose `field_width` or `pixel_size` only after checking one micrograph of the session against its data
-bar or a calibration specimen; the choice applies to every mismatching micrograph of the run.
+bar or a calibration specimen; the choice applies to every mismatching micrograph of the run. `field_width` is
+refused where the stored height contradicts the stored width, and a warning names each micrograph whose frame is not
+the raster of its header: there `pixel_size` is right for a cropped and wrong for a resized picture, `field_width` the
+other way round (both since 1.4.1).
+
+**Steps that are run apart** (since 1.4.1). `render` stops for a micrograph whose OME-TIFF holds another pixel size than
+`micrographs.csv` (catalog was run again, convert was not), and `report` ends with exit code 1 when the table, the
+OME-TIFF and the scale bar do not hold one size. `convert` and `render` name the files of an earlier run that they
+did not write again; nothing is deleted.
 
 **What the scaling and the tolerance rest on, and how to measure them** (since 1.2.0). The scaling
 of `ap_pixel_size` by 1024 / columns rests on one public micrograph today: a SmartSEM TIFF of 512 columns whose
@@ -327,7 +362,7 @@ scale bar = largest `s × 10^k` (s from `series`) not above `scale_bar_fraction[
 field width (it is ≥ `scale_bar_fraction[0]` for 1-2-5 and 0.10–0.25); bar length in pixels =
 round(L / displayed pixel size); drawn bottom right, at the dtype maximum on a box at 0, with a built-in 5 × 7
 bitmap font. `scale_bars.csv` records L, label, pixels, the length the drawn bar represents and its
-rounding error. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
+rounding error (also in words, column `reason`, above 1 %), and the outcome of the cross-check. No pixel size → no bar (recorded). `png/<id>__frame.png` = the full frame
 unchanged (8- or 16-bit greyscale PNG). PNGs are written by SEmProc (zlib level 6, no time chunk; the only
 text chunk is the ImProc record, one `iTXt` chunk added after writing, since 1.2.0).
 

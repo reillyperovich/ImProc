@@ -62,7 +62,7 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
   `ap_cryo_stage_actual_t`) are read and reported, but untested on real cryo data; Hitachi
   cryo-stage keys are unknown.
 - Hitachi BMP/JPEG images are recognised and reported as failed items (no reader yet).
-- RGB / multi-sample frames and multi-frame TIFFs are not converted (multi-frame → vEmProc).
+- RGB / multi-sample frames and multi-frame TIFFs are not converted (multi-frame TIFFs are listed, with a warning).
 - OME-XML is not validated against the XSD (no validator in the pinned environment). The offline
   tests check its structure (`ometiff.check_structure`); Bio-Formats acceptance (OMETiffReader,
   PhysicalSizeX/Y = vendor pixel size) is a manual / optional check (WORKFLOW.md, convert). The
@@ -76,9 +76,10 @@ Credit: Reilly Perovich, https://orcid.org/0009-0002-2767-9060. Version: emproc.
   the key); false-refusal and false-acceptance rates on public Zeiss and Hitachi micrographs (needs the
   maintainer's yes for each download). The measurement tool for it is
   `python -m emproc.sem.tools.calibration_agreement` (WORKFLOW.md, catalog; tested on synthetic catalogues only,
-  `tests/emproc/sem/test_sem_calibration_agreement.py`); it has not been run on instrument data (TODO). A
-  micrograph without a stored field width is still not checked: a data-bar cross-check needs text recognition,
-  which is not a dependency.
+  `tests/emproc/sem/test_sem_calibration_agreement.py`); it has not been run on instrument data (TODO). Since
+  1.4.1 a micrograph without a stored field width is compared with another value of the file (WORKFLOW.md, catalog),
+  and named in a warning when there is none. The label that the microscope burned into the picture is not read: that
+  needs text recognition, which is not a dependency.
 - Zeiss tag 34119 and the Hitachi XP tags (40092/40093) are not read.
 
 ## Roadmap

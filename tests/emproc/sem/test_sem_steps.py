@@ -6,7 +6,7 @@ tests/emproc/sem/test_sem_steps.py -- the five SEmProc steps on a synthetic sour
 Covered
     * catalog: vendor recognised by signature (CZ_SEM tag; [SemImageFile] whose image exists), not
       by name; byte-identical duplicate -> one micrograph row and a duplicate set; multi-frame
-      CZ_SEM TIFF left to vEmProc; orphan sidecar and plain text / TIFF files listed; Hitachi
+      CZ_SEM TIFF skipped; orphan sidecar and plain text / TIFF files listed; Hitachi
       annotated/_raw twins paired, and refused when an acquisition key differs; metadata_long holds
       every vendor key; data bars found at the generating rows; a non-TIFF Hitachi image is a failed
       item (exit 1); a micrograph without pixel size keeps a blank pixel size;

@@ -10,7 +10,8 @@ Purpose
     default of catalog.calibration_tolerance). For every micrograph of one or more catalogues it compares the
     pixel size of the header (pixel_size_header_nm, after the scaling) with the pixel size that the stored field
     width implies (field width / columns; without a stored width, field height / rows), with the formula of
-    emproc.sem.fields.normalise. Nothing is read but the table micrographs.csv: no image, no header. Run
+    emproc.sem.fields.normalise for micrographs that store a field width or height. For the others this table says
+    not_checked, also where the catalogue compared the size with another value of the file (column calibration_basis). Nothing is read but the table micrographs.csv: no image, no header. Run
     `python -m emproc.sem --config <run config> --steps catalog` first.
 
 What the scaled value rests on today (stated here, in docs/emproc/sem/WORKFLOW.md and in emproc/sem/fields.py)
@@ -146,7 +147,7 @@ def measure_row(row: dict, tolerance: float, where: str) -> dict:
     elif rel is None:
         outcome, reason = "not_checked", "no stored field width or height"
     else:
-        outcome = "mismatch" if rel > tolerance else "ok"           # the rule of emproc.sem.fields.normalise
+        outcome = "mismatch" if rel > tolerance else "ok"           # the rule of emproc.sem.fields.normalise for a stored width or height
         reason = ""
     return {
         "id": row.get("id", ""), "file": row.get("file", ""), "family": (row.get("vendor") or "").strip(),

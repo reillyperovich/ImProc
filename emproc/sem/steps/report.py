@@ -13,6 +13,8 @@ Purpose
                                    ranges; "not recorded" where the metadata hold no value)
       report/run_info.json         the only file with a timestamp: versions, configuration digest,
                                    requested steps, code commit when readable from .git
+    Since 1.4.1 the step ends with exit code 1 when the catalogue, the OME-TIFF and the scale bar of a micrograph
+    hold different pixel sizes (a step was run again and a later one was not).
     Only catalog is required; tables of steps that were not run are reported as "not run".
 Inputs
     the tables of catalog, convert, render, analyse
@@ -33,7 +35,7 @@ from pathlib import Path
 
 from emproc.sem import __version__
 from emproc.sem.config import REPO_ROOT
-from emproc.sem.steps._common import need_table, optional_table
+from emproc.sem.steps._common import need_table, optional_table, same_size
 from emproc.sem.tables import num, write_csv
 
 VENDOR_NAME = {"zeiss": "Zeiss SmartSEM", "hitachi": "Hitachi"}
@@ -90,8 +92,9 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
             f" between {dates[0]} and {dates[-1]}" if dates else "")
     frames = sorted({f"{r['cols']} x {r['rows']}" for r in rows if r["rows"]})
     n_bar = sum(1 for r in rows if r["databar_present"] == "true")
-    n_fw, n_acc, n_ref = (sum(1 for r in rows if r.get("calibration_decision") == d)
-                          for d in ("field_width", "pixel_size_accepted", "refused_mismatch"))
+    n_fw, n_acc, n_ref, n_side = (sum(1 for r in rows if r.get("calibration_decision") == d) for d in
+                                  ("field_width", "pixel_size_accepted", "refused_mismatch", "refused_sidecars"))
+    n_unc = sum(1 for r in rows if r.get("pixel_size_x_nm") and r.get("calibration_check") == "not_checked")
     decel = [r for r in rows if r["landing_energy_kv"]]
     p = [f"{len(rows)} micrograph{'s were' if len(rows) != 1 else ' was'} recorded on {'; '.join(instruments)} "
          f"with {vendors} software {cat_values(rows, 'software_version')}{when}.",
@@ -112,14 +115,18 @@ def methods_paragraph(rows: list[dict], n_converted: int | None) -> str:
          f"Frames were stored at {', '.join(frames) or 'unknown'} pixels with a pixel size of "
          f"{num_range(rows, 'pixel_size_x_nm', 'nm')}, taken from the vendor metadata (SEmProc reports the "
          "instrument calibration and does not verify it against a calibration specimen)."
-         + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with the stored field "
-            f"width by more than {tolerance_text(rows)}, and the pixel size was taken from the field width as stated in the "
-            "configuration." if n_fw else "")
-         + (f" For {n_acc} micrograph{'s' if n_acc != 1 else ''} the header pixel size disagreed with the stored "
-            f"field width by more than {tolerance_text(rows)} and was used as stated in the configuration." if n_acc else "")
-         + (f" {n_ref} micrograph{'s' if n_ref != 1 else ''} had a header pixel size that disagreed with the stored "
-            f"field width by more than {tolerance_text(rows)}; no pixel size was used for them and they carry no scale bar."
-            if n_ref else ""),
+         + (f" For {n_fw} micrograph{'s' if n_fw != 1 else ''} the header pixel size disagreed with a second value of "
+            f"the file by more than {tolerance_text(rows)}, and the pixel size was taken from the field width of the file as stated "
+            "in the configuration." if n_fw else "")
+         + (f" For {n_acc} micrograph{'s' if n_acc != 1 else ''} the header pixel size disagreed with a second "
+            f"value of the file by more than {tolerance_text(rows)} and was used as stated in the configuration." if n_acc else "")
+         + (f" {n_ref} micrograph{'s' if n_ref != 1 else ''} had a header pixel size that disagreed with a second "
+            f"value of the file by more than {tolerance_text(rows)}; no pixel size was used for them and they carry no scale bar."
+            if n_ref else "")
+         + (f" For {n_side} micrograph{'s' if n_side != 1 else ''} the sidecars of copies of the image stated different sizes; no "
+            "pixel size was used and no scale bar drawn." if n_side else "")
+         + (f" For {n_unc} micrograph{'s' if n_unc != 1 else ''} the files hold no second value that could confirm the "
+            "pixel size, which was used as stored." if n_unc else ""),
          (f"A burned-in information bar was detected in {n_bar} micrograph{'s' if n_bar != 1 else ''}; its rows "
           "were excluded from display scaling and image-quality measures but kept in the converted files. "
           if n_bar else "")
@@ -149,6 +156,29 @@ def git_commit() -> str | None:
     return None
 
 
+def different_sizes(micro: list[dict], conv: list[dict] | None, bars: list[dict] | None) -> list[dict]:
+    """Micrographs whose table, OME-TIFF and scale bar hold different pixel sizes, as rows of an error table: a step
+    was run again (other settings, other source) and a later one was not. Since 1.4.1."""
+    out = []
+    conv_nm = {c["id"]: (num(c.get("physical_size_x_um")) or 0.0) * 1000.0 for c in conv or [] if c["status"] == "ok"}
+    bar_nm = {b["id"]: num(b.get("pixel_size_nm")) for b in bars or []}
+    known = {m["id"] for m in micro}                 # an OME-TIFF or a picture whose source was changed or removed
+    for i in sorted((set(conv_nm) | set(bar_nm)) - known):
+        out.append({"severity": "error", "id": i, "file": "", "message": "an OME-TIFF or a picture of an earlier run has no row in "
+                    "catalog/micrographs.csv (the source was changed or removed): do not use it. Run all steps again"})
+    for m in micro:
+        px, steps = num(m.get("pixel_size_x_nm")), []
+        if m["id"] in conv_nm and not same_size(px, conv_nm[m["id"]]):
+            steps.append(f"the OME-TIFF holds {conv_nm[m['id']] or 'none'}")
+        if m["id"] in bar_nm and not same_size(px, bar_nm[m["id"]]):
+            steps.append(f"the scale bar was drawn with {bar_nm[m['id']] or 'none'}")
+        if steps:
+            out.append({"severity": "error", "id": m["id"], "file": m["file"],
+                        "message": f"different pixel sizes (nm): catalog/micrographs.csv holds {px or 'none'}, "
+                                   f"{' and '.join(steps)}. Run all steps again"})
+    return out
+
+
 def run(cfg) -> int:
     """Run the report step (see module header)."""
     micro = need_table(cfg, "catalog", "micrographs.csv")
@@ -160,6 +190,7 @@ def run(cfg) -> int:
     disp = optional_table(cfg, "render", "display_ranges.csv")
     qual = optional_table(cfg, "analyse", "image_quality.csv")
     conv_by = {c["id"]: c for c in conv or []}
+    tables["report"] = stale = different_sizes(micro, conv, optional_table(cfg, "render", "scale_bars.csv"))
     out_dir = cfg.out_dir("report")
 
     acq = []
@@ -179,7 +210,7 @@ def run(cfg) -> int:
          f"| files listed | {len(files)} |",
          f"| Zeiss SmartSEM micrograph files | {count(files, lambda r: r['kind'] == 'zeiss_tiff')} |",
          f"| Hitachi micrograph files | {count(files, lambda r: r['kind'] == 'hitachi_image')} |",
-         f"| Zeiss multi-frame TIFFs (left to vEmProc) | {count(files, lambda r: r['kind'] == 'zeiss_multiframe')} |",
+         f"| Zeiss multi-frame TIFFs (skipped) | {count(files, lambda r: r['kind'] == 'zeiss_multiframe')} |",
          f"| unique micrographs (by file SHA-256) | {len(micro)} |",
          f"| duplicate files (byte-identical copies) | {count(files, lambda r: r['role'] == 'duplicate')} |",
          f"| pixel-identical sets of different files | {len({d['set_id'] for d in dups if d['kind'] == 'pixels'})} |",
@@ -187,6 +218,8 @@ def run(cfg) -> int:
          f"{count(twins, lambda r: r['status'] == 'keys_differ')} |",
          f"| data bars detected | {count(micro, lambda r: r['databar_present'] == 'true')} |",
          f"| no vendor pixel size | {count(micro, lambda r: r['status'] == 'ok' and not r['pixel_size_x_nm'])} |",
+         "| pixel size used as stored, NOT confirmed by a second reading of the file | "
+         f"{count(micro, lambda r: r['status'] == 'ok' and r['pixel_size_x_nm'] and r['calibration_check'] == 'not_checked')} |",
          f"| pixel size and field width disagree (> {tolerance_text(micro)}) | {count(micro, lambda r: r['calibration_check'] == 'mismatch')} |",
          f"| of these, treated as uncalibrated (no scale bar) | {count(micro, lambda r: r.get('calibration_decision') == 'refused_mismatch')} |",
          f"| of these, pixel size taken from the field width | {count(micro, lambda r: r.get('calibration_decision') == 'field_width')} |",
@@ -244,4 +277,6 @@ def run(cfg) -> int:
             "on_calibration_mismatch": cfg.get("catalog", "on_calibration_mismatch")}
     (out_dir / "run_info.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"report: {len(micro)} micrographs, {len(groups)} folder paragraph(s)")
-    return 0
+    for r in stale:
+        print(f"report: error: {r['file']}: {r['message']}")
+    return 1 if stale else 0
