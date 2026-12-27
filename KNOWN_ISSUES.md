@@ -94,15 +94,6 @@ Report a problem that is not listed here at <https://github.com/reillyperovich/I
   The field credits the software; it does not name the person who acquired or analysed the data. Set the author
   of a publication figure in the software used for the final layout.
 
-#### 19. `lmproc.qc references` writes the time of the run into five kinds of output
-
-- With `--identical-bytes` (or `IMPROC_IDENTICAL_BYTES=1`), two runs of every other step give the same bytes in
-  every data file (see [docs/PROVENANCE.md](docs/PROVENANCE.md), "Two runs, the same bytes"). `references` still
-  writes the time of the run into `references.bib` (online runs), each `*.csv.meta.json`,
-  `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, with or without the switch, so
-  these files differ between two runs of the step.
-- Until fixed: compare the reference tables (`*.csv`) themselves, which hold no time.
-
 #### 25. Nikon `.nd2`: Bio-Formats 8.0.0 decodes some 8-bit and 32-bit multichannel files wrongly, and `convert` refuses them
 
 - A fault of Bio-Formats 8.0.0, the decoder that this release pins, and outside ImProc's control: ImProc cannot
@@ -423,6 +414,13 @@ Also in 1.4.0 and earlier.
 - What happens: Bio-Formats has no dimension for wavelengths and gives them as time points (T), and so does the OME-TIFF. A PNG with `Tmax` in its name, and the words "MIP over Z and T" in a figure, then mean the maximum over the wavelengths.
 - What the user sees: a line of `run.log` and a row in `analysis_skipped.csv` name these images. No time profile and no bleaching ratio is made of them since 1.4.1.
 - What to do: for a spectrum, use the planes of the OME-TIFF in the order of the wavelengths.
+
+#### 202. LmProc `render`: few bright points on an even background are drawn fully white
+
+- What happens: when both percentiles of `render.fl_percentiles` fall on the same grey value, the display range is this value to the next one. It happens in images of zeros with a few bright points, for example after a background was subtracted. Every pixel above that value is
+  white, whatever its own value. The OME-TIFF and the tables are right.
+- What the user sees: `lo` and `hi` in `display_ranges.csv` differ by 1; nothing in `run.log`.
+- What to do: set the upper percentile to 100 for such images (`render.fl_percentiles: [0.5, 100]`), or give them fixed limits in a display group.
 
 ### vEmProc (volume EM)
 
@@ -818,6 +816,13 @@ sees and has to do is in [docs/UPGRADING.md](docs/UPGRADING.md), at the entry gi
   `settings_sha256` does not cover the contents of `sessions.csv`, and the manifests of `python -m lmproc verify` and of `python -m improc quickstart` do not hold it. The hash covers the options of the command line too, so a run with `--force` or with other steps has another hash than a run without.
   (c) The citation inside images and manifests had no DOI. (d) `--explain` did not name every field of the manifest.
   To see whether your own results are concerned by (a): run `python -m improc verify <folder>` of this version. It works on finished folders. For (b): `run_config.used.yaml` and the configuration files of a run say what was used; the hash alone does not.
+- **197.** LmProc, in all earlier releases: an image file whose XML names a web address as its document type made Java ask for this address, although README.md says that no command does so unasked. Nothing of your data was sent, but the owner of the address could see that the file was opened, when, and from which
+  computer. Outputs are not affected. No public file with such a line was seen (entry 130).
+- **198.** SEmProc `render`, in all earlier releases: a PNG that could not be written to its end stayed in `render/png/`. Its row in `display_ranges.csv` says `failed`, and the run ended with exit code 1. Run `render` again.
+- **199.** `python -m lmproc.tools.check_sources --out`, 1.3.1 and 1.4.0: the table could be written beside the source files, although ImProc says that it never writes there. No source file was overwritten (entry 131).
+- **200.** LmProc `catalog`, in all earlier releases: files of microscope formats that LmProc does not read (`.lof`, `.dv`, `.zvi`, `.svs` and others) were left out with exit code 0, and only `catalog_files.csv` listed them, as `other`. A confirmed row of `sessions.csv` whose folder had been renamed was not used, and no message said so (entry 132).
+- **201.** docs/PROVENANCE.md, in all earlier releases: the section "Sharing outputs" named only some of the outputs that hold the paths of a run. When you have shared OME-TIFFs, PNGs or tables of ImProc, they hold the full path of each source file, and so often a user name.
+- **19.** `lmproc.qc references`, 1.2.0 to 1.4.0: the time of the run stood in `references.bib`, the `*.csv.meta.json`, `register_additions.json`, `lifetime_summary.json` and `REFERENCES_NOTES.md`, also with `--identical-bytes` (entry 133).
 - **192.** LmProc, in all earlier releases: `render`, `analyse` or `report` alone, over an output of an earlier version, drew the scale bars by the pixel sizes of that version, without a word in `run.log`.
   A wrong one came back, for example "100 µm" on the photo of a whole slide, 1,595 pixels wide (known issue 127, public file). These steps stop now before they draw a bar, until `catalog` and
   `convert` have run once (entry 122). The review sheets and the averaged documents of `lmproc.qc` had the same

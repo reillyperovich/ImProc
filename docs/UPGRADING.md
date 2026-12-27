@@ -69,6 +69,10 @@ Corrections of pixel sizes, scale bars and pictures. No setting was removed or r
 | 127 | LmProc `catalog` | [Small colour images are converted](#127-small-colour-images-are-converted) | | an image that was the only one of its file gets the number of its series in its name | more images |
 | 128 | LmProc `catalog`, `convert` | [`.czi` files that are not numbered from 0](#128-czi-files-that-are-not-numbered-from-0) | 0 → 1 for such a file | | such a file has no output |
 | 129 | LmProc `convert` | [Data types in `.ims` and `.nd2` files](#129-data-types-in-ims-and-nd2-files) | 0 → 1 for an image whose values Bio-Formats changed | | |
+| 130 | LmProc | [No network connection through an image file](#130-no-network-connection-through-an-image-file) | | | |
+| 131 | `lmproc.tools.check_sources` | [`check_sources --out` beside the source files is refused](#131-check_sources---out-beside-the-source-files-is-refused) | 0 → 2 for `--out` in a folder that is checked | | |
+| 132 | LmProc `catalog` | [Files that LmProc does not read, and unused rows of `sessions.csv`, are named](#132-files-that-lmproc-does-not-read-and-unused-rows-of-sessionscsv-are-named) | | | `reason` in `catalog_files.csv` |
+| 133 | `lmproc.qc`, `improc quickstart` | [`--identical-bytes` leaves the time out of the reference tables](#133---identical-bytes-leaves-the-time-out-of-the-reference-tables) | | | with the switch, no time in the files of `references` |
 
 ### 76. Pixel size of Zeiss `.czi`: checked, right for PALM images, and none for photos of the label
 
@@ -640,6 +644,38 @@ with another time of change, needs `catalog` again too, because nothing shows th
 **What you see.** `FAILED_VERIFICATION` for images with values that Bio-Formats changed. `convert` makes images of an earlier version that were not compared for this reason again.
 
 **What to do.** Export such an image from its own program in a data type without negative numbers.
+
+### 130. No network connection through an image file
+
+**What changed.** Java is started with a proxy that leads nowhere, so that no web address in the XML of an image is asked for (known issue 197).
+
+**What you see.** Nothing.
+
+**What to do.** Nothing. If you open an image of a person whom you do not trust with an earlier version, do it without a network.
+
+### 131. `check_sources --out` beside the source files is refused
+
+**What changed.** `--out` in a folder that is checked, or in one inside it, is refused (known issue 199).
+
+**What you see.** Exit code 2 and the reason, before anything is read.
+
+**What to do.** Give `--out` a file in another folder.
+
+### 132. Files that LmProc does not read, and unused rows of `sessions.csv`, are named
+
+**What changed.** `catalog` counts the files of microscope formats that it does not read in a `WARNING`, and names the confirmed rows of `sessions.csv` that fit no session (known issue 200).
+
+**What you see.** The endings and the numbers in `run.log`, or the rows. The exit code and the other outputs are as before.
+
+**What to do.** Export such files from the program of the microscope in a format that LmProc reads. Correct the name of the folder in `sessions.csv`.
+
+### 133. `--identical-bytes` leaves the time out of the reference tables
+
+**What changed.** With `--identical-bytes`, the files that `lmproc.qc references` writes hold no time, and `improc quickstart` makes the same source file each time (known issue 19).
+
+**What you see.** `"generated": null` in place of the time. Without the switch nothing changes.
+
+**What to do.** Nothing. The time is in `improc_manifest.json`.
 
 # From 1.3.1 to 1.4.0
 
